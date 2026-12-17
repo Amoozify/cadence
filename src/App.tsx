@@ -1,19 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from './lib/supabase';
-import {
-  arrayUnion,
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  limit,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-} from 'firebase/firestore';
+import { MissingSchemaError, supabaseDb } from './lib/supabaseDb';
 import {
   AppView,
   CenterDestination,
@@ -35,12 +22,10 @@ import {
   filterServerMembers,
   generateInviteCode,
   makeDmKey,
-  resolvePendingTimestampMs,
   suggestUsernameFromName,
   toggleMessageReaction,
 } from './utils/onboardingValidation';
 import { playVoiceJoinCue, playVoiceLeaveCue } from './utils/audioSynth';
-import { OperationType, auth, db, handleFirestoreError } from './lib/firebase';
 import { LandingPage } from './components/LandingPage';
 import { AuthView } from './components/AuthView';
 import { OnboardingFlow } from './components/OnboardingFlow';
@@ -101,7 +86,7 @@ function formatNowLabel(): string {
 export default function App() {
   const [view, setView] = useState<AppView>(getInitialView);
   const [authReady, setAuthReady] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState<{
+  const [authUser, setAuthUser] = useState<{
     uid: string;
     email: string;
     displayName?: string;
@@ -109,12 +94,15 @@ export default function App() {
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isSavingOnboarding, setIsSavingOnboarding] = useState(false);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
+  const [schemaMissing, setSchemaMissing] = useState(false);
 
-  // Real Firestore-synced state (NO fake users!)
+  // Supabase-synced state
   const [servers, setServers] = useState<DiscordServer[]>([
     DEFAULT_COMMUNITY_SERVER,
   ]);
-  const [syncedServerIds, setSyncedServerIds] = useState<string[]>([]);
+  const [syncedServerIds, setSyncedServerIds] = useState<string[]>([
+    DEFAULT_COMMUNITY_SERVER.id,
+  ]);
   const [members, setMembers] = useState<MemberPresence[]>([]);
   const [channelMessages, setChannelMessages] = useState<ChannelMessage[]>([]);
   const [dmMessages, setDmMessages] = useState<DirectMessage[]>([]);
@@ -185,42 +173,32 @@ export default function App() {
     patch: Partial<MemberPresence>
   ) => {
     if (!userProfile?.onboardingCompleted) return;
-    const memberPath = `members/${uid}`;
     try {
-      await updateDoc(doc(db, 'members', uid), {
-        ...patch,
-        updatedAt: serverTimestamp(),
-      });
+      await supabaseDb.updateMemberPresence(uid, patch);
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, memberPath);
+      if (error instanceof MissingSchemaError) {
+        setSchemaMissing(true);
+        return;
+      }
+      console.error('Failed to sync presence:', error);
     }
   };
 
   // Auth Gate with Supabase
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    const handleSessionUser = async (
+      sessionUser: {
+        id: string;
+        email: string;
+        user_metadata?: { full_name?: string };
+      } | null
+    ) => {
       setAuthReady(true);
-      const user = session?.user;
-      if (user) {
-        const adaptedUser = {
-          uid: user.id,
-          email: user.email ?? '',
-          displayName: user.user_metadata?.full_name ?? user.email?.split('@')[0] ?? 'User',
-        } as any;
-        setFirebaseUser(adaptedUser);
-      } else {
-        setFirebaseUser(null);
-        setUserProfile(null);
-      }
-    });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      setAuthReady(true);
-      const user = session?.user;
-      if (!user) {
-        setFirebaseUser(null);
+      if (!sessionUser) {
+        setAuthUser(null);
         setUserProfile(null);
-        setSyncedServerIds([]);
+        setSyncedServerIds([DEFAULT_COMMUNITY_SERVER.id]);
         setMembers([]);
         setChannelMessages([]);
         setDmMessages([]);
@@ -228,97 +206,68 @@ export default function App() {
         return;
       }
 
-      const adaptedUser = {
-        uid: user.id,
-        email: user.email ?? '',
-        displayName: user.user_metadata?.full_name ?? user.email?.split('@')[0] ?? 'User',
-      } as any;
-      setFirebaseUser(adaptedUser);
+      const adapted = {
+        uid: sessionUser.id,
+        email: sessionUser.email ?? '',
+        displayName:
+          sessionUser.user_metadata?.full_name ??
+          sessionUser.email?.split('@')[0] ??
+          'User',
+      };
+      setAuthUser(adapted);
 
-      const userPath = `users/${user.id}`;
-      let snap;
       try {
-        snap = await getDoc(doc(db, 'users', user.id));
-      } catch (error) {
-        handleFirestoreError(error, OperationType.GET, userPath);
-        return;
-      }
-
-      if (snap.exists()) {
-        const raw = snap.data() as Partial<UserProfile> & Record<string, unknown>;
-        const cleanDisplayName =
-          typeof raw.displayName === 'string' ? raw.displayName.trim() : '';
-        const cleanUsername =
-          typeof raw.username === 'string' ? raw.username.trim().toLowerCase() : '';
-        const cleanAvatar = typeof raw.avatar === 'string' ? raw.avatar.trim() : '';
-        const validStatus =
-          raw.status === 'online' ||
-          raw.status === 'idle' ||
-          raw.status === 'dnd' ||
-          raw.status === 'offline'
-            ? raw.status
-            : 'online';
-
-        const hasValidDiscordProfile =
-          raw.onboardingCompleted === true &&
-          cleanDisplayName.length >= ACCOUNT_LIMITS.DISPLAY_NAME_MIN &&
-          cleanUsername.length >= ACCOUNT_LIMITS.USERNAME_MIN &&
-          ACCOUNT_LIMITS.USERNAME_PATTERN.test(cleanUsername) &&
-          cleanAvatar.length > 0;
-
-        if (hasValidDiscordProfile) {
-          const profile: UserProfile = {
-            uid: user.id,
-            email:
-              typeof raw.email === 'string' && raw.email.trim().length >= 3
-                ? raw.email.trim().slice(0, 200)
-                : (user.email ?? 'member@cadence.chat').slice(0, 200),
-            displayName: cleanDisplayName.slice(0, ACCOUNT_LIMITS.DISPLAY_NAME_MAX),
-            username: cleanUsername.slice(0, ACCOUNT_LIMITS.USERNAME_MAX),
-            avatar: cleanAvatar.slice(0, 300),
-            status: validStatus,
-            customStatus:
-              typeof raw.customStatus === 'string'
-                ? raw.customStatus.slice(0, ACCOUNT_LIMITS.CUSTOM_STATUS_MAX)
-                : '',
-            onboardingCompleted: true,
-          };
+        const profile = await supabaseDb.getUserProfile(
+          adapted.uid,
+          adapted.email || 'member@cadence.chat'
+        );
+        setSchemaMissing(false);
+        if (profile) {
           setUserProfile(profile);
           if (viewRef.current === 'auth' || viewRef.current === 'onboarding') {
             setView('app');
           }
-          const memberPath = `members/${user.id}`;
-          try {
-            await setDoc(doc(db, 'members', user.id), {
-              uid: user.id,
-              displayName: profile.displayName,
-              username: profile.username,
-              avatar: profile.avatar,
-              status: profile.status,
-              customStatus: profile.customStatus,
-              isDirectoryListed: true,
-              activeVoiceServerId: '',
-              activeVoiceChannelId: '',
-              isMuted: false,
-              isDeafened: false,
-              isSharingScreen: false,
-              updatedAt: serverTimestamp(),
-            });
-          } catch (error) {
-            handleFirestoreError(error, OperationType.WRITE, memberPath);
-          }
+          await supabaseDb.upsertMember({
+            uid: adapted.uid,
+            displayName: profile.displayName,
+            username: profile.username,
+            avatar: profile.avatar,
+            status: profile.status,
+            customStatus: profile.customStatus,
+            isDirectoryListed: true,
+            activeVoiceServerId: '',
+            activeVoiceChannelId: '',
+            isMuted: false,
+            isDeafened: false,
+            isSharingScreen: false,
+          });
         } else {
           setUserProfile(null);
           if (viewRef.current !== 'app') {
             setView('onboarding');
           }
         }
-      } else {
-        setUserProfile(null);
-        if (viewRef.current !== 'app') {
-          setView('onboarding');
+      } catch (error) {
+        if (error instanceof MissingSchemaError) {
+          setSchemaMissing(true);
+          setUserProfile(null);
+          if (viewRef.current !== 'app') {
+            setView('onboarding');
+          }
+          return;
         }
+        console.error('Failed to load Supabase user profile:', error);
       }
+    };
+
+    void supabase.auth.getSession().then(({ data: { session } }) => {
+      void handleSessionUser(session?.user ?? null);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      void handleSessionUser(session?.user ?? null);
     });
 
     return () => {
@@ -328,22 +277,9 @@ export default function App() {
 
   // Ensure default shared community server exists once authenticated
   useEffect(() => {
-    if (!authReady || !firebaseUser) return;
-    const srvRef = doc(db, 'servers', DEFAULT_COMMUNITY_SERVER.id);
-    const srvPath = `servers/${DEFAULT_COMMUNITY_SERVER.id}`;
-    void getDoc(srvRef)
-      .then((snap) => {
-        if (!snap.exists()) {
-          return setDoc(srvRef, {
-            ...DEFAULT_COMMUNITY_SERVER,
-            ownerId: firebaseUser.uid,
-            memberIds: [firebaseUser.uid],
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-        return undefined;
-      })
+    if (!authReady || !authUser) return;
+    void supabaseDb
+      .ensureDefaultCommunityServer(authUser.uid)
       .then(() => {
         setSyncedServerIds((prev) =>
           prev.includes(DEFAULT_COMMUNITY_SERVER.id)
@@ -352,149 +288,69 @@ export default function App() {
         );
       })
       .catch((error) => {
-        handleFirestoreError(error, OperationType.WRITE, srvPath);
+        if (error instanceof MissingSchemaError) {
+          setSchemaMissing(true);
+          return;
+        }
+        console.error('Failed to ensure community server:', error);
       });
-  }, [authReady, firebaseUser]);
+  }, [authReady, authUser]);
 
-  // Listen ONLY to shared community server, servers user joined, and servers user owns
+  // Poll servers, members, friend relations, and DMs from Supabase
   useEffect(() => {
-    if (!authReady || !firebaseUser) return;
-    const uid = firebaseUser.uid;
-    const srvPath = 'servers';
+    if (!authReady || !authUser) return;
+    const uid = authUser.uid;
+    let cancelled = false;
 
-    const mapServer = (
-      docId: string,
-      raw: Record<string, unknown>
-    ): DiscordServer => ({
-      id: String(raw.id ?? docId),
-      ownerId: String(raw.ownerId ?? ''),
-      name: String(raw.name ?? 'Server'),
-      shortCode: String(raw.shortCode ?? 'SV'),
-      isPublic: Boolean(raw.isPublic),
-      inviteCode: String(raw.inviteCode ?? 'cadence-lounge'),
-      memberIds: Array.isArray(raw.memberIds)
-        ? raw.memberIds.map((id) => String(id))
-        : [],
-      textChannels: Array.isArray(raw.textChannels) ? raw.textChannels : [],
-      voiceChannels: Array.isArray(raw.voiceChannels) ? raw.voiceChannels : [],
-    });
+    const refreshGlobal = async () => {
+      try {
+        const [srvList, memberList, relList, dmList] = await Promise.all([
+          supabaseDb.listVisibleServers(),
+          supabaseDb.listMembers(),
+          supabaseDb.listFriendRelations(uid),
+          supabaseDb.listDmMessages(uid),
+        ]);
+        if (cancelled) return;
+        setSchemaMissing(false);
 
-    let defaultDoc: DiscordServer | null = null;
-    let memberList: DiscordServer[] = [];
-    let ownerList: DiscordServer[] = [];
-
-    const mergeServers = () => {
-      const byId = new Map<string, DiscordServer>();
-      byId.set(DEFAULT_COMMUNITY_SERVER.id, DEFAULT_COMMUNITY_SERVER);
-      if (defaultDoc) byId.set(defaultDoc.id, defaultDoc);
-      memberList.forEach((s) => byId.set(s.id, s));
-      ownerList.forEach((s) => byId.set(s.id, s));
-
-      const merged = Array.from(byId.values()).sort((a, b) => {
-        if (a.id === DEFAULT_COMMUNITY_SERVER.id) return -1;
-        if (b.id === DEFAULT_COMMUNITY_SERVER.id) return 1;
-        return a.name.localeCompare(b.name);
-      });
-
-      setServers(merged);
-      setSyncedServerIds(merged.map((s) => s.id));
+        const byId = new Map<string, DiscordServer>();
+        byId.set(DEFAULT_COMMUNITY_SERVER.id, DEFAULT_COMMUNITY_SERVER);
+        srvList.forEach((s) => byId.set(s.id, s));
+        const mergedServers = Array.from(byId.values()).sort((a, b) => {
+          if (a.id === DEFAULT_COMMUNITY_SERVER.id) return -1;
+          if (b.id === DEFAULT_COMMUNITY_SERVER.id) return 1;
+          return a.name.localeCompare(b.name);
+        });
+        setServers(mergedServers);
+        setSyncedServerIds(mergedServers.map((s) => s.id));
+        setMembers(memberList);
+        setFriendRelations(relList);
+        setDmMessages(
+          dmList.sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id))
+        );
+      } catch (error) {
+        if (error instanceof MissingSchemaError) {
+          setSchemaMissing(true);
+          return;
+        }
+        console.error('Supabase sync error:', error);
+      }
     };
 
-    const unsubDefault = onSnapshot(
-      doc(db, srvPath, DEFAULT_COMMUNITY_SERVER.id),
-      (snap) => {
-        if (snap.exists()) {
-          defaultDoc = mapServer(
-            snap.id,
-            snap.data() as Record<string, unknown>
-          );
-          mergeServers();
-        }
-      },
-      (error) => {
-        handleFirestoreError(
-          error,
-          OperationType.GET,
-          `${srvPath}/${DEFAULT_COMMUNITY_SERVER.id}`
-        );
+    void refreshGlobal();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshGlobal();
       }
-    );
-
-    const unsubMember = onSnapshot(
-      query(
-        collection(db, srvPath),
-        where('memberIds', 'array-contains', uid),
-        limit(25)
-      ),
-      (snap) => {
-        memberList = snap.docs.map((d) =>
-          mapServer(d.id, d.data() as Record<string, unknown>)
-        );
-        mergeServers();
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, srvPath);
-      }
-    );
-
-    const unsubOwner = onSnapshot(
-      query(collection(db, srvPath), where('ownerId', '==', uid), limit(25)),
-      (snap) => {
-        ownerList = snap.docs.map((d) =>
-          mapServer(d.id, d.data() as Record<string, unknown>)
-        );
-        mergeServers();
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, srvPath);
-      }
-    );
+    }, 2500);
 
     return () => {
-      unsubDefault();
-      unsubMember();
-      unsubOwner();
+      cancelled = true;
+      window.clearInterval(timer);
     };
-  }, [authReady, firebaseUser]);
+  }, [authReady, authUser]);
 
-  // Listen to real registered members directory & voice presence
-  useEffect(() => {
-    if (!authReady || !firebaseUser) return;
-    const membersPath = 'members';
-    const q = query(
-      collection(db, membersPath),
-      where('isDirectoryListed', '==', true),
-      limit(100)
-    );
-    return onSnapshot(
-      q,
-      (snap) => {
-        const next: MemberPresence[] = snap.docs.map((d) => {
-          const raw = d.data();
-          return {
-            uid: String(raw.uid ?? d.id),
-            displayName: String(raw.displayName ?? 'Member'),
-            username: String(raw.username ?? 'member'),
-            avatar: String(raw.avatar ?? CARTOON_AVATAR_PRESETS[0].image),
-            status: (raw.status ?? 'online') as MemberPresence['status'],
-            customStatus: String(raw.customStatus ?? ''),
-            isDirectoryListed: Boolean(raw.isDirectoryListed),
-            activeVoiceServerId: String(raw.activeVoiceServerId ?? ''),
-            activeVoiceChannelId: String(raw.activeVoiceChannelId ?? ''),
-            isMuted: Boolean(raw.isMuted),
-            isDeafened: Boolean(raw.isDeafened),
-            isSharingScreen: Boolean(raw.isSharingScreen),
-          };
-        });
-        setMembers(next);
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, membersPath);
-      }
-    );
-  }, [authReady, firebaseUser]);
-
-  // Listen to messages in currently active server
+  // Poll messages in currently active server
   const activeMsgServerId =
     destination.kind === 'text' || destination.kind === 'voice'
       ? destination.serverId
@@ -503,150 +359,41 @@ export default function App() {
   useEffect(() => {
     if (
       !authReady ||
-      !firebaseUser ||
+      !authUser ||
       !activeMsgServerId ||
       !syncedServerIds.includes(activeMsgServerId)
     ) {
       return;
     }
-    const msgPath = `servers/${activeMsgServerId}/messages`;
-    const q = query(collection(db, msgPath), limit(100));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list: ChannelMessage[] = snap.docs.map((d) => {
-          const raw = d.data();
-          const msgId = String(raw.id ?? d.id);
-          const createdAtMs = resolvePendingTimestampMs(msgId, raw.createdAt);
-          return {
-            id: msgId,
-            serverId: String(raw.serverId ?? activeMsgServerId),
-            channelId: String(raw.channelId ?? ''),
-            authorId: String(raw.authorId ?? ''),
-            authorName: String(raw.authorName ?? 'Member'),
-            authorUsername: String(raw.authorUsername ?? 'member'),
-            authorAvatar: String(raw.authorAvatar ?? CARTOON_AVATAR_PRESETS[0].image),
-            content: String(raw.content ?? ''),
-            timestampLabel: String(raw.timestampLabel ?? ''),
-            reactions: Array.isArray(raw.reactions) ? raw.reactions : [],
-            createdAtMs,
-          };
-        });
-        list.sort(
-          (a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id)
-        );
+
+    let cancelled = false;
+    const refreshMessages = async () => {
+      try {
+        const list = await supabaseDb.listServerMessages(activeMsgServerId);
+        if (cancelled) return;
+        list.sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id));
         setChannelMessages(list);
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, msgPath);
+      } catch (error) {
+        if (error instanceof MissingSchemaError) {
+          setSchemaMissing(true);
+          return;
+        }
+        console.error('Failed to load server messages:', error);
       }
-    );
-  }, [authReady, firebaseUser, activeMsgServerId, syncedServerIds]);
-
-  // Listen to real Friend Relations (incoming + outgoing)
-  useEffect(() => {
-    if (!authReady || !firebaseUser) return;
-    const uid = firebaseUser.uid;
-    const relPath = 'friendRequests';
-
-    const mapDoc = (d: { id: string; data: () => Record<string, unknown> }): FriendRelation => {
-      const raw = d.data();
-      return {
-        id: String(raw.id ?? d.id),
-        fromUid: String(raw.fromUid ?? ''),
-        toUid: String(raw.toUid ?? ''),
-        status: (raw.status ?? 'pending') as FriendRelation['status'],
-      };
     };
 
-    let fromList: FriendRelation[] = [];
-    let toList: FriendRelation[] = [];
-    const merge = () => {
-      const map = new Map<string, FriendRelation>();
-      [...fromList, ...toList].forEach((r) => map.set(r.id, r));
-      setFriendRelations(Array.from(map.values()));
-    };
-
-    const unsubFrom = onSnapshot(
-      query(collection(db, relPath), where('fromUid', '==', uid), limit(50)),
-      (snap) => {
-        fromList = snap.docs.map(mapDoc);
-        merge();
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, relPath)
-    );
-
-    const unsubTo = onSnapshot(
-      query(collection(db, relPath), where('toUid', '==', uid), limit(50)),
-      (snap) => {
-        toList = snap.docs.map(mapDoc);
-        merge();
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, relPath)
-    );
+    void refreshMessages();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshMessages();
+      }
+    }, 2000);
 
     return () => {
-      unsubFrom();
-      unsubTo();
+      cancelled = true;
+      window.clearInterval(timer);
     };
-  }, [authReady, firebaseUser]);
-
-  // Listen to Direct Messages (sent + received)
-  useEffect(() => {
-    if (!authReady || !firebaseUser) return;
-    const uid = firebaseUser.uid;
-    const dmPath = 'dmMessages';
-
-    const mapDm = (d: { id: string; data: () => Record<string, unknown> }): DirectMessage => {
-      const raw = d.data();
-      const dmId = String(raw.id ?? d.id);
-      return {
-        id: dmId,
-        dmKey: String(raw.dmKey ?? ''),
-        fromUid: String(raw.fromUid ?? ''),
-        toUid: String(raw.toUid ?? ''),
-        authorName: String(raw.authorName ?? 'Member'),
-        authorAvatar: String(raw.authorAvatar ?? CARTOON_AVATAR_PRESETS[0].image),
-        content: String(raw.content ?? ''),
-        timestampLabel: String(raw.timestampLabel ?? ''),
-        createdAtMs: resolvePendingTimestampMs(dmId, raw.createdAt),
-      };
-    };
-
-    let sent: DirectMessage[] = [];
-    let received: DirectMessage[] = [];
-    const merge = () => {
-      const map = new Map<string, DirectMessage>();
-      [...sent, ...received].forEach((m) => map.set(m.id, m));
-      const all = Array.from(map.values()).sort(
-        (a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id)
-      );
-      setDmMessages(all);
-    };
-
-    const unsubSent = onSnapshot(
-      query(collection(db, dmPath), where('fromUid', '==', uid), limit(80)),
-      (snap) => {
-        sent = snap.docs.map(mapDm);
-        merge();
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, dmPath)
-    );
-
-    const unsubRecv = onSnapshot(
-      query(collection(db, dmPath), where('toUid', '==', uid), limit(80)),
-      (snap) => {
-        received = snap.docs.map(mapDm);
-        merge();
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, dmPath)
-    );
-
-    return () => {
-      unsubSent();
-      unsubRecv();
-    };
-  }, [authReady, firebaseUser]);
+  }, [authReady, authUser, activeMsgServerId, syncedServerIds]);
 
   // Real microphone level listener while connected in voice
   useEffect(() => {
@@ -705,18 +452,18 @@ export default function App() {
     };
   }, [activeVoice, isMuted, isDeafened]);
 
-  const selfUid = firebaseUser?.uid ?? 'local_preview';
+  const selfUid = authUser?.uid ?? 'local_preview';
   const selfMember: MemberPresence = useMemo(() => {
     const found = members.find((m) => m.uid === selfUid);
     if (found) return found;
     return {
       uid: selfUid,
-      displayName: userProfile?.displayName ?? firebaseUser?.displayName ?? 'You',
+      displayName: userProfile?.displayName ?? authUser?.displayName ?? 'You',
       username:
         userProfile?.username ??
         suggestUsernameFromName(
-          firebaseUser?.displayName ?? 'you',
-          firebaseUser?.email
+          authUser?.displayName ?? 'you',
+          authUser?.email
         ),
       avatar: userProfile?.avatar ?? CARTOON_AVATAR_PRESETS[0].image,
       status: userProfile?.status ?? 'online',
@@ -732,7 +479,7 @@ export default function App() {
     members,
     selfUid,
     userProfile,
-    firebaseUser,
+    authUser,
     activeVoice,
     isMuted,
     isDeafened,
@@ -761,40 +508,14 @@ export default function App() {
     setOnboardingError(null);
     setIsSavingOnboarding(true);
     try {
-      const uid = firebaseUser?.uid ?? 'local_preview';
-      const email = firebaseUser?.email ?? 'member@cadence.chat';
+      const uid = authUser?.uid ?? 'local_preview';
+      const email = authUser?.email ?? 'member@cadence.chat';
       const payload = buildUserProfilePayload(uid, email, draft);
 
-      if (firebaseUser) {
-        const userRef = doc(db, 'users', uid);
-        const memberRef = doc(db, 'members', uid);
+      if (authUser) {
         try {
-          if (userProfile) {
-            await updateDoc(userRef, {
-              displayName: payload.displayName,
-              username: payload.username,
-              avatar: payload.avatar,
-              status: payload.status,
-              customStatus: payload.customStatus,
-              onboardingCompleted: true,
-              updatedAt: serverTimestamp(),
-            });
-          } else {
-            const existingUserSnap = await getDoc(userRef);
-            const existingCreatedAt = existingUserSnap.exists()
-              ? existingUserSnap.data().createdAt
-              : undefined;
-            await setDoc(userRef, {
-              ...payload,
-              createdAt: existingCreatedAt ?? serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          }
-        } catch (error) {
-          handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
-        }
-        try {
-          await setDoc(memberRef, {
+          await supabaseDb.upsertUserProfile(payload);
+          await supabaseDb.upsertMember({
             uid,
             displayName: payload.displayName,
             username: payload.username,
@@ -807,10 +528,14 @@ export default function App() {
             isMuted,
             isDeafened,
             isSharingScreen,
-            updatedAt: serverTimestamp(),
           });
-        } catch (error) {
-          handleFirestoreError(error, OperationType.WRITE, `members/${uid}`);
+          setSchemaMissing(false);
+        } catch (err) {
+          if (err instanceof MissingSchemaError) {
+            setSchemaMissing(true);
+          } else {
+            throw err;
+          }
         }
       }
 
@@ -833,8 +558,8 @@ export default function App() {
     setIsMobileSidebarOpen(false);
     playVoiceJoinCue(isDeafened);
 
-    if (firebaseUser) {
-      void syncMemberPresence(firebaseUser.uid, {
+    if (authUser) {
+      void syncMemberPresence(authUser.uid, {
         activeVoiceServerId: serverId,
         activeVoiceChannelId: channelId,
       });
@@ -848,8 +573,8 @@ export default function App() {
     setActiveVoice(null);
     playVoiceLeaveCue(isDeafened);
 
-    if (firebaseUser) {
-      void syncMemberPresence(firebaseUser.uid, {
+    if (authUser) {
+      void syncMemberPresence(authUser.uid, {
         activeVoiceServerId: '',
         activeVoiceChannelId: '',
         isSharingScreen: false,
@@ -860,8 +585,8 @@ export default function App() {
   const handleToggleMute = () => {
     const next = !isMuted;
     setIsMuted(next);
-    if (firebaseUser) {
-      void syncMemberPresence(firebaseUser.uid, { isMuted: next });
+    if (authUser) {
+      void syncMemberPresence(authUser.uid, { isMuted: next });
     }
   };
 
@@ -870,8 +595,8 @@ export default function App() {
     const nextMute = nextDeafen ? true : isMuted;
     setIsDeafened(nextDeafen);
     setIsMuted(nextMute);
-    if (firebaseUser) {
-      void syncMemberPresence(firebaseUser.uid, {
+    if (authUser) {
+      void syncMemberPresence(authUser.uid, {
         isDeafened: nextDeafen,
         isMuted: nextMute,
       });
@@ -883,8 +608,8 @@ export default function App() {
       screenStream?.getTracks().forEach((t) => t.stop());
       setScreenStream(null);
       setIsSharingScreen(false);
-      if (firebaseUser) {
-        void syncMemberPresence(firebaseUser.uid, { isSharingScreen: false });
+      if (authUser) {
+        void syncMemberPresence(authUser.uid, { isSharingScreen: false });
       }
       return;
     }
@@ -898,14 +623,14 @@ export default function App() {
       stream.getVideoTracks()[0]?.addEventListener('ended', () => {
         setScreenStream(null);
         setIsSharingScreen(false);
-        if (firebaseUser) {
-          void syncMemberPresence(firebaseUser.uid, { isSharingScreen: false });
+        if (authUser) {
+          void syncMemberPresence(authUser.uid, { isSharingScreen: false });
         }
       });
       setScreenStream(stream);
       setIsSharingScreen(true);
-      if (firebaseUser) {
-        void syncMemberPresence(firebaseUser.uid, { isSharingScreen: true });
+      if (authUser) {
+        void syncMemberPresence(authUser.uid, { isSharingScreen: true });
       }
     } catch {
       // User cancelled screen picker
@@ -935,29 +660,14 @@ export default function App() {
       voiceChannels: [{ id: `vc-${Date.now()}`, name: 'General' }],
     };
 
-    if (firebaseUser) {
-      const srvPath = `servers/${id}`;
-      void setDoc(doc(db, 'servers', id), {
-        ...newSrv,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      }).catch((error) => {
-        handleFirestoreError(error, OperationType.CREATE, srvPath);
-      });
+    setServers((prev) => [...prev, newSrv]);
+    setSyncedServerIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
 
-      const invPath = `serverInvites/${inviteCode}`;
-      void setDoc(doc(db, 'serverInvites', inviteCode), {
-        inviteCode,
-        serverId: id,
-        serverName: clean,
-        shortCode,
-        ownerId: firebaseUser.uid,
-        createdAt: serverTimestamp(),
-      }).catch((error) => {
-        handleFirestoreError(error, OperationType.CREATE, invPath);
+    if (authUser) {
+      void supabaseDb.createServer(newSrv).catch((err) => {
+        if (err instanceof MissingSchemaError) setSchemaMissing(true);
+        else console.error('Failed to create server:', err);
       });
-    } else {
-      setServers((prev) => [...prev, newSrv]);
     }
 
     setNavMode('server');
@@ -993,70 +703,40 @@ export default function App() {
       return null;
     }
 
-    if (!firebaseUser) {
-      return 'Sign in with Google to join private servers via invite links.';
+    if (!authUser) {
+      return 'Sign in to join private servers via invite links.';
     }
 
     try {
-      const invSnap = await getDoc(doc(db, 'serverInvites', code));
-      if (!invSnap.exists()) {
+      const joinedSrv = await supabaseDb.joinServerByInvite(code, authUser.uid);
+      if (!joinedSrv) {
         return 'Invite code not found or expired.';
       }
-      const invData = invSnap.data();
-      const serverId = String(invData.serverId ?? '');
-      if (!serverId) {
-        return 'Invalid invite target.';
-      }
-
-      if (!servers.some((s) => s.id === serverId)) {
-        await updateDoc(doc(db, 'servers', serverId), {
-          memberIds: arrayUnion(firebaseUser.uid),
-          updatedAt: serverTimestamp(),
+      setServers((prev) =>
+        prev.some((s) => s.id === joinedSrv.id) ? prev : [...prev, joinedSrv]
+      );
+      setSyncedServerIds((prev) =>
+        prev.includes(joinedSrv.id) ? prev : [...prev, joinedSrv.id]
+      );
+      setNavMode('server');
+      setActiveServerId(joinedSrv.id);
+      if (joinedSrv.textChannels[0]) {
+        setDestination({
+          kind: 'text',
+          serverId: joinedSrv.id,
+          channelId: joinedSrv.textChannels[0].id,
         });
       }
-
-      const srvSnap = await getDoc(doc(db, 'servers', serverId));
-      if (srvSnap.exists()) {
-        const raw = srvSnap.data();
-        const joinedSrv: DiscordServer = {
-          id: String(raw.id ?? srvSnap.id),
-          ownerId: String(raw.ownerId ?? ''),
-          name: String(raw.name ?? 'Server'),
-          shortCode: String(raw.shortCode ?? 'SV'),
-          isPublic: Boolean(raw.isPublic),
-          inviteCode: String(raw.inviteCode ?? code),
-          memberIds: Array.isArray(raw.memberIds)
-            ? raw.memberIds.map((m) => String(m))
-            : [firebaseUser.uid],
-          textChannels: Array.isArray(raw.textChannels) ? raw.textChannels : [],
-          voiceChannels: Array.isArray(raw.voiceChannels) ? raw.voiceChannels : [],
-        };
-        setServers((prev) =>
-          prev.some((s) => s.id === joinedSrv.id) ? prev : [...prev, joinedSrv]
-        );
-        setSyncedServerIds((prev) =>
-          prev.includes(joinedSrv.id) ? prev : [...prev, joinedSrv.id]
-        );
-        setNavMode('server');
-        setActiveServerId(joinedSrv.id);
-        if (joinedSrv.textChannels[0]) {
-          setDestination({
-            kind: 'text',
-            serverId: joinedSrv.id,
-            channelId: joinedSrv.textChannels[0].id,
-          });
-        }
-      }
-
       return null;
-    } catch {
+    } catch (err) {
+      if (err instanceof MissingSchemaError) setSchemaMissing(true);
       return 'Unable to join server with this invite right now.';
     }
   };
 
   // Auto-join pending ?invite=<code> once signed in and onboarded
   useEffect(() => {
-    if (!authReady || !firebaseUser || !userProfile?.onboardingCompleted) return;
+    if (!authReady || !authUser || !userProfile?.onboardingCompleted) return;
     if (!pendingInviteCode) return;
 
     const code = pendingInviteCode;
@@ -1074,7 +754,7 @@ export default function App() {
 
     setView('app');
     void handleJoinServerByInvite(code);
-  }, [authReady, firebaseUser, userProfile?.onboardingCompleted, pendingInviteCode]);
+  }, [authReady, authUser, userProfile?.onboardingCompleted, pendingInviteCode]);
 
   const handleCreateChannel = (name: string, topic: string) => {
     const srv = servers.find((s) => s.id === activeServerId);
@@ -1100,23 +780,21 @@ export default function App() {
         ? [...srv.voiceChannels, { id, name: cleanName }]
         : srv.voiceChannels;
 
-    if (firebaseUser) {
-      const srvPath = `servers/${srv.id}`;
-      void updateDoc(doc(db, 'servers', srv.id), {
-        textChannels: nextText.slice(0, 25),
-        voiceChannels: nextVoice.slice(0, 25),
-        updatedAt: serverTimestamp(),
-      }).catch((error) => {
-        handleFirestoreError(error, OperationType.UPDATE, srvPath);
-      });
-    } else {
-      setServers((prev) =>
-        prev.map((s) =>
-          s.id === srv.id
-            ? { ...s, textChannels: nextText, voiceChannels: nextVoice }
-            : s
-        )
-      );
+    setServers((prev) =>
+      prev.map((s) =>
+        s.id === srv.id
+          ? { ...s, textChannels: nextText, voiceChannels: nextVoice }
+          : s
+      )
+    );
+
+    if (authUser) {
+      void supabaseDb
+        .updateServerChannels(srv.id, nextText, nextVoice)
+        .catch((err) => {
+          if (err instanceof MissingSchemaError) setSchemaMissing(true);
+          else console.error('Failed to update server channels:', err);
+        });
     }
 
     if (channelModalKind === 'text') {
@@ -1136,56 +814,42 @@ export default function App() {
     const clean = content.trim().slice(0, ACCOUNT_LIMITS.MESSAGE_MAX);
     if (!clean) return;
 
-    if (firebaseUser) {
-      const msgPath = `servers/${serverId}/messages/${id}`;
-      void setDoc(doc(db, 'servers', serverId, 'messages', id), {
-        id,
-        serverId,
-        channelId,
-        authorId: firebaseUser.uid,
-        authorName: selfMember.displayName,
-        authorUsername: selfMember.username,
-        authorAvatar: selfMember.avatar,
-        content: clean,
-        timestampLabel,
-        reactions: [],
-        createdAt: serverTimestamp(),
-      }).catch((error) => {
-        handleFirestoreError(error, OperationType.CREATE, msgPath);
+    const msg: ChannelMessage = {
+      id,
+      serverId,
+      channelId,
+      authorId: selfUid,
+      authorName: selfMember.displayName,
+      authorUsername: selfMember.username,
+      authorAvatar: selfMember.avatar,
+      content: clean,
+      timestampLabel,
+      reactions: [],
+      createdAtMs: Date.now(),
+    };
+
+    setChannelMessages((prev) => [...prev, msg]);
+
+    if (authUser) {
+      void supabaseDb.sendServerMessage(msg).catch((err) => {
+        if (err instanceof MissingSchemaError) setSchemaMissing(true);
+        else console.error('Failed to send message:', err);
       });
-    } else {
-      setChannelMessages((prev) => [
-        ...prev,
-        {
-          id,
-          serverId,
-          channelId,
-          authorId: selfUid,
-          authorName: selfMember.displayName,
-          authorUsername: selfMember.username,
-          authorAvatar: selfMember.avatar,
-          content: clean,
-          timestampLabel,
-          reactions: [],
-          createdAtMs: Date.now(),
-        },
-      ]);
     }
   };
 
-  const handleDeleteServerMessage = (serverId: string, messageId: string) => {
-    if (firebaseUser) {
-      const msgPath = `servers/${serverId}/messages/${messageId}`;
-      void deleteDoc(doc(db, 'servers', serverId, 'messages', messageId)).catch(
-        (error) => handleFirestoreError(error, OperationType.DELETE, msgPath)
-      );
-    } else {
-      setChannelMessages((prev) => prev.filter((m) => m.id !== messageId));
+  const handleDeleteServerMessage = (_serverId: string, messageId: string) => {
+    setChannelMessages((prev) => prev.filter((m) => m.id !== messageId));
+    if (authUser) {
+      void supabaseDb.deleteServerMessage(messageId).catch((err) => {
+        if (err instanceof MissingSchemaError) setSchemaMissing(true);
+        else console.error('Failed to delete message:', err);
+      });
     }
   };
 
   const handleToggleChannelReaction = (
-    serverId: string,
+    _serverId: string,
     messageId: string,
     emoji: string
   ) => {
@@ -1193,56 +857,55 @@ export default function App() {
     if (!target) return;
     const nextReactions = toggleMessageReaction(target.reactions, emoji, selfUid);
 
-    if (firebaseUser) {
-      const msgPath = `servers/${serverId}/messages/${messageId}`;
-      void updateDoc(doc(db, 'servers', serverId, 'messages', messageId), {
-        reactions: nextReactions,
-      }).catch((error) => {
-        handleFirestoreError(error, OperationType.UPDATE, msgPath);
-      });
-    } else {
-      setChannelMessages((prev) =>
-        prev.map((m) =>
-          m.id === messageId ? { ...m, reactions: nextReactions } : m
-        )
-      );
+    setChannelMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId ? { ...m, reactions: nextReactions } : m
+      )
+    );
+
+    if (authUser) {
+      void supabaseDb
+        .updateMessageReactions(messageId, nextReactions)
+        .catch((err) => {
+          if (err instanceof MissingSchemaError) setSchemaMissing(true);
+          else console.error('Failed to toggle reaction:', err);
+        });
     }
   };
 
   const handleSendFriendRequest = async (targetUid: string) => {
-    if (!firebaseUser) return;
-    const id = makeDmKey(firebaseUser.uid, targetUid);
-    const relPath = `friendRequests/${id}`;
+    if (!authUser) return;
+    const id = makeDmKey(authUser.uid, targetUid);
+    setFriendRelations((prev) =>
+      prev.some((r) => r.id === id)
+        ? prev
+        : [...prev, { id, fromUid: authUser.uid, toUid: targetUid, status: 'pending' }]
+    );
     try {
-      await setDoc(doc(db, 'friendRequests', id), {
-        id,
-        fromUid: firebaseUser.uid,
-        toUid: targetUid,
-        status: 'pending',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, relPath);
+      await supabaseDb.createFriendRequest(id, authUser.uid, targetUid);
+    } catch (err) {
+      if (err instanceof MissingSchemaError) setSchemaMissing(true);
+      else console.error('Failed to send friend request:', err);
     }
   };
 
   const handleAcceptFriend = (relationId: string) => {
-    if (!firebaseUser) return;
-    const relPath = `friendRequests/${relationId}`;
-    void updateDoc(doc(db, 'friendRequests', relationId), {
-      status: 'accepted',
-      updatedAt: serverTimestamp(),
-    }).catch((error) => {
-      handleFirestoreError(error, OperationType.UPDATE, relPath);
+    if (!authUser) return;
+    setFriendRelations((prev) =>
+      prev.map((r) => (r.id === relationId ? { ...r, status: 'accepted' } : r))
+    );
+    void supabaseDb.acceptFriendRequest(relationId).catch((err) => {
+      if (err instanceof MissingSchemaError) setSchemaMissing(true);
+      else console.error('Failed to accept friend:', err);
     });
   };
 
   const handleRemoveRelation = (relationId: string) => {
-    if (!firebaseUser) return;
-    const relPath = `friendRequests/${relationId}`;
-    void deleteDoc(doc(db, 'friendRequests', relationId)).catch((error) => {
-      handleFirestoreError(error, OperationType.DELETE, relPath);
+    if (!authUser) return;
+    setFriendRelations((prev) => prev.filter((r) => r.id !== relationId));
+    void supabaseDb.removeFriendRelation(relationId).catch((err) => {
+      if (err instanceof MissingSchemaError) setSchemaMissing(true);
+      else console.error('Failed to remove friend relation:', err);
     });
   };
 
@@ -1253,47 +916,35 @@ export default function App() {
     const clean = content.trim().slice(0, ACCOUNT_LIMITS.MESSAGE_MAX);
     if (!clean) return;
 
-    if (firebaseUser) {
-      const dmPath = `dmMessages/${id}`;
-      void setDoc(doc(db, 'dmMessages', id), {
-        id,
-        dmKey,
-        fromUid: firebaseUser.uid,
-        toUid: peerUid,
-        authorName: selfMember.displayName,
-        authorAvatar: selfMember.avatar,
-        content: clean,
-        timestampLabel,
-        createdAt: serverTimestamp(),
-      }).catch((error) => {
-        handleFirestoreError(error, OperationType.CREATE, dmPath);
+    const dm: DirectMessage = {
+      id,
+      dmKey,
+      fromUid: selfUid,
+      toUid: peerUid,
+      authorName: selfMember.displayName,
+      authorAvatar: selfMember.avatar,
+      content: clean,
+      timestampLabel,
+      createdAtMs: Date.now(),
+    };
+
+    setDmMessages((prev) => [...prev, dm]);
+
+    if (authUser) {
+      void supabaseDb.sendDmMessage(dm).catch((err) => {
+        if (err instanceof MissingSchemaError) setSchemaMissing(true);
+        else console.error('Failed to send DM:', err);
       });
-    } else {
-      setDmMessages((prev) => [
-        ...prev,
-        {
-          id,
-          dmKey,
-          fromUid: selfUid,
-          toUid: peerUid,
-          authorName: selfMember.displayName,
-          authorAvatar: selfMember.avatar,
-          content: clean,
-          timestampLabel,
-          createdAtMs: Date.now(),
-        },
-      ]);
     }
   };
 
   const handleDeleteDmMessage = (messageId: string) => {
-    if (firebaseUser) {
-      const dmPath = `dmMessages/${messageId}`;
-      void deleteDoc(doc(db, 'dmMessages', messageId)).catch((error) =>
-        handleFirestoreError(error, OperationType.DELETE, dmPath)
-      );
-    } else {
-      setDmMessages((prev) => prev.filter((m) => m.id !== messageId));
+    setDmMessages((prev) => prev.filter((m) => m.id !== messageId));
+    if (authUser) {
+      void supabaseDb.deleteDmMessage(messageId).catch((err) => {
+        if (err instanceof MissingSchemaError) setSchemaMissing(true);
+        else console.error('Failed to delete DM:', err);
+      });
     }
   };
 
@@ -1349,7 +1000,7 @@ export default function App() {
         ? { ...prev, status: nextStatus }
         : {
             uid: selfUid,
-            email: firebaseUser?.email ?? 'member@cadence.chat',
+            email: authUser?.email ?? 'member@cadence.chat',
             displayName: selfMember.displayName,
             username: selfMember.username,
             avatar: selfMember.avatar,
@@ -1359,20 +1010,16 @@ export default function App() {
           }
     );
 
-    if (firebaseUser) {
+    if (authUser) {
       if (userProfile) {
-        void updateDoc(doc(db, 'users', firebaseUser.uid), {
-          status: nextStatus,
-          updatedAt: serverTimestamp(),
-        }).catch((error) => {
-          handleFirestoreError(
-            error,
-            OperationType.UPDATE,
-            `users/${firebaseUser.uid}`
-          );
-        });
+        void supabaseDb
+          .updateUserFields(authUser.uid, { status: nextStatus })
+          .catch((err) => {
+            if (err instanceof MissingSchemaError) setSchemaMissing(true);
+            else console.error('Failed to update status:', err);
+          });
       }
-      void syncMemberPresence(firebaseUser.uid, { status: nextStatus });
+      void syncMemberPresence(authUser.uid, { status: nextStatus });
     }
   };
 
@@ -1385,7 +1032,7 @@ export default function App() {
         ? { ...prev, customStatus: clean }
         : {
             uid: selfUid,
-            email: firebaseUser?.email ?? 'member@cadence.chat',
+            email: authUser?.email ?? 'member@cadence.chat',
             displayName: selfMember.displayName,
             username: selfMember.username,
             avatar: selfMember.avatar,
@@ -1395,26 +1042,22 @@ export default function App() {
           }
     );
 
-    if (firebaseUser) {
+    if (authUser) {
       if (userProfile) {
-        void updateDoc(doc(db, 'users', firebaseUser.uid), {
-          customStatus: clean,
-          updatedAt: serverTimestamp(),
-        }).catch((error) => {
-          handleFirestoreError(
-            error,
-            OperationType.UPDATE,
-            `users/${firebaseUser.uid}`
-          );
-        });
+        void supabaseDb
+          .updateUserFields(authUser.uid, { customStatus: clean })
+          .catch((err) => {
+            if (err instanceof MissingSchemaError) setSchemaMissing(true);
+            else console.error('Failed to update custom status:', err);
+          });
       }
-      void syncMemberPresence(firebaseUser.uid, { customStatus: clean });
+      void syncMemberPresence(authUser.uid, { customStatus: clean });
     }
   };
 
   const handleSignOut = async () => {
-    if (firebaseUser) {
-      await syncMemberPresence(firebaseUser.uid, {
+    if (authUser) {
+      await syncMemberPresence(authUser.uid, {
         status: 'offline',
         activeVoiceServerId: '',
         activeVoiceChannelId: '',
@@ -1427,26 +1070,26 @@ export default function App() {
 
   const initialDraft: OnboardingDraft = useMemo(() => {
     const defaultName =
-      firebaseUser?.displayName?.trim().slice(0, ACCOUNT_LIMITS.DISPLAY_NAME_MAX) ||
+      authUser?.displayName?.trim().slice(0, ACCOUNT_LIMITS.DISPLAY_NAME_MAX) ||
       'New Member';
     return {
       displayName: userProfile?.displayName ?? defaultName,
       username:
         userProfile?.username ??
-        suggestUsernameFromName(defaultName, firebaseUser?.email),
+        suggestUsernameFromName(defaultName, authUser?.email),
       avatar: userProfile?.avatar ?? CARTOON_AVATAR_PRESETS[0].image,
       status: userProfile?.status ?? 'online',
       customStatus: userProfile?.customStatus ?? '',
     };
-  }, [userProfile, firebaseUser]);
+  }, [userProfile, authUser]);
 
   if (view === 'landing') {
     return (
       <LandingPage
-        isAuthenticated={Boolean(firebaseUser)}
+        isAuthenticated={Boolean(authUser)}
         hasCompletedOnboarding={Boolean(userProfile?.onboardingCompleted)}
         onPrimaryAction={() => {
-          if (!firebaseUser) {
+          if (!authUser) {
             setView('auth');
           } else if (!userProfile?.onboardingCompleted) {
             setView('onboarding');
@@ -1467,11 +1110,15 @@ export default function App() {
     return (
       <OnboardingFlow
         initialDraft={initialDraft}
-        email={firebaseUser?.email ?? 'account@cadence.chat'}
+        email={authUser?.email ?? 'account@cadence.chat'}
         isSubmitting={isSavingOnboarding}
-        submitError={onboardingError}
+        submitError={
+          schemaMissing
+            ? 'Supabase tables are not created yet. Run supabase/schema.sql in your Supabase SQL Editor first.'
+            : onboardingError
+        }
         onComplete={handleSaveProfile}
-        onSignOut={firebaseUser ? () => void handleSignOut() : undefined}
+        onSignOut={authUser ? () => void handleSignOut() : undefined}
       />
     );
   }
@@ -1998,7 +1645,7 @@ export default function App() {
           profile={
             userProfile ?? {
               uid: selfUid,
-              email: firebaseUser?.email ?? 'member@cadence.chat',
+              email: authUser?.email ?? 'member@cadence.chat',
               displayName: selfMember.displayName,
               username: selfMember.username,
               avatar: selfMember.avatar,

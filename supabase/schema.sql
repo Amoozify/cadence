@@ -1,0 +1,229 @@
+-- Cadence Discord App — Supabase PostgreSQL Schema & Row Level Security
+-- Run this entire script once in your Supabase Dashboard -> SQL Editor -> New Query
+
+create table if not exists public.users (
+  uid text primary key,
+  email text not null default '',
+  display_name text not null,
+  username text not null,
+  avatar text not null,
+  status text not null default 'online',
+  custom_status text not null default '',
+  banner text not null default '',
+  about_me text not null default '',
+  accent_color text not null default '#4B55F6',
+  profile_effect text not null default 'sparkle',
+  theme text not null default 'periwinkle',
+  sound_enabled boolean not null default true,
+  developer_mode boolean not null default false,
+  onboarding_completed boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.members (
+  uid text primary key,
+  display_name text not null,
+  username text not null,
+  avatar text not null,
+  status text not null default 'online',
+  custom_status text not null default '',
+  is_directory_listed boolean not null default true,
+  active_voice_server_id text not null default '',
+  active_voice_channel_id text not null default '',
+  is_muted boolean not null default false,
+  is_deafened boolean not null default false,
+  is_sharing_screen boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.servers (
+  id text primary key,
+  owner_id text not null,
+  name text not null,
+  short_code text not null,
+  is_public boolean not null default false,
+  invite_code text not null,
+  member_ids jsonb not null default '[]'::jsonb,
+  text_channels jsonb not null default '[]'::jsonb,
+  voice_channels jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.server_invites (
+  invite_code text primary key,
+  server_id text not null,
+  server_name text not null,
+  short_code text not null,
+  owner_id text not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.server_messages (
+  id text primary key,
+  server_id text not null,
+  channel_id text not null,
+  author_id text not null,
+  author_name text not null,
+  author_username text not null,
+  author_avatar text not null,
+  content text not null,
+  timestamp_label text not null,
+  reactions jsonb not null default '[]'::jsonb,
+  created_at_ms bigint not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.friend_relations (
+  id text primary key,
+  from_uid text not null,
+  to_uid text not null,
+  status text not null default 'pending',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.dm_messages (
+  id text primary key,
+  dm_key text not null,
+  from_uid text not null,
+  to_uid text not null,
+  author_name text not null,
+  author_avatar text not null,
+  content text not null,
+  timestamp_label text not null,
+  created_at_ms bigint not null,
+  created_at timestamptz not null default now()
+);
+
+-- Enable Row Level Security on all tables
+alter table public.users enable row level security;
+alter table public.members enable row level security;
+alter table public.servers enable row level security;
+alter table public.server_invites enable row level security;
+alter table public.server_messages enable row level security;
+alter table public.friend_relations enable row level security;
+alter table public.dm_messages enable row level security;
+
+-- Users: owner-only read/write
+drop policy if exists "users_owner_select" on public.users;
+create policy "users_owner_select" on public.users
+  for select to authenticated using (auth.uid()::text = uid);
+
+drop policy if exists "users_owner_insert" on public.users;
+create policy "users_owner_insert" on public.users
+  for insert to authenticated with check (auth.uid()::text = uid);
+
+drop policy if exists "users_owner_update" on public.users;
+create policy "users_owner_update" on public.users
+  for update to authenticated using (auth.uid()::text = uid) with check (auth.uid()::text = uid);
+
+-- Members: authenticated users can read directory, owners can upsert/update self
+drop policy if exists "members_auth_select" on public.members;
+create policy "members_auth_select" on public.members
+  for select to authenticated using (is_directory_listed = true or auth.uid()::text = uid);
+
+drop policy if exists "members_owner_insert" on public.members;
+create policy "members_owner_insert" on public.members
+  for insert to authenticated with check (auth.uid()::text = uid);
+
+drop policy if exists "members_owner_update" on public.members;
+create policy "members_owner_update" on public.members
+  for update to authenticated using (auth.uid()::text = uid) with check (auth.uid()::text = uid);
+
+-- Servers: public servers, owned servers, or joined servers
+drop policy if exists "servers_member_select" on public.servers;
+create policy "servers_member_select" on public.servers
+  for select to authenticated using (
+    is_public = true
+    or owner_id = auth.uid()::text
+    or member_ids ? auth.uid()::text
+  );
+
+drop policy if exists "servers_owner_insert" on public.servers;
+create policy "servers_owner_insert" on public.servers
+  for insert to authenticated with check (owner_id = auth.uid()::text);
+
+drop policy if exists "servers_member_update" on public.servers;
+create policy "servers_member_update" on public.servers
+  for update to authenticated using (
+    owner_id = auth.uid()::text
+    or exists (select 1 from public.server_invites si where si.server_id = id)
+  );
+
+drop policy if exists "servers_owner_delete" on public.servers;
+create policy "servers_owner_delete" on public.servers
+  for delete to authenticated using (owner_id = auth.uid()::text);
+
+-- Server invites: authenticated read, owner create/delete
+drop policy if exists "invites_auth_select" on public.server_invites;
+create policy "invites_auth_select" on public.server_invites
+  for select to authenticated using (true);
+
+drop policy if exists "invites_owner_insert" on public.server_invites;
+create policy "invites_owner_insert" on public.server_invites
+  for insert to authenticated with check (owner_id = auth.uid()::text);
+
+drop policy if exists "invites_owner_delete" on public.server_invites;
+create policy "invites_owner_delete" on public.server_invites
+  for delete to authenticated using (owner_id = auth.uid()::text);
+
+-- Server messages: accessible to members of that server
+drop policy if exists "server_messages_member_select" on public.server_messages;
+create policy "server_messages_member_select" on public.server_messages
+  for select to authenticated using (
+    exists (
+      select 1 from public.servers s
+      where s.id = server_id
+        and (s.is_public = true or s.owner_id = auth.uid()::text or s.member_ids ? auth.uid()::text)
+    )
+  );
+
+drop policy if exists "server_messages_member_insert" on public.server_messages;
+create policy "server_messages_member_insert" on public.server_messages
+  for insert to authenticated with check (author_id = auth.uid()::text);
+
+drop policy if exists "server_messages_member_update" on public.server_messages;
+create policy "server_messages_member_update" on public.server_messages
+  for update to authenticated using (
+    exists (
+      select 1 from public.servers s
+      where s.id = server_id
+        and (s.is_public = true or s.owner_id = auth.uid()::text or s.member_ids ? auth.uid()::text)
+    )
+  );
+
+drop policy if exists "server_messages_author_delete" on public.server_messages;
+create policy "server_messages_author_delete" on public.server_messages
+  for delete to authenticated using (author_id = auth.uid()::text);
+
+-- Friend relations: participants only
+drop policy if exists "friends_participant_select" on public.friend_relations;
+create policy "friends_participant_select" on public.friend_relations
+  for select to authenticated using (from_uid = auth.uid()::text or to_uid = auth.uid()::text);
+
+drop policy if exists "friends_sender_insert" on public.friend_relations;
+create policy "friends_sender_insert" on public.friend_relations
+  for insert to authenticated with check (from_uid = auth.uid()::text);
+
+drop policy if exists "friends_participant_update" on public.friend_relations;
+create policy "friends_participant_update" on public.friend_relations
+  for update to authenticated using (from_uid = auth.uid()::text or to_uid = auth.uid()::text);
+
+drop policy if exists "friends_participant_delete" on public.friend_relations;
+create policy "friends_participant_delete" on public.friend_relations
+  for delete to authenticated using (from_uid = auth.uid()::text or to_uid = auth.uid()::text);
+
+-- Direct messages: sender or recipient only
+drop policy if exists "dm_participant_select" on public.dm_messages;
+create policy "dm_participant_select" on public.dm_messages
+  for select to authenticated using (from_uid = auth.uid()::text or to_uid = auth.uid()::text);
+
+drop policy if exists "dm_sender_insert" on public.dm_messages;
+create policy "dm_sender_insert" on public.dm_messages
+  for insert to authenticated with check (from_uid = auth.uid()::text);
+
+drop policy if exists "dm_sender_delete" on public.dm_messages;
+create policy "dm_sender_delete" on public.dm_messages
+  for delete to authenticated using (from_uid = auth.uid()::text);
