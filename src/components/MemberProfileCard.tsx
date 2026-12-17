@@ -18,7 +18,7 @@ import {
   MemberPresence,
 } from '../types/voice';
 import { computeMutualServers } from '../utils/onboardingValidation';
-import { OwnerBadge } from './OwnerBadge';
+import { HubRoleBadge } from './OwnerBadge';
 
 interface MemberProfileCardProps {
   member: MemberPresence;
@@ -293,7 +293,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
                 <h2 className="truncate font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                   {member.displayName}
                 </h2>
-                {member.isOwner && <OwnerBadge size="sm" />}
+                <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="sm" />
               </div>
               {isSelf && (
                 <span className="shrink-0 rounded border border-[#11131C] bg-[#A5AEFF] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E]">

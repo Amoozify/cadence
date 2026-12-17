@@ -1,4 +1,4 @@
-import { PresenceStatus } from '../types/voice';
+import { HubRole, PresenceStatus } from '../types/voice';
 import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseAuth } from './supabase';
 
 export interface LivePresenceState {
@@ -10,6 +10,7 @@ export interface LivePresenceState {
   isSharingScreen: boolean;
   status: PresenceStatus;
   isOwner?: boolean;
+  hubRole?: HubRole;
 }
 
 interface RawPresenceMeta extends Partial<LivePresenceState> {
@@ -339,6 +340,13 @@ export class RealtimePresenceClient {
         ? raw.status
         : 'online';
 
+    const hubRole: HubRole | undefined =
+      raw.hubRole === 'owner' || raw.hubRole === 'manager' || raw.hubRole === 'member'
+        ? raw.hubRole
+        : raw.isOwner
+          ? 'owner'
+          : undefined;
+
     return {
       uid: raw.uid || uid,
       activeVoiceServerId: raw.activeVoiceServerId ?? '',
@@ -347,7 +355,8 @@ export class RealtimePresenceClient {
       isDeafened: Boolean(raw.isDeafened),
       isSharingScreen: Boolean(raw.isSharingScreen),
       status,
-      isOwner: Boolean(raw.isOwner),
+      isOwner: Boolean(raw.isOwner) || hubRole === 'owner',
+      hubRole,
     };
   }
 

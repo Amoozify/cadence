@@ -31,11 +31,12 @@ import {
 } from '../types/voice';
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from '../lib/supabase';
 import {
+  DEFAULT_COMMUNITY_SERVER,
   createLofiBotPresence,
   isChillingChannel,
 } from '../utils/onboardingValidation';
 import { ThemeMode } from '../utils/theme';
-import { OwnerBadge } from './OwnerBadge';
+import { HubRoleBadge } from './OwnerBadge';
 import { UserProfilePopover } from './UserProfilePopover';
 
 interface ChannelSidebarProps {
@@ -228,7 +229,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               >
                 <UserPlus className="h-3.5 w-3.5" />
               </button>
-              {canManageServer && onOpenServerSettings && (
+              {(canManageServer || server.id !== DEFAULT_COMMUNITY_SERVER.id) &&
+                onOpenServerSettings && (
                 <button
                   type="button"
                   onClick={onOpenServerSettings}
@@ -374,7 +376,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               <span className="truncate text-xs font-bold">
                                 {peer.displayName}
                               </span>
-                              {peer.isOwner && <OwnerBadge size="xs" />}
+                              <HubRoleBadge role={peer.hubRole} isOwner={peer.isOwner} size="xs" />
                             </span>
                             {peer.customStatus && (
                               <span
@@ -474,7 +476,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               }
                               aria-label={`Edit #${tc.name}`}
                               title={`Edit #${tc.name}`}
-                              className={`mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity group-hover:opacity-100 hover:opacity-100 ${
+                              className={`pointer-events-none mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 ${
                                 isViewed
                                   ? 'text-white/90 hover:bg-white/20'
                                   : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
@@ -512,7 +514,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   {server.voiceChannels
                     .filter(
                       (vc) =>
-                        !isChillingChannel(vc) &&
+                        (server.id !== DEFAULT_COMMUNITY_SERVER.id ||
+                          !isChillingChannel(vc)) &&
                         (!vc.categoryId ||
                           !server.categories?.some((c) => c.id === vc.categoryId))
                     )
@@ -571,7 +574,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                                 }
                                 aria-label={`Edit ${vc.name}`}
                                 title={`Edit ${vc.name}`}
-                                className={`mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity group-hover:opacity-100 hover:opacity-100 ${
+                                className={`pointer-events-none mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 ${
                                   isViewed
                                     ? 'text-white/90 hover:bg-white/20'
                                     : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
@@ -598,7 +601,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                                     <span className="truncate font-semibold text-[#11131C] dark:text-[#F1F4FF]">
                                       {member.displayName}
                                     </span>
-                                    {member.isOwner && <OwnerBadge size="xs" />}
+                                    <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
                                   </div>
                                   <div className="flex shrink-0 items-center gap-1">
                                     {member.isSharingScreen && (
@@ -623,13 +626,14 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 </div>
               </section>
 
-              {/* Dedicated Chilling Section (24/7 Lofi Bot & Auto-Mute Zone) */}
-              {server.voiceChannels.some(
-                (vc) =>
-                  isChillingChannel(vc) &&
-                  (!vc.categoryId ||
-                    !server.categories?.some((c) => c.id === vc.categoryId))
-              ) && (
+              {/* Dedicated Chilling Section (24/7 Lofi Bot & Auto-Mute Zone — Voskchat Lounge only) */}
+              {server.id === DEFAULT_COMMUNITY_SERVER.id &&
+                server.voiceChannels.some(
+                  (vc) =>
+                    isChillingChannel(vc) &&
+                    (!vc.categoryId ||
+                      !server.categories?.some((c) => c.id === vc.categoryId))
+                ) && (
                 <section aria-labelledby="chilling-channels-heading">
                   <div className="mb-2 flex items-center justify-between px-1">
                     <div className="flex items-center gap-1.5 text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase dark:text-[#8E98C2]">
@@ -705,7 +709,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                                   }
                                   aria-label={`Edit ${vc.name}`}
                                   title={`Edit ${vc.name}`}
-                                  className={`mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity group-hover:opacity-100 hover:opacity-100 ${
+                                  className={`pointer-events-none mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 ${
                                     isViewed
                                       ? 'text-white/90 hover:bg-white/20'
                                       : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
@@ -741,7 +745,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                                         BOT
                                       </span>
                                     )}
-                                    {member.isOwner && <OwnerBadge size="xs" />}
+                                    <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
                                   </div>
                                   <div className="flex shrink-0 items-center gap-1">
                                     {member.isBot ? (
@@ -858,7 +862,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                                       }
                                       aria-label={`Edit #${tc.name}`}
                                       title={`Edit #${tc.name}`}
-                                      className={`mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity group-hover:opacity-100 hover:opacity-100 ${
+                                      className={`pointer-events-none mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 ${
                                         isViewed
                                           ? 'text-white/90 hover:bg-white/20'
                                           : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
@@ -875,7 +879,9 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                                 destination.kind === 'voice' &&
                                 destination.serverId === server.id &&
                                 destination.channelId === vc.id;
-                              const isChill = isChillingChannel(vc);
+                              const isChill =
+                                server.id === DEFAULT_COMMUNITY_SERVER.id &&
+                                isChillingChannel(vc);
                               const connectedMembers = members.filter(
                                 (m) =>
                                   m.activeVoiceServerId === server.id &&
@@ -919,7 +925,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                                       }
                                       aria-label={`Edit ${vc.name}`}
                                       title={`Edit ${vc.name}`}
-                                      className={`mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity group-hover:opacity-100 hover:opacity-100 ${
+                                      className={`pointer-events-none mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 ${
                                         isViewed
                                           ? 'text-white/90 hover:bg-white/20'
                                           : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
@@ -973,7 +979,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   : 'border border-[#11131C]/20 bg-[#FDE047] text-[#11131C] dark:border-[#07090E]'
               }`}
             >
-              ROOT
+              {selfMember.hubRole === 'manager' ? 'MANAGER' : 'ROOT'}
             </span>
           </button>
         </div>
@@ -1027,7 +1033,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 <p className="truncate text-xs font-bold text-white">
                   {selfMember.displayName}
                 </p>
-                {selfMember.isOwner && <OwnerBadge size="xs" />}
+                <HubRoleBadge role={selfMember.hubRole} isOwner={selfMember.isOwner} size="xs" />
               </div>
               <p className="truncate text-[10px] font-medium text-white/80">
                 {selfMember.customStatus || `@${selfMember.username}`}

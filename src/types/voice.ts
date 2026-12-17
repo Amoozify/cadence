@@ -15,6 +15,8 @@ export interface AvatarPreset {
   image: string;
 }
 
+export type HubRole = 'owner' | 'manager' | 'member';
+
 export interface UserProfile {
   uid: string;
   email: string;
@@ -24,6 +26,7 @@ export interface UserProfile {
   status: PresenceStatus;
   customStatus: string;
   onboardingCompleted: boolean;
+  hubRole?: HubRole;
   banner?: string;
   aboutMe?: string;
   accentColor?: string;
@@ -47,6 +50,7 @@ export interface MemberPresence {
   isDeafened: boolean;
   isSharingScreen: boolean;
   isOwner?: boolean;
+  hubRole?: HubRole;
   isBot?: boolean;
   email?: string;
   createdAt?: string;
@@ -89,6 +93,7 @@ export interface DiscordServer {
   bannedIds?: string[];
   timeouts?: Record<string, number>;
   memberRoles?: Record<string, ServerRole>;
+  hubRoles?: Record<string, HubRole>;
   slowmodeSeconds?: number;
   welcomeMessage?: string;
 }

@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { MemberPresence, PresenceStatus } from '../types/voice';
 import { ACCOUNT_LIMITS } from '../utils/onboardingValidation';
-import { OwnerBadge } from './OwnerBadge';
+import { HubRoleBadge } from './OwnerBadge';
 
 interface UserProfilePopoverProps {
   selfMember: MemberPresence;
@@ -205,7 +205,7 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
             <h3 className="truncate font-display text-lg font-extrabold leading-tight text-[#11131C] dark:text-[#F1F4FF]">
               {selfMember.displayName}
             </h3>
-            {selfMember.isOwner && <OwnerBadge size="sm" />}
+            <HubRoleBadge role={selfMember.hubRole} isOwner={selfMember.isOwner} size="sm" />
           </div>
           <p className="truncate font-mono text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">
             @{selfMember.username}

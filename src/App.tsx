@@ -8,6 +8,7 @@ import {
 import {
   ChannelMessageStub,
   MissingSchemaError,
+  mergeCursorMaps,
   supabaseDb,
 } from './lib/supabaseDb';
 import {
@@ -22,6 +23,7 @@ import {
   DirectMessage,
   DiscordServer,
   FriendRelation,
+  HubRole,
   MemberPresence,
   PresenceStatus,
   UserProfile,
@@ -63,7 +65,11 @@ import {
   modeToProfileTheme,
   profileThemeToMode,
 } from './utils/theme';
-import { isOwnerEmail } from './utils/adminPermissions';
+import {
+  isHubPrivilegedRole,
+  isOwnerEmail,
+  resolveHubRole,
+} from './utils/adminPermissions';
 import { AppLoadingSplash } from './components/AppLoadingSplash';
 import { LandingPage } from './components/LandingPage';
 import { AuthView } from './components/AuthView';
@@ -155,6 +161,57 @@ function loadReadCursors(uid: string): ReadCursorStore {
   }
 }
 
+function loadLeftServerIds(uid: string): string[] {
+  if (typeof window === 'undefined' || !uid) return [];
+  try {
+    const raw = window.localStorage.getItem(`cadence_left_servers_${uid}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.map((x) => String(x)).filter(Boolean)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLeftServerIds(uid: string, ids: string[]): void {
+  if (typeof window === 'undefined' || !uid) return;
+  try {
+    window.localStorage.setItem(
+      `cadence_left_servers_${uid}`,
+      JSON.stringify(ids)
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function filterServersForUser(
+  rawServers: DiscordServer[],
+  uid: string,
+  ownerFlag: boolean,
+  leftIds: Set<string>
+): DiscordServer[] {
+  const byId = new Map<string, DiscordServer>();
+  byId.set(DEFAULT_COMMUNITY_SERVER.id, DEFAULT_COMMUNITY_SERVER);
+  rawServers.forEach((s) => byId.set(s.id, s));
+
+  return Array.from(byId.values())
+    .filter((s) => {
+      if (s.id === DEFAULT_COMMUNITY_SERVER.id) return true;
+      if (s.ownerId === uid) return true;
+      if (!ownerFlag && s.bannedIds?.includes(uid)) return false;
+      if (leftIds.has(s.id)) return false;
+      return s.memberIds.includes(uid) || s.isPublic;
+    })
+    .sort((a, b) => {
+      if (a.id === DEFAULT_COMMUNITY_SERVER.id) return -1;
+      if (b.id === DEFAULT_COMMUNITY_SERVER.id) return 1;
+      return a.name.localeCompare(b.name);
+    });
+}
+
 export default function App() {
   const [view, setView] = useState<AppView>(getInitialView);
   const [themeMode, setThemeMode] = useState<ThemeMode>(getInitialThemeMode);
@@ -189,6 +246,9 @@ export default function App() {
   const [dmMessages, setDmMessages] = useState<DirectMessage[]>([]);
   const [friendRelations, setFriendRelations] = useState<FriendRelation[]>([]);
   const [adminUsers, setAdminUsers] = useState<AdminUserRecord[]>([]);
+  const [adminServers, setAdminServers] = useState<DiscordServer[]>([
+    DEFAULT_COMMUNITY_SERVER,
+  ]);
   const [isLoadingAdminData, setIsLoadingAdminData] = useState(false);
   const [adminLastSyncedAt, setAdminLastSyncedAt] = useState<number>(() =>
     Date.now()
@@ -274,6 +334,7 @@ export default function App() {
   const isMutedOrDeafenedRef = useRef(false);
   const wasAutoMutedByChillingRef = useRef(false);
   const lastChannelMsgSentRef = useRef<Record<string, number>>({});
+  const serverMutationEpochRef = useRef(0);
   const [lofiState, setLofiState] = useState<LofiPlayerState>(() =>
     lofiPlayer.getState()
   );
@@ -282,6 +343,7 @@ export default function App() {
 
   const isActiveVoiceChilling = useMemo(() => {
     if (!activeVoice) return false;
+    if (activeVoice.serverId !== DEFAULT_COMMUNITY_SERVER.id) return false;
     const srv = servers.find((s) => s.id === activeVoice.serverId);
     const vc = srv?.voiceChannels.find((v) => v.id === activeVoice.channelId);
     return isChillingChannel(vc ?? { id: activeVoice.channelId });
@@ -492,6 +554,7 @@ export default function App() {
     let cancelled = false;
 
     const refreshGlobal = async () => {
+      const startEpoch = serverMutationEpochRef.current;
       try {
         const needsInitialDms = dmHydratedUidRef.current !== uid;
 
@@ -543,22 +606,24 @@ export default function App() {
         if (cancelled) return;
         setSchemaMissing(false);
 
-        const byId = new Map<string, DiscordServer>();
-        byId.set(DEFAULT_COMMUNITY_SERVER.id, DEFAULT_COMMUNITY_SERVER);
-        srvList.forEach((s) => byId.set(s.id, s));
-        const ownerFlag = isOwnerEmail(authUser.email);
-        const mergedServers = Array.from(byId.values())
-          .filter(
-            (s) =>
-              s.ownerId === uid || ownerFlag || !s.bannedIds?.includes(uid)
-          )
-          .sort((a, b) => {
-            if (a.id === DEFAULT_COMMUNITY_SERVER.id) return -1;
-            if (b.id === DEFAULT_COMMUNITY_SERVER.id) return 1;
-            return a.name.localeCompare(b.name);
-          });
-        setServers(mergedServers);
-        setSyncedServerIds(mergedServers.map((s) => s.id));
+        const railFlag = isHubPrivilegedRole(
+          resolveHubRole({
+            email: authUser.email,
+            explicitRole: srvList.find((s) => s.id === DEFAULT_COMMUNITY_SERVER.id)
+              ?.hubRoles?.[uid],
+          })
+        );
+        const leftIds = new Set(loadLeftServerIds(uid));
+        const mergedServers = filterServersForUser(
+          srvList,
+          uid,
+          railFlag,
+          leftIds
+        );
+        if (serverMutationEpochRef.current === startEpoch) {
+          setServers(mergedServers);
+          setSyncedServerIds(mergedServers.map((s) => s.id));
+        }
         setMembers(memberList);
         setFriendRelations(relList);
         setChannelMessageStubs(msgStubs);
@@ -598,7 +663,13 @@ export default function App() {
     }
 
     const uid = authUser.uid;
-    const ownerFlag = isOwnerEmail(authUser.email);
+    const communitySrv =
+      servers.find((s) => s.id === DEFAULT_COMMUNITY_SERVER.id) ??
+      adminServers.find((s) => s.id === DEFAULT_COMMUNITY_SERVER.id);
+    const initialRole = resolveHubRole({
+      email: authUser.email,
+      explicitRole: communitySrv?.hubRoles?.[uid] ?? userProfile?.hubRole,
+    });
     const client = new RealtimePresenceClient({
       selfUid: uid,
       initialState: {
@@ -609,7 +680,8 @@ export default function App() {
         isDeafened,
         isSharingScreen,
         status: userProfile?.status ?? 'online',
-        isOwner: ownerFlag,
+        isOwner: initialRole === 'owner',
+        hubRole: initialRole,
       },
       onSnapshot: (snapshot, synced) => {
         setLivePresenceMap(snapshot);
@@ -664,9 +736,17 @@ export default function App() {
     };
   }, [authReady, authUser?.uid]);
 
-  // Push self voice/mute/status changes immediately over Realtime Presence
+  // Push self voice/mute/status/role changes immediately over Realtime Presence
   useEffect(() => {
     if (!authUser || !presenceRef.current) return;
+    const communitySrv =
+      servers.find((s) => s.id === DEFAULT_COMMUNITY_SERVER.id) ??
+      adminServers.find((s) => s.id === DEFAULT_COMMUNITY_SERVER.id);
+    const currentRole = resolveHubRole({
+      email: authUser.email,
+      explicitRole:
+        communitySrv?.hubRoles?.[authUser.uid] ?? userProfile?.hubRole,
+    });
     presenceRef.current.updateTrack({
       uid: authUser.uid,
       activeVoiceServerId: activeVoice?.serverId ?? '',
@@ -675,7 +755,8 @@ export default function App() {
       isDeafened,
       isSharingScreen,
       status: userProfile?.status ?? 'online',
-      isOwner: isOwnerEmail(authUser.email),
+      isOwner: currentRole === 'owner',
+      hubRole: currentRole,
     });
   }, [
     authUser?.uid,
@@ -686,6 +767,9 @@ export default function App() {
     isDeafened,
     isSharingScreen,
     userProfile?.status,
+    userProfile?.hubRole,
+    servers,
+    adminServers,
   ]);
 
   // Immediately refresh directory if a brand-new user joins live presence before the 2.5s poll
@@ -888,10 +972,52 @@ export default function App() {
   }, [activeVoice?.serverId, activeVoice?.channelId, micRetryTick]);
 
   const selfUid = authUser?.uid ?? 'local_preview';
-  const isSelfOwner = isOwnerEmail(authUser?.email);
+
+  const hubRolesMap = useMemo(() => {
+    const map: Record<string, HubRole> = {};
+    const communityFromAdmin = adminServers.find(
+      (s) => s.id === DEFAULT_COMMUNITY_SERVER.id
+    );
+    const communityFromList = servers.find(
+      (s) => s.id === DEFAULT_COMMUNITY_SERVER.id
+    );
+    if (communityFromList?.hubRoles) {
+      Object.entries(communityFromList.hubRoles).forEach(([uid, role]) => {
+        if (role === 'owner' || role === 'manager') {
+          map[uid] = role;
+        }
+      });
+    }
+    if (communityFromAdmin?.hubRoles) {
+      Object.entries(communityFromAdmin.hubRoles).forEach(([uid, role]) => {
+        if (role === 'owner' || role === 'manager') {
+          map[uid] = role;
+        }
+      });
+    }
+    adminUsers.forEach((u) => {
+      if (isOwnerEmail(u.email)) {
+        map[u.uid] = 'owner';
+      } else if (!map[u.uid] && (u.hubRole === 'owner' || u.hubRole === 'manager')) {
+        map[u.uid] = u.hubRole;
+      }
+    });
+    if (authUser && isOwnerEmail(authUser.email)) {
+      map[authUser.uid] = 'owner';
+    }
+    return map;
+  }, [servers, adminServers, adminUsers, authUser]);
+
+  const selfHubRole: HubRole = resolveHubRole({
+    email: authUser?.email,
+    explicitRole: hubRolesMap[selfUid] ?? userProfile?.hubRole,
+  });
+  const isSelfOwner = selfHubRole === 'owner';
+  const isSelfPrivileged = isHubPrivilegedRole(selfHubRole);
 
   const refreshAdminData = async () => {
-    if (!authUser || !isOwnerEmail(authUser.email)) return;
+    if (!authUser || !isSelfPrivileged) return;
+    const startEpoch = serverMutationEpochRef.current;
     setIsLoadingAdminData(true);
     try {
       const [usersRows, srvList, memberList, msgStubs] = await Promise.all([
@@ -901,17 +1027,26 @@ export default function App() {
         supabaseDb.listVisibleChannelMessageStubs(),
       ]);
       setAdminUsers(usersRows);
-      if (srvList.length > 0) {
+      if (srvList.length > 0 && serverMutationEpochRef.current === startEpoch) {
         const byId = new Map<string, DiscordServer>();
         byId.set(DEFAULT_COMMUNITY_SERVER.id, DEFAULT_COMMUNITY_SERVER);
         srvList.forEach((s) => byId.set(s.id, s));
-        setServers(
+        setAdminServers(
           Array.from(byId.values()).sort((a, b) => {
             if (a.id === DEFAULT_COMMUNITY_SERVER.id) return -1;
             if (b.id === DEFAULT_COMMUNITY_SERVER.id) return 1;
             return a.name.localeCompare(b.name);
           })
         );
+        const leftIds = new Set(loadLeftServerIds(authUser.uid));
+        const railServers = filterServersForUser(
+          srvList,
+          authUser.uid,
+          true,
+          leftIds
+        );
+        setServers(railServers);
+        setSyncedServerIds(railServers.map((s) => s.id));
       }
       setMembers(memberList);
       setChannelMessageStubs(msgStubs);
@@ -922,12 +1057,59 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!authReady || !authUser || !isSelfOwner) {
+    if (!authReady || !authUser || !isSelfPrivileged) {
       setAdminUsers([]);
       return;
     }
     void refreshAdminData();
-  }, [authReady, authUser?.uid, isSelfOwner, destination.kind === 'admin']);
+  }, [authReady, authUser?.uid, isSelfPrivileged, destination.kind === 'admin']);
+
+  const handleSetHubRole = async (targetUid: string, nextRole: HubRole) => {
+    const targetAdmin = adminUsers.find((u) => u.uid === targetUid);
+    const targetMember = members.find((m) => m.uid === targetUid);
+    const targetEmail =
+      targetAdmin?.email ||
+      targetMember?.email ||
+      (targetUid === selfUid ? authUser?.email : '');
+    if (isOwnerEmail(targetEmail) && nextRole !== 'owner') {
+      throw new Error('The primary root owner account cannot be demoted.');
+    }
+    const communitySrv =
+      adminServers.find((s) => s.id === DEFAULT_COMMUNITY_SERVER.id) ??
+      servers.find((s) => s.id === DEFAULT_COMMUNITY_SERVER.id) ??
+      DEFAULT_COMMUNITY_SERVER;
+
+    const updatedRoles = await supabaseDb.setHubRole(
+      targetUid,
+      nextRole,
+      communitySrv
+    );
+
+    const applyCommunityRoles = (list: DiscordServer[]) =>
+      list.map((s) =>
+        s.id === DEFAULT_COMMUNITY_SERVER.id
+          ? { ...s, hubRoles: updatedRoles }
+          : s
+      );
+
+    setServers(applyCommunityRoles);
+    setAdminServers(applyCommunityRoles);
+    setAdminUsers((prev) =>
+      prev.map((u) => (u.uid === targetUid ? { ...u, hubRole: nextRole } : u))
+    );
+    setMembers((prev) =>
+      prev.map((m) =>
+        m.uid === targetUid
+          ? { ...m, hubRole: nextRole, isOwner: nextRole === 'owner' }
+          : m
+      )
+    );
+    if (targetUid === selfUid) {
+      setUserProfile((prev) =>
+        prev ? { ...prev, hubRole: nextRole } : prev
+      );
+    }
+  };
 
   const [voiceSettings, setVoiceSettings] = useState<VoiceKeybindSettings>(
     () => loadVoiceKeybindSettings('local_preview')
@@ -966,10 +1148,53 @@ export default function App() {
   const [readCursors, setReadCursors] = useState<ReadCursorStore>(() =>
     loadReadCursors('local_preview')
   );
+  const readCursorsRef = useRef<ReadCursorStore>(readCursors);
+  readCursorsRef.current = readCursors;
+  const [readCursorsHydratedUid, setReadCursorsHydratedUid] = useState<
+    string | null
+  >(null);
+  const lastRemoteCursorSnapshotRef = useRef<string>('');
 
   useEffect(() => {
-    setReadCursors(loadReadCursors(selfUid));
-  }, [selfUid]);
+    const local = loadReadCursors(selfUid);
+    setReadCursors(local);
+
+    if (!authReady || !authUser) {
+      setReadCursorsHydratedUid(null);
+      lastRemoteCursorSnapshotRef.current = '';
+      return;
+    }
+
+    const uid = authUser.uid;
+    let cancelled = false;
+
+    void supabaseDb
+      .getReadCursors(uid)
+      .then((remote) => {
+        if (cancelled) return;
+        lastRemoteCursorSnapshotRef.current = JSON.stringify(remote);
+        setReadCursors((prev) => {
+          const base = prev.uid === uid ? prev : loadReadCursors(uid);
+          const mergedChannels = mergeCursorMaps(base.channels, remote.channels);
+          const mergedDms = mergeCursorMaps(base.dms, remote.dms);
+          return {
+            uid,
+            channels: mergedChannels,
+            dms: mergedDms,
+          };
+        });
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) {
+          setReadCursorsHydratedUid(uid);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, authUser?.uid, selfUid]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || readCursors.uid !== selfUid) return;
@@ -984,7 +1209,29 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
-  }, [readCursors, selfUid]);
+
+    if (!authUser || readCursorsHydratedUid !== authUser.uid) return;
+    const serialized = JSON.stringify({
+      channels: readCursors.channels,
+      dms: readCursors.dms,
+    });
+    if (serialized === lastRemoteCursorSnapshotRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      lastRemoteCursorSnapshotRef.current = serialized;
+      void supabaseDb
+        .saveReadCursors(
+          authUser.uid,
+          readCursors.channels,
+          readCursors.dms
+        )
+        .catch(() => undefined);
+    }, 600);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [readCursors, selfUid, authUser, readCursorsHydratedUid]);
 
   // WebRTC Peer Mesh for live voice audio & screen share across users
   useEffect(() => {
@@ -1059,10 +1306,17 @@ export default function App() {
     return members.map((m) => {
       const adminRec = adminUserByUid.get(m.uid);
       const live = livePresenceMap[m.uid];
-      const ownerAccount =
-        (m.uid === selfUid && isSelfOwner) ||
-        Boolean(live?.isOwner) ||
-        isOwnerEmail(adminRec?.email);
+      const memberRole = resolveHubRole({
+        email: m.uid === selfUid ? authUser?.email : adminRec?.email,
+        explicitRole:
+          hubRolesMap[m.uid] ??
+          live?.hubRole ??
+          adminRec?.hubRole ??
+          m.hubRole ??
+          (m.uid === selfUid ? userProfile?.hubRole : undefined),
+        isOwnerFlag: Boolean(live?.isOwner),
+      });
+      const ownerAccount = memberRole === 'owner';
 
       if (m.uid === selfUid) {
         return {
@@ -1075,6 +1329,7 @@ export default function App() {
           isDeafened,
           isSharingScreen,
           isOwner: ownerAccount,
+          hubRole: memberRole,
           email: authUser?.email,
           createdAt: adminRec?.createdAt,
         };
@@ -1083,6 +1338,7 @@ export default function App() {
         return {
           ...m,
           isOwner: ownerAccount,
+          hubRole: memberRole,
           email: adminRec?.email,
           createdAt: adminRec?.createdAt,
         };
@@ -1096,6 +1352,7 @@ export default function App() {
           activeVoiceChannelId: '',
           isSharingScreen: false,
           isOwner: ownerAccount,
+          hubRole: memberRole,
           email: adminRec?.email,
           createdAt: adminRec?.createdAt,
         };
@@ -1109,6 +1366,7 @@ export default function App() {
         isDeafened: live.isDeafened,
         isSharingScreen: live.isSharingScreen,
         isOwner: ownerAccount,
+        hubRole: memberRole,
         email: adminRec?.email,
         createdAt: adminRec?.createdAt,
       };
@@ -1116,13 +1374,14 @@ export default function App() {
   }, [
     members,
     adminUserByUid,
+    hubRolesMap,
     livePresenceMap,
     presenceSynced,
     selfUid,
-    isSelfOwner,
     authUser?.email,
     userProfile?.status,
     userProfile?.customStatus,
+    userProfile?.hubRole,
     activeVoice,
     isMuted,
     isDeafened,
@@ -1309,12 +1568,14 @@ export default function App() {
       isDeafened,
       isSharingScreen,
       isOwner: isSelfOwner,
+      hubRole: selfHubRole,
       email: authUser?.email,
     };
   }, [
     effectiveMembers,
     selfUid,
     isSelfOwner,
+    selfHubRole,
     userProfile,
     authUser,
     activeVoice,
@@ -1328,23 +1589,32 @@ export default function App() {
     return [selfMember, ...effectiveMembers];
   }, [effectiveMembers, selfMember, selfUid]);
 
-  const ownerMemberUidSet = useMemo(() => {
-    const s = new Set<string>();
-    allMembersWithSelf.forEach((m) => {
-      if (m.isOwner) s.add(m.uid);
+  const memberHubRoleMap = useMemo(() => {
+    const map = new Map<string, HubRole>();
+    Object.entries(hubRolesMap).forEach(([uid, role]) => {
+      if (role === 'owner' || role === 'manager') {
+        map.set(uid, role);
+      }
     });
-    return s;
-  }, [allMembersWithSelf]);
+    allMembersWithSelf.forEach((m) => {
+      if (m.hubRole === 'owner' || m.hubRole === 'manager') {
+        map.set(m.uid, m.hubRole);
+      } else if (m.isOwner && !map.has(m.uid)) {
+        map.set(m.uid, 'owner');
+      }
+    });
+    return map;
+  }, [allMembersWithSelf, hubRolesMap]);
 
   useEffect(() => {
     if (!isInviteModalOpen || !authUser) return;
     const srv = servers.find((s) => s.id === activeServerId) ?? servers[0] ?? null;
     if (!srv) return;
-    if (srv.ownerId !== selfUid && !isSelfOwner) return;
+    if (srv.ownerId !== selfUid && !isSelfPrivileged) return;
     void supabaseDb.ensureServerInvite(srv).catch((err) => {
       if (err instanceof MissingSchemaError) setSchemaMissing(true);
     });
-  }, [isInviteModalOpen, authUser, servers, activeServerId, selfUid, isSelfOwner]);
+  }, [isInviteModalOpen, authUser, servers, activeServerId, selfUid, isSelfPrivileged]);
 
   const dmPeers = useMemo(() => {
     const peerIds = new Set<string>();
@@ -1429,6 +1699,9 @@ export default function App() {
 
   const unreadByChannel = useMemo(() => {
     const counts: Record<string, number> = {};
+    if (authUser && readCursorsHydratedUid !== selfUid) {
+      return counts;
+    }
     const combinedById = new Map<string, ChannelMessageStub>();
     channelMessageStubs.forEach((stub) => combinedById.set(stub.id, stub));
     channelMessages.forEach((msg) =>
@@ -1465,6 +1738,8 @@ export default function App() {
     channelMessageStubs,
     channelMessages,
     readCursors,
+    readCursorsHydratedUid,
+    authUser,
     selfUid,
     isChatViewVisible,
     destination,
@@ -1493,6 +1768,9 @@ export default function App() {
 
   const { unreadByDm, unreadDmNotifications } = useMemo(() => {
     const counts: Record<string, number> = {};
+    if (authUser && readCursorsHydratedUid !== selfUid) {
+      return { unreadByDm: counts, unreadDmNotifications: [] };
+    }
     const latestByPeer = new Map<
       string,
       { latestMs: number; latestMsg: DirectMessage }
@@ -1550,6 +1828,8 @@ export default function App() {
   }, [
     dmMessages,
     readCursors,
+    readCursorsHydratedUid,
+    authUser,
     selfUid,
     isChatViewVisible,
     destination,
@@ -1623,8 +1903,8 @@ export default function App() {
     srv: DiscordServer | null | undefined
   ): boolean => {
     if (!srv) return false;
-    if (isSelfOwner) return true;
-    // Public Voskchat Lounge is strictly locked to the Hub Owner
+    if (isSelfPrivileged) return true;
+    // Public Voskchat Lounge is restricted to Hub Owners & Managers
     if (srv.id === DEFAULT_COMMUNITY_SERVER.id) return false;
     if (srv.ownerId === selfUid) return true;
     const role = srv.memberRoles?.[selfUid];
@@ -1651,7 +1931,9 @@ export default function App() {
       return;
     }
     const targetVc = targetSrv?.voiceChannels.find((v) => v.id === channelId);
-    const enteringChilling = isChillingChannel(targetVc ?? { id: channelId });
+    const enteringChilling =
+      serverId === DEFAULT_COMMUNITY_SERVER.id &&
+      isChillingChannel(targetVc ?? { id: channelId });
 
     let nextMuted = isMuted;
     if (enteringChilling) {
@@ -1687,7 +1969,7 @@ export default function App() {
         isDeafened,
         isSharingScreen,
         status: userProfile?.status ?? 'online',
-        isOwner: isSelfOwner,
+        isOwner: isSelfOwner, hubRole: selfHubRole,
       });
       void syncMemberPresence(authUser.uid, {
         activeVoiceServerId: serverId,
@@ -1721,7 +2003,7 @@ export default function App() {
         isDeafened,
         isSharingScreen: false,
         status: userProfile?.status ?? 'online',
-        isOwner: isSelfOwner,
+        isOwner: isSelfOwner, hubRole: selfHubRole,
       });
       void syncMemberPresence(authUser.uid, {
         activeVoiceServerId: '',
@@ -1749,7 +2031,7 @@ export default function App() {
         isDeafened,
         isSharingScreen,
         status: userProfile?.status ?? 'online',
-        isOwner: isSelfOwner,
+        isOwner: isSelfOwner, hubRole: selfHubRole,
       });
       void syncMemberPresence(authUser.uid, { isMuted: next });
     }
@@ -1773,7 +2055,7 @@ export default function App() {
         isDeafened: nextDeafen,
         isSharingScreen,
         status: userProfile?.status ?? 'online',
-        isOwner: isSelfOwner,
+        isOwner: isSelfOwner, hubRole: selfHubRole,
       });
       void syncMemberPresence(authUser.uid, {
         isDeafened: nextDeafen,
@@ -1892,7 +2174,7 @@ export default function App() {
           isDeafened,
           isSharingScreen: false,
           status: userProfile?.status ?? 'online',
-          isOwner: isSelfOwner,
+          isOwner: isSelfOwner, hubRole: selfHubRole,
         });
         void syncMemberPresence(authUser.uid, { isSharingScreen: false });
       }
@@ -1918,7 +2200,7 @@ export default function App() {
               isDeafened,
               isSharingScreen: false,
               status: userProfile?.status ?? 'online',
-              isOwner: isSelfOwner,
+              isOwner: isSelfOwner, hubRole: selfHubRole,
             });
             void syncMemberPresence(authUser.uid, { isSharingScreen: false });
           }
@@ -1935,7 +2217,7 @@ export default function App() {
             isDeafened,
             isSharingScreen: true,
             status: userProfile?.status ?? 'online',
-            isOwner: isSelfOwner,
+            isOwner: isSelfOwner, hubRole: selfHubRole,
           });
           void syncMemberPresence(authUser.uid, { isSharingScreen: true });
         }
@@ -1978,7 +2260,7 @@ export default function App() {
           isDeafened,
           isSharingScreen: false,
           status: userProfile?.status ?? 'online',
-          isOwner: isSelfOwner,
+          isOwner: isSelfOwner, hubRole: selfHubRole,
         });
         void syncMemberPresence(authUser.uid, { isSharingScreen: false });
       }
@@ -1995,7 +2277,7 @@ export default function App() {
         isDeafened,
         isSharingScreen: true,
         status: userProfile?.status ?? 'online',
-        isOwner: isSelfOwner,
+        isOwner: isSelfOwner, hubRole: selfHubRole,
       });
       void syncMemberPresence(authUser.uid, { isSharingScreen: true });
     }
@@ -2023,7 +2305,6 @@ export default function App() {
       ],
       voiceChannels: [
         { id: `vc-${Date.now()}`, name: 'General', kind: 'voice' },
-        { id: `vc-chilling-${id}`, name: 'Chilling 24/7', kind: 'chilling' },
       ],
     };
 
@@ -2057,7 +2338,7 @@ export default function App() {
     const existing = servers.find(
       (s) => s.inviteCode.toLowerCase() === code.toLowerCase()
     );
-    if (existing?.bannedIds?.includes(selfUid) && !isSelfOwner && existing.ownerId !== selfUid) {
+    if (existing?.bannedIds?.includes(selfUid) && !isSelfPrivileged && existing.ownerId !== selfUid) {
       return 'You are banned from this server.';
     }
     if (existing && existing.memberIds.includes(selfUid)) {
@@ -2094,6 +2375,10 @@ export default function App() {
       if (!joinedSrv) {
         return 'Invite code not found or expired.';
       }
+      const nextLeft = loadLeftServerIds(selfUid).filter(
+        (id) => id !== joinedSrv.id
+      );
+      saveLeftServerIds(selfUid, nextLeft);
       setServers((prev) =>
         prev.some((s) => s.id === joinedSrv.id)
           ? prev.map((s) => (s.id === joinedSrv.id ? joinedSrv : s))
@@ -2208,10 +2493,13 @@ export default function App() {
 
   const handleDeleteServer = async (serverId: string) => {
     if (serverId === DEFAULT_COMMUNITY_SERVER.id) return;
+    serverMutationEpochRef.current += 1;
+    const prevServers = servers;
     if (activeVoice?.serverId === serverId) {
       handleDisconnectVoice();
     }
     setServers((prev) => prev.filter((s) => s.id !== serverId));
+    setAdminServers((prev) => prev.filter((s) => s.id !== serverId));
     setSyncedServerIds((prev) => prev.filter((id) => id !== serverId));
     setNavMode('home');
     setActiveServerId(DEFAULT_COMMUNITY_SERVER.id);
@@ -2220,8 +2508,12 @@ export default function App() {
       try {
         await supabaseDb.deleteServer(serverId);
       } catch (err) {
-        if (err instanceof MissingSchemaError) setSchemaMissing(true);
-        else console.error('Failed to delete server:', err);
+        if (err instanceof MissingSchemaError) {
+          setSchemaMissing(true);
+        } else {
+          setServers(prevServers);
+          throw err;
+        }
       }
     }
   };
@@ -2230,19 +2522,21 @@ export default function App() {
     if (serverId === DEFAULT_COMMUNITY_SERVER.id) return;
     const srv = servers.find((s) => s.id === serverId);
     if (!srv || srv.ownerId === selfUid) return;
+    serverMutationEpochRef.current += 1;
     if (activeVoice?.serverId === serverId) {
       handleDisconnectVoice();
     }
-    const nextSrv: DiscordServer = {
-      ...srv,
-      memberIds: srv.memberIds.filter((id) => id !== selfUid),
-    };
+    const existingLeft = loadLeftServerIds(selfUid);
+    if (!existingLeft.includes(serverId)) {
+      saveLeftServerIds(selfUid, [...existingLeft, serverId]);
+    }
     setServers((prev) => prev.filter((s) => s.id !== serverId));
+    setSyncedServerIds((prev) => prev.filter((id) => id !== serverId));
     setNavMode('home');
     setActiveServerId(DEFAULT_COMMUNITY_SERVER.id);
     setDestination({ kind: 'friends' });
     if (authUser) {
-      await supabaseDb.updateServerConfig(nextSrv).catch((err) => {
+      await supabaseDb.leaveServer(serverId, authUser.uid).catch((err) => {
         if (err instanceof MissingSchemaError) setSchemaMissing(true);
         else console.error('Failed to leave server:', err);
       });
@@ -2573,6 +2867,16 @@ export default function App() {
 
   const handleSignOut = async () => {
     if (authUser) {
+      const latestCursors = readCursorsRef.current;
+      if (latestCursors.uid === authUser.uid) {
+        await supabaseDb
+          .saveReadCursors(
+            authUser.uid,
+            latestCursors.channels,
+            latestCursors.dms
+          )
+          .catch(() => undefined);
+      }
       await syncMemberPresence(authUser.uid, {
         status: 'offline',
         activeVoiceServerId: '',
@@ -2581,6 +2885,11 @@ export default function App() {
       });
     }
     await supabase.auth.signOut();
+    setDmMessages([]);
+    setChannelMessages([]);
+    setChannelMessageStubs([]);
+    setDestination({ kind: 'friends' });
+    setNavMode('home');
     setView('landing');
   };
 
@@ -2714,12 +3023,14 @@ export default function App() {
     if (destination.kind === 'admin') {
       return (
         <AdminDashboardView
-          isOwner={isSelfOwner}
+          isOwner={isSelfPrivileged}
+          selfHubRole={selfHubRole}
+          hubRolesMap={hubRolesMap}
           selfUid={selfUid}
           selfEmail={authUser?.email}
           members={allMembersWithSelf}
           adminUsers={adminUsers}
-          servers={servers}
+          servers={adminServers.length > 0 ? adminServers : servers}
           channelMessageStubs={channelMessageStubs}
           channelMessages={channelMessages}
           isLoadingAdminData={isLoadingAdminData}
@@ -2731,9 +3042,21 @@ export default function App() {
             setDestination({ kind: 'dm', peerUid });
           }}
           onSelectServer={(srvId) => {
+            const target =
+              servers.find((s) => s.id === srvId) ??
+              adminServers.find((s) => s.id === srvId);
+            if (target && !servers.some((s) => s.id === srvId)) {
+              const nextLeft = loadLeftServerIds(selfUid).filter(
+                (id) => id !== srvId
+              );
+              saveLeftServerIds(selfUid, nextLeft);
+              setServers((prev) => [...prev, target]);
+              setSyncedServerIds((prev) =>
+                prev.includes(srvId) ? prev : [...prev, srvId]
+              );
+            }
             setNavMode('server');
             setActiveServerId(srvId);
-            const target = servers.find((s) => s.id === srvId);
             if (target?.textChannels[0]) {
               setDestination({
                 kind: 'text',
@@ -2742,6 +3065,9 @@ export default function App() {
               });
             }
           }}
+          onSetHubRole={handleSetHubRole}
+          onCreateServer={() => setIsCreateServerOpen(true)}
+          onDeleteServer={handleDeleteServer}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
         />
       );
@@ -2773,15 +3099,19 @@ export default function App() {
       const key = makeDmKey(selfUid, destination.peerUid);
       const msgs: DisplayMessage[] = dmMessages
         .filter((m) => m.dmKey === key)
-        .map((m) => ({
-          id: m.id,
-          authorUid: m.fromUid,
-          authorName: m.authorName,
-          authorAvatar: m.authorAvatar,
-          authorIsOwner: ownerMemberUidSet.has(m.fromUid),
-          content: m.content,
-          timestampLabel: m.timestampLabel,
-        }));
+        .map((m) => {
+          const role = memberHubRoleMap.get(m.fromUid);
+          return {
+            id: m.id,
+            authorUid: m.fromUid,
+            authorName: m.authorName,
+            authorAvatar: m.authorAvatar,
+            authorIsOwner: role === 'owner',
+            authorHubRole: role,
+            content: m.content,
+            timestampLabel: m.timestampLabel,
+          };
+        });
 
       const callForThisPeer =
         activeDmCall && activeDmCall.peerUid === destination.peerUid
@@ -2820,9 +3150,9 @@ export default function App() {
     if (destination.kind === 'voice') {
       const srv = servers.find((s) => s.id === destination.serverId);
       const vc = srv?.voiceChannels.find((v) => v.id === destination.channelId);
-      const isRoomChilling = isChillingChannel(
-        vc ?? { id: destination.channelId }
-      );
+      const isRoomChilling =
+        destination.serverId === DEFAULT_COMMUNITY_SERVER.id &&
+        isChillingChannel(vc ?? { id: destination.channelId });
       const humanConnected = allMembersWithSelf.filter(
         (m) =>
           m.activeVoiceServerId === destination.serverId &&
@@ -2845,17 +3175,21 @@ export default function App() {
       );
       const voiceChatMsgs: DisplayMessage[] = channelMessages
         .filter((m) => m.channelId === destination.channelId)
-        .map((m) => ({
-          id: m.id,
-          authorUid: m.authorId,
-          authorName: m.authorName,
-          authorUsername: m.authorUsername,
-          authorAvatar: m.authorAvatar,
-          authorIsOwner: ownerMemberUidSet.has(m.authorId),
-          content: m.content,
-          timestampLabel: m.timestampLabel,
-          reactions: m.reactions,
-        }));
+        .map((m) => {
+          const role = memberHubRoleMap.get(m.authorId);
+          return {
+            id: m.id,
+            authorUid: m.authorId,
+            authorName: m.authorName,
+            authorUsername: m.authorUsername,
+            authorAvatar: m.authorAvatar,
+            authorIsOwner: role === 'owner',
+            authorHubRole: role,
+            content: m.content,
+            timestampLabel: m.timestampLabel,
+            reactions: m.reactions,
+          };
+        });
 
       return (
         <div className="flex min-w-0 flex-1 overflow-hidden">
@@ -2941,17 +3275,21 @@ export default function App() {
     const tc = srv?.textChannels.find((t) => t.id === destination.channelId);
     const msgs: DisplayMessage[] = channelMessages
       .filter((m) => m.channelId === destination.channelId)
-      .map((m) => ({
-        id: m.id,
-        authorUid: m.authorId,
-        authorName: m.authorName,
-        authorUsername: m.authorUsername,
-        authorAvatar: m.authorAvatar,
-        authorIsOwner: ownerMemberUidSet.has(m.authorId),
-        content: m.content,
-        timestampLabel: m.timestampLabel,
-        reactions: m.reactions,
-      }));
+      .map((m) => {
+        const role = memberHubRoleMap.get(m.authorId);
+        return {
+          id: m.id,
+          authorUid: m.authorId,
+          authorName: m.authorName,
+          authorUsername: m.authorUsername,
+          authorAvatar: m.authorAvatar,
+          authorIsOwner: role === 'owner',
+          authorHubRole: role,
+          content: m.content,
+          timestampLabel: m.timestampLabel,
+          reactions: m.reactions,
+        };
+      });
 
     return (
       <ChatPanel
@@ -3063,7 +3401,7 @@ export default function App() {
             setEditingChannelTarget({ serverId, channelId, kind })
           }
           onSignOut={() => void handleSignOut()}
-          isOwner={isSelfOwner}
+          isOwner={isSelfPrivileged}
           onOpenAdminPanel={() => {
             setNavMode('home');
             setDestination({ kind: 'admin' });
@@ -3183,7 +3521,7 @@ export default function App() {
                 setIsMobileSidebarOpen(false);
                 void handleSignOut();
               }}
-              isOwner={isSelfOwner}
+              isOwner={isSelfPrivileged}
               onOpenAdminPanel={() => {
                 setIsMobileSidebarOpen(false);
                 setNavMode('home');
@@ -3375,14 +3713,15 @@ export default function App() {
 
       {isServerSettingsOpen &&
         activeServer &&
-        canUserManageServer(activeServer) && (
+        (canUserManageServer(activeServer) ||
+          activeServer.id !== DEFAULT_COMMUNITY_SERVER.id) && (
           <ServerSettingsModal
             server={activeServer}
             members={allMembersWithSelf}
             selfUid={selfUid}
             canManage={canUserManageServer(activeServer)}
             isOwnerOrHubOwner={Boolean(
-              isSelfOwner ||
+              isSelfPrivileged ||
                 (activeServer.id !== DEFAULT_COMMUNITY_SERVER.id &&
                   activeServer.ownerId === selfUid)
             )}

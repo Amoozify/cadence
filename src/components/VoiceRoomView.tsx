@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { MemberPresence } from '../types/voice';
 import { LofiPlayerState } from '../utils/lofiPlayer';
-import { OwnerBadge } from './OwnerBadge';
+import { HubRoleBadge } from './OwnerBadge';
 
 export interface RemoteScreenShareItem {
   uid: string;
@@ -493,7 +493,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                     {member.displayName}
                     {isSelf ? ' (You)' : ''}
                   </span>
-                  {member.isOwner && <OwnerBadge size="xs" />}
+                  <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
                   {member.isMuted && <MicOff className="h-3 w-3 text-[#F43F5E]" />}
                   {isHiddenLive && (
                     <button
@@ -608,7 +608,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                         BOT
                       </span>
                     )}
-                    {member.isOwner && <OwnerBadge size="xs" />}
+                    <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
                   </div>
                   <p className="font-mono text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
                     {member.isBot

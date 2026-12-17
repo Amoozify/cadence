@@ -35,6 +35,7 @@ import {
   VOSKCHAT_SERVER_LOGO,
   generateInviteCode,
 } from '../utils/onboardingValidation';
+import { HubRoleBadge } from './OwnerBadge';
 
 interface ServerSettingsModalProps {
   server: DiscordServer;
@@ -586,11 +587,24 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
               {!isDefaultCommunity && draft.ownerId !== selfUid && onLeaveServer && (
                 <button
                   type="button"
-                  onClick={() => {
-                    void onLeaveServer(draft.id);
-                    onClose();
+                  disabled={isSaving}
+                  onClick={async () => {
+                    setIsSaving(true);
+                    setErrorMsg(null);
+                    try {
+                      await onLeaveServer(draft.id);
+                      onClose();
+                    } catch (err) {
+                      setErrorMsg(
+                        err instanceof Error
+                          ? err.message
+                          : 'Unable to leave server.'
+                      );
+                    } finally {
+                      setIsSaving(false);
+                    }
                   }}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-3 py-2 text-xs font-extrabold text-[#9F1239] hover:bg-[#FECDD3] dark:border-[#6B2137] dark:bg-[#3A1924] dark:text-[#FDA4AF]"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-3 py-2 text-xs font-extrabold text-[#9F1239] hover:bg-[#FECDD3] disabled:opacity-60 dark:border-[#6B2137] dark:bg-[#3A1924] dark:text-[#FDA4AF]"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                   <span>Leave Server</span>
@@ -600,15 +614,29 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
               {isOwnerOrHubOwner && !isDefaultCommunity && onDeleteServer && (
                 <button
                   type="button"
-                  onClick={() => {
+                  disabled={isSaving}
+                  onClick={async () => {
                     if (!confirmDelete) {
                       setConfirmDelete(true);
                       return;
                     }
-                    void onDeleteServer(draft.id);
-                    onClose();
+                    setIsSaving(true);
+                    setErrorMsg(null);
+                    try {
+                      await onDeleteServer(draft.id);
+                      onClose();
+                    } catch (err) {
+                      setErrorMsg(
+                        err instanceof Error
+                          ? err.message
+                          : 'Unable to delete server.'
+                      );
+                      setConfirmDelete(false);
+                    } finally {
+                      setIsSaving(false);
+                    }
                   }}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#F43F5E] px-3 py-2 text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] hover:bg-[#E11D48] dark:border-[#07090E]"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#F43F5E] px-3 py-2 text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] hover:bg-[#E11D48] disabled:opacity-60 dark:border-[#07090E]"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   <span>{confirmDelete ? 'Confirm Delete Server' : 'Delete Server'}</span>
@@ -824,11 +852,24 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
                   {!isDefaultCommunity && draft.ownerId !== selfUid && onLeaveServer && (
                     <button
                       type="button"
-                      onClick={() => {
-                        void onLeaveServer(draft.id);
-                        onClose();
+                      disabled={isSaving}
+                      onClick={async () => {
+                        setIsSaving(true);
+                        setErrorMsg(null);
+                        try {
+                          await onLeaveServer(draft.id);
+                          onClose();
+                        } catch (err) {
+                          setErrorMsg(
+                            err instanceof Error
+                              ? err.message
+                              : 'Unable to leave server.'
+                          );
+                        } finally {
+                          setIsSaving(false);
+                        }
                       }}
-                      className="flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-3.5 py-2 text-xs font-extrabold text-[#9F1239]"
+                      className="flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-3.5 py-2 text-xs font-extrabold text-[#9F1239] disabled:opacity-60"
                     >
                       <LogOut className="h-3.5 w-3.5" />
                       <span>Leave Server</span>
@@ -837,15 +878,29 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
                   {isOwnerOrHubOwner && !isDefaultCommunity && onDeleteServer && (
                     <button
                       type="button"
-                      onClick={() => {
+                      disabled={isSaving}
+                      onClick={async () => {
                         if (!confirmDelete) {
                           setConfirmDelete(true);
                           return;
                         }
-                        void onDeleteServer(draft.id);
-                        onClose();
+                        setIsSaving(true);
+                        setErrorMsg(null);
+                        try {
+                          await onDeleteServer(draft.id);
+                          onClose();
+                        } catch (err) {
+                          setErrorMsg(
+                            err instanceof Error
+                              ? err.message
+                              : 'Unable to delete server.'
+                          );
+                          setConfirmDelete(false);
+                        } finally {
+                          setIsSaving(false);
+                        }
                       }}
-                      className="flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#F43F5E] px-3.5 py-2 text-xs font-extrabold text-white"
+                      className="flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#F43F5E] px-3.5 py-2 text-xs font-extrabold text-white disabled:opacity-60"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       <span>
@@ -1060,7 +1115,9 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
                     >
                       <option value="text"># Text Channel</option>
                       <option value="voice">🔊 Voice Channel</option>
-                      <option value="chilling">🎧 Chilling (Lofi 24/7)</option>
+                      {isDefaultCommunity && (
+                        <option value="chilling">🎧 Chilling (Lofi 24/7)</option>
+                      )}
                     </select>
                     <select
                       value={newChannelCategoryId}
@@ -1141,6 +1198,8 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
                         const isProtected =
                           isSrvOwner ||
                           member.isOwner ||
+                          member.hubRole === 'owner' ||
+                          member.hubRole === 'manager' ||
                           member.uid === selfUid;
                         const role: ServerRole =
                           draft.memberRoles?.[member.uid] ?? 'member';
@@ -1163,6 +1222,11 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
                                   <span className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                                     {member.displayName}
                                   </span>
+                                  <HubRoleBadge
+                                    role={member.hubRole}
+                                    isOwner={member.isOwner}
+                                    size="xs"
+                                  />
                                   {isSrvOwner && (
                                     <span className="rounded border border-[#11131C] bg-[#FDE047] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#11131C]">
                                       OWNER

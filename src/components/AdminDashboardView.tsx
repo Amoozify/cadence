@@ -2,16 +2,21 @@ import React, { useMemo, useState } from 'react';
 import {
   Activity,
   ArrowUpRight,
+  Check,
+  Crown,
   Eye,
   Lock,
   Menu,
   MessageCircle,
   MessageSquare,
   MonitorUp,
+  Plus,
   RefreshCw,
   Search,
   Server,
   ShieldCheck,
+  Trash2,
+  UserCheck,
   Users,
   Volume2,
   X,
@@ -19,12 +24,18 @@ import {
 import {
   ChannelMessage,
   DiscordServer,
+  HubRole,
   MemberPresence,
   PresenceStatus,
 } from '../types/voice';
 import { ChannelMessageStub } from '../lib/supabaseDb';
-import { isOwnerEmail } from '../utils/adminPermissions';
-import { OwnerBadge } from './OwnerBadge';
+import {
+  isHubPrivilegedRole,
+  isOwnerEmail,
+  resolveHubRole,
+} from '../utils/adminPermissions';
+import { DEFAULT_COMMUNITY_SERVER } from '../utils/onboardingValidation';
+import { HubRoleBadge, ManagerBadge, OwnerBadge } from './OwnerBadge';
 
 export interface AdminUserRecord {
   uid: string;
@@ -35,12 +46,15 @@ export interface AdminUserRecord {
   status: PresenceStatus;
   customStatus: string;
   theme: string;
+  hubRole?: HubRole;
   createdAt: string;
   updatedAt: string;
 }
 
 interface AdminDashboardViewProps {
   isOwner: boolean;
+  selfHubRole?: HubRole;
+  hubRolesMap?: Record<string, HubRole>;
   selfUid: string;
   selfEmail?: string;
   members: MemberPresence[];
@@ -54,6 +68,9 @@ interface AdminDashboardViewProps {
   onInspectMember: (member: MemberPresence) => void;
   onOpenDm: (peerUid: string) => void;
   onSelectServer: (serverId: string) => void;
+  onSetHubRole?: (targetUid: string, role: HubRole) => Promise<void>;
+  onCreateServer?: () => void;
+  onDeleteServer?: (serverId: string) => Promise<void>;
   onOpenMobileSidebar: () => void;
 }
 
@@ -116,6 +133,8 @@ function formatRelativeTime(iso?: string): string {
 
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   isOwner,
+  selfHubRole,
+  hubRolesMap = {},
   selfUid,
   selfEmail,
   members,
@@ -129,12 +148,31 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onInspectMember,
   onOpenDm,
   onSelectServer,
+  onSetHubRole,
+  onCreateServer,
+  onDeleteServer,
   onOpenMobileSidebar,
 }) => {
   const [rosterFilter, setRosterFilter] = useState<RosterFilter>('all');
   const [rosterSort, setRosterSort] = useState<RosterSort>('status');
   const [searchQuery, setSearchQuery] = useState('');
   const [hoveredStatus, setHoveredStatus] = useState<PresenceStatus | null>(null);
+  const [selectedRoleUid, setSelectedRoleUid] = useState<string>('');
+  const [selectedRoleValue, setSelectedRoleValue] = useState<HubRole>('manager');
+  const [savingRoleUid, setSavingRoleUid] = useState<string | null>(null);
+  const [roleFeedback, setRoleFeedback] = useState<string | null>(null);
+  const [roleError, setRoleError] = useState<string | null>(null);
+  const [confirmDeleteServerId, setConfirmDeleteServerId] = useState<string | null>(null);
+  const [deletingServerId, setDeletingServerId] = useState<string | null>(null);
+
+  const effectiveSelfRole: HubRole =
+    selfHubRole ??
+    resolveHubRole({
+      email: selfEmail,
+      explicitRole: hubRolesMap[selfUid],
+      isOwnerFlag: isOwner,
+    });
+  const canAccessAdmin = isOwner || isHubPrivilegedRole(effectiveSelfRole);
 
   const serverNameById = useMemo(
     () => new Map(servers.map((s) => [s.id, s])),
@@ -160,27 +198,40 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       const username = m?.username || u?.username || 'member';
       const avatar = m?.avatar || u?.avatar || '';
       const customStatus = m?.customStatus ?? u?.customStatus ?? '';
-      const ownerAccount =
-        Boolean(m?.isOwner) || isOwnerEmail(email) || (uid === selfUid && isOwner);
-
-      const presence: MemberPresence = m ?? {
-        uid,
-        displayName,
-        username,
-        avatar,
-        status,
-        customStatus,
-        isDirectoryListed: true,
-        activeVoiceServerId: '',
-        activeVoiceChannelId: '',
-        isMuted: false,
-        isDeafened: false,
-        isSharingScreen: false,
-        isOwner: ownerAccount,
+      const isRootOwner = isOwnerEmail(email);
+      const hubRole = resolveHubRole({
         email,
-        createdAt: u?.createdAt,
-        updatedAt: u?.updatedAt,
-      };
+        explicitRole: hubRolesMap[uid] ?? m?.hubRole ?? u?.hubRole,
+        isOwnerFlag: Boolean(m?.isOwner),
+      });
+      const ownerAccount = hubRole === 'owner';
+
+      const presence: MemberPresence = m
+        ? {
+            ...m,
+            hubRole,
+            isOwner: ownerAccount,
+            email: email || m.email,
+          }
+        : {
+            uid,
+            displayName,
+            username,
+            avatar,
+            status,
+            customStatus,
+            isDirectoryListed: true,
+            activeVoiceServerId: '',
+            activeVoiceChannelId: '',
+            isMuted: false,
+            isDeafened: false,
+            isSharingScreen: false,
+            isOwner: ownerAccount,
+            hubRole,
+            email,
+            createdAt: u?.createdAt,
+            updatedAt: u?.updatedAt,
+          };
 
       const activeSrv = presence.activeVoiceServerId
         ? serverNameById.get(presence.activeVoiceServerId)
@@ -197,6 +248,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         avatar,
         status,
         customStatus,
+        isRootOwner,
+        hubRole,
         isOwnerAccount: ownerAccount,
         inVoice: Boolean(presence.activeVoiceChannelId),
         voiceLocation:
@@ -211,7 +264,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         presence,
       };
     });
-  }, [members, adminUsers, selfUid, selfEmail, isOwner, serverNameById]);
+  }, [
+    members,
+    adminUsers,
+    hubRolesMap,
+    selfUid,
+    selfEmail,
+    serverNameById,
+  ]);
 
   const metrics = useMemo(() => {
     const totalUsers = mergedAccounts.length;
@@ -359,7 +419,54 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     });
   }, [metrics]);
 
-  if (!isOwner) {
+  const assignableAccounts = useMemo(
+    () =>
+      mergedAccounts
+        .filter((acc) => !acc.isRootOwner)
+        .sort((a, b) => a.displayName.localeCompare(b.displayName)),
+    [mergedAccounts]
+  );
+
+  const privilegedAccounts = useMemo(
+    () =>
+      mergedAccounts
+        .filter((acc) => acc.hubRole === 'owner' || acc.hubRole === 'manager')
+        .sort((a, b) => {
+          if (a.hubRole !== b.hubRole) {
+            return a.hubRole === 'owner' ? -1 : 1;
+          }
+          return a.displayName.localeCompare(b.displayName);
+        }),
+    [mergedAccounts]
+  );
+
+  const handleAssignRole = async (targetUid: string, nextRole: HubRole) => {
+    if (!onSetHubRole || !targetUid) return;
+    setRoleError(null);
+    setRoleFeedback(null);
+    setSavingRoleUid(targetUid);
+    try {
+      await onSetHubRole(targetUid, nextRole);
+      const target = mergedAccounts.find((a) => a.uid === targetUid);
+      const roleLabel =
+        nextRole === 'owner'
+          ? 'Owner (Crown Badge)'
+          : nextRole === 'manager'
+            ? 'Manager (Shield Badge)'
+            : 'Member';
+      setRoleFeedback(
+        `${target?.displayName ?? 'User'} is now ${roleLabel} across the hub.`
+      );
+    } catch (err) {
+      setRoleError(
+        err instanceof Error ? err.message : 'Unable to update hub role.'
+      );
+    } finally {
+      setSavingRoleUid(null);
+    }
+  };
+
+  if (!canAccessAdmin) {
     return (
       <div className="flex h-full min-w-0 flex-1 flex-col items-center justify-center bg-[#E2E6FF] p-6 text-center dark:bg-[#1D2235]">
         <div className="max-w-sm rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[4px_4px_0px_#06070C]">
@@ -370,7 +477,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             Restricted Hub Console
           </h2>
           <p className="mt-1.5 text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
-            Only the verified Voskchat Hub owner account can access full
+            Only verified Voskchat Hub Owners and Managers can access full
             administrative analytics and user controls.
           </p>
         </div>
@@ -424,10 +531,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <h1 className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                 Admin Panel · Hub Analytics
               </h1>
-              <OwnerBadge size="xs" tooltipSide="bottom" />
+              <HubRoleBadge role={effectiveSelfRole} size="xs" tooltipSide="bottom" />
             </div>
             <p className="hidden truncate font-mono text-[10px] font-semibold text-[#3B4260] dark:text-[#8E98C2] sm:block">
-              Full Permission Root · {selfEmail || 'forverlaster@gmail.com'}
+              Full Permission {effectiveSelfRole === 'manager' ? 'Manager' : 'Owner'} ·{' '}
+              {selfEmail || 'forverlaster@gmail.com'}
             </p>
           </div>
         </div>
@@ -713,20 +821,31 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           {/* Right 7 cols: Server & Channel Message Activity Chart */}
           <div className="flex flex-col justify-between rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-5 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C] lg:col-span-7">
             <div>
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                     Server Activity & Channel Footprint
                   </h2>
                   <p className="mt-0.5 text-xs font-medium text-[#3B4260] dark:text-[#8E98C2]">
-                    Indexed message volume and active voice presence across hub
-                    servers
+                    Owners & Managers can open, edit, create, or delete any server
                   </p>
                 </div>
-                <span className="flex items-center gap-1 rounded border border-[#11131C]/20 bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-[#3B4260] tabular-nums dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#CBD3F2]">
-                  <Server className="h-3 w-3" />
-                  {servers.length} SERVERS
-                </span>
+                <div className="flex items-center gap-2">
+                  {onCreateServer && (
+                    <button
+                      type="button"
+                      onClick={onCreateServer}
+                      className="ink-btn flex h-7 items-center gap-1 rounded-lg bg-[#48E58B] px-2.5 text-[11px] font-extrabold text-[#11131C]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>New Server</span>
+                    </button>
+                  )}
+                  <span className="flex items-center gap-1 rounded border border-[#11131C]/20 bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-[#3B4260] tabular-nums dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#CBD3F2]">
+                    <Server className="h-3 w-3" />
+                    {servers.length} SERVERS
+                  </span>
+                </div>
               </div>
 
               <div className="mt-4 space-y-3">
@@ -735,6 +854,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     6,
                     Math.round((row.msgCount / maxServerMsgs) * 100)
                   );
+                  const isDefaultLounge =
+                    row.server.id === DEFAULT_COMMUNITY_SERVER.id;
+                  const isConfirmingDel =
+                    confirmDeleteServerId === row.server.id;
                   return (
                     <div key={row.server.id} className="space-y-1">
                       <div className="flex items-center justify-between gap-2 text-xs">
@@ -759,6 +882,45 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           <span className="min-w-[54px] text-right font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                             {row.msgCount} msg
                           </span>
+                          {onDeleteServer && !isDefaultLounge && (
+                            isConfirmingDel ? (
+                              <span className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={deletingServerId === row.server.id}
+                                  onClick={async () => {
+                                    setDeletingServerId(row.server.id);
+                                    try {
+                                      await onDeleteServer(row.server.id);
+                                    } finally {
+                                      setDeletingServerId(null);
+                                      setConfirmDeleteServerId(null);
+                                    }
+                                  }}
+                                  className="rounded border border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white disabled:opacity-50"
+                                >
+                                  {deletingServerId === row.server.id ? '...' : 'Delete'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteServerId(null)}
+                                  className="rounded border border-[#11131C]/30 bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF]"
+                                >
+                                  No
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteServerId(row.server.id)}
+                                title={`Delete ${row.server.name}`}
+                                aria-label={`Delete ${row.server.name}`}
+                                className="flex h-6 w-6 items-center justify-center rounded-md border border-[#11131C]/25 bg-white text-[#E11D48] hover:bg-[#FFE4E8] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#FB7185] dark:hover:bg-[#3A1924]"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )
+                          )}
                         </div>
                       </div>
                       <div className="h-3 w-full overflow-hidden rounded-full border border-[#11131C]/35 bg-white dark:border-[#353D5E] dark:bg-[#171B2A]">
@@ -781,6 +943,151 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <span className="font-mono font-bold tabular-nums">
                 {metrics.messagesLast24h} msgs / 24h
               </span>
+            </div>
+          </div>
+        </section>
+
+        {/* Hub Roles & Auto-Badge Assignment Section */}
+        <section
+          aria-label="Hub Roles and Automatic Badges"
+          className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-5 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]"
+        >
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div className="space-y-2 lg:max-w-lg">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#FDE047] text-[#11131C] dark:border-[#07090E]">
+                  <Crown className="h-4 w-4" />
+                </span>
+                <h2 className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                  Hub Roles & Automatic Badges
+                </h2>
+              </div>
+              <p className="text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
+                Promote any registered user to <strong>Owner</strong> or{' '}
+                <strong>Manager</strong>. Both roles share identical full
+                permissions (create, edit, or delete any server & access Admin
+                Panel) and automatically equip their badge everywhere in Voskchat.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <div className="inline-flex items-center gap-2 rounded-xl border-[1.5px] border-[#11131C] bg-white px-3 py-1.5 text-xs font-bold text-[#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF]">
+                  <OwnerBadge size="xs" />
+                  <span>Owner Badge</span>
+                  <span className="rounded bg-[#FEF3C7] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#92400E] dark:bg-[#F59E0B]/20 dark:text-[#FDE047]">
+                    FULL HUB
+                  </span>
+                </div>
+                <div className="inline-flex items-center gap-2 rounded-xl border-[1.5px] border-[#11131C] bg-white px-3 py-1.5 text-xs font-bold text-[#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF]">
+                  <ManagerBadge size="xs" />
+                  <span>Manager Badge</span>
+                  <span className="rounded bg-[#D1FAE5] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#065F46] dark:bg-[#10B981]/20 dark:text-[#6EE7B7]">
+                    FULL HUB
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {onSetHubRole && (
+              <div className="flex flex-1 flex-col gap-2 rounded-xl border-2 border-[#11131C]/20 bg-white p-3.5 dark:border-[#353D5E] dark:bg-[#171B2A] lg:max-w-xl">
+                <p className="font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#8E98C2]">
+                  Assign Role & Auto-Grant Badge
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Select member for hub role"
+                    value={selectedRoleUid}
+                    onChange={(e) => setSelectedRoleUid(e.target.value)}
+                    className="h-9 min-w-[170px] flex-1 rounded-xl border-[1.5px] border-[#11131C] bg-[#ECEEFF] px-2.5 text-xs font-bold text-[#11131C] focus:border-[#4B55F6] focus:outline-none dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]"
+                  >
+                    <option value="">Choose a user...</option>
+                    {assignableAccounts.map((acc) => (
+                      <option key={acc.uid} value={acc.uid}>
+                        {acc.displayName} (@{acc.username}) —{' '}
+                        {acc.hubRole.toUpperCase()}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Choose hub role"
+                    value={selectedRoleValue}
+                    onChange={(e) =>
+                      setSelectedRoleValue(e.target.value as HubRole)
+                    }
+                    className="h-9 rounded-xl border-[1.5px] border-[#11131C] bg-[#ECEEFF] px-2.5 text-xs font-extrabold text-[#11131C] focus:border-[#4B55F6] focus:outline-none dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]"
+                  >
+                    <option value="owner">Owner (Gold Crown)</option>
+                    <option value="manager">Manager (Emerald Shield)</option>
+                    <option value="member">Member (No Badge)</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    disabled={!selectedRoleUid || savingRoleUid === selectedRoleUid}
+                    onClick={() => void handleAssignRole(selectedRoleUid, selectedRoleValue)}
+                    className="ink-btn flex h-9 items-center gap-1.5 rounded-xl bg-[#48E58B] px-3.5 text-xs font-extrabold text-[#11131C] disabled:opacity-50"
+                  >
+                    <UserCheck className="h-3.5 w-3.5" />
+                    <span>
+                      {savingRoleUid === selectedRoleUid
+                        ? 'Saving...'
+                        : 'Apply Role'}
+                    </span>
+                  </button>
+                </div>
+
+                {roleFeedback && (
+                  <p className="flex items-center gap-1.5 text-[11px] font-bold text-[#15803D] dark:text-[#48E58B]">
+                    <Check className="h-3.5 w-3.5 shrink-0" />
+                    <span>{roleFeedback}</span>
+                  </p>
+                )}
+                {roleError && (
+                  <p className="text-[11px] font-bold text-[#E11D48] dark:text-[#FB7185]">
+                    {roleError}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Active Owners & Managers Strip */}
+          <div className="mt-4 border-t border-[#11131C]/15 pt-3.5 dark:border-white/10">
+            <p className="mb-2 font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#8E98C2]">
+              Active Hub Staff ({privilegedAccounts.length})
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {privilegedAccounts.map((acc) => (
+                <div
+                  key={acc.uid}
+                  className="inline-flex items-center gap-2 rounded-xl border-[1.5px] border-[#11131C] bg-white px-2.5 py-1.5 text-xs shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[1.5px_1.5px_0px_#06070C]"
+                >
+                  <img
+                    src={acc.avatar}
+                    alt={acc.displayName}
+                    className="h-6 w-6 rounded-full border border-[#11131C] object-cover dark:border-[#07090E]"
+                  />
+                  <span className="font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                    {acc.displayName}
+                  </span>
+                  <HubRoleBadge role={acc.hubRole} size="xs" />
+                  <span className="rounded bg-[#ECEEFF] px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase text-[#3B4260] dark:bg-[#242A42] dark:text-[#CBD3F2]">
+                    {acc.isRootOwner ? 'ROOT OWNER' : acc.hubRole}
+                  </span>
+                  {onSetHubRole && !acc.isRootOwner && (
+                    <button
+                      type="button"
+                      disabled={savingRoleUid === acc.uid}
+                      onClick={() => void handleAssignRole(acc.uid, 'member')}
+                      title="Remove hub role"
+                      aria-label={`Remove role from ${acc.displayName}`}
+                      className="ml-0.5 flex h-5 w-5 items-center justify-center rounded-md text-[#E11D48] hover:bg-[#FFE4E8] dark:text-[#FB7185] dark:hover:bg-[#3A1924]"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
           </div>
         </section>
@@ -905,6 +1212,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <tr className="border-b border-[#11131C]/15 bg-[#D8DCFF]/60 font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:border-[#323958] dark:bg-[#1A1F30] dark:text-[#8E98C2]">
                     <th className="px-4 py-2.5">User</th>
                     <th className="px-4 py-2.5">Account Email</th>
+                    <th className="px-4 py-2.5">Hub Role & Badge</th>
                     <th className="px-4 py-2.5">Presence</th>
                     <th className="px-4 py-2.5">Voice / Live</th>
                     <th className="px-4 py-2.5">Registered / Activity</th>
@@ -934,9 +1242,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               <span className="truncate font-display text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                                 {acc.displayName}
                               </span>
-                              {acc.isOwnerAccount && (
-                                <OwnerBadge size="xs" />
-                              )}
+                              <HubRoleBadge role={acc.hubRole} size="xs" />
                               {acc.uid === selfUid && (
                                 <span className="rounded border border-[#11131C]/30 bg-[#A5AEFF] px-1 py-0.2 font-mono text-[9px] font-extrabold text-[#11131C]">
                                   YOU
@@ -954,6 +1260,41 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         {acc.email || (
                           <span className="text-[#64748B] dark:text-[#8E98C2]">
                             Directory Profile
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-2.5">
+                        {acc.isRootOwner ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#11131C] bg-[#FEF3C7] px-2 py-1 font-mono text-[10px] font-extrabold text-[#92400E] dark:border-[#F59E0B]/60 dark:bg-[#362912] dark:text-[#FDE047]">
+                            ROOT OWNER
+                          </span>
+                        ) : onSetHubRole ? (
+                          <select
+                            aria-label={`Hub role for ${acc.displayName}`}
+                            value={acc.hubRole}
+                            disabled={savingRoleUid === acc.uid}
+                            onChange={(e) =>
+                              void handleAssignRole(
+                                acc.uid,
+                                e.target.value as HubRole
+                              )
+                            }
+                            className={`h-8 rounded-lg border-[1.5px] px-2 font-mono text-[11px] font-extrabold focus:outline-none disabled:opacity-60 ${
+                              acc.hubRole === 'owner'
+                                ? 'border-[#11131C] bg-[#FEF3C7] text-[#92400E] dark:border-[#F59E0B]/70 dark:bg-[#362912] dark:text-[#FDE047]'
+                                : acc.hubRole === 'manager'
+                                  ? 'border-[#11131C] bg-[#D1FAE5] text-[#065F46] dark:border-[#10B981]/70 dark:bg-[#103227] dark:text-[#6EE7B7]'
+                                  : 'border-[#11131C]/30 bg-white text-[#3B4260] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#CBD3F2]'
+                            }`}
+                          >
+                            <option value="member">Member</option>
+                            <option value="manager">Manager (Badge)</option>
+                            <option value="owner">Owner (Badge)</option>
+                          </select>
+                        ) : (
+                          <span className="font-mono text-[11px] font-bold uppercase text-[#3B4260] dark:text-[#CBD3F2]">
+                            {acc.hubRole}
                           </span>
                         )}
                       </td>

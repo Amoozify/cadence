@@ -3,6 +3,7 @@ import {
   DirectMessage,
   DiscordServer,
   FriendRelation,
+  HubRole,
   MemberPresence,
   MessageReaction,
   PresenceStatus,
@@ -151,6 +152,11 @@ function mapUserRow(raw: Record<string, unknown>, fallbackEmail: string): UserPr
     return null;
   }
 
+  const hubRole: HubRole | undefined =
+    raw.hub_role === 'owner' || raw.hub_role === 'manager' || raw.hub_role === 'member'
+      ? raw.hub_role
+      : undefined;
+
   return {
     uid: String(raw.uid ?? ''),
     email:
@@ -162,6 +168,7 @@ function mapUserRow(raw: Record<string, unknown>, fallbackEmail: string): UserPr
     avatar,
     status,
     customStatus: typeof raw.custom_status === 'string' ? raw.custom_status : '',
+    hubRole,
     banner: typeof raw.banner === 'string' ? raw.banner : '',
     aboutMe: typeof raw.about_me === 'string' ? raw.about_me : '',
     accentColor: typeof raw.accent_color === 'string' ? raw.accent_color : '#4B55F6',
@@ -192,6 +199,35 @@ function mapMemberRow(raw: Record<string, unknown>): MemberPresence {
 }
 
 const SERVER_META_CHANNEL_ID = '__vosk_server_meta__';
+const READ_CURSOR_DM_KEY = '__vosk_read_cursors__';
+
+function getReadCursorRowId(uid: string): string {
+  return `__read_cursors__${uid}`;
+}
+
+export function sanitizeCursorMap(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, number> = {};
+  Object.entries(raw as Record<string, unknown>).forEach(([key, val]) => {
+    const num = Number(val);
+    if (key && Number.isFinite(num) && num > 0) {
+      out[key] = num;
+    }
+  });
+  return out;
+}
+
+export function mergeCursorMaps(
+  a: Record<string, number>,
+  b: Record<string, number>
+): Record<string, number> {
+  const merged: Record<string, number> = { ...a };
+  Object.entries(b).forEach(([k, v]) => {
+    if (!k || !Number.isFinite(v) || v <= 0) return;
+    merged[k] = Math.max(merged[k] ?? 0, v);
+  });
+  return merged;
+}
 
 interface PackedServerMeta {
   id: string;
@@ -202,6 +238,7 @@ interface PackedServerMeta {
   bannedIds?: string[];
   timeouts?: Record<string, number>;
   memberRoles?: Record<string, ServerRole>;
+  hubRoles?: Record<string, HubRole>;
   slowmodeSeconds?: number;
   welcomeMessage?: string;
 }
@@ -217,6 +254,7 @@ function packTextChannelsWithMeta(srv: DiscordServer): Array<TextChannel | Packe
     Boolean(srv.bannedIds?.length) ||
     Boolean(srv.timeouts && Object.keys(srv.timeouts).length > 0) ||
     Boolean(srv.memberRoles && Object.keys(srv.memberRoles).length > 0) ||
+    Boolean(srv.hubRoles && Object.keys(srv.hubRoles).length > 0) ||
     Boolean(srv.slowmodeSeconds && srv.slowmodeSeconds > 0) ||
     Boolean(srv.welcomeMessage?.trim());
 
@@ -231,6 +269,10 @@ function packTextChannelsWithMeta(srv: DiscordServer): Array<TextChannel | Packe
     bannedIds: srv.bannedIds?.slice(0, 200),
     timeouts: srv.timeouts,
     memberRoles: srv.memberRoles,
+    hubRoles:
+      srv.hubRoles && Object.keys(srv.hubRoles).length > 0
+        ? srv.hubRoles
+        : undefined,
     slowmodeSeconds: srv.slowmodeSeconds || undefined,
     welcomeMessage: srv.welcomeMessage?.trim() || undefined,
   };
@@ -265,16 +307,19 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
           : undefined,
     }));
 
+  const isDefaultCommunity = id === DEFAULT_COMMUNITY_SERVER.id;
   const rawVoice = Array.isArray(raw.voice_channels)
-    ? (raw.voice_channels as VoiceChannel[]).map((vc) => ({
-        ...vc,
-        kind: isChillingChannel(vc) ? ('chilling' as const) : ('voice' as const),
-      }))
+    ? (raw.voice_channels as VoiceChannel[])
+        .filter((vc) => isDefaultCommunity || !isChillingChannel(vc))
+        .map((vc) => ({
+          ...vc,
+          kind: isChillingChannel(vc) ? ('chilling' as const) : ('voice' as const),
+        }))
     : [];
 
-  if (!rawVoice.some((vc) => isChillingChannel(vc))) {
+  if (isDefaultCommunity && !rawVoice.some((vc) => isChillingChannel(vc))) {
     rawVoice.push({
-      id: id === DEFAULT_COMMUNITY_SERVER.id ? 'vc-chilling' : `vc-chilling-${id}`,
+      id: 'vc-chilling',
       name: 'Chilling 24/7',
       kind: 'chilling',
     });
@@ -307,6 +352,18 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
     metaRaw?.memberRoles && typeof metaRaw.memberRoles === 'object'
       ? (metaRaw.memberRoles as Record<string, ServerRole>)
       : undefined;
+  let hubRoles: Record<string, HubRole> | undefined;
+  if (metaRaw?.hubRoles && typeof metaRaw.hubRoles === 'object') {
+    const parsed: Record<string, HubRole> = {};
+    Object.entries(metaRaw.hubRoles as Record<string, unknown>).forEach(([k, v]) => {
+      if (v === 'owner' || v === 'manager') {
+        parsed[k] = v;
+      }
+    });
+    if (Object.keys(parsed).length > 0) {
+      hubRoles = parsed;
+    }
+  }
   const slowmodeSeconds =
     typeof metaRaw?.slowmodeSeconds === 'number'
       ? metaRaw.slowmodeSeconds
@@ -333,6 +390,7 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
     bannedIds,
     timeouts,
     memberRoles,
+    hubRoles,
     slowmodeSeconds,
     welcomeMessage,
   };
@@ -498,34 +556,118 @@ export const supabaseDb = {
       status: PresenceStatus;
       customStatus: string;
       theme: string;
+      hubRole?: HubRole;
       createdAt: string;
       updatedAt: string;
     }>
   > {
+    let rows: Record<string, unknown>[] = [];
     try {
-      const rows = await restRequest<Record<string, unknown>[]>(
-        'users?select=uid,email,display_name,username,avatar,status,custom_status,theme,created_at,updated_at&order=created_at.desc&limit=500'
+      rows = await restRequest<Record<string, unknown>[]>(
+        'users?select=uid,email,display_name,username,avatar,status,custom_status,theme,hub_role,created_at,updated_at&order=created_at.desc&limit=500'
       );
-      return rows.map((raw) => ({
-        uid: String(raw.uid ?? ''),
-        email: String(raw.email ?? ''),
-        displayName: String(raw.display_name ?? 'Member'),
-        username: String(raw.username ?? 'member'),
-        avatar: String(raw.avatar ?? CARTOON_AVATAR_PRESETS[0].image),
-        status: (raw.status === 'online' ||
-        raw.status === 'idle' ||
-        raw.status === 'dnd' ||
-        raw.status === 'offline'
-          ? raw.status
-          : 'offline') as PresenceStatus,
-        customStatus: String(raw.custom_status ?? ''),
-        theme: String(raw.theme ?? 'periwinkle'),
-        createdAt: String(raw.created_at ?? ''),
-        updatedAt: String(raw.updated_at ?? ''),
-      }));
     } catch {
-      return [];
+      try {
+        rows = await restRequest<Record<string, unknown>[]>(
+          'users?select=uid,email,display_name,username,avatar,status,custom_status,theme,created_at,updated_at&order=created_at.desc&limit=500'
+        );
+      } catch {
+        return [];
+      }
     }
+    return rows.map((raw) => ({
+      uid: String(raw.uid ?? ''),
+      email: String(raw.email ?? ''),
+      displayName: String(raw.display_name ?? 'Member'),
+      username: String(raw.username ?? 'member'),
+      avatar: String(raw.avatar ?? CARTOON_AVATAR_PRESETS[0].image),
+      status: (raw.status === 'online' ||
+      raw.status === 'idle' ||
+      raw.status === 'dnd' ||
+      raw.status === 'offline'
+        ? raw.status
+        : 'offline') as PresenceStatus,
+      customStatus: String(raw.custom_status ?? ''),
+      theme: String(raw.theme ?? 'periwinkle'),
+      hubRole:
+        raw.hub_role === 'owner' || raw.hub_role === 'manager' || raw.hub_role === 'member'
+          ? (raw.hub_role as HubRole)
+          : undefined,
+      createdAt: String(raw.created_at ?? ''),
+      updatedAt: String(raw.updated_at ?? ''),
+    }));
+  },
+
+  async setHubRole(
+    targetUid: string,
+    role: HubRole,
+    communityServer: DiscordServer
+  ): Promise<Record<string, HubRole>> {
+    const baseRoles: Record<string, HubRole> = {
+      ...(communityServer.hubRoles ?? {}),
+    };
+    if (role === 'owner' || role === 'manager') {
+      baseRoles[targetUid] = role;
+    } else {
+      delete baseRoles[targetUid];
+    }
+
+    // Best-effort RPC if installed in SQL
+    await restRequest<unknown>('rpc/set_hub_role', {
+      method: 'POST',
+      body: { p_target_uid: targetUid, p_role: role },
+    }).catch(() => undefined);
+
+    // Best-effort column update on users table if column exists
+    await restRequest<unknown>(
+      `users?uid=eq.${encodeURIComponent(targetUid)}`,
+      {
+        method: 'PATCH',
+        prefer: 'return=minimal',
+        body: {
+          hub_role: role,
+          updated_at: new Date().toISOString(),
+        },
+      }
+    ).catch(() => undefined);
+
+    // Persist in universal public community server metadata so every user sees the role & badge immediately
+    const latestRows = await restRequest<Record<string, unknown>[]>(
+      `servers?id=eq.${encodeURIComponent(DEFAULT_COMMUNITY_SERVER.id)}&select=*&limit=1`
+    ).catch(() => [] as Record<string, unknown>[]);
+
+    const latestCommunity =
+      latestRows.length > 0 ? mapServerRow(latestRows[0]) : communityServer;
+    const nextRoles: Record<string, HubRole> = {
+      ...(latestCommunity.hubRoles ?? {}),
+      ...baseRoles,
+    };
+    if (role === 'member') {
+      delete nextRoles[targetUid];
+    } else {
+      nextRoles[targetUid] = role;
+    }
+
+    const updatedCommunity: DiscordServer = {
+      ...latestCommunity,
+      hubRoles: nextRoles,
+    };
+
+    if (latestRows.length > 0) {
+      await restRequest<unknown>(
+        `servers?id=eq.${encodeURIComponent(DEFAULT_COMMUNITY_SERVER.id)}`,
+        {
+          method: 'PATCH',
+          prefer: 'return=minimal',
+          body: {
+            text_channels: packTextChannelsWithMeta(updatedCommunity),
+            updated_at: new Date().toISOString(),
+          },
+        }
+      );
+    }
+
+    return nextRoles;
   },
 
   async ensureDefaultCommunityServer(uid: string): Promise<void> {
@@ -669,13 +811,106 @@ export const supabaseDb = {
   },
 
   async deleteServer(serverId: string): Promise<void> {
+    if (!serverId || serverId === DEFAULT_COMMUNITY_SERVER.id) return;
+
+    await restRequest<unknown>(
+      `server_messages?server_id=eq.${encodeURIComponent(serverId)}`,
+      { method: 'DELETE', prefer: 'return=minimal' }
+    ).catch(() => undefined);
+
     await restRequest<unknown>(
       `server_invites?server_id=eq.${encodeURIComponent(serverId)}`,
       { method: 'DELETE', prefer: 'return=minimal' }
     ).catch(() => undefined);
+
+    const deleted = await restRequest<Record<string, unknown>[]>(
+      `servers?id=eq.${encodeURIComponent(serverId)}`,
+      { method: 'DELETE', prefer: 'return=representation' }
+    ).catch(() => [] as Record<string, unknown>[]);
+
+    if (Array.isArray(deleted) && deleted.length > 0) {
+      return;
+    }
+
+    // Fallback to SECURITY DEFINER RPC if RLS prevented direct REST delete
+    try {
+      await restRequest<unknown>('rpc/delete_server', {
+        method: 'POST',
+        body: { p_server_id: serverId },
+      });
+    } catch {
+      // Ignore if RPC is not installed yet
+    }
+
+    const remaining = await restRequest<Record<string, unknown>[]>(
+      `servers?id=eq.${encodeURIComponent(serverId)}&select=id&limit=1`
+    ).catch(() => [] as Record<string, unknown>[]);
+
+    if (remaining.length > 0) {
+      throw new Error(
+        'Could not delete this server in Supabase (permission denied by RLS policy).'
+      );
+    }
+  },
+
+  async leaveServer(serverId: string, uid: string): Promise<void> {
+    if (!serverId || !uid || serverId === DEFAULT_COMMUNITY_SERVER.id) return;
+
+    try {
+      await restRequest<unknown>('rpc/leave_server', {
+        method: 'POST',
+        body: { p_server_id: serverId },
+      });
+      return;
+    } catch (rpcErr) {
+      if (rpcErr instanceof MissingSchemaError) {
+        throw rpcErr;
+      }
+      // Fall back to direct REST PATCH if RPC hasn't been installed yet
+    }
+
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `servers?id=eq.${encodeURIComponent(serverId)}&select=id,owner_id,member_ids,text_channels&limit=1`
+    );
+    if (!rows.length) return;
+    const raw = rows[0];
+    if (String(raw.owner_id ?? '') === uid) return;
+
+    const currentIds = Array.isArray(raw.member_ids)
+      ? raw.member_ids.map((i) => String(i))
+      : [];
+    const nextIds = currentIds.filter((id) => id !== uid);
+
+    const rawTextArr = Array.isArray(raw.text_channels)
+      ? (raw.text_channels as Array<Record<string, unknown>>)
+      : [];
+    const metaIdx = rawTextArr.findIndex(
+      (item) => String(item?.id ?? '') === SERVER_META_CHANNEL_ID
+    );
+
+    const body: Record<string, unknown> = {
+      member_ids: nextIds,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (metaIdx >= 0) {
+      const nextTextArr = rawTextArr.map((item, idx) => {
+        if (idx !== metaIdx) return item;
+        const copy = { ...item };
+        if (copy.memberRoles && typeof copy.memberRoles === 'object') {
+          const roles = { ...(copy.memberRoles as Record<string, unknown>) };
+          delete roles[uid];
+          copy.memberRoles = roles;
+        }
+        return copy;
+      });
+      body.text_channels = nextTextArr;
+    }
+
     await restRequest<unknown>(`servers?id=eq.${encodeURIComponent(serverId)}`, {
-      method: 'DELETE',
+      method: 'PATCH',
       prefer: 'return=minimal',
+      body,
     });
   },
 
@@ -909,9 +1144,21 @@ export const supabaseDb = {
 
   async listDmMessages(uid: string): Promise<DirectMessage[]> {
     const rows = await restRequest<Record<string, unknown>[]>(
-      `dm_messages?or=(from_uid.eq.${encodeURIComponent(uid)},to_uid.eq.${encodeURIComponent(uid)})&order=created_at_ms.asc&limit=160`
+      `dm_messages?or=(from_uid.eq.${encodeURIComponent(
+        uid
+      )},to_uid.eq.${encodeURIComponent(
+        uid
+      )})&dm_key=neq.${encodeURIComponent(
+        READ_CURSOR_DM_KEY
+      )}&order=created_at_ms.asc&limit=160`
     );
-    return rows.map(mapDmMessageRow);
+    return rows
+      .filter(
+        (r) =>
+          String(r.dm_key ?? '') !== READ_CURSOR_DM_KEY &&
+          !String(r.id ?? '').startsWith('__read_cursors__')
+      )
+      .map(mapDmMessageRow);
   },
 
   async listDmMessagesSince(
@@ -921,20 +1168,125 @@ export const supabaseDb = {
     const rows = await restRequest<Record<string, unknown>[]>(
       `dm_messages?or=(from_uid.eq.${encodeURIComponent(
         uid
-      )},to_uid.eq.${encodeURIComponent(uid)})&created_at_ms=gt.${Math.floor(
+      )},to_uid.eq.${encodeURIComponent(
+        uid
+      )})&dm_key=neq.${encodeURIComponent(
+        READ_CURSOR_DM_KEY
+      )}&created_at_ms=gt.${Math.floor(
         afterCreatedAtMs
       )}&order=created_at_ms.asc&limit=100`
     );
-    return rows.map(mapDmMessageRow);
+    return rows
+      .filter(
+        (r) =>
+          String(r.dm_key ?? '') !== READ_CURSOR_DM_KEY &&
+          !String(r.id ?? '').startsWith('__read_cursors__')
+      )
+      .map(mapDmMessageRow);
   },
 
   async listDmMessageIds(uid: string): Promise<string[]> {
     const rows = await restRequest<Record<string, unknown>[]>(
       `dm_messages?or=(from_uid.eq.${encodeURIComponent(
         uid
-      )},to_uid.eq.${encodeURIComponent(uid)})&select=id&limit=250`
+      )},to_uid.eq.${encodeURIComponent(
+        uid
+      )})&dm_key=neq.${encodeURIComponent(
+        READ_CURSOR_DM_KEY
+      )}&select=id&limit=250`
     );
-    return rows.map((r) => String(r.id ?? '')).filter(Boolean);
+    return rows
+      .map((r) => String(r.id ?? ''))
+      .filter((id) => Boolean(id) && !id.startsWith('__read_cursors__'));
+  },
+
+  async getReadCursors(uid: string): Promise<{
+    channels: Record<string, number>;
+    dms: Record<string, number>;
+  }> {
+    let channels: Record<string, number> = {};
+    let dms: Record<string, number> = {};
+
+    const [dmSyncRows, userRows] = await Promise.all([
+      restRequest<Record<string, unknown>[]>(
+        `dm_messages?id=eq.${encodeURIComponent(
+          getReadCursorRowId(uid)
+        )}&select=content&limit=1`
+      ).catch(() => [] as Record<string, unknown>[]),
+      restRequest<Record<string, unknown>[]>(
+        `users?uid=eq.${encodeURIComponent(uid)}&select=read_cursors&limit=1`
+      ).catch(() => [] as Record<string, unknown>[]),
+    ]);
+
+    if (dmSyncRows.length > 0 && typeof dmSyncRows[0].content === 'string') {
+      try {
+        const parsed = JSON.parse(dmSyncRows[0].content) as {
+          channels?: unknown;
+          dms?: unknown;
+        };
+        channels = mergeCursorMaps(channels, sanitizeCursorMap(parsed.channels));
+        dms = mergeCursorMaps(dms, sanitizeCursorMap(parsed.dms));
+      } catch {
+        // Ignore malformed cursor payload
+      }
+    }
+
+    if (
+      userRows.length > 0 &&
+      userRows[0].read_cursors &&
+      typeof userRows[0].read_cursors === 'object'
+    ) {
+      const rc = userRows[0].read_cursors as {
+        channels?: unknown;
+        dms?: unknown;
+      };
+      channels = mergeCursorMaps(channels, sanitizeCursorMap(rc.channels));
+      dms = mergeCursorMaps(dms, sanitizeCursorMap(rc.dms));
+    }
+
+    return { channels, dms };
+  },
+
+  async saveReadCursors(
+    uid: string,
+    channels: Record<string, number>,
+    dms: Record<string, number>
+  ): Promise<void> {
+    const cleanChannels = sanitizeCursorMap(channels);
+    const cleanDms = sanitizeCursorMap(dms);
+    const payload = { channels: cleanChannels, dms: cleanDms };
+
+    // Best-effort users.read_cursors column if schema was updated
+    void restRequest<unknown>(`users?uid=eq.${encodeURIComponent(uid)}`, {
+      method: 'PATCH',
+      prefer: 'return=minimal',
+      body: {
+        read_cursors: payload,
+        updated_at: new Date().toISOString(),
+      },
+    }).catch(() => undefined);
+
+    const rowId = getReadCursorRowId(uid);
+    await restRequest<unknown>(
+      `dm_messages?id=eq.${encodeURIComponent(rowId)}`,
+      { method: 'DELETE', prefer: 'return=minimal' }
+    ).catch(() => undefined);
+
+    await restRequest<unknown>('dm_messages?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: {
+        id: rowId,
+        dm_key: READ_CURSOR_DM_KEY,
+        from_uid: uid,
+        to_uid: uid,
+        author_name: '__sys__',
+        author_avatar: '',
+        content: JSON.stringify(payload),
+        timestamp_label: '',
+        created_at_ms: 0,
+      },
+    });
   },
 
   async sendDmMessage(msg: DirectMessage): Promise<void> {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AtSign,
   CornerUpLeft,
@@ -30,7 +30,7 @@ import {
   VideoOff,
   X,
 } from 'lucide-react';
-import { MemberPresence, MessageReaction } from '../types/voice';
+import { HubRole, MemberPresence, MessageReaction } from '../types/voice';
 import {
   extractInviteCodesFromText,
   shouldGroupWithPrevious,
@@ -49,7 +49,7 @@ import {
 } from '../utils/discordEmojiPack';
 import { downloadAttachmentFile, uploadChatFile } from '../lib/supabaseStorage';
 import { EmojiGifPicker, StickerMotionIcon } from './EmojiGifPicker';
-import { OwnerBadge } from './OwnerBadge';
+import { HubRoleBadge } from './OwnerBadge';
 
 export interface DisplayMessage {
   id: string;
@@ -58,6 +58,7 @@ export interface DisplayMessage {
   authorUsername?: string;
   authorAvatar: string;
   authorIsOwner?: boolean;
+  authorHubRole?: HubRole;
   content: string;
   timestampLabel: string;
   reactions?: MessageReaction[];
@@ -347,12 +348,17 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [inviteJoinStatus, setInviteJoinStatus] = useState<
     Record<string, string>
   >({});
+  const messagesScrollRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const dragDepthRef = useRef(0);
+  const lastConvKeyRef = useRef<string | null>(null);
+  const lastMsgCountRef = useRef<number>(0);
+  const pendingInstantScrollRef = useRef<boolean>(true);
 
+  const activeConvId = `${mode}_${conversationKey ?? peer?.uid ?? title}`;
   const pinStorageKey = `cadence_pins_${conversationKey ?? `${mode}_${title}`}`;
   const [pinnedIds, setPinnedIds] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
@@ -389,9 +395,36 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     }
   }, [dmVideoStream]);
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, title]);
+  useLayoutEffect(() => {
+    const container = messagesScrollRef.current;
+    const convChanged = lastConvKeyRef.current !== activeConvId;
+
+    if (convChanged) {
+      lastConvKeyRef.current = activeConvId;
+      lastMsgCountRef.current = messages.length;
+      pendingInstantScrollRef.current = messages.length === 0;
+      if (container) {
+        container.scrollTop = container.scrollHeight;
+      }
+      return;
+    }
+
+    if (pendingInstantScrollRef.current && messages.length > 0) {
+      pendingInstantScrollRef.current = false;
+      lastMsgCountRef.current = messages.length;
+      if (container) {
+        container.scrollTop = container.scrollHeight;
+      }
+      return;
+    }
+
+    if (messages.length > lastMsgCountRef.current) {
+      lastMsgCountRef.current = messages.length;
+      endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    } else {
+      lastMsgCountRef.current = messages.length;
+    }
+  }, [activeConvId, messages.length]);
 
   const togglePinMessage = (msgId: string) => {
     setPinnedIds((prev) => {
@@ -610,7 +643,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 <h1 className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                   {peer.displayName}
                 </h1>
-                {peer.isOwner && <OwnerBadge size="xs" tooltipSide="bottom" />}
+                <HubRoleBadge
+                  role={peer.hubRole}
+                  isOwner={peer.isOwner}
+                  size="xs"
+                  tooltipSide="bottom"
+                />
               </button>
             ) : (
               <>
@@ -837,7 +875,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       )}
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-3 py-4 sm:px-4">
+      <div
+        ref={messagesScrollRef}
+        className="flex-1 overflow-y-auto px-3 py-4 sm:px-4"
+      >
         {visibleMessages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center py-12 text-center">
             {mode === 'dm' && peer && !searchQuery && !showPinnedOnly ? (
@@ -851,7 +892,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   <p className="font-display text-lg font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                     {peer.displayName}
                   </p>
-                  {peer.isOwner && <OwnerBadge size="sm" />}
+                  <HubRoleBadge
+                    role={peer.hubRole}
+                    isOwner={peer.isOwner}
+                    size="sm"
+                  />
                 </div>
                 <p className="font-mono text-xs font-bold text-[#4B5270] dark:text-[#8E98C2]">
                   @{peer.username}
@@ -954,7 +999,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                             >
                               {msg.authorName}
                             </button>
-                            {msg.authorIsOwner && <OwnerBadge size="xs" />}
+                            <HubRoleBadge
+                              role={msg.authorHubRole}
+                              isOwner={msg.authorIsOwner}
+                              size="xs"
+                            />
                           </span>
                           <span className="font-mono text-[11px] font-semibold text-[#4B5270] dark:text-[#8E98C2]">
                             {msg.timestampLabel}

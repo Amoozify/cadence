@@ -17,9 +17,40 @@ create table if not exists public.users (
   sound_enabled boolean not null default true,
   developer_mode boolean not null default false,
   onboarding_completed boolean not null default true,
+  hub_role text not null default 'member',
+  read_cursors jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.users add column if not exists hub_role text not null default 'member';
+alter table public.users add column if not exists read_cursors jsonb not null default '{}'::jsonb;
+
+create or replace function public.is_hub_privileged()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    lower(coalesce(auth.jwt() ->> 'email', '')) = 'forverlaster@gmail.com'
+    or exists (
+      select 1 from public.users u
+      where u.uid = auth.uid()::text
+        and u.hub_role in ('owner', 'manager')
+    )
+    or exists (
+      select 1
+      from public.servers s,
+      jsonb_array_elements(coalesce(s.text_channels, '[]'::jsonb)) as elem
+      where s.id = 'cadence-community'
+        and elem ->> 'id' = '__vosk_server_meta__'
+        and (elem -> 'hubRoles' ->> (auth.uid()::text)) in ('owner', 'manager')
+    );
+$$;
+
+grant execute on function public.is_hub_privileged() to authenticated;
 
 create table if not exists public.members (
   uid text primary key,
@@ -106,12 +137,12 @@ alter table public.server_messages enable row level security;
 alter table public.friend_relations enable row level security;
 alter table public.dm_messages enable row level security;
 
--- Users: owner read/write + Hub Owner admin visibility
+-- Users: owner read/write + Hub Owner & Manager admin visibility
 drop policy if exists "users_owner_select" on public.users;
 create policy "users_owner_select" on public.users
   for select to authenticated using (
     auth.uid()::text = uid
-    or lower(coalesce(auth.jwt() ->> 'email', '')) = 'forverlaster@gmail.com'
+    or public.is_hub_privileged()
   );
 
 drop policy if exists "users_owner_insert" on public.users;
@@ -120,7 +151,13 @@ create policy "users_owner_insert" on public.users
 
 drop policy if exists "users_owner_update" on public.users;
 create policy "users_owner_update" on public.users
-  for update to authenticated using (auth.uid()::text = uid) with check (auth.uid()::text = uid);
+  for update to authenticated using (
+    auth.uid()::text = uid
+    or public.is_hub_privileged()
+  ) with check (
+    auth.uid()::text = uid
+    or public.is_hub_privileged()
+  );
 
 -- Members: authenticated users can read directory, owners can upsert/update self
 drop policy if exists "members_auth_select" on public.members;
@@ -153,7 +190,7 @@ drop policy if exists "servers_member_update" on public.servers;
 create policy "servers_member_update" on public.servers
   for update to authenticated using (
     owner_id = auth.uid()::text
-    or lower(coalesce(auth.jwt() ->> 'email', '')) = 'forverlaster@gmail.com'
+    or public.is_hub_privileged()
     or exists (select 1 from public.server_invites si where si.server_id = id)
   );
 
@@ -161,7 +198,7 @@ drop policy if exists "servers_owner_delete" on public.servers;
 create policy "servers_owner_delete" on public.servers
   for delete to authenticated using (
     owner_id = auth.uid()::text
-    or lower(coalesce(auth.jwt() ->> 'email', '')) = 'forverlaster@gmail.com'
+    or public.is_hub_privileged()
   );
 
 -- Server invites: authenticated read, owner create/delete
@@ -206,7 +243,7 @@ drop policy if exists "server_messages_author_delete" on public.server_messages;
 create policy "server_messages_author_delete" on public.server_messages
   for delete to authenticated using (
     author_id = auth.uid()::text
-    or lower(coalesce(auth.jwt() ->> 'email', '')) = 'forverlaster@gmail.com'
+    or public.is_hub_privileged()
   );
 
 -- Friend relations: participants only
@@ -309,4 +346,100 @@ $$;
 
 grant execute on function public.join_server_by_invite(text) to authenticated;
 
+-- Atomic RPC so any non-owner member can cleanly leave a server
+create or replace function public.leave_server(p_server_id text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid text := auth.uid()::text;
+begin
+  if v_uid is null or v_uid = '' or p_server_id is null or p_server_id = '' then
+    return;
+  end if;
 
+  update public.servers s
+  set
+    member_ids = coalesce(
+      (
+        select jsonb_agg(elem)
+        from jsonb_array_elements_text(coalesce(s.member_ids, '[]'::jsonb)) as elem
+        where elem <> v_uid
+      ),
+      '[]'::jsonb
+    ),
+    updated_at = now()
+  where s.id = p_server_id
+    and s.owner_id <> v_uid;
+end;
+$$;
+
+grant execute on function public.leave_server(text) to authenticated;
+
+-- Atomic RPC so a server owner, Hub Owner, or Hub Manager can delete a server and its invites/messages
+create or replace function public.delete_server(p_server_id text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid text := auth.uid()::text;
+begin
+  if v_uid is null or v_uid = '' or p_server_id is null or p_server_id = '' or p_server_id = 'cadence-community' then
+    return;
+  end if;
+
+  if exists (
+    select 1 from public.servers s
+    where s.id = p_server_id
+      and (s.owner_id = v_uid or public.is_hub_privileged())
+  ) then
+    delete from public.server_messages where server_id = p_server_id;
+    delete from public.server_invites where server_id = p_server_id;
+    delete from public.servers where id = p_server_id;
+  end if;
+end;
+$$;
+
+grant execute on function public.delete_server(text) to authenticated;
+
+-- Atomic RPC so a Hub Owner or Hub Manager can assign Owner / Manager / Member roles
+create or replace function public.set_hub_role(p_target_uid text, p_role text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_role text := lower(trim(coalesce(p_role, 'member')));
+  v_target_email text := '';
+begin
+  if not public.is_hub_privileged() then
+    return;
+  end if;
+  if p_target_uid is null or p_target_uid = '' then
+    return;
+  end if;
+  if v_role not in ('owner', 'manager', 'member') then
+    v_role := 'member';
+  end if;
+
+  select lower(coalesce(email, '')) into v_target_email
+  from public.users
+  where uid = p_target_uid
+  limit 1;
+
+  if v_target_email = 'forverlaster@gmail.com' then
+    v_role := 'owner';
+  end if;
+
+  update public.users
+  set hub_role = v_role, updated_at = now()
+  where uid = p_target_uid;
+end;
+$$;
+
+grant execute on function public.set_hub_role(text, text) to authenticated;

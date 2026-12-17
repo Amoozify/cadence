@@ -16,7 +16,7 @@ import {
   MemberPresence,
 } from '../types/voice';
 import { computeMutualServers } from '../utils/onboardingValidation';
-import { OwnerBadge } from './OwnerBadge';
+import { HubRoleBadge } from './OwnerBadge';
 
 interface RightPanelProps {
   mode: 'friends' | 'dm' | 'server';
@@ -257,7 +257,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 <h2 className="truncate font-display text-lg font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                   {dmPeer.displayName}
                 </h2>
-                {dmPeer.isOwner && <OwnerBadge size="sm" />}
+                <HubRoleBadge role={dmPeer.hubRole} isOwner={dmPeer.isOwner} size="sm" />
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                 <span className="font-mono text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">
@@ -451,7 +451,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                         <p className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                           {member.displayName}
                         </p>
-                        {member.isOwner && <OwnerBadge size="xs" />}
+                        <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
                       </div>
                       <p className="text-[11px] font-medium text-[#3B4260] dark:text-[#B8C1E6]">
                         In a Voice Channel
@@ -538,7 +538,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                         {member.displayName}
                         {member.uid === selfUid ? ' (You)' : ''}
                       </span>
-                      {member.isOwner && <OwnerBadge size="xs" />}
+                      <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
                     </span>
                     {member.customStatus && (
                       <span className="block truncate text-[10px] font-medium text-[#4B5270] dark:text-[#8E98C2]">
@@ -574,7 +574,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                       <span className="truncate text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">
                         {member.displayName}
                       </span>
-                      {member.isOwner && <OwnerBadge size="xs" />}
+                      <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
                     </span>
                   </button>
                 </li>

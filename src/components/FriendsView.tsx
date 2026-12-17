@@ -16,7 +16,7 @@ import {
   MemberPresence,
 } from '../types/voice';
 import { filterMembersList } from '../utils/onboardingValidation';
-import { OwnerBadge } from './OwnerBadge';
+import { HubRoleBadge } from './OwnerBadge';
 
 interface FriendsViewProps {
   selfUid: string;
@@ -263,7 +263,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                           <span className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                             {peer.displayName}
                           </span>
-                          {peer.isOwner && <OwnerBadge size="xs" />}
+                          <HubRoleBadge role={peer.hubRole} isOwner={peer.isOwner} size="xs" />
                           <span className="truncate font-mono text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
                             @{peer.username}
                           </span>
@@ -330,7 +330,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                           <span className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                             {peer.displayName}
                           </span>
-                          {peer.isOwner && <OwnerBadge size="xs" />}
+                          <HubRoleBadge role={peer.hubRole} isOwner={peer.isOwner} size="xs" />
                           <span className="font-mono text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
                             @{peer.username}
                           </span>
@@ -398,7 +398,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                         <span className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                           {peer.displayName}
                         </span>
-                        {peer.isOwner && <OwnerBadge size="xs" />}
+                        <HubRoleBadge role={peer.hubRole} isOwner={peer.isOwner} size="xs" />
                       </div>
                     </div>
                     <button
