@@ -8,6 +8,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { CARTOON_AVATAR_PRESETS } from '../utils/onboardingValidation';
+import { AnimatedHeroScene } from './AnimatedHeroScene';
 
 interface LandingPageProps {
   isAuthenticated: boolean;
@@ -140,13 +141,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </span>
                 </div>
 
-                <div className="aspect-video w-full overflow-hidden bg-[#EEF0FF]">
-                  <img
-                    src="/src/assets/images/toon_landing_hero_1797444486051.jpg"
-                    alt="Friends talking in a cartoon voice channel"
-                    className="h-full w-full object-cover"
-                  />
-                </div>
+                <AnimatedHeroScene />
               </div>
             </div>
           </div>
@@ -239,12 +234,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   and connects with real people—never bots.
                 </p>
                 <div className="mt-4 flex items-center gap-2">
-                  {CARTOON_AVATAR_PRESETS.map((preset) => (
+                  {CARTOON_AVATAR_PRESETS.map((preset, idx) => (
                     <img
                       key={preset.id}
                       src={preset.image}
                       alt={preset.label}
-                      className="h-9 w-9 rounded-full border-2 border-[#11131C] object-cover"
+                      className="anim-float h-9 w-9 rounded-full border-2 border-[#11131C] object-cover transition-transform hover:scale-110"
+                      style={{ animationDelay: `${idx * -0.55}s` }}
                     />
                   ))}
                 </div>

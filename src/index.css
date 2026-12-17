@@ -103,6 +103,153 @@ input[type="range"].studio-slider:hover::-webkit-slider-thumb {
   transform: scale(1.1);
 }
 
+/* Cartoon character & studio motion keyframes (compositor-only: transform & opacity) */
+@keyframes cadence-bob {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-4px) rotate(1.2deg); }
+}
+
+@keyframes cadence-bob-alt {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-5px) rotate(-1.4deg); }
+}
+
+@keyframes cadence-head-nod {
+  0%, 100% { transform: rotate(0deg) translateY(0px); }
+  30% { transform: rotate(-3.5deg) translateY(-1.5px); }
+  65% { transform: rotate(2.5deg) translateY(1px); }
+}
+
+@keyframes cadence-head-groove {
+  0%, 100% { transform: rotate(0deg) translateY(0px); }
+  25% { transform: rotate(3deg) translateY(-2px); }
+  75% { transform: rotate(-2.5deg) translateY(0.5px); }
+}
+
+@keyframes cadence-hand-wave {
+  0%, 100% { transform: rotate(0deg) translateY(0px); }
+  40% { transform: rotate(-9deg) translateY(-3px); }
+  70% { transform: rotate(5deg) translateY(1px); }
+}
+
+@keyframes cadence-hand-gesture {
+  0%, 100% { transform: rotate(0deg) translate(0px, 0px); }
+  50% { transform: rotate(8deg) translate(2px, -3px); }
+}
+
+@keyframes cadence-blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.1); }
+}
+
+@keyframes cadence-talk {
+  0%, 100% { transform: scaleY(0.55); }
+  25% { transform: scaleY(1.15); }
+  50% { transform: scaleY(0.7); }
+  75% { transform: scaleY(1.25); }
+}
+
+@keyframes cadence-float-badge {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-7px) scale(1.04); }
+}
+
+@keyframes cadence-wave-bar {
+  0%, 100% { transform: scaleY(0.45); }
+  50% { transform: scaleY(1.15); }
+}
+
+@keyframes cadence-cloud-drift {
+  0%, 100% { transform: translateX(0px); }
+  50% { transform: translateX(10px); }
+}
+
+@keyframes cadence-plant-sway {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(2.5deg); }
+}
+
+@keyframes cadence-ring-pulse {
+  0%, 100% { opacity: 0.72; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.03); }
+}
+
+.anim-bob {
+  animation: cadence-bob 3.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: bottom center;
+}
+
+.anim-bob-alt {
+  animation: cadence-bob-alt 3.6s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: bottom center;
+}
+
+.anim-head-nod {
+  animation: cadence-head-nod 2.8s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: bottom center;
+}
+
+.anim-head-groove {
+  animation: cadence-head-groove 2.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: bottom center;
+}
+
+.anim-hand-wave {
+  animation: cadence-hand-wave 2.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: bottom left;
+}
+
+.anim-hand-gesture {
+  animation: cadence-hand-gesture 2.6s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: bottom right;
+}
+
+.anim-blink {
+  animation: cadence-blink 4.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.anim-talk {
+  animation: cadence-talk 0.65s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.anim-float {
+  animation: cadence-float-badge 3.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.anim-wave-bar {
+  animation: cadence-wave-bar 0.9s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.anim-cloud {
+  animation: cadence-cloud-drift 10s ease-in-out infinite;
+}
+
+.anim-plant {
+  animation: cadence-plant-sway 4.5s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: bottom center;
+}
+
+.anim-ring {
+  animation: cadence-ring-pulse 2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
