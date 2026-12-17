@@ -5,10 +5,11 @@ import {
   ArrowRight,
   Check,
   Loader2,
-  MessageSquare,
   Mic,
   MicOff,
+  Upload,
 } from 'lucide-react';
+import { uploadProfileMedia } from '../lib/supabaseStorage';
 import { PresenceStatus } from '../types/voice';
 import {
   ACCOUNT_LIMITS,
@@ -18,10 +19,12 @@ import {
   sanitizeUsername,
   validateProfileDraft,
 } from '../utils/onboardingValidation';
+import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
 
 interface OnboardingFlowProps {
   initialDraft: OnboardingDraft;
   email: string;
+  selfUid?: string;
   isSubmitting: boolean;
   submitError: string | null;
   onComplete: (draft: OnboardingDraft) => Promise<void>;
@@ -31,6 +34,7 @@ interface OnboardingFlowProps {
 export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   initialDraft,
   email,
+  selfUid = 'onboarding',
   isSubmitting,
   submitError,
   onComplete,
@@ -39,12 +43,32 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const [step, setStep] = useState<1 | 2>(1);
   const [draft, setDraft] = useState<OnboardingDraft>(initialDraft);
   const [errors, setErrors] = useState<OnboardingValidationErrors>({});
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [micTesting, setMicTesting] = useState(false);
   const [micMeter, setMicMeter] = useState(0);
   const [micError, setMicError] = useState<string | null>(null);
 
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const micRafRef = useRef<number | null>(null);
+
+  const handleUploadAvatarFile = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadingAvatar(true);
+    setErrors((e) => ({ ...e, avatar: undefined }));
+    try {
+      const uploadedUrl = await uploadProfileMedia(file, selfUid, 'avatar');
+      setDraft((d) => ({ ...d, avatar: uploadedUrl }));
+    } catch (err) {
+      setErrors((e) => ({
+        ...e,
+        avatar:
+          err instanceof Error ? err.message : 'Unable to upload avatar file.',
+      }));
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
 
   const stopMicCheck = () => {
     micStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -125,8 +149,12 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       <header className="border-b-2 border-[#11131C] bg-[#D0D6FF]">
         <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]">
-              <MessageSquare className="h-5 w-5" />
+            <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C]">
+              <img
+                src={CADENCE_LOGO_SRC}
+                alt="Cadence logo"
+                className="h-8 w-8 object-contain"
+              />
             </span>
             <span className="font-display text-lg font-extrabold tracking-tight text-[#11131C]">
               Cadence Setup
@@ -231,6 +259,51 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                     );
                   })}
                 </div>
+                {!CARTOON_AVATAR_PRESETS.some((p) => p.image === draft.avatar) &&
+                  draft.avatar && (
+                    <div className="mt-3 flex items-center gap-3 rounded-xl border-2 border-[#11131C] bg-[#48E58B]/25 p-2.5">
+                      <img
+                        src={draft.avatar}
+                        alt="Uploaded avatar"
+                        className="h-11 w-11 rounded-full border-2 border-[#11131C] bg-white object-cover"
+                      />
+                      <span className="text-xs font-extrabold text-[#11131C]">
+                        Custom photo uploaded!
+                      </span>
+                    </div>
+                  )}
+
+                <div className="mt-3">
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleUploadAvatarFile(file);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingAvatar}
+                    onClick={() => avatarInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-3.5 py-2 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] hover:bg-[#D0D6FF] disabled:opacity-60"
+                  >
+                    {uploadingAvatar ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {uploadingAvatar
+                        ? 'Uploading Photo...'
+                        : 'Or Upload Photo / GIF from Computer'}
+                    </span>
+                  </button>
+                </div>
+
                 {errors.avatar && (
                   <p className="mt-2 text-xs font-bold text-[#E11D48]">
                     {errors.avatar}

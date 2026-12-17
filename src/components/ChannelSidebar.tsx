@@ -31,6 +31,8 @@ interface ChannelSidebarProps {
   members: MemberPresence[];
   dmPeers: MemberPresence[];
   selfMember: MemberPresence;
+  unreadByChannel?: Record<string, number>;
+  unreadByDm?: Record<string, number>;
   activeVoiceServerName: string | null;
   activeVoiceChannelName: string | null;
   onSelectFriends: () => void;
@@ -65,6 +67,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   members,
   dmPeers,
   selfMember,
+  unreadByChannel = {},
+  unreadByDm = {},
   activeVoiceServerName,
   activeVoiceChannelName,
   onSelectFriends,
@@ -194,6 +198,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   {dmPeers.map((peer) => {
                     const isActive =
                       destination.kind === 'dm' && destination.peerUid === peer.uid;
+                    const unreadCount = isActive ? 0 : unreadByDm[peer.uid] ?? 0;
                     return (
                       <li key={peer.uid}>
                         <button
@@ -202,6 +207,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                           className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors ${
                             isActive
                               ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
+                              : unreadCount > 0
+                              ? 'border-2 border-[#F43F5E]/40 bg-[#FFE4E8]/55 text-[#11131C] hover:bg-[#FFE4E8]'
                               : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF]'
                           }`}
                         >
@@ -231,6 +238,11 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               </span>
                             )}
                           </span>
+                          {unreadCount > 0 && (
+                            <span className="shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums">
+                              +{unreadCount > 99 ? '99' : unreadCount}
+                            </span>
+                          )}
                         </button>
                       </li>
                     );
@@ -267,23 +279,39 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                       destination.kind === 'text' &&
                       destination.serverId === server.id &&
                       destination.channelId === tc.id;
+                    const chKey = `${server.id}::${tc.id}`;
+                    const unreadCount = isViewed ? 0 : unreadByChannel[chKey] ?? 0;
+
                     return (
                       <button
                         key={tc.id}
                         type="button"
                         onClick={() => onSelectTextChannel(server.id, tc.id)}
-                        className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm font-semibold transition-colors ${
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
                           isViewed
-                            ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
-                            : 'border-2 border-transparent text-[#2B314C] hover:bg-[#BFC7FF] hover:text-[#11131C]'
+                            ? 'border-2 border-[#11131C] bg-[#4B55F6] font-bold text-white shadow-[2px_2px_0px_#11131C]'
+                            : unreadCount > 0
+                            ? 'border-2 border-[#F43F5E]/40 bg-[#FFE4E8]/55 font-extrabold text-[#11131C] hover:bg-[#FFE4E8]'
+                            : 'border-2 border-transparent font-semibold text-[#2B314C] hover:bg-[#BFC7FF] hover:text-[#11131C]'
                         }`}
                       >
-                        <Hash
-                          className={`h-4 w-4 shrink-0 ${
-                            isViewed ? 'text-white/90' : 'text-[#4B5270]'
-                          }`}
-                        />
-                        <span className="truncate">{tc.name}</span>
+                        <span className="flex min-w-0 items-center gap-2">
+                          <Hash
+                            className={`h-4 w-4 shrink-0 ${
+                              isViewed
+                                ? 'text-white/90'
+                                : unreadCount > 0
+                                ? 'text-[#F43F5E]'
+                                : 'text-[#4B5270]'
+                            }`}
+                          />
+                          <span className="truncate">{tc.name}</span>
+                        </span>
+                        {unreadCount > 0 && (
+                          <span className="shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums">
+                            +{unreadCount > 99 ? '99' : unreadCount}
+                          </span>
+                        )}
                       </button>
                     );
                   })}

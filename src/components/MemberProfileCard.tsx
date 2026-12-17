@@ -21,6 +21,7 @@ import { computeMutualServers } from '../utils/onboardingValidation';
 
 interface MemberProfileCardProps {
   member: MemberPresence;
+  banner?: string;
   selfUid: string;
   servers: DiscordServer[];
   relations: FriendRelation[];
@@ -49,6 +50,7 @@ const STATUS_LABEL: Record<MemberPresence['status'], string> = {
 
 export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
   member,
+  banner,
   selfUid,
   servers,
   relations,
@@ -116,16 +118,23 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
         className="w-full max-w-[320px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[5px_5px_0px_#11131C]"
       >
         {/* Top Banner with Quick Action Icons */}
-        <div className="relative h-24 border-b-2 border-[#11131C] bg-[#A5AEFF]">
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 opacity-25"
-            style={{
-              backgroundImage:
-                'radial-gradient(#4B55F6 1.5px, transparent 1.5px)',
-              backgroundSize: '12px 12px',
-            }}
-          />
+        <div
+          className="relative h-24 border-b-2 border-[#11131C] bg-[#A5AEFF] bg-cover bg-center"
+          style={
+            banner ? { backgroundImage: `url(${banner})` } : undefined
+          }
+        >
+          {!banner && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 opacity-25"
+              style={{
+                backgroundImage:
+                  'radial-gradient(#4B55F6 1.5px, transparent 1.5px)',
+                backgroundSize: '12px 12px',
+              }}
+            />
+          )}
 
           <div className="relative flex items-center justify-end gap-1.5 p-2.5">
             {!isSelf && (

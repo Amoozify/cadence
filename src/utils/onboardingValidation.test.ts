@@ -19,6 +19,20 @@ import {
   toggleMessageReaction,
   validateProfileDraft,
 } from './onboardingValidation';
+import {
+  detectAttachmentKind,
+  encodeRichMessage,
+  formatFileSize,
+  parseRichMessage,
+} from './chatPayloads';
+import {
+  ALL_EMOJIS,
+  DISCORD_EMOJI_CATEGORIES,
+} from './discordEmojiPack';
+import {
+  DEFAULT_VOICE_KEYBIND_SETTINGS,
+  formatKeyCodeLabel,
+} from './voiceKeybinds';
 
 test('validateProfileDraft rejects invalid display names and usernames', () => {
   const invalid = validateProfileDraft({
@@ -217,5 +231,77 @@ test('resolvePendingTimestampMs keeps optimistic messages at the bottom and extr
     ['k7m2x9p4']
   );
 });
+
+test('chatPayloads encodes/decodes multi-format attachments with replies and preserves file metadata', () => {
+  assert.equal(detectAttachmentKind('clip.mp4', 'video/mp4'), 'video');
+  assert.equal(detectAttachmentKind('funny.gif', 'image/gif'), 'gif');
+  assert.equal(detectAttachmentKind('notes.txt', 'text/plain'), 'text');
+  assert.equal(detectAttachmentKind('archive.zip', 'application/zip'), 'file');
+  assert.equal(formatFileSize(1536), '1.5 KB');
+
+  const encoded = encodeRichMessage({
+    replyTo: { authorName: 'Maya', content: 'Check this file' },
+    attachments: [
+      {
+        id: 'att-1',
+        name: 'readme.txt',
+        mime: 'text/plain',
+        size: 128,
+        kind: 'text',
+        url: 'data:text/plain;base64,SGVsbG8=',
+        previewText: 'Hello world from txt',
+      },
+      {
+        id: 'att-2',
+        name: 'party.gif',
+        mime: 'image/gif',
+        size: 4096,
+        kind: 'gif',
+        url: 'https://example.com/party.gif',
+      },
+    ],
+    body: 'Here are the files!',
+  });
+
+  const parsed = parseRichMessage(encoded);
+  assert.deepEqual(parsed.replyTo, {
+    authorName: 'Maya',
+    snippet: 'Check this file',
+  });
+  assert.equal(parsed.attachments.length, 2);
+  assert.equal(parsed.attachments[0].name, 'readme.txt');
+  assert.equal(parsed.attachments[0].previewText, 'Hello world from txt');
+  assert.equal(parsed.attachments[1].kind, 'gif');
+  assert.equal(parsed.body, 'Here are the files!');
+});
+
+test('discordEmojiPack provides complete categorized Discord-style emoji set', () => {
+  assert.ok(DISCORD_EMOJI_CATEGORIES.length >= 9);
+  assert.ok(ALL_EMOJIS.length >= 300);
+  assert.ok(ALL_EMOJIS.some((e) => e.name === 'fire' && e.emoji === '🔥'));
+  assert.ok(ALL_EMOJIS.some((e) => e.name === 'flag_ir' && e.emoji === '🇮🇷'));
+});
+
+test('parseRichMessage handles CRLF and leading spaces around attachment/sticker tokens', () => {
+  const raw =
+    'سلام\r\n  [[att:[{"id":"stk-1","name":"GG EZ!.sticker","mime":"application/x-cadence-sticker","size":0,"kind":"sticker","url":"sticker:stk_gg"}]]]\r\nپشمام';
+  const parsed = parseRichMessage(raw);
+  assert.equal(parsed.attachments.length, 1);
+  assert.equal(parsed.attachments[0].kind, 'sticker');
+  assert.equal(parsed.attachments[0].url, 'sticker:stk_gg');
+  assert.ok(parsed.body.includes('سلام'));
+  assert.ok(parsed.body.includes('پشمام'));
+});
+
+test('voiceKeybinds formats keyboard codes into readable labels', () => {
+  assert.equal(DEFAULT_VOICE_KEYBIND_SETTINGS.pttKeyCode, 'KeyV');
+  assert.equal(formatKeyCodeLabel('KeyV'), 'V');
+  assert.equal(formatKeyCodeLabel('Space'), 'Space');
+  assert.equal(formatKeyCodeLabel('AltLeft'), 'Left Alt');
+  assert.equal(formatKeyCodeLabel('Backquote'), '~');
+  assert.equal(formatKeyCodeLabel('Digit4'), '4');
+});
+
+
 
 

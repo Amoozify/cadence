@@ -227,3 +227,21 @@ create policy "dm_sender_insert" on public.dm_messages
 drop policy if exists "dm_sender_delete" on public.dm_messages;
 create policy "dm_sender_delete" on public.dm_messages
   for delete to authenticated using (from_uid = auth.uid()::text);
+
+-- Storage bucket for chat photos, videos, GIFs, audio, and file attachments
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('cadence-uploads', 'cadence-uploads', true, 52428800)
+on conflict (id) do update set public = true, file_size_limit = 52428800;
+
+drop policy if exists "cadence_uploads_public_read" on storage.objects;
+create policy "cadence_uploads_public_read" on storage.objects
+  for select using (bucket_id = 'cadence-uploads');
+
+drop policy if exists "cadence_uploads_auth_insert" on storage.objects;
+create policy "cadence_uploads_auth_insert" on storage.objects
+  for insert to authenticated with check (bucket_id = 'cadence-uploads');
+
+drop policy if exists "cadence_uploads_owner_delete" on storage.objects;
+create policy "cadence_uploads_owner_delete" on storage.objects
+  for delete to authenticated using (bucket_id = 'cadence-uploads' and owner::text = auth.uid()::text);
+

@@ -24,6 +24,14 @@ export class MissingSchemaError extends Error {
   }
 }
 
+export interface ChannelMessageStub {
+  id: string;
+  serverId: string;
+  channelId: string;
+  authorId: string;
+  createdAtMs: number;
+}
+
 async function safeFetch(url: string, init: RequestInit): Promise<Response> {
   const fn =
     typeof window !== 'undefined' && typeof window.fetch === 'function'
@@ -462,6 +470,47 @@ export const supabaseDb = {
     return rows.map(mapChannelMessageRow);
   },
 
+  async listServerMessagesSince(
+    serverId: string,
+    afterCreatedAtMs: number
+  ): Promise<ChannelMessage[]> {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `server_messages?server_id=eq.${encodeURIComponent(
+        serverId
+      )}&created_at_ms=gt.${Math.floor(afterCreatedAtMs)}&order=created_at_ms.asc&limit=100`
+    );
+    return rows.map(mapChannelMessageRow);
+  },
+
+  async listServerMessageMeta(
+    serverId: string
+  ): Promise<Array<{ id: string; reactions: MessageReaction[] }>> {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `server_messages?server_id=eq.${encodeURIComponent(
+        serverId
+      )}&select=id,reactions&order=created_at_ms.asc&limit=200`
+    );
+    return rows.map((r) => ({
+      id: String(r.id ?? ''),
+      reactions: Array.isArray(r.reactions)
+        ? (r.reactions as MessageReaction[])
+        : [],
+    }));
+  },
+
+  async listVisibleChannelMessageStubs(): Promise<ChannelMessageStub[]> {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      'server_messages?select=id,server_id,channel_id,author_id,created_at_ms&order=created_at_ms.desc&limit=250'
+    );
+    return rows.map((r) => ({
+      id: String(r.id ?? ''),
+      serverId: String(r.server_id ?? ''),
+      channelId: String(r.channel_id ?? ''),
+      authorId: String(r.author_id ?? ''),
+      createdAtMs: Number(r.created_at_ms ?? 0),
+    }));
+  },
+
   async sendServerMessage(msg: ChannelMessage): Promise<void> {
     await restRequest<unknown>('server_messages', {
       method: 'POST',
@@ -547,6 +596,29 @@ export const supabaseDb = {
       `dm_messages?or=(from_uid.eq.${encodeURIComponent(uid)},to_uid.eq.${encodeURIComponent(uid)})&order=created_at_ms.asc&limit=160`
     );
     return rows.map(mapDmMessageRow);
+  },
+
+  async listDmMessagesSince(
+    uid: string,
+    afterCreatedAtMs: number
+  ): Promise<DirectMessage[]> {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `dm_messages?or=(from_uid.eq.${encodeURIComponent(
+        uid
+      )},to_uid.eq.${encodeURIComponent(uid)})&created_at_ms=gt.${Math.floor(
+        afterCreatedAtMs
+      )}&order=created_at_ms.asc&limit=100`
+    );
+    return rows.map(mapDmMessageRow);
+  },
+
+  async listDmMessageIds(uid: string): Promise<string[]> {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `dm_messages?or=(from_uid.eq.${encodeURIComponent(
+        uid
+      )},to_uid.eq.${encodeURIComponent(uid)})&select=id&limit=250`
+    );
+    return rows.map((r) => String(r.id ?? '')).filter(Boolean);
   },
 
   async sendDmMessage(msg: DirectMessage): Promise<void> {

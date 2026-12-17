@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Headphones,
   HeadphoneOff,
+  Keyboard,
   Menu,
   MessageSquare,
   Mic,
@@ -46,6 +47,10 @@ interface VoiceRoomViewProps {
   isMembersOpen: boolean;
   onToggleMembers: () => void;
   onInspectMember?: (member: MemberPresence) => void;
+  inputMode?: 'voice_activity' | 'push_to_talk';
+  pttKeyLabel?: string;
+  isPttActive?: boolean;
+  onOpenKeybindSettings?: () => void;
 }
 
 const ScreenShareVideoCard: React.FC<{
@@ -106,6 +111,10 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   isMembersOpen,
   onToggleMembers,
   onInspectMember,
+  inputMode = 'voice_activity',
+  pttKeyLabel = 'V',
+  isPttActive = false,
+  onOpenKeybindSettings,
 }) => {
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-[#E2E6FF]">
@@ -275,7 +284,29 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
       </div>
 
       {/* Discord Call Controls Bar */}
-      <div className="flex shrink-0 items-center justify-center gap-3 border-t-2 border-[#11131C] bg-[#D0D6FF] px-4 py-3">
+      <div className="flex shrink-0 flex-col items-center gap-2 border-t-2 border-[#11131C] bg-[#D0D6FF] px-4 py-3">
+        {inputMode === 'push_to_talk' && (
+          <button
+            type="button"
+            onClick={onOpenKeybindSettings}
+            className={`inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-[#11131C] px-3 py-1 text-[11px] font-extrabold shadow-[1.5px_1.5px_0px_#11131C] transition-colors ${
+              isPttActive && !isMuted && !isDeafened
+                ? 'bg-[#48E58B] text-[#11131C]'
+                : 'bg-[#ECEEFF] text-[#11131C] hover:bg-white'
+            }`}
+          >
+            <Keyboard className="h-3.5 w-3.5" />
+            <span>
+              {isMuted || isDeafened
+                ? `Push to Talk muted ([${pttKeyLabel}])`
+                : isPttActive
+                ? `Transmitting · [${pttKeyLabel}]`
+                : `Hold [${pttKeyLabel}] to Talk`}
+            </span>
+          </button>
+        )}
+
+        <div className="flex flex-wrap items-center justify-center gap-3">
         <button
           type="button"
           onClick={onToggleMute}
@@ -335,6 +366,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           <PhoneOff className="h-4 w-4" />
           <span>Disconnect</span>
         </button>
+        </div>
       </div>
     </div>
   );

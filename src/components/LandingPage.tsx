@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { CARTOON_AVATAR_PRESETS } from '../utils/onboardingValidation';
 import { AnimatedHeroScene } from './AnimatedHeroScene';
+import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
 
 interface LandingPageProps {
   isAuthenticated: boolean;
@@ -38,8 +39,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             href="#top"
             className="flex shrink-0 items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6]"
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]">
-              <MessageSquare className="h-5 w-5" />
+            <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C]">
+              <img
+                src={CADENCE_LOGO_SRC}
+                alt="Cadence logo"
+                className="h-8 w-8 object-contain"
+              />
             </span>
             <span className="font-display text-lg font-extrabold tracking-tight text-[#11131C]">
               Cadence
@@ -277,7 +282,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <footer className="border-t-2 border-[#11131C] bg-[#C8CEFF] py-8">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-4 text-xs font-bold text-[#2A304A] sm:flex-row sm:items-center sm:px-6">
           <div className="flex items-center gap-2 text-[#11131C]">
-            <MessageSquare className="h-4 w-4 text-[#4B55F6]" />
+            <img
+              src={CADENCE_LOGO_SRC}
+              alt="Cadence logo"
+              className="h-6 w-6 rounded-lg border border-[#11131C] bg-white object-contain"
+            />
             <span className="font-display text-sm font-extrabold">Cadence</span>
             <span>· Voice & Community Chat</span>
           </div>

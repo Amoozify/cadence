@@ -2,16 +2,27 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AtSign,
   CornerUpLeft,
+  Download,
+  Eye,
+  EyeOff,
+  FileAudio,
+  FileCode2,
+  FileText,
+  Film,
   Hash,
+  Loader2,
   Menu,
   Mic,
   MicOff,
   PanelRight,
+  Paperclip,
   Phone,
   PhoneOff,
   Pin,
+  Plus,
   Search,
   SendHorizontal,
+  Smile,
   SmilePlus,
   Trash2,
   UserCircle2,
@@ -21,11 +32,23 @@ import {
 } from 'lucide-react';
 import { MemberPresence, MessageReaction } from '../types/voice';
 import {
-  encodeReplyMessage,
   extractInviteCodesFromText,
-  parseReplyMessage,
   shouldGroupWithPrevious,
 } from '../utils/onboardingValidation';
+import {
+  ChatAttachment,
+  encodeRichMessage,
+  formatFileSize,
+  getFileExtension,
+  parseRichMessage,
+  summarizeMessageForSearch,
+} from '../utils/chatPayloads';
+import {
+  ANIMATED_REACTION_STICKERS,
+  ReactionSticker,
+} from '../utils/discordEmojiPack';
+import { downloadAttachmentFile, uploadChatFile } from '../lib/supabaseStorage';
+import { EmojiGifPicker, StickerMotionIcon } from './EmojiGifPicker';
 
 export interface DisplayMessage {
   id: string;
@@ -62,13 +85,209 @@ interface ChatPanelProps {
   onJoinInvite?: (inviteCode: string) => Promise<string | null>;
 }
 
-const QUICK_EMOJIS = ['👍', '🔥', '😂', '❤️'];
+const QUICK_EMOJIS = ['👍', '🔥', '😂', '❤️', '💀', '😭', '🎉'];
 
 const STATUS_DOT: Record<MemberPresence['status'], string> = {
   online: 'bg-[#22C55E]',
   idle: 'bg-[#F59E0B]',
   dnd: 'bg-[#F43F5E]',
   offline: 'bg-[#94A3B8]',
+};
+
+const AttachmentCard: React.FC<{
+  att: ChatAttachment;
+  onOpenLightbox: (att: ChatAttachment) => void;
+}> = ({ att, onOpenLightbox }) => {
+  const [showTextPreview, setShowTextPreview] = useState(false);
+
+  if (att.kind === 'sticker') {
+    const stickerId = att.url.replace('sticker:', '');
+    const sticker =
+      ANIMATED_REACTION_STICKERS.find((s) => s.id === stickerId) ??
+      ANIMATED_REACTION_STICKERS[0];
+    return (
+      <div
+        className={`mt-1.5 inline-flex items-center gap-3 rounded-2xl border-2 border-[#11131C] bg-gradient-to-br ${sticker.bgClass} px-4 py-3 text-white shadow-[3px_3px_0px_#11131C]`}
+      >
+        <StickerMotionIcon sticker={sticker} size="md" />
+        <div>
+          <p className="font-display text-sm font-extrabold">{sticker.label}</p>
+          <p className="text-[11px] font-semibold text-white/85">
+            {sticker.sublabel}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (att.kind === 'image' || att.kind === 'gif') {
+    return (
+      <div className="mt-2 inline-block max-w-full overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#11131C] shadow-[3px_3px_0px_#11131C]">
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => onOpenLightbox(att)}
+            className="block max-w-full focus:outline-none"
+            aria-label={`View ${att.name}`}
+          >
+            <img
+              src={att.url}
+              alt={att.name}
+              referrerPolicy="no-referrer"
+              className="max-h-72 max-w-[320px] cursor-zoom-in bg-[#1E2235] object-contain sm:max-w-[380px]"
+            />
+          </button>
+          {att.kind === 'gif' && (
+            <span className="pointer-events-none absolute left-2 top-2 rounded border border-[#11131C] bg-[#11131C]/85 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white">
+              GIF
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => void downloadAttachmentFile(att)}
+            aria-label={`Download ${att.name}`}
+            title={`Download ${att.name}`}
+            className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-lg border border-[#11131C] bg-white/95 text-[#11131C] shadow-sm hover:bg-[#48E58B]"
+          >
+            <Download className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (att.kind === 'video') {
+    return (
+      <div className="mt-2 w-full max-w-[400px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#11131C] shadow-[3px_3px_0px_#11131C]">
+        <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-[#1B1F32] px-3 py-1.5 text-white">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Film className="h-3.5 w-3.5 shrink-0 text-[#48E58B]" />
+            <span className="truncate text-xs font-bold">{att.name}</span>
+            {att.size > 0 && (
+              <span className="shrink-0 font-mono text-[10px] text-[#A5AEFF] tabular-nums">
+                {formatFileSize(att.size)}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => void downloadAttachmentFile(att)}
+            aria-label={`Download ${att.name}`}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-white/10 text-white hover:bg-[#4B55F6]"
+          >
+            <Download className="h-3.5 w-3.5" />
+          </button>
+        </div>
+        <video
+          src={att.url}
+          controls
+          playsInline
+          preload="metadata"
+          className="max-h-72 w-full bg-black"
+        />
+      </div>
+    );
+  }
+
+  if (att.kind === 'audio') {
+    return (
+      <div className="mt-2 w-full max-w-sm rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C]">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white">
+              <FileAudio className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-extrabold text-[#11131C]">
+                {att.name}
+              </p>
+              {att.size > 0 && (
+                <p className="font-mono text-[10px] font-semibold text-[#4B5270] tabular-nums">
+                  {formatFileSize(att.size)}
+                </p>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void downloadAttachmentFile(att)}
+            aria-label={`Download ${att.name}`}
+            className="ink-btn flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-[#11131C]"
+          >
+            <Download className="h-3.5 w-3.5" />
+          </button>
+        </div>
+        <audio src={att.url} controls className="h-9 w-full" />
+      </div>
+    );
+  }
+
+  // .txt, code, or any arbitrary file format (.pdf, .zip, .docx, .exe, etc.)
+  const ext = (getFileExtension(att.name) || 'FILE').toUpperCase().slice(0, 6);
+  const isText = att.kind === 'text';
+
+  return (
+    <div className="mt-2 w-full max-w-md rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C]">
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#4B55F6] text-white">
+            {isText ? (
+              <FileCode2 className="h-4 w-4" />
+            ) : (
+              <FileText className="h-4 w-4" />
+            )}
+            <span className="font-mono text-[8px] font-extrabold leading-none">
+              {ext}
+            </span>
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-xs font-extrabold text-[#11131C]">
+              {att.name}
+            </p>
+            <p className="font-mono text-[10px] font-semibold text-[#4B5270] tabular-nums">
+              {att.size > 0 ? formatFileSize(att.size) : ext}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {isText && att.previewText && (
+            <button
+              type="button"
+              onClick={() => setShowTextPreview((v) => !v)}
+              className="ink-btn flex h-8 items-center gap-1 rounded-lg bg-white px-2.5 text-[11px] font-extrabold text-[#11131C]"
+            >
+              {showTextPreview ? (
+                <>
+                  <EyeOff className="h-3.5 w-3.5" />
+                  <span>Hide</span>
+                </>
+              ) : (
+                <>
+                  <Eye className="h-3.5 w-3.5" />
+                  <span>Preview</span>
+                </>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void downloadAttachmentFile(att)}
+            className="ink-btn flex h-8 items-center gap-1 rounded-lg bg-[#48E58B] px-2.5 text-[11px] font-extrabold text-[#11131C]"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Download</span>
+          </button>
+        </div>
+      </div>
+
+      {isText && att.previewText && showTextPreview && (
+        <pre className="mt-2.5 max-h-56 overflow-auto rounded-xl border-2 border-[#11131C] bg-[#11131C] p-3 font-mono text-[11px] leading-relaxed text-[#E2E8F0] whitespace-pre-wrap break-words">
+          {att.previewText}
+        </pre>
+      )}
+    </div>
+  );
 };
 
 export const ChatPanel: React.FC<ChatPanelProps> = ({
@@ -99,6 +318,19 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [showPinnedOnly, setShowPinnedOnly] = useState(false);
   const [replyingTo, setReplyingTo] = useState<DisplayMessage | null>(null);
   const [pickerForId, setPickerForId] = useState<string | null>(null);
+  const [fullReactForId, setFullReactForId] = useState<string | null>(null);
+  const [composerPickerTab, setComposerPickerTab] = useState<
+    'emoji' | 'gif' | null
+  >(null);
+
+  const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>(
+    []
+  );
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [lightboxAtt, setLightboxAtt] = useState<ChatAttachment | null>(null);
+
   const [joiningInviteCode, setJoiningInviteCode] = useState<string | null>(
     null
   );
@@ -107,7 +339,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   >({});
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const dragDepthRef = useRef(0);
 
   const pinStorageKey = `cadence_pins_${conversationKey ?? `${mode}_${title}`}`;
   const [pinnedIds, setPinnedIds] = useState<string[]>(() => {
@@ -126,6 +360,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     setSearchQuery('');
     setShowPinnedOnly(false);
     setPickerForId(null);
+    setFullReactForId(null);
+    setComposerPickerTab(null);
+    setPendingAttachments([]);
+    setUploadError(null);
     try {
       const raw = window.localStorage.getItem(pinStorageKey);
       const parsed = raw ? JSON.parse(raw) : [];
@@ -159,18 +397,105 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const payload = encodeReplyMessage(
-      replyingTo
+  const stageFiles = async (fileList: File[] | FileList) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+
+    setUploadError(null);
+    setIsUploading(true);
+    try {
+      const uploaded: ChatAttachment[] = [];
+      for (const file of files.slice(0, 6)) {
+        const att = await uploadChatFile(file, selfUid);
+        uploaded.push(att);
+      }
+      setPendingAttachments((prev) => [...prev, ...uploaded].slice(0, 8));
+      inputRef.current?.focus();
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : 'Unable to attach file.'
+      );
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const insertEmojiAtCursor = (emoji: string) => {
+    const input = inputRef.current;
+    if (!input) {
+      setDraft((prev) => `${prev}${emoji}`);
+      return;
+    }
+    const start = input.selectionStart ?? draft.length;
+    const end = input.selectionEnd ?? draft.length;
+    const next = `${draft.slice(0, start)}${emoji}${draft.slice(end)}`;
+    setDraft(next);
+    window.requestAnimationFrame(() => {
+      input.focus();
+      const pos = start + emoji.length;
+      input.setSelectionRange(pos, pos);
+    });
+  };
+
+  const sendStickerAttachment = (sticker: ReactionSticker) => {
+    const att: ChatAttachment = {
+      id: `stk-${Date.now()}`,
+      name: `${sticker.label}.sticker`,
+      mime: 'application/x-cadence-sticker',
+      size: 0,
+      kind: 'sticker',
+      url: `sticker:${sticker.id}`,
+    };
+    const payload = encodeRichMessage({
+      replyTo: replyingTo
         ? { authorName: replyingTo.authorName, content: replyingTo.content }
         : null,
-      draft
-    );
+      attachments: [att],
+      body: '',
+    });
+    if (!payload) return;
+    onSendMessage(payload);
+    setReplyingTo(null);
+  };
+
+  const sendGifUrlAttachment = (gifUrl: string) => {
+    const att: ChatAttachment = {
+      id: `gif-${Date.now()}`,
+      name: 'animated.gif',
+      mime: 'image/gif',
+      size: 0,
+      kind: 'gif',
+      url: gifUrl,
+    };
+    const payload = encodeRichMessage({
+      replyTo: replyingTo
+        ? { authorName: replyingTo.authorName, content: replyingTo.content }
+        : null,
+      attachments: [att],
+      body: '',
+    });
+    if (!payload) return;
+    onSendMessage(payload);
+    setReplyingTo(null);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isUploading) return;
+    const payload = encodeRichMessage({
+      replyTo: replyingTo
+        ? { authorName: replyingTo.authorName, content: replyingTo.content }
+        : null,
+      attachments: pendingAttachments,
+      body: draft,
+    });
     if (!payload) return;
     onSendMessage(payload);
     setDraft('');
+    setPendingAttachments([]);
+    setUploadError(null);
     setReplyingTo(null);
+    setComposerPickerTab(null);
   };
 
   const visibleMessages = useMemo(() => {
@@ -180,13 +505,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     }
     const q = searchQuery.trim().toLowerCase();
     if (q) {
-      list = list.filter((m) => {
-        const parsed = parseReplyMessage(m.content);
-        return (
-          parsed.body.toLowerCase().includes(q) ||
+      list = list.filter(
+        (m) =>
+          summarizeMessageForSearch(m.content).toLowerCase().includes(q) ||
           m.authorName.toLowerCase().includes(q)
-        );
-      });
+      );
     }
     return list;
   }, [messages, showPinnedOnly, pinnedIds, searchQuery]);
@@ -197,8 +520,50 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   return (
     <section
       aria-label={`Chat in ${mode === 'dm' ? dmDisplayLabel : title}`}
-      className="flex h-full min-w-0 flex-1 flex-col bg-[#E2E6FF]"
+      onDragEnter={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+          dragDepthRef.current += 1;
+          setIsDraggingFile(true);
+        }
+      }}
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) {
+            setIsDraggingFile(false);
+          }
+        }
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        dragDepthRef.current = 0;
+        setIsDraggingFile(false);
+        if (e.dataTransfer?.files?.length) {
+          void stageFiles(e.dataTransfer.files);
+        }
+      }}
+      className="relative flex h-full min-w-0 flex-1 flex-col bg-[#E2E6FF]"
     >
+      {/* Drag & Drop File Overlay */}
+      {isDraggingFile && (
+        <div className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center rounded-2xl border-4 border-dashed border-[#4B55F6] bg-[#ECEEFF]/95 p-6 text-center shadow-[6px_6px_0px_#11131C]">
+          <Paperclip className="mb-2 h-10 w-10 text-[#4B55F6]" />
+          <p className="font-display text-lg font-extrabold text-[#11131C]">
+            Drop to Upload to {mode === 'channel' ? `#${title}` : `@${dmDisplayLabel}`}
+          </p>
+          <p className="mt-1 text-xs font-semibold text-[#3B4260]">
+            Photos, GIFs, videos, audio, .txt, or any file format
+          </p>
+        </div>
+      )}
+
       {!hideHeader && (
         <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b-2 border-[#11131C] bg-[#D8DCFF] px-3 sm:px-4">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -501,7 +866,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     ? 'Hover over any message and click the pin icon to save it here.'
                     : searchQuery
                     ? 'Try a different keyword or clear the search box.'
-                    : 'This is the start of the conversation. Send a message below.'}
+                    : 'Send a message, drop photos/videos/GIFs, or attach any file below.'}
                 </p>
               </>
             )}
@@ -511,7 +876,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             {visibleMessages.map((msg, idx) => {
               const prev = idx > 0 ? visibleMessages[idx - 1] : undefined;
               const isGrouped = shouldGroupWithPrevious(prev, msg);
-              const parsed = parseReplyMessage(msg.content);
+              const parsed = parseRichMessage(msg.content);
               const isPinned = pinnedIds.includes(msg.id);
 
               return (
@@ -586,11 +951,26 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         </div>
                       )}
 
-                      <p className="text-left text-sm leading-relaxed font-medium text-[#1F2437] break-words whitespace-pre-wrap">
-                        <span dir="auto">{parsed.body}</span>
-                      </p>
+                      {parsed.body && (
+                        <p className="text-left text-sm leading-relaxed font-medium text-[#1F2437] break-words whitespace-pre-wrap">
+                          <span dir="auto">{parsed.body}</span>
+                        </p>
+                      )}
+
+                      {parsed.attachments.length > 0 && (
+                        <div className="flex flex-col items-start gap-1.5">
+                          {parsed.attachments.map((att) => (
+                            <AttachmentCard
+                              key={att.id}
+                              att={att}
+                              onOpenLightbox={setLightboxAtt}
+                            />
+                          ))}
+                        </div>
+                      )}
 
                       {onJoinInvite &&
+                        parsed.body &&
                         extractInviteCodesFromText(parsed.body).map((code) => {
                           const err = inviteJoinStatus[code];
                           return (
@@ -693,11 +1073,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       {onToggleReaction && (
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            setFullReactForId(null);
                             setPickerForId((cur) =>
                               cur === msg.id ? null : msg.id
-                            )
-                          }
+                            );
+                          }}
                           aria-label="Add reaction"
                           title="Add Reaction"
                           className="flex h-7 w-7 items-center justify-center rounded-md text-[#11131C] hover:bg-[#DCE0FF]"
@@ -720,7 +1101,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     </div>
 
                     {pickerForId === msg.id && onToggleReaction && (
-                      <div className="absolute right-3 top-6 z-20 flex items-center gap-1 rounded-lg border-2 border-[#11131C] bg-white p-1 shadow-[2px_2px_0px_#11131C]">
+                      <div className="absolute right-3 top-6 z-20 flex items-center gap-0.5 rounded-lg border-2 border-[#11131C] bg-white p-1 shadow-[2px_2px_0px_#11131C]">
                         {QUICK_EMOJIS.map((emoji) => (
                           <button
                             key={emoji}
@@ -734,6 +1115,31 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                             {emoji}
                           </button>
                         ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPickerForId(null);
+                            setFullReactForId(msg.id);
+                          }}
+                          aria-label="More emojis"
+                          title="Full Discord Emoji Pack"
+                          className="flex h-6 w-6 items-center justify-center rounded bg-[#ECEEFF] text-[#11131C] hover:bg-[#4B55F6] hover:text-white"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    {fullReactForId === msg.id && onToggleReaction && (
+                      <div className="fixed bottom-20 right-4 z-50">
+                        <EmojiGifPicker
+                          reactionMode
+                          onSelectEmoji={(emoji) => {
+                            onToggleReaction(msg.id, emoji);
+                            setFullReactForId(null);
+                          }}
+                          onClose={() => setFullReactForId(null)}
+                        />
                       </div>
                     )}
                   </div>
@@ -748,8 +1154,48 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       {/* Message Composer */}
       <form
         onSubmit={handleSubmit}
-        className="shrink-0 border-t-2 border-[#11131C]/15 bg-[#D8DCFF] p-3"
+        className="relative shrink-0 border-t-2 border-[#11131C]/15 bg-[#D8DCFF] p-3"
       >
+        {/* Discord-style Floating Emoji & GIF Drawer */}
+        {composerPickerTab && (
+          <div className="absolute bottom-[calc(100%+8px)] right-3 z-40">
+            <EmojiGifPicker
+              initialTab={composerPickerTab}
+              onSelectEmoji={insertEmojiAtCursor}
+              onSelectSticker={sendStickerAttachment}
+              onSendGifUrl={sendGifUrlAttachment}
+              onUploadGifFile={(file) => void stageFiles([file])}
+              onClose={() => setComposerPickerTab(null)}
+            />
+          </div>
+        )}
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files?.length) {
+              void stageFiles(e.target.files);
+            }
+            e.target.value = '';
+          }}
+        />
+
+        {uploadError && (
+          <div className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-3 py-1.5 text-xs font-bold text-[#9F1239]">
+            <span>{uploadError}</span>
+            <button
+              type="button"
+              onClick={() => setUploadError(null)}
+              aria-label="Dismiss error"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {replyingTo && (
           <div className="mb-1.5 flex items-center justify-between gap-2 rounded-t-xl border-2 border-b-0 border-[#11131C] bg-[#ECEEFF] px-3 py-1.5 text-xs">
             <div className="flex min-w-0 items-center gap-1.5">
@@ -759,7 +1205,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 @{replyingTo.authorName}
               </span>
               <span dir="auto" className="truncate text-[#4B5270]">
-                {parseReplyMessage(replyingTo.content).body}
+                {parseRichMessage(replyingTo.content).body ||
+                  parseRichMessage(replyingTo.content).attachments[0]?.name ||
+                  'Attachment'}
               </span>
             </div>
             <button
@@ -773,24 +1221,137 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </div>
         )}
 
-        <div className="flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-white p-1.5 shadow-[2px_2px_0px_#11131C]">
+        {/* Staged Attachments Preview Strip */}
+        {(pendingAttachments.length > 0 || isUploading) && (
+          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-2">
+            {pendingAttachments.map((att) => (
+              <div
+                key={att.id}
+                className="relative flex w-36 flex-col overflow-hidden rounded-xl border-2 border-[#11131C] bg-white p-1.5 shadow-[2px_2px_0px_#11131C]"
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPendingAttachments((prev) =>
+                      prev.filter((item) => item.id !== att.id)
+                    )
+                  }
+                  aria-label={`Remove ${att.name}`}
+                  className="absolute right-1 top-1 z-10 flex h-5 w-5 items-center justify-center rounded-full border border-[#11131C] bg-[#F43F5E] text-white"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+                {att.kind === 'image' || att.kind === 'gif' ? (
+                  <img
+                    src={att.url}
+                    alt={att.name}
+                    className="h-20 w-full rounded-lg bg-[#11131C] object-cover"
+                  />
+                ) : (
+                  <div className="flex h-20 w-full flex-col items-center justify-center rounded-lg bg-[#DCE0FF] text-[#11131C]">
+                    {att.kind === 'video' ? (
+                      <Film className="h-6 w-6 text-[#4B55F6]" />
+                    ) : att.kind === 'audio' ? (
+                      <FileAudio className="h-6 w-6 text-[#4B55F6]" />
+                    ) : (
+                      <FileText className="h-6 w-6 text-[#4B55F6]" />
+                    )}
+                    <span className="mt-1 font-mono text-[9px] font-extrabold uppercase">
+                      {getFileExtension(att.name) || att.kind}
+                    </span>
+                  </div>
+                )}
+                <p className="mt-1 truncate text-[11px] font-bold text-[#11131C]">
+                  {att.name}
+                </p>
+                <p className="font-mono text-[9px] font-semibold text-[#4B5270] tabular-nums">
+                  {formatFileSize(att.size)}
+                </p>
+              </div>
+            ))}
+            {isUploading && (
+              <div className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-[#4B55F6]">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Preparing file...</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white p-1.5 shadow-[2px_2px_0px_#11131C]">
+          {/* + Attach File (Any Format: Photo, Video, GIF, TXT, PDF, ZIP, etc.) */}
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isUploading}
+            aria-label="Attach files"
+            title="Upload photo, video, GIF, .txt, or any file"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] hover:bg-[#4B55F6] hover:text-white disabled:opacity-50"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+
           <input
             ref={inputRef}
             type="text"
             dir="auto"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
+            onPaste={(e) => {
+              const files = Array.from(e.clipboardData?.files ?? []);
+              if (files.length > 0) {
+                e.preventDefault();
+                void stageFiles(files);
+              }
+            }}
             placeholder={
               mode === 'channel'
                 ? `Message #${title}`
                 : `Message @${dmDisplayLabel}`
             }
             aria-label={`Message ${mode === 'dm' ? dmDisplayLabel : title}`}
-            className="min-w-0 flex-1 bg-transparent px-2.5 text-sm font-medium text-[#11131C] placeholder:text-[#64748B] focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent px-2 text-sm font-medium text-[#11131C] placeholder:text-[#64748B] focus:outline-none"
           />
+
+          {/* GIFs & Stickers Drawer Button */}
+          <button
+            type="button"
+            onClick={() =>
+              setComposerPickerTab((cur) => (cur === 'gif' ? null : 'gif'))
+            }
+            aria-label="Open GIF and sticker picker"
+            title="GIFs & Stickers"
+            className={`flex h-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] px-2 font-mono text-[11px] font-extrabold ${
+              composerPickerTab === 'gif'
+                ? 'bg-[#4B55F6] text-white'
+                : 'bg-[#ECEEFF] text-[#11131C] hover:bg-[#DCE0FF]'
+            }`}
+          >
+            GIF
+          </button>
+
+          {/* Complete Discord Emoji Pack Drawer Button */}
+          <button
+            type="button"
+            onClick={() =>
+              setComposerPickerTab((cur) => (cur === 'emoji' ? null : 'emoji'))
+            }
+            aria-label="Open emoji picker"
+            title="Emoji Pack"
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] ${
+              composerPickerTab === 'emoji'
+                ? 'bg-[#4B55F6] text-white'
+                : 'bg-[#ECEEFF] text-[#11131C] hover:bg-[#DCE0FF]'
+            }`}
+          >
+            <Smile className="h-4 w-4" />
+          </button>
+
           <button
             type="submit"
-            disabled={!draft.trim()}
+            disabled={
+              isUploading || (!draft.trim() && pendingAttachments.length === 0)
+            }
             aria-label="Send message"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] disabled:opacity-45"
           >
@@ -798,6 +1359,52 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </button>
         </div>
       </form>
+
+      {/* Media Lightbox Modal */}
+      {lightboxAtt && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxAtt.name}
+          onClick={() => setLightboxAtt(null)}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[90vh] max-w-[92vw] flex-col overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#11131C] shadow-[6px_6px_0px_#4B55F6]"
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-white/15 px-4 py-2.5 text-white">
+              <span className="truncate text-xs font-bold">
+                {lightboxAtt.name}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void downloadAttachmentFile(lightboxAtt)}
+                  className="flex items-center gap-1 rounded-lg bg-[#48E58B] px-2.5 py-1 text-xs font-extrabold text-[#11131C]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Download</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLightboxAtt(null)}
+                  aria-label="Close preview"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/15 text-white hover:bg-[#F43F5E]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <img
+              src={lightboxAtt.url}
+              alt={lightboxAtt.name}
+              referrerPolicy="no-referrer"
+              className="max-h-[80vh] max-w-[88vw] object-contain"
+            />
+          </div>
+        </div>
+      )}
     </section>
   );
 };

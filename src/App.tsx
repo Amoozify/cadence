@@ -1,6 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { supabase } from './lib/supabase';
-import { MissingSchemaError, supabaseDb } from './lib/supabaseDb';
+import {
+  SUPABASE_ANON_KEY,
+  SUPABASE_URL,
+  supabase,
+  supabaseAuth,
+} from './lib/supabase';
+import {
+  ChannelMessageStub,
+  MissingSchemaError,
+  supabaseDb,
+} from './lib/supabaseDb';
+import {
+  LivePresenceState,
+  RealtimePresenceClient,
+} from './lib/realtimePresence';
 import { VoiceWebRtcManager } from './lib/voiceWebRtc';
 import {
   AppView,
@@ -26,11 +39,24 @@ import {
   suggestUsernameFromName,
   toggleMessageReaction,
 } from './utils/onboardingValidation';
-import { playVoiceJoinCue, playVoiceLeaveCue } from './utils/audioSynth';
+import {
+  playPeerJoinCue,
+  playPeerLeaveCue,
+  playVoiceJoinCue,
+  playVoiceLeaveCue,
+} from './utils/audioSynth';
+import {
+  DEFAULT_VOICE_KEYBIND_SETTINGS,
+  VoiceKeybindSettings,
+  isTypingTarget,
+  loadVoiceKeybindSettings,
+  saveVoiceKeybindSettings,
+} from './utils/voiceKeybinds';
+import { AppLoadingSplash } from './components/AppLoadingSplash';
 import { LandingPage } from './components/LandingPage';
 import { AuthView } from './components/AuthView';
 import { OnboardingFlow } from './components/OnboardingFlow';
-import { ServerRail } from './components/ServerRail';
+import { ServerRail, UnreadDmNotification } from './components/ServerRail';
 import { ChannelSidebar } from './components/ChannelSidebar';
 import { FriendsView } from './components/FriendsView';
 import { VoiceRoomView } from './components/VoiceRoomView';
@@ -84,8 +110,35 @@ function formatNowLabel(): string {
     .padStart(2, '0')}`;
 }
 
+interface ReadCursorStore {
+  uid: string;
+  channels: Record<string, number>;
+  dms: Record<string, number>;
+}
+
+function loadReadCursors(uid: string): ReadCursorStore {
+  const empty: ReadCursorStore = { uid, channels: {}, dms: {} };
+  if (typeof window === 'undefined' || !uid) return empty;
+  try {
+    const raw = window.localStorage.getItem(`cadence_read_cursors_${uid}`);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as Partial<ReadCursorStore>;
+    return {
+      uid,
+      channels:
+        parsed.channels && typeof parsed.channels === 'object'
+          ? parsed.channels
+          : {},
+      dms: parsed.dms && typeof parsed.dms === 'object' ? parsed.dms : {},
+    };
+  } catch {
+    return empty;
+  }
+}
+
 export default function App() {
   const [view, setView] = useState<AppView>(getInitialView);
+  const [showAppSplash, setShowAppSplash] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authUser, setAuthUser] = useState<{
     uid: string;
@@ -105,7 +158,14 @@ export default function App() {
     DEFAULT_COMMUNITY_SERVER.id,
   ]);
   const [members, setMembers] = useState<MemberPresence[]>([]);
+  const [livePresenceMap, setLivePresenceMap] = useState<
+    Record<string, LivePresenceState>
+  >({});
+  const [presenceSynced, setPresenceSynced] = useState(false);
   const [channelMessages, setChannelMessages] = useState<ChannelMessage[]>([]);
+  const [channelMessageStubs, setChannelMessageStubs] = useState<
+    ChannelMessageStub[]
+  >([]);
   const [dmMessages, setDmMessages] = useState<DirectMessage[]>([]);
   const [friendRelations, setFriendRelations] = useState<FriendRelation[]>([]);
 
@@ -151,6 +211,10 @@ export default function App() {
   const [isAddFriendOpen, setIsAddFriendOpen] = useState(false);
   const [isQuickSearchOpen, setIsQuickSearchOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<
+    'profile' | 'voice' | 'keybinds'
+  >('profile');
+  const [isPttActive, setIsPttActive] = useState(false);
   const [inspectedMemberUid, setInspectedMemberUid] = useState<string | null>(
     null
   );
@@ -172,8 +236,9 @@ export default function App() {
   const micRafRef = useRef<number | null>(null);
   const voiceRtcRef = useRef<VoiceWebRtcManager | null>(null);
   const dmRtcRef = useRef<VoiceWebRtcManager | null>(null);
+  const presenceRef = useRef<RealtimePresenceClient | null>(null);
+  const pttReleaseTimerRef = useRef<number | null>(null);
   const isMutedOrDeafenedRef = useRef(false);
-  isMutedOrDeafenedRef.current = isMuted || isDeafened;
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 1024px)');
@@ -217,6 +282,7 @@ export default function App() {
         setSyncedServerIds([DEFAULT_COMMUNITY_SERVER.id]);
         setMembers([]);
         setChannelMessages([]);
+        setChannelMessageStubs([]);
         setDmMessages([]);
         setFriendRelations([]);
         if (
@@ -247,7 +313,7 @@ export default function App() {
         if (profile) {
           setUserProfile(profile);
           if (viewRef.current === 'auth' || viewRef.current === 'onboarding') {
-            setView('app');
+            setShowAppSplash(true);
           }
           await supabaseDb.upsertMember({
             uid: adapted.uid,
@@ -319,20 +385,70 @@ export default function App() {
       });
   }, [authReady, authUser]);
 
-  // Poll servers, members, friend relations, and DMs from Supabase
+  // Poll servers, members, friend relations, and DMs (incremental delta for DMs)
+  const dmMessagesRef = useRef<DirectMessage[]>([]);
+  dmMessagesRef.current = dmMessages;
+  const dmHydratedUidRef = useRef<string | null>(null);
+  const dmServerMaxMsRef = useRef<number>(0);
+
   useEffect(() => {
-    if (!authReady || !authUser) return;
+    if (!authReady || !authUser) {
+      dmHydratedUidRef.current = null;
+      dmServerMaxMsRef.current = 0;
+      return;
+    }
     const uid = authUser.uid;
     let cancelled = false;
 
     const refreshGlobal = async () => {
       try {
-        const [srvList, memberList, relList, dmList] = await Promise.all([
+        const needsInitialDms = dmHydratedUidRef.current !== uid;
+
+        const [srvList, memberList, relList, msgStubs] = await Promise.all([
           supabaseDb.listVisibleServers(),
           supabaseDb.listMembers(),
           supabaseDb.listFriendRelations(uid),
-          supabaseDb.listDmMessages(uid),
+          supabaseDb.listVisibleChannelMessageStubs(),
         ]);
+
+        let nextDms: DirectMessage[] | null = null;
+        if (needsInitialDms || dmServerMaxMsRef.current === 0) {
+          const fullDms = await supabaseDb.listDmMessages(uid);
+          nextDms = fullDms.sort(
+            (a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id)
+          );
+          dmServerMaxMsRef.current = nextDms.reduce(
+            (max, m) => (m.createdAtMs > max ? m.createdAtMs : max),
+            0
+          );
+          dmHydratedUidRef.current = uid;
+        } else {
+          const [addedDms, liveIds] = await Promise.all([
+            supabaseDb.listDmMessagesSince(
+              uid,
+              Math.max(0, dmServerMaxMsRef.current - 120_000)
+            ),
+            supabaseDb.listDmMessageIds(uid),
+          ]);
+          const liveSet = new Set(liveIds);
+          const nowMs = Date.now();
+          const byId = new Map<string, DirectMessage>();
+          dmMessagesRef.current.forEach((m) => {
+            if (liveSet.has(m.id) || nowMs - m.createdAtMs < 8000) {
+              byId.set(m.id, m);
+            }
+          });
+          addedDms.forEach((m) => {
+            byId.set(m.id, m);
+            if (m.createdAtMs > dmServerMaxMsRef.current) {
+              dmServerMaxMsRef.current = m.createdAtMs;
+            }
+          });
+          nextDms = Array.from(byId.values()).sort(
+            (a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id)
+          );
+        }
+
         if (cancelled) return;
         setSchemaMissing(false);
 
@@ -348,9 +464,10 @@ export default function App() {
         setSyncedServerIds(mergedServers.map((s) => s.id));
         setMembers(memberList);
         setFriendRelations(relList);
-        setDmMessages(
-          dmList.sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id))
-        );
+        setChannelMessageStubs(msgStubs);
+        if (nextDms) {
+          setDmMessages(nextDms);
+        }
       } catch (error) {
         if (error instanceof MissingSchemaError) {
           setSchemaMissing(true);
@@ -373,11 +490,126 @@ export default function App() {
     };
   }, [authReady, authUser]);
 
+  // Real-time Global Voice & Online Presence (instant join, disconnect, and tab-close cleanup)
+  useEffect(() => {
+    if (!authReady || !authUser) {
+      presenceRef.current?.destroy();
+      presenceRef.current = null;
+      setLivePresenceMap({});
+      setPresenceSynced(false);
+      return;
+    }
+
+    const uid = authUser.uid;
+    const client = new RealtimePresenceClient({
+      selfUid: uid,
+      initialState: {
+        uid,
+        activeVoiceServerId: activeVoice?.serverId ?? '',
+        activeVoiceChannelId: activeVoice?.channelId ?? '',
+        isMuted,
+        isDeafened,
+        isSharingScreen,
+        status: userProfile?.status ?? 'online',
+      },
+      onSnapshot: (snapshot, synced) => {
+        setLivePresenceMap(snapshot);
+        setPresenceSynced(synced);
+      },
+    });
+    presenceRef.current = client;
+
+    const handleUnload = () => {
+      client.destroy();
+      const session = supabaseAuth.getSession();
+      if (session?.access_token) {
+        try {
+          void fetch(
+            `${SUPABASE_URL}/rest/v1/members?uid=eq.${encodeURIComponent(uid)}`,
+            {
+              method: 'PATCH',
+              keepalive: true,
+              headers: {
+                apikey: SUPABASE_ANON_KEY,
+                Authorization: `Bearer ${session.access_token}`,
+                'Content-Type': 'application/json',
+                Prefer: 'return=minimal',
+              },
+              body: JSON.stringify({
+                active_voice_server_id: '',
+                active_voice_channel_id: '',
+                is_sharing_screen: false,
+                status: 'offline',
+                updated_at: new Date().toISOString(),
+              }),
+            }
+          );
+        } catch {
+          // Ignore unload fetch failures
+        }
+      }
+    };
+
+    window.addEventListener('pagehide', handleUnload);
+    window.addEventListener('beforeunload', handleUnload);
+
+    return () => {
+      window.removeEventListener('pagehide', handleUnload);
+      window.removeEventListener('beforeunload', handleUnload);
+      client.destroy();
+      if (presenceRef.current === client) {
+        presenceRef.current = null;
+      }
+      setLivePresenceMap({});
+      setPresenceSynced(false);
+    };
+  }, [authReady, authUser?.uid]);
+
+  // Push self voice/mute/status changes immediately over Realtime Presence
+  useEffect(() => {
+    if (!authUser || !presenceRef.current) return;
+    presenceRef.current.updateTrack({
+      uid: authUser.uid,
+      activeVoiceServerId: activeVoice?.serverId ?? '',
+      activeVoiceChannelId: activeVoice?.channelId ?? '',
+      isMuted,
+      isDeafened,
+      isSharingScreen,
+      status: userProfile?.status ?? 'online',
+    });
+  }, [
+    authUser?.uid,
+    activeVoice?.serverId,
+    activeVoice?.channelId,
+    isMuted,
+    isDeafened,
+    isSharingScreen,
+    userProfile?.status,
+  ]);
+
+  // Immediately refresh directory if a brand-new user joins live presence before the 2.5s poll
+  useEffect(() => {
+    if (!authReady || !authUser || !presenceSynced) return;
+    const knownUids = new Set(members.map((m) => m.uid));
+    const hasUnknown = Object.keys(livePresenceMap).some((uid) => !knownUids.has(uid));
+    if (!hasUnknown) return;
+
+    void supabaseDb
+      .listMembers()
+      .then((list) => setMembers(list))
+      .catch(() => undefined);
+  }, [authReady, authUser, presenceSynced, livePresenceMap, members]);
+
   // Poll messages in currently active server
   const activeMsgServerId =
     destination.kind === 'text' || destination.kind === 'voice'
       ? destination.serverId
       : activeServerId;
+
+  const channelMessagesRef = useRef<ChannelMessage[]>([]);
+  channelMessagesRef.current = channelMessages;
+  const hydratedServerIdRef = useRef<string | null>(null);
+  const channelServerMaxMsRef = useRef<number>(0);
 
   useEffect(() => {
     if (
@@ -392,10 +624,61 @@ export default function App() {
     let cancelled = false;
     const refreshMessages = async () => {
       try {
-        const list = await supabaseDb.listServerMessages(activeMsgServerId);
+        const isNewServer = hydratedServerIdRef.current !== activeMsgServerId;
+        if (isNewServer) {
+          channelServerMaxMsRef.current = 0;
+        }
+
+        const currentForServer = channelMessagesRef.current.filter(
+          (m) => m.serverId === activeMsgServerId
+        );
+
+        if (isNewServer || channelServerMaxMsRef.current === 0) {
+          const list = await supabaseDb.listServerMessages(activeMsgServerId);
+          if (cancelled) return;
+          list.sort(
+            (a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id)
+          );
+          hydratedServerIdRef.current = activeMsgServerId;
+          channelServerMaxMsRef.current = list.reduce(
+            (max, m) => (m.createdAtMs > max ? m.createdAtMs : max),
+            0
+          );
+          setChannelMessages(list);
+          return;
+        }
+
+        const [added, meta] = await Promise.all([
+          supabaseDb.listServerMessagesSince(
+            activeMsgServerId,
+            Math.max(0, channelServerMaxMsRef.current - 120_000)
+          ),
+          supabaseDb.listServerMessageMeta(activeMsgServerId),
+        ]);
         if (cancelled) return;
-        list.sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id));
-        setChannelMessages(list);
+
+        const metaMap = new Map(meta.map((item) => [item.id, item.reactions]));
+        const nowMs = Date.now();
+        const byId = new Map<string, ChannelMessage>();
+        currentForServer.forEach((m) => {
+          const liveReactions = metaMap.get(m.id);
+          if (liveReactions !== undefined) {
+            byId.set(m.id, { ...m, reactions: liveReactions });
+          } else if (nowMs - m.createdAtMs < 8000) {
+            byId.set(m.id, m);
+          }
+        });
+        added.forEach((m) => {
+          byId.set(m.id, m);
+          if (m.createdAtMs > channelServerMaxMsRef.current) {
+            channelServerMaxMsRef.current = m.createdAtMs;
+          }
+        });
+
+        const merged = Array.from(byId.values()).sort(
+          (a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id)
+        );
+        setChannelMessages(merged);
       } catch (error) {
         if (error instanceof MissingSchemaError) {
           setSchemaMissing(true);
@@ -503,9 +786,32 @@ export default function App() {
     };
   }, [activeVoice?.serverId, activeVoice?.channelId, micRetryTick]);
 
-  // Toggle mic track enabled immediately on Mute/Deafen without dropping WebRTC
+  const selfUid = authUser?.uid ?? 'local_preview';
+
+  const [voiceSettings, setVoiceSettings] = useState<VoiceKeybindSettings>(
+    () => loadVoiceKeybindSettings('local_preview')
+  );
+
   useEffect(() => {
-    const enabled = !(isMuted || isDeafened);
+    setVoiceSettings(loadVoiceKeybindSettings(selfUid));
+  }, [selfUid]);
+
+  const handleSaveVoiceSettings = (next: VoiceKeybindSettings) => {
+    setVoiceSettings(next);
+    saveVoiceKeybindSettings(selfUid, next);
+  };
+
+  isMutedOrDeafenedRef.current =
+    isMuted ||
+    isDeafened ||
+    (voiceSettings.inputMode === 'push_to_talk' && !isPttActive);
+
+  // Toggle mic track enabled immediately on Mute/Deafen/Push-to-Talk without dropping WebRTC
+  useEffect(() => {
+    const enabled =
+      !isMuted &&
+      !isDeafened &&
+      (voiceSettings.inputMode === 'voice_activity' || isPttActive);
     micStreamRef.current?.getAudioTracks().forEach((track) => {
       track.enabled = enabled;
     });
@@ -514,9 +820,30 @@ export default function App() {
     }
     voiceRtcRef.current?.setDeafened(isDeafened);
     voiceRtcRef.current?.resumeAudioPlayback();
-  }, [isMuted, isDeafened]);
+  }, [isMuted, isDeafened, voiceSettings.inputMode, isPttActive]);
 
-  const selfUid = authUser?.uid ?? 'local_preview';
+  const [readCursors, setReadCursors] = useState<ReadCursorStore>(() =>
+    loadReadCursors('local_preview')
+  );
+
+  useEffect(() => {
+    setReadCursors(loadReadCursors(selfUid));
+  }, [selfUid]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || readCursors.uid !== selfUid) return;
+    try {
+      window.localStorage.setItem(
+        `cadence_read_cursors_${selfUid}`,
+        JSON.stringify({
+          channels: readCursors.channels,
+          dms: readCursors.dms,
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [readCursors, selfUid]);
 
   // WebRTC Peer Mesh for live voice audio & screen share across users
   useEffect(() => {
@@ -582,10 +909,61 @@ export default function App() {
     };
   }, [activeVoice?.serverId, activeVoice?.channelId, authUser?.uid]);
 
-  // Keep WebRTC peer list synced with active voice channel members
+  const effectiveMembers: MemberPresence[] = useMemo(() => {
+    return members.map((m) => {
+      if (m.uid === selfUid) {
+        return {
+          ...m,
+          status: userProfile?.status ?? m.status,
+          customStatus: userProfile?.customStatus ?? m.customStatus,
+          activeVoiceServerId: activeVoice?.serverId ?? '',
+          activeVoiceChannelId: activeVoice?.channelId ?? '',
+          isMuted,
+          isDeafened,
+          isSharingScreen,
+        };
+      }
+      if (!presenceSynced) {
+        return m;
+      }
+      const live = livePresenceMap[m.uid];
+      if (!live) {
+        // User disconnected or closed their browser tab -> immediately clear voice presence
+        return {
+          ...m,
+          status: 'offline',
+          activeVoiceServerId: '',
+          activeVoiceChannelId: '',
+          isSharingScreen: false,
+        };
+      }
+      return {
+        ...m,
+        status: live.status,
+        activeVoiceServerId: live.activeVoiceServerId,
+        activeVoiceChannelId: live.activeVoiceChannelId,
+        isMuted: live.isMuted,
+        isDeafened: live.isDeafened,
+        isSharingScreen: live.isSharingScreen,
+      };
+    });
+  }, [
+    members,
+    livePresenceMap,
+    presenceSynced,
+    selfUid,
+    userProfile?.status,
+    userProfile?.customStatus,
+    activeVoice,
+    isMuted,
+    isDeafened,
+    isSharingScreen,
+  ]);
+
+  // Keep WebRTC peer list synced immediately with live effective members
   useEffect(() => {
     if (!activeVoice || !voiceRtcRef.current) return;
-    const peerUids = members
+    const peerUids = effectiveMembers
       .filter(
         (m) =>
           m.uid !== selfUid &&
@@ -594,7 +972,67 @@ export default function App() {
       )
       .map((m) => m.uid);
     voiceRtcRef.current.syncPeers(peerUids);
-  }, [members, activeVoice, selfUid]);
+  }, [effectiveMembers, activeVoice, selfUid]);
+
+  // Play crisp audio cues when another user joins or disconnects from your active voice channel
+  const prevVoiceRoomKeyRef = useRef<string | null>(null);
+  const prevVoicePeerSetRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const roomKey = activeVoice
+      ? `${activeVoice.serverId}::${activeVoice.channelId}`
+      : null;
+
+    if (!roomKey || !presenceSynced) {
+      prevVoiceRoomKeyRef.current = roomKey;
+      prevVoicePeerSetRef.current = new Set();
+      return;
+    }
+
+    const currentPeers = new Set(
+      effectiveMembers
+        .filter(
+          (m) =>
+            m.uid !== selfUid &&
+            m.activeVoiceServerId === activeVoice?.serverId &&
+            m.activeVoiceChannelId === activeVoice?.channelId
+        )
+        .map((m) => m.uid)
+    );
+
+    if (prevVoiceRoomKeyRef.current !== roomKey) {
+      prevVoiceRoomKeyRef.current = roomKey;
+      prevVoicePeerSetRef.current = currentPeers;
+      return;
+    }
+
+    const prevPeers = prevVoicePeerSetRef.current;
+    let someoneJoined = false;
+    let someoneLeft = false;
+
+    currentPeers.forEach((uid) => {
+      if (!prevPeers.has(uid)) someoneJoined = true;
+    });
+    prevPeers.forEach((uid) => {
+      if (!currentPeers.has(uid)) someoneLeft = true;
+    });
+
+    prevVoicePeerSetRef.current = currentPeers;
+
+    const audioMuted = isDeafened || userProfile?.soundEnabled === false;
+    if (someoneJoined) {
+      playPeerJoinCue(audioMuted);
+    } else if (someoneLeft) {
+      playPeerLeaveCue(audioMuted);
+    }
+  }, [
+    activeVoice?.serverId,
+    activeVoice?.channelId,
+    effectiveMembers,
+    presenceSynced,
+    selfUid,
+    isDeafened,
+    userProfile?.soundEnabled,
+  ]);
 
   // Forward screen-share MediaStream updates to active WebRTC peers
   useEffect(() => {
@@ -647,7 +1085,7 @@ export default function App() {
     dmRtcRef.current.setLocalScreenStream(activeDmCall.video ? dmCallStream : null);
   }, [dmCallStream, activeDmCall?.video]);
   const selfMember: MemberPresence = useMemo(() => {
-    const found = members.find((m) => m.uid === selfUid);
+    const found = effectiveMembers.find((m) => m.uid === selfUid);
     if (found) return found;
     return {
       uid: selfUid,
@@ -669,7 +1107,7 @@ export default function App() {
       isSharingScreen,
     };
   }, [
-    members,
+    effectiveMembers,
     selfUid,
     userProfile,
     authUser,
@@ -680,9 +1118,9 @@ export default function App() {
   ]);
 
   const allMembersWithSelf = useMemo(() => {
-    if (members.some((m) => m.uid === selfUid)) return members;
-    return [selfMember, ...members];
-  }, [members, selfMember, selfUid]);
+    if (effectiveMembers.some((m) => m.uid === selfUid)) return effectiveMembers;
+    return [selfMember, ...effectiveMembers];
+  }, [effectiveMembers, selfMember, selfUid]);
 
   const dmPeers = useMemo(() => {
     const peerIds = new Set<string>();
@@ -696,6 +1134,203 @@ export default function App() {
       });
     return allMembersWithSelf.filter((m) => m.uid !== selfUid && peerIds.has(m.uid));
   }, [dmMessages, friendRelations, allMembersWithSelf, selfUid]);
+
+  // Mark currently viewed channel or DM as read
+  const isChatViewVisible = view === 'app' && !showAppSplash;
+
+  useEffect(() => {
+    if (!isChatViewVisible) return;
+
+    if (
+      destination.kind === 'text' ||
+      (destination.kind === 'voice' && isVoiceChatOpen)
+    ) {
+      const chKey = `${destination.serverId}::${destination.channelId}`;
+      let latestMs = 0;
+      channelMessages.forEach((m) => {
+        if (
+          m.serverId === destination.serverId &&
+          m.channelId === destination.channelId &&
+          m.createdAtMs > latestMs
+        ) {
+          latestMs = m.createdAtMs;
+        }
+      });
+      channelMessageStubs.forEach((s) => {
+        if (
+          s.serverId === destination.serverId &&
+          s.channelId === destination.channelId &&
+          s.createdAtMs > latestMs
+        ) {
+          latestMs = s.createdAtMs;
+        }
+      });
+      if (latestMs === 0) latestMs = Date.now();
+      setReadCursors((prev) => {
+        if (prev.uid !== selfUid) return prev;
+        if ((prev.channels[chKey] ?? 0) >= latestMs) return prev;
+        return {
+          ...prev,
+          channels: { ...prev.channels, [chKey]: latestMs },
+        };
+      });
+    } else if (destination.kind === 'dm') {
+      const peerUid = destination.peerUid;
+      const key = makeDmKey(selfUid, peerUid);
+      let latestMs = 0;
+      dmMessages.forEach((m) => {
+        if (m.dmKey === key && m.createdAtMs > latestMs) {
+          latestMs = m.createdAtMs;
+        }
+      });
+      if (latestMs === 0) latestMs = Date.now();
+      setReadCursors((prev) => {
+        if (prev.uid !== selfUid) return prev;
+        if ((prev.dms[peerUid] ?? 0) >= latestMs) return prev;
+        return {
+          ...prev,
+          dms: { ...prev.dms, [peerUid]: latestMs },
+        };
+      });
+    }
+  }, [
+    isChatViewVisible,
+    destination,
+    isVoiceChatOpen,
+    channelMessages,
+    channelMessageStubs,
+    dmMessages,
+    selfUid,
+  ]);
+
+  const unreadByChannel = useMemo(() => {
+    const counts: Record<string, number> = {};
+    const combinedById = new Map<string, ChannelMessageStub>();
+    channelMessageStubs.forEach((stub) => combinedById.set(stub.id, stub));
+    channelMessages.forEach((msg) =>
+      combinedById.set(msg.id, {
+        id: msg.id,
+        serverId: msg.serverId,
+        channelId: msg.channelId,
+        authorId: msg.authorId,
+        createdAtMs: msg.createdAtMs,
+      })
+    );
+
+    const activeTextKey =
+      isChatViewVisible &&
+      (destination.kind === 'text' ||
+        (destination.kind === 'voice' && isVoiceChatOpen))
+        ? `${destination.serverId}::${destination.channelId}`
+        : null;
+
+    const cursors = readCursors.uid === selfUid ? readCursors.channels : {};
+
+    combinedById.forEach((stub) => {
+      if (!stub.serverId || !stub.channelId || stub.authorId === selfUid) return;
+      const chKey = `${stub.serverId}::${stub.channelId}`;
+      if (chKey === activeTextKey) return;
+      const readAt = cursors[chKey] ?? 0;
+      if (stub.createdAtMs > readAt) {
+        counts[chKey] = (counts[chKey] ?? 0) + 1;
+      }
+    });
+
+    return counts;
+  }, [
+    channelMessageStubs,
+    channelMessages,
+    readCursors,
+    selfUid,
+    isChatViewVisible,
+    destination,
+    isVoiceChatOpen,
+  ]);
+
+  const unreadByServer = useMemo(() => {
+    const totals: Record<string, number> = {};
+    const visibleChannelSet = new Set<string>();
+    servers.forEach((srv) => {
+      srv.textChannels.forEach((tc) => {
+        visibleChannelSet.add(`${srv.id}::${tc.id}`);
+      });
+    });
+
+    Object.entries(unreadByChannel).forEach(([chKey, count]) => {
+      if (!visibleChannelSet.has(chKey) || count <= 0) return;
+      const sepIndex = chKey.indexOf('::');
+      if (sepIndex <= 0) return;
+      const srvId = chKey.slice(0, sepIndex);
+      totals[srvId] = (totals[srvId] ?? 0) + count;
+    });
+
+    return totals;
+  }, [servers, unreadByChannel]);
+
+  const { unreadByDm, unreadDmNotifications } = useMemo(() => {
+    const counts: Record<string, number> = {};
+    const latestByPeer = new Map<
+      string,
+      { latestMs: number; latestMsg: DirectMessage }
+    >();
+    const activeDmUid =
+      isChatViewVisible && destination.kind === 'dm' ? destination.peerUid : null;
+    const cursors = readCursors.uid === selfUid ? readCursors.dms : {};
+
+    dmMessages.forEach((m) => {
+      if (m.fromUid === selfUid || m.toUid !== selfUid) return;
+      if (m.fromUid === activeDmUid) return;
+      const readAt = cursors[m.fromUid] ?? 0;
+      if (m.createdAtMs > readAt) {
+        counts[m.fromUid] = (counts[m.fromUid] ?? 0) + 1;
+        const existing = latestByPeer.get(m.fromUid);
+        if (!existing || m.createdAtMs > existing.latestMs) {
+          latestByPeer.set(m.fromUid, {
+            latestMs: m.createdAtMs,
+            latestMsg: m,
+          });
+        }
+      }
+    });
+
+    const notifications: UnreadDmNotification[] = Object.entries(counts)
+      .filter(([, count]) => count > 0)
+      .map(([peerUid, count]) => {
+        const meta = latestByPeer.get(peerUid);
+        const found = allMembersWithSelf.find((m) => m.uid === peerUid);
+        const peer: MemberPresence = found ?? {
+          uid: peerUid,
+          displayName: meta?.latestMsg.authorName || 'Member',
+          username: 'member',
+          avatar:
+            meta?.latestMsg.authorAvatar || CARTOON_AVATAR_PRESETS[0].image,
+          status: 'online',
+          customStatus: '',
+          isDirectoryListed: true,
+          activeVoiceServerId: '',
+          activeVoiceChannelId: '',
+          isMuted: false,
+          isDeafened: false,
+          isSharingScreen: false,
+        };
+        return {
+          peer,
+          count,
+          latestMs: meta?.latestMs ?? 0,
+        };
+      })
+      .sort((a, b) => b.latestMs - a.latestMs)
+      .map(({ peer, count }) => ({ peer, count }));
+
+    return { unreadByDm: counts, unreadDmNotifications: notifications };
+  }, [
+    dmMessages,
+    readCursors,
+    selfUid,
+    isChatViewVisible,
+    destination,
+    allMembersWithSelf,
+  ]);
 
   const handleSaveProfile = async (draft: OnboardingDraft) => {
     setOnboardingError(null);
@@ -733,7 +1368,23 @@ export default function App() {
       }
 
       setUserProfile(payload);
-      setView('app');
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.uid === uid
+            ? {
+                ...m,
+                displayName: payload.displayName,
+                username: payload.username,
+                avatar: payload.avatar,
+                status: payload.status,
+                customStatus: payload.customStatus,
+              }
+            : m
+        )
+      );
+      if (viewRef.current !== 'app') {
+        setShowAppSplash(true);
+      }
     } catch (error) {
       setOnboardingError(
         error instanceof Error ? error.message : 'Unable to save profile.'
@@ -744,14 +1395,29 @@ export default function App() {
   };
 
   const handleJoinVoice = (serverId: string, channelId: string) => {
+    const isJoiningNewChannel =
+      activeVoice?.serverId !== serverId || activeVoice?.channelId !== channelId;
+
     setNavMode('server');
     setActiveServerId(serverId);
     setDestination({ kind: 'voice', serverId, channelId });
     setActiveVoice({ serverId, channelId });
     setIsMobileSidebarOpen(false);
-    playVoiceJoinCue(isDeafened);
+
+    if (isJoiningNewChannel) {
+      playVoiceJoinCue(userProfile?.soundEnabled === false);
+    }
 
     if (authUser) {
+      presenceRef.current?.updateTrack({
+        uid: authUser.uid,
+        activeVoiceServerId: serverId,
+        activeVoiceChannelId: channelId,
+        isMuted,
+        isDeafened,
+        isSharingScreen,
+        status: userProfile?.status ?? 'online',
+      });
       void syncMemberPresence(authUser.uid, {
         activeVoiceServerId: serverId,
         activeVoiceChannelId: channelId,
@@ -764,9 +1430,18 @@ export default function App() {
     setScreenStream(null);
     setIsSharingScreen(false);
     setActiveVoice(null);
-    playVoiceLeaveCue(isDeafened);
+    playVoiceLeaveCue(userProfile?.soundEnabled === false);
 
     if (authUser) {
+      presenceRef.current?.updateTrack({
+        uid: authUser.uid,
+        activeVoiceServerId: '',
+        activeVoiceChannelId: '',
+        isMuted,
+        isDeafened,
+        isSharingScreen: false,
+        status: userProfile?.status ?? 'online',
+      });
       void syncMemberPresence(authUser.uid, {
         activeVoiceServerId: '',
         activeVoiceChannelId: '',
@@ -779,6 +1454,15 @@ export default function App() {
     const next = !isMuted;
     setIsMuted(next);
     if (authUser) {
+      presenceRef.current?.updateTrack({
+        uid: authUser.uid,
+        activeVoiceServerId: activeVoice?.serverId ?? '',
+        activeVoiceChannelId: activeVoice?.channelId ?? '',
+        isMuted: next,
+        isDeafened,
+        isSharingScreen,
+        status: userProfile?.status ?? 'online',
+      });
       void syncMemberPresence(authUser.uid, { isMuted: next });
     }
   };
@@ -789,12 +1473,117 @@ export default function App() {
     setIsDeafened(nextDeafen);
     setIsMuted(nextMute);
     if (authUser) {
+      presenceRef.current?.updateTrack({
+        uid: authUser.uid,
+        activeVoiceServerId: activeVoice?.serverId ?? '',
+        activeVoiceChannelId: activeVoice?.channelId ?? '',
+        isMuted: nextMute,
+        isDeafened: nextDeafen,
+        isSharingScreen,
+        status: userProfile?.status ?? 'online',
+      });
       void syncMemberPresence(authUser.uid, {
         isDeafened: nextDeafen,
         isMuted: nextMute,
       });
     }
   };
+
+  const toggleMuteActionRef = useRef(handleToggleMute);
+  toggleMuteActionRef.current = handleToggleMute;
+  const toggleDeafenActionRef = useRef(handleToggleDeafen);
+  toggleDeafenActionRef.current = handleToggleDeafen;
+
+  // Global Voice Keybinds: Push to Talk (hold), Toggle Mute, Toggle Deafen
+  useEffect(() => {
+    if (!activeVoice || isSettingsOpen) {
+      if (pttReleaseTimerRef.current) {
+        window.clearTimeout(pttReleaseTimerRef.current);
+        pttReleaseTimerRef.current = null;
+      }
+      setIsPttActive(false);
+      return;
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTypingTarget(e.target)) return;
+
+      if (
+        !e.repeat &&
+        voiceSettings.toggleMuteKeyCode &&
+        e.code === voiceSettings.toggleMuteKeyCode
+      ) {
+        e.preventDefault();
+        toggleMuteActionRef.current();
+        return;
+      }
+
+      if (
+        !e.repeat &&
+        voiceSettings.toggleDeafenKeyCode &&
+        e.code === voiceSettings.toggleDeafenKeyCode
+      ) {
+        e.preventDefault();
+        toggleDeafenActionRef.current();
+        return;
+      }
+
+      if (
+        voiceSettings.inputMode === 'push_to_talk' &&
+        voiceSettings.pttKeyCode &&
+        e.code === voiceSettings.pttKeyCode
+      ) {
+        if (pttReleaseTimerRef.current) {
+          window.clearTimeout(pttReleaseTimerRef.current);
+          pttReleaseTimerRef.current = null;
+        }
+        setIsPttActive(true);
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (
+        voiceSettings.inputMode !== 'push_to_talk' ||
+        !voiceSettings.pttKeyCode ||
+        e.code !== voiceSettings.pttKeyCode
+      ) {
+        return;
+      }
+      const delay = Math.max(0, voiceSettings.pttReleaseDelayMs);
+      if (pttReleaseTimerRef.current) {
+        window.clearTimeout(pttReleaseTimerRef.current);
+      }
+      if (delay === 0) {
+        setIsPttActive(false);
+      } else {
+        pttReleaseTimerRef.current = window.setTimeout(() => {
+          pttReleaseTimerRef.current = null;
+          setIsPttActive(false);
+        }, delay);
+      }
+    };
+
+    const onBlur = () => {
+      if (pttReleaseTimerRef.current) {
+        window.clearTimeout(pttReleaseTimerRef.current);
+        pttReleaseTimerRef.current = null;
+      }
+      setIsPttActive(false);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      if (pttReleaseTimerRef.current) {
+        window.clearTimeout(pttReleaseTimerRef.current);
+        pttReleaseTimerRef.current = null;
+      }
+    };
+  }, [activeVoice, isSettingsOpen, voiceSettings]);
 
   const handleToggleScreenShare = async () => {
     if (isSharingScreen) {
@@ -1004,7 +1793,7 @@ export default function App() {
   ) => {
     const id = `msg-${Date.now()}`;
     const timestampLabel = formatNowLabel();
-    const clean = content.trim().slice(0, ACCOUNT_LIMITS.MESSAGE_MAX);
+    const clean = content.trim();
     if (!clean) return;
 
     const msg: ChannelMessage = {
@@ -1106,7 +1895,7 @@ export default function App() {
     const id = `dm-${Date.now()}`;
     const dmKey = makeDmKey(selfUid, peerUid);
     const timestampLabel = formatNowLabel();
-    const clean = content.trim().slice(0, ACCOUNT_LIMITS.MESSAGE_MAX);
+    const clean = content.trim();
     if (!clean) return;
 
     const dm: DirectMessage = {
@@ -1145,7 +1934,7 @@ export default function App() {
     dmCallStream?.getTracks().forEach((t) => t.stop());
     setDmCallStream(null);
     setActiveDmCall(null);
-    playVoiceLeaveCue(isDeafened);
+    playVoiceLeaveCue(userProfile?.soundEnabled === false);
   };
 
   const handleStartDmCall = async (peerUid: string, withVideo: boolean) => {
@@ -1162,7 +1951,7 @@ export default function App() {
     }
 
     setActiveDmCall({ peerUid, video: withVideo, muted: false });
-    playVoiceJoinCue(isDeafened);
+    playVoiceJoinCue(userProfile?.soundEnabled === false);
 
     if (!navigator.mediaDevices?.getUserMedia) return;
     try {
@@ -1276,6 +2065,17 @@ export default function App() {
     };
   }, [userProfile, authUser]);
 
+  if (showAppSplash) {
+    return (
+      <AppLoadingSplash
+        onComplete={() => {
+          setView('app');
+          setShowAppSplash(false);
+        }}
+      />
+    );
+  }
+
   if (view === 'landing') {
     return (
       <LandingPage
@@ -1287,7 +2087,7 @@ export default function App() {
           } else if (!userProfile?.onboardingCompleted) {
             setView('onboarding');
           } else {
-            setView('app');
+            setShowAppSplash(true);
           }
         }}
         onSignInAction={() => setView('auth')}
@@ -1304,6 +2104,7 @@ export default function App() {
       <OnboardingFlow
         initialDraft={initialDraft}
         email={authUser?.email ?? 'account@cadence.chat'}
+        selfUid={authUser?.uid}
         isSubmitting={isSavingOnboarding}
         submitError={
           schemaMissing
@@ -1477,6 +2278,13 @@ export default function App() {
             isMembersOpen={isRightPanelOpen}
             onToggleMembers={() => setIsRightPanelOpen((v) => !v)}
             onInspectMember={(member) => setInspectedMemberUid(member.uid)}
+            inputMode={voiceSettings.inputMode}
+            pttKeyLabel={voiceSettings.pttKeyLabel || DEFAULT_VOICE_KEYBIND_SETTINGS.pttKeyLabel}
+            isPttActive={isPttActive}
+            onOpenKeybindSettings={() => {
+              setSettingsInitialTab('keybinds');
+              setIsSettingsOpen(true);
+            }}
           />
           {isVoiceChatOpen && (
             <div className="hidden h-full w-80 shrink-0 border-l-2 border-[#11131C] md:flex md:flex-col">
@@ -1565,9 +2373,15 @@ export default function App() {
           members={allMembersWithSelf}
           activeServerId={activeServer?.id ?? null}
           isHomeActive={navMode === 'home'}
+          unreadByServer={unreadByServer}
+          unreadDmNotifications={unreadDmNotifications}
           onSelectHome={() => {
             setNavMode('home');
             setDestination({ kind: 'friends' });
+          }}
+          onSelectDm={(peerUid) => {
+            setNavMode('home');
+            setDestination({ kind: 'dm', peerUid });
           }}
           onSelectServer={(srvId) => {
             setNavMode('server');
@@ -1590,6 +2404,8 @@ export default function App() {
           members={allMembersWithSelf}
           dmPeers={dmPeers}
           selfMember={selfMember}
+          unreadByChannel={unreadByChannel}
+          unreadByDm={unreadByDm}
           activeVoiceServerName={activeVoiceServer?.name ?? null}
           activeVoiceChannelName={activeVoiceChannel?.name ?? null}
           onSelectFriends={() => {
@@ -1613,7 +2429,10 @@ export default function App() {
           onToggleDeafen={handleToggleDeafen}
           onDisconnectVoice={handleDisconnectVoice}
           onOpenQuickSearch={() => setIsQuickSearchOpen(true)}
-          onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenSettings={() => {
+            setSettingsInitialTab('profile');
+            setIsSettingsOpen(true);
+          }}
           onOpenLanding={() => setView('landing')}
           onChangeStatus={handleChangeStatus}
           onChangeCustomStatus={handleChangeCustomStatus}
@@ -1635,9 +2454,16 @@ export default function App() {
               members={allMembersWithSelf}
               activeServerId={activeServer?.id ?? null}
               isHomeActive={navMode === 'home'}
+              unreadByServer={unreadByServer}
+              unreadDmNotifications={unreadDmNotifications}
               onSelectHome={() => {
                 setNavMode('home');
                 setDestination({ kind: 'friends' });
+                setIsMobileSidebarOpen(false);
+              }}
+              onSelectDm={(peerUid) => {
+                setNavMode('home');
+                setDestination({ kind: 'dm', peerUid });
                 setIsMobileSidebarOpen(false);
               }}
               onSelectServer={(srvId) => {
@@ -1665,6 +2491,8 @@ export default function App() {
               members={allMembersWithSelf}
               dmPeers={dmPeers}
               selfMember={selfMember}
+              unreadByChannel={unreadByChannel}
+              unreadByDm={unreadByDm}
               activeVoiceServerName={activeVoiceServer?.name ?? null}
               activeVoiceChannelName={activeVoiceChannel?.name ?? null}
               onSelectFriends={() => {
@@ -1699,6 +2527,7 @@ export default function App() {
               }}
               onOpenSettings={() => {
                 setIsMobileSidebarOpen(false);
+                setSettingsInitialTab('profile');
                 setIsSettingsOpen(true);
               }}
               onOpenLanding={() => {
@@ -1798,6 +2627,9 @@ export default function App() {
       {inspectedMember && (
         <MemberProfileCard
           member={inspectedMember}
+          banner={
+            inspectedMember.uid === selfUid ? userProfile?.banner : undefined
+          }
           selfUid={selfUid}
           servers={servers}
           relations={friendRelations}
@@ -1813,7 +2645,10 @@ export default function App() {
             setNavMode('home');
             setDestination({ kind: 'dm', peerUid });
           }}
-          onOpenEditProfile={() => setIsSettingsOpen(true)}
+          onOpenEditProfile={() => {
+            setSettingsInitialTab('profile');
+            setIsSettingsOpen(true);
+          }}
           onClose={() => setInspectedMemberUid(null)}
         />
       )}
@@ -1864,7 +2699,10 @@ export default function App() {
               onboardingCompleted: true,
             }
           }
+          voiceSettings={voiceSettings}
+          initialTab={settingsInitialTab}
           onSave={handleSaveProfile}
+          onSaveVoiceSettings={handleSaveVoiceSettings}
           onSignOut={() => {
             setIsSettingsOpen(false);
             void handleSignOut();

@@ -1,0 +1,288 @@
+import {
+  ChatAttachment,
+  detectAttachmentKind,
+  isTextPreviewable,
+} from '../utils/chatPayloads';
+import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseAuth } from './supabase';
+
+const BUCKET_NAME = 'cadence-uploads';
+const INLINE_FALLBACK_MAX_BYTES = 4 * 1024 * 1024; // 4 MB safety limit when Storage bucket is not created yet
+const STORAGE_MAX_BYTES = 50 * 1024 * 1024; // 50 MB when Supabase Storage bucket is active
+
+function readFileAsDataUrl(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(new Error('Failed to read file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function compressStaticImageIfNeeded(file: File): Promise<Blob> {
+  const mime = file.type.toLowerCase();
+  if (
+    mime === 'image/gif' ||
+    mime === 'image/svg+xml' ||
+    file.size <= 550 * 1024
+  ) {
+    return file;
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const maxDim = 1440;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        const scale = maxDim / Math.max(width, height);
+        width = Math.max(1, Math.round(width * scale));
+        height = Math.max(1, Math.round(height * scale));
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(file);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        (blob) => {
+          if (blob && blob.size < file.size) {
+            resolve(blob);
+          } else {
+            resolve(file);
+          }
+        },
+        'image/webp',
+        0.84
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+    img.src = objectUrl;
+  });
+}
+
+function sanitizeFilename(name: string): string {
+  const clean = name.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/_+/g, '_');
+  return clean.slice(-80) || 'file';
+}
+
+async function tryUploadToSupabaseStorage(
+  file: File,
+  selfUid: string
+): Promise<string | null> {
+  const session = await supabaseAuth.ensureFreshSession();
+  if (!session?.access_token) return null;
+
+  const safeName = sanitizeFilename(file.name);
+  const objectPath = `${encodeURIComponent(selfUid)}/${Date.now()}_${Math.random()
+    .toString(36)
+    .slice(2, 7)}_${safeName}`;
+
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/storage/v1/object/${BUCKET_NAME}/${objectPath}`,
+      {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': file.type || 'application/octet-stream',
+          'x-upsert': 'true',
+        },
+        body: file,
+      }
+    );
+
+    if (!res.ok) {
+      return null;
+    }
+
+    return `${SUPABASE_URL}/storage/v1/object/public/${BUCKET_NAME}/${objectPath}`;
+  } catch {
+    return null;
+  }
+}
+
+export async function uploadChatFile(
+  file: File,
+  selfUid: string
+): Promise<ChatAttachment> {
+  if (file.size > STORAGE_MAX_BYTES) {
+    throw new Error(`"${file.name}" exceeds the 50 MB upload limit.`);
+  }
+
+  const kind = detectAttachmentKind(file.name, file.type);
+  let previewText: string | undefined;
+
+  if (isTextPreviewable(file.name, file.type) && file.size <= 512 * 1024) {
+    try {
+      const rawText = await file.text();
+      if (rawText.trim()) {
+        previewText = rawText.slice(0, 4000);
+      }
+    } catch {
+      // Ignore text preview extraction error
+    }
+  }
+
+  // Tier 1: Try Supabase Storage bucket (supports up to 50 MB for videos/files)
+  const storageUrl = await tryUploadToSupabaseStorage(file, selfUid);
+  if (storageUrl) {
+    return {
+      id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name: file.name,
+      mime: file.type || 'application/octet-stream',
+      size: file.size,
+      kind,
+      url: storageUrl,
+      previewText,
+    };
+  }
+
+  // Tier 2: Zero-setup fallback (compress large static images, preserve GIF/video/audio/any file up to 4 MB)
+  let blobToEncode: Blob = file;
+  if (kind === 'image') {
+    blobToEncode = await compressStaticImageIfNeeded(file);
+  }
+
+  if (blobToEncode.size > INLINE_FALLBACK_MAX_BYTES) {
+    throw new Error(
+      `"${file.name}" is over 4 MB. Re-run supabase/schema.sql in Supabase SQL Editor to enable 50 MB Storage uploads.`
+    );
+  }
+
+  const dataUrl = await readFileAsDataUrl(blobToEncode);
+  return {
+    id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name: file.name,
+    mime: blobToEncode.type || file.type || 'application/octet-stream',
+    size: file.size,
+    kind,
+    url: dataUrl,
+    previewText,
+  };
+}
+
+async function compressProfileImage(
+  file: File,
+  kind: 'avatar' | 'banner'
+): Promise<Blob> {
+  const mime = file.type.toLowerCase();
+  if (mime === 'image/gif' || mime === 'image/svg+xml') {
+    return file;
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const maxDim = kind === 'avatar' ? 360 : 1200;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        const scale = maxDim / Math.max(width, height);
+        width = Math.max(1, Math.round(width * scale));
+        height = Math.max(1, Math.round(height * scale));
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(file);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        (blob) => {
+          if (blob) {
+            resolve(blob);
+          } else {
+            resolve(file);
+          }
+        },
+        'image/webp',
+        kind === 'avatar' ? 0.86 : 0.84
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+    img.src = objectUrl;
+  });
+}
+
+export async function uploadProfileMedia(
+  file: File,
+  selfUid: string,
+  kind: 'avatar' | 'banner'
+): Promise<string> {
+  const isImage =
+    file.type.toLowerCase().startsWith('image/') ||
+    /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(file.name);
+  if (!isImage) {
+    throw new Error('Please choose an image or GIF file (PNG, JPG, WebP, or GIF).');
+  }
+  if (file.size > 25 * 1024 * 1024) {
+    throw new Error(`"${file.name}" exceeds the 25 MB profile image limit.`);
+  }
+
+  const storageUrl = await tryUploadToSupabaseStorage(file, selfUid);
+  if (storageUrl) {
+    return storageUrl;
+  }
+
+  const blobToEncode = await compressProfileImage(file, kind);
+  if (blobToEncode.size > INLINE_FALLBACK_MAX_BYTES) {
+    throw new Error(
+      `"${file.name}" is too large (${Math.round(
+        blobToEncode.size / 1024 / 1024
+      )} MB). Choose a smaller file or enable the cadence-uploads Storage bucket.`
+    );
+  }
+
+  return readFileAsDataUrl(blobToEncode);
+}
+
+export async function downloadAttachmentFile(att: ChatAttachment): Promise<void> {
+  if (att.url.startsWith('data:')) {
+    const a = document.createElement('a');
+    a.href = att.url;
+    a.download = att.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return;
+  }
+
+  try {
+    const res = await fetch(att.url);
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = att.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+  } catch {
+    const a = document.createElement('a');
+    a.href = att.url;
+    a.download = att.name;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+}

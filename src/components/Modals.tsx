@@ -1,15 +1,27 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
   Hash,
+  ImagePlus,
+  Keyboard,
   Link2,
+  Loader2,
   LogOut,
+  Mic,
   Search,
+  Trash2,
+  Upload,
   UserPlus,
   Volume2,
   X,
 } from 'lucide-react';
+import { uploadProfileMedia } from '../lib/supabaseStorage';
+import {
+  DEFAULT_VOICE_KEYBIND_SETTINGS,
+  VoiceKeybindSettings,
+  formatKeyCodeLabel,
+} from '../utils/voiceKeybinds';
 import {
   DiscordServer,
   MemberPresence,
@@ -802,14 +814,29 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
 
 interface UserSettingsModalProps {
   profile: UserProfile;
+  voiceSettings?: VoiceKeybindSettings;
+  initialTab?:
+    | 'profile'
+    | 'account'
+    | 'connections'
+    | 'appearance'
+    | 'voice'
+    | 'keybinds'
+    | 'notifications'
+    | 'privacy'
+    | 'nitro';
   onSave: (draft: OnboardingDraft) => Promise<void>;
+  onSaveVoiceSettings?: (settings: VoiceKeybindSettings) => void;
   onSignOut: () => void;
   onClose: () => void;
 }
 
 export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
   profile,
+  voiceSettings = DEFAULT_VOICE_KEYBIND_SETTINGS,
+  initialTab = 'profile',
   onSave,
+  onSaveVoiceSettings,
   onSignOut,
   onClose,
 }) => {
@@ -819,10 +846,11 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
     | 'connections'
     | 'appearance'
     | 'voice'
+    | 'keybinds'
     | 'notifications'
     | 'privacy'
     | 'nitro'
-  >('profile');
+  >(initialTab);
 
   const [draft, setDraft] = useState<OnboardingDraft>({
     displayName: profile.displayName,
@@ -839,6 +867,50 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
     developerMode: profile.developerMode ?? false,
   });
 
+  const [voiceDraft, setVoiceDraft] = useState<VoiceKeybindSettings>(voiceSettings);
+  const [recordingKeyFor, setRecordingKeyFor] = useState<
+    'ptt' | 'mute' | 'deafen' | null
+  >(null);
+
+  useEffect(() => {
+    if (!recordingKeyFor) return;
+    const handleCaptureKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Escape') {
+        setRecordingKeyFor(null);
+        return;
+      }
+      const label = formatKeyCodeLabel(e.code, e.key);
+      setVoiceDraft((prev) => {
+        if (recordingKeyFor === 'ptt') {
+          return {
+            ...prev,
+            pttKeyCode: e.code,
+            pttKeyLabel: label,
+            inputMode: 'push_to_talk',
+          };
+        }
+        if (recordingKeyFor === 'mute') {
+          return {
+            ...prev,
+            toggleMuteKeyCode: e.code,
+            toggleMuteKeyLabel: label,
+          };
+        }
+        return {
+          ...prev,
+          toggleDeafenKeyCode: e.code,
+          toggleDeafenKeyLabel: label,
+        };
+      });
+      setRecordingKeyFor(null);
+    };
+
+    window.addEventListener('keydown', handleCaptureKey, true);
+    return () => window.removeEventListener('keydown', handleCaptureKey, true);
+  }, [recordingKeyFor]);
+
   const [emailRevealed, setEmailRevealed] = useState(false);
   const [phoneRevealed, setPhoneRevealed] = useState(false);
   const [twoFaEnabled, setTwoFaEnabled] = useState(true);
@@ -853,6 +925,36 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
   });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [uploadingBanner, setUploadingBanner] = useState(false);
+  const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
+  const bannerFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleUploadFile = async (
+    file: File | undefined,
+    kind: 'avatar' | 'banner'
+  ) => {
+    if (!file) return;
+    setError(null);
+    if (kind === 'avatar') setUploadingAvatar(true);
+    else setUploadingBanner(true);
+
+    try {
+      const uploadedUrl = await uploadProfileMedia(file, profile.uid, kind);
+      setDraft((d) =>
+        kind === 'avatar'
+          ? { ...d, avatar: uploadedUrl }
+          : { ...d, banner: uploadedUrl }
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to upload image file.'
+      );
+    } finally {
+      if (kind === 'avatar') setUploadingAvatar(false);
+      else setUploadingBanner(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -863,6 +965,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
     }
     setSaving(true);
     try {
+      onSaveVoiceSettings?.(voiceDraft);
       await onSave(draft);
       onClose();
     } finally {
@@ -979,6 +1082,17 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => setTab('keybinds')}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                    tab === 'keybinds'
+                      ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
+                      : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
+                  }`}
+                >
+                  <span>Keybinds</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setTab('notifications')}
                   className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
                     tab === 'notifications'
@@ -1049,6 +1163,8 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                 ? 'Appearance & Themes'
                 : tab === 'voice'
                 ? 'Voice & Video Settings'
+                : tab === 'keybinds'
+                ? 'Keybinds & Push to Talk'
                 : tab === 'notifications'
                 ? 'Notification & Sound Cues'
                 : tab === 'privacy'
@@ -1074,34 +1190,129 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                 {/* Banner Customization */}
                 <div>
                   <label className="mb-2 block text-xs font-extrabold tracking-wide text-[#8A95C5] uppercase">
-                    Profile Banner Image URL
+                    Profile Banner
                   </label>
-                  <div className="flex items-center gap-4">
-                    <div
-                      className="h-20 w-full rounded-xl border-2 border-[#11131C] bg-[#171A29] bg-cover bg-center shadow-[3px_3px_0px_#11131C]"
-                      style={{
-                        backgroundImage: draft.banner
-                          ? `url(${draft.banner})`
-                          : 'linear-gradient(135deg, #4B55F6, #8B5CF6)',
-                      }}
-                    />
-                  </div>
                   <input
-                    type="url"
-                    value={draft.banner}
-                    onChange={(e) =>
-                      setDraft((d) => ({ ...d, banner: e.target.value }))
-                    }
-                    placeholder="https://example.com/banner.gif"
-                    className="mt-2 h-10 w-full rounded-xl border-2 border-[#11131C] bg-[#171A29] px-3 font-mono text-xs text-white shadow-[2px_2px_0px_#11131C] focus:outline-none"
+                    ref={bannerFileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleUploadFile(file, 'banner');
+                    }}
                   />
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => bannerFileInputRef.current?.click()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        bannerFileInputRef.current?.click();
+                      }
+                    }}
+                    className="group relative h-24 w-full cursor-pointer overflow-hidden rounded-xl border-2 border-[#11131C] bg-[#171A29] bg-cover bg-center shadow-[3px_3px_0px_#11131C]"
+                    style={{
+                      backgroundImage: draft.banner
+                        ? `url(${draft.banner})`
+                        : 'linear-gradient(135deg, #4B55F6, #8B5CF6)',
+                    }}
+                  >
+                    <div className="absolute inset-0 flex items-center justify-center bg-[#11131C]/35 opacity-0 transition-opacity group-hover:opacity-100">
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#11131C] bg-white px-3 py-1.5 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C]">
+                        <ImagePlus className="h-3.5 w-3.5" />
+                        <span>Click to upload banner</span>
+                      </span>
+                    </div>
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={uploadingBanner}
+                      onClick={() => bannerFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#4B55F6] px-3.5 py-2 text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] hover:bg-[#3B44D9] disabled:opacity-60"
+                    >
+                      {uploadingBanner ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {uploadingBanner
+                          ? 'Uploading Banner...'
+                          : 'Upload Banner from Computer'}
+                      </span>
+                    </button>
+                    {draft.banner && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraft((d) => ({ ...d, banner: '' }))
+                        }
+                        className="inline-flex items-center gap-1 rounded-xl border-2 border-[#11131C] bg-[#171A29] px-3 py-2 text-xs font-bold text-[#FCA5A5] shadow-[2px_2px_0px_#11131C] hover:bg-[#252B43]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Remove</span>
+                      </button>
+                    )}
+                    <span className="text-[11px] font-medium text-[#8A95C5]">
+                      PNG, JPG, GIF, or WebP
+                    </span>
+                  </div>
                 </div>
 
-                {/* Avatar selection */}
+                {/* Avatar selection & direct file upload */}
                 <div>
                   <label className="mb-2 block text-xs font-extrabold tracking-wide text-[#8A95C5] uppercase">
-                    Cartoon Avatars & GIF Presets
+                    Profile Avatar
                   </label>
+                  <input
+                    ref={avatarFileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleUploadFile(file, 'avatar');
+                    }}
+                  />
+                  <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border-2 border-[#11131C] bg-[#171A29] p-3 shadow-[2px_2px_0px_#11131C]">
+                    <img
+                      src={draft.avatar}
+                      alt="Current avatar preview"
+                      className="h-14 w-14 shrink-0 rounded-full border-2 border-[#48E58B] bg-white object-cover"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-extrabold text-white">
+                        Upload Photo or GIF
+                      </p>
+                      <p className="text-[11px] text-[#8A95C5]">
+                        Pick any picture or animated GIF directly from your computer.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={uploadingAvatar}
+                      onClick={() => avatarFileInputRef.current?.click()}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-3.5 py-2 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 disabled:opacity-60"
+                    >
+                      {uploadingAvatar ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {uploadingAvatar ? 'Uploading...' : 'Choose File'}
+                      </span>
+                    </button>
+                  </div>
+
+                  <p className="mb-2 text-[11px] font-bold text-[#8A95C5]">
+                    Or Pick a Cartoon Preset
+                  </p>
                   <div className="flex flex-wrap items-center gap-3">
                     {CARTOON_AVATAR_PRESETS.map((preset) => (
                       <button
@@ -1126,20 +1337,6 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                         </span>
                       </button>
                     ))}
-                  </div>
-                  <div className="mt-3">
-                    <label className="mb-1 block text-[11px] font-bold text-[#8A95C5]">
-                      Or Paste Custom Avatar URL / GIF
-                    </label>
-                    <input
-                      type="url"
-                      value={draft.avatar}
-                      onChange={(e) =>
-                        setDraft((d) => ({ ...d, avatar: e.target.value }))
-                      }
-                      placeholder="https://example.com/avatar.gif"
-                      className="h-10 w-full rounded-xl border-2 border-[#11131C] bg-[#171A29] px-3 font-mono text-xs text-white shadow-[2px_2px_0px_#11131C] focus:outline-none"
-                    />
                   </div>
                 </div>
 
@@ -1513,6 +1710,116 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
               <div className="space-y-4">
                 <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
                   <h3 className="font-display text-sm font-extrabold text-white">
+                    Voice Input Mode
+                  </h3>
+                  <p className="mt-1 text-xs text-[#8A95C5]">
+                    Choose between open mic (Voice Activity) or holding a key to speak (Push to Talk).
+                  </p>
+
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setVoiceDraft((v) => ({
+                          ...v,
+                          inputMode: 'voice_activity',
+                        }))
+                      }
+                      className={`flex flex-col rounded-xl border-2 border-[#11131C] p-3.5 text-left shadow-[2px_2px_0px_#11131C] transition-colors ${
+                        voiceDraft.inputMode === 'voice_activity'
+                          ? 'bg-[#4B55F6] text-white ring-2 ring-white/40'
+                          : 'bg-[#1E2235] text-[#C5CDFA] hover:bg-[#252B43]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 text-xs font-extrabold">
+                        <Mic className="h-3.5 w-3.5" />
+                        <span>Voice Activity</span>
+                      </span>
+                      <span className="mt-1 text-[11px] opacity-85">
+                        Mic automatically transmits whenever you speak.
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setVoiceDraft((v) => ({
+                          ...v,
+                          inputMode: 'push_to_talk',
+                        }))
+                      }
+                      className={`flex flex-col rounded-xl border-2 border-[#11131C] p-3.5 text-left shadow-[2px_2px_0px_#11131C] transition-colors ${
+                        voiceDraft.inputMode === 'push_to_talk'
+                          ? 'bg-[#48E58B] text-[#11131C] ring-2 ring-white/40'
+                          : 'bg-[#1E2235] text-[#C5CDFA] hover:bg-[#252B43]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 text-xs font-extrabold">
+                        <Keyboard className="h-3.5 w-3.5" />
+                        <span>Push to Talk</span>
+                      </span>
+                      <span className="mt-1 text-[11px] opacity-85">
+                        Hold [{voiceDraft.pttKeyLabel || 'V'}] to transmit in voice channels.
+                      </span>
+                    </button>
+                  </div>
+
+                  {voiceDraft.inputMode === 'push_to_talk' && (
+                    <div className="mt-4 space-y-3 rounded-xl border border-white/10 bg-[#1E2235] p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-extrabold text-white">
+                            Push-to-Talk Shortcut
+                          </p>
+                          <p className="text-[11px] text-[#8A95C5]">
+                            Click the button and press any key on your keyboard.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRecordingKeyFor((cur) =>
+                              cur === 'ptt' ? null : 'ptt'
+                            )
+                          }
+                          className={`rounded-xl border-2 border-[#11131C] px-3.5 py-2 font-mono text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
+                            recordingKeyFor === 'ptt'
+                              ? 'animate-pulse bg-[#F43F5E] text-white'
+                              : 'bg-[#48E58B] text-[#11131C]'
+                          }`}
+                        >
+                          {recordingKeyFor === 'ptt'
+                            ? 'Press any key...'
+                            : `Key: ${voiceDraft.pttKeyLabel || 'V'}`}
+                        </button>
+                      </div>
+
+                      <div>
+                        <div className="mb-1 flex justify-between text-xs font-bold text-[#C5CDFA]">
+                          <span>Push-to-Talk Release Delay</span>
+                          <span>{voiceDraft.pttReleaseDelayMs} ms</span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max="1000"
+                          step="50"
+                          value={voiceDraft.pttReleaseDelayMs}
+                          onChange={(e) =>
+                            setVoiceDraft((v) => ({
+                              ...v,
+                              pttReleaseDelayMs: Number(e.target.value),
+                            }))
+                          }
+                          className="w-full accent-[#48E58B]"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
+                  <h3 className="font-display text-sm font-extrabold text-white">
                     Voice & Video Settings (WebRTC Engine)
                   </h3>
                   <div className="mt-4 space-y-4">
@@ -1583,6 +1890,205 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                         </div>
                       )}
                     </div>
+                  </div>
+                </div>
+              </div>
+            ) : tab === 'keybinds' ? (
+              <div className="space-y-4">
+                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-display text-sm font-extrabold text-white">
+                        Voice Keybinds & Push to Talk
+                      </h3>
+                      <p className="mt-1 text-xs text-[#8A95C5]">
+                        Bind keyboard keys for Push to Talk, Mute, and Deafen while in voice channels.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setVoiceDraft((v) => ({
+                          ...v,
+                          inputMode:
+                            v.inputMode === 'push_to_talk'
+                              ? 'voice_activity'
+                              : 'push_to_talk',
+                        }))
+                      }
+                      className={`rounded-xl border-2 border-[#11131C] px-3.5 py-2 text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
+                        voiceDraft.inputMode === 'push_to_talk'
+                          ? 'bg-[#48E58B] text-[#11131C]'
+                          : 'bg-[#252B43] text-white'
+                      }`}
+                    >
+                      {voiceDraft.inputMode === 'push_to_talk'
+                        ? 'Push to Talk: ON'
+                        : 'Push to Talk: OFF (Voice Activity)'}
+                    </button>
+                  </div>
+
+                  <div className="mt-5 space-y-3">
+                    {/* Push to Talk Keybind */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#1E2235] p-3.5">
+                      <div>
+                        <p className="text-xs font-extrabold text-white">
+                          Push to Talk
+                        </p>
+                        <p className="text-[11px] text-[#8A95C5]">
+                          Hold this key to talk when Push to Talk mode is enabled.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRecordingKeyFor((cur) =>
+                              cur === 'ptt' ? null : 'ptt'
+                            )
+                          }
+                          className={`min-w-[130px] rounded-xl border-2 border-[#11131C] px-3.5 py-2 font-mono text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
+                            recordingKeyFor === 'ptt'
+                              ? 'animate-pulse bg-[#F43F5E] text-white'
+                              : 'bg-[#4B55F6] text-white hover:bg-[#3D46DC]'
+                          }`}
+                        >
+                          {recordingKeyFor === 'ptt'
+                            ? 'Press any key...'
+                            : voiceDraft.pttKeyLabel || 'Unassigned'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVoiceDraft((v) => ({
+                              ...v,
+                              pttKeyCode: DEFAULT_VOICE_KEYBIND_SETTINGS.pttKeyCode,
+                              pttKeyLabel: DEFAULT_VOICE_KEYBIND_SETTINGS.pttKeyLabel,
+                            }))
+                          }
+                          className="rounded-lg border border-white/15 bg-[#171A29] px-2.5 py-2 text-[11px] font-bold text-[#C5CDFA] hover:bg-[#252B43]"
+                        >
+                          Reset
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Toggle Mute Keybind */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#1E2235] p-3.5">
+                      <div>
+                        <p className="text-xs font-extrabold text-white">
+                          Toggle Mute
+                        </p>
+                        <p className="text-[11px] text-[#8A95C5]">
+                          Quickly mute or unmute your microphone with one keypress.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRecordingKeyFor((cur) =>
+                              cur === 'mute' ? null : 'mute'
+                            )
+                          }
+                          className={`min-w-[130px] rounded-xl border-2 border-[#11131C] px-3.5 py-2 font-mono text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
+                            recordingKeyFor === 'mute'
+                              ? 'animate-pulse bg-[#F43F5E] text-white'
+                              : 'bg-[#252B43] text-white hover:bg-[#333B5C]'
+                          }`}
+                        >
+                          {recordingKeyFor === 'mute'
+                            ? 'Press any key...'
+                            : voiceDraft.toggleMuteKeyLabel || 'Record Keybind'}
+                        </button>
+                        {voiceDraft.toggleMuteKeyCode && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setVoiceDraft((v) => ({
+                                ...v,
+                                toggleMuteKeyCode: '',
+                                toggleMuteKeyLabel: '',
+                              }))
+                            }
+                            className="rounded-lg border border-white/15 bg-[#171A29] px-2.5 py-2 text-[11px] font-bold text-[#FCA5A5] hover:bg-[#252B43]"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Toggle Deafen Keybind */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#1E2235] p-3.5">
+                      <div>
+                        <p className="text-xs font-extrabold text-white">
+                          Toggle Deafen
+                        </p>
+                        <p className="text-[11px] text-[#8A95C5]">
+                          Quickly deafen or undeafen incoming voice audio.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRecordingKeyFor((cur) =>
+                              cur === 'deafen' ? null : 'deafen'
+                            )
+                          }
+                          className={`min-w-[130px] rounded-xl border-2 border-[#11131C] px-3.5 py-2 font-mono text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
+                            recordingKeyFor === 'deafen'
+                              ? 'animate-pulse bg-[#F43F5E] text-white'
+                              : 'bg-[#252B43] text-white hover:bg-[#333B5C]'
+                          }`}
+                        >
+                          {recordingKeyFor === 'deafen'
+                            ? 'Press any key...'
+                            : voiceDraft.toggleDeafenKeyLabel || 'Record Keybind'}
+                        </button>
+                        {voiceDraft.toggleDeafenKeyCode && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setVoiceDraft((v) => ({
+                                ...v,
+                                toggleDeafenKeyCode: '',
+                                toggleDeafenKeyLabel: '',
+                              }))
+                            }
+                            className="rounded-lg border border-white/15 bg-[#171A29] px-2.5 py-2 text-[11px] font-bold text-[#FCA5A5] hover:bg-[#252B43]"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Release Delay Slider */}
+                  <div className="mt-4 rounded-xl border border-white/10 bg-[#1E2235] p-3.5">
+                    <div className="mb-1 flex justify-between text-xs font-bold text-[#C5CDFA]">
+                      <span>Push-to-Talk Release Delay</span>
+                      <span>{voiceDraft.pttReleaseDelayMs} ms</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="1000"
+                      step="50"
+                      value={voiceDraft.pttReleaseDelayMs}
+                      onChange={(e) =>
+                        setVoiceDraft((v) => ({
+                          ...v,
+                          pttReleaseDelayMs: Number(e.target.value),
+                        }))
+                      }
+                      className="w-full accent-[#48E58B]"
+                    />
+                    <p className="mt-1 text-[11px] text-[#8A95C5]">
+                      Keeps your mic open briefly after releasing the key so words don&apos;t cut off.
+                    </p>
                   </div>
                 </div>
               </div>

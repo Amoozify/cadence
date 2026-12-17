@@ -1,13 +1,22 @@
 import React from 'react';
-import { MessageSquare, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { DiscordServer, MemberPresence } from '../types/voice';
+import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
+
+export interface UnreadDmNotification {
+  peer: MemberPresence;
+  count: number;
+}
 
 interface ServerRailProps {
   servers: DiscordServer[];
   members: MemberPresence[];
   activeServerId: string | null;
   isHomeActive: boolean;
+  unreadByServer?: Record<string, number>;
+  unreadDmNotifications?: UnreadDmNotification[];
   onSelectHome: () => void;
+  onSelectDm?: (peerUid: string) => void;
   onSelectServer: (serverId: string) => void;
   onOpenCreateServer: () => void;
 }
@@ -24,7 +33,10 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   members,
   activeServerId,
   isHomeActive,
+  unreadByServer = {},
+  unreadDmNotifications = [],
   onSelectHome,
+  onSelectDm,
   onSelectServer,
   onOpenCreateServer,
 }) => {
@@ -33,6 +45,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       aria-label="Servers"
       className="flex h-full w-[72px] shrink-0 flex-col items-center border-r-2 border-[#11131C] bg-[#C8CEFF] py-3.5"
     >
+      {/* Home / Direct Messages */}
       <div className="relative flex items-center">
         {isHomeActive && (
           <span
@@ -45,15 +58,52 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           onClick={onSelectHome}
           aria-label="Direct Messages and Friends"
           title="Direct Messages"
-          className={`ink-btn flex h-11 w-11 items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] ${
+          className={`ink-btn flex h-11 w-11 items-center justify-center overflow-hidden bg-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] ${
             isHomeActive
-              ? 'rounded-xl bg-[#4B55F6] text-white'
-              : 'rounded-full bg-[#4B55F6] text-white'
+              ? 'rounded-xl ring-2 ring-[#4B55F6] ring-offset-2 ring-offset-[#C8CEFF]'
+              : 'rounded-full'
           }`}
         >
-          <MessageSquare className="h-5 w-5" />
+          <img
+            src={CADENCE_LOGO_SRC}
+            alt="Cadence Home"
+            className="h-9 w-9 object-contain"
+          />
         </button>
       </div>
+
+      {/* Discord-style Unread DM Sender Bubbles */}
+      {unreadDmNotifications.length > 0 && (
+        <div
+          className="mt-2.5 flex flex-col items-center gap-2.5"
+          aria-label="Unread direct messages"
+        >
+          {unreadDmNotifications.map(({ peer, count }) => (
+            <div key={peer.uid} className="relative flex items-center">
+              <span
+                aria-hidden="true"
+                className="absolute -left-3 h-4 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C]"
+              />
+              <button
+                type="button"
+                onClick={() => onSelectDm?.(peer.uid)}
+                aria-label={`${peer.displayName} sent ${count} unread message(s)`}
+                title={`${peer.displayName} · +${count} new DM`}
+                className="ink-btn relative flex h-11 w-11 items-center justify-center rounded-xl bg-white p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C]"
+              >
+                <img
+                  src={peer.avatar}
+                  alt={peer.displayName}
+                  className="h-full w-full rounded-lg object-cover"
+                />
+                <span className="absolute -bottom-1.5 -right-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums">
+                  +{count > 99 ? '99' : count}
+                </span>
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div
         className="my-3 h-[2px] w-7 rounded-full bg-[#11131C]/25"
@@ -69,22 +119,36 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           const activeVoiceCount = members.filter(
             (m) => m.activeVoiceServerId === srv.id && m.activeVoiceChannelId !== ''
           ).length;
+          const unreadCount = unreadByServer[srv.id] ?? 0;
           const colorClass = SERVER_COLORS[idx % SERVER_COLORS.length];
 
           return (
             <div key={srv.id} className="relative flex items-center">
-              {isActive && (
+              {isActive ? (
                 <span
                   aria-hidden="true"
                   className="absolute -left-3 h-6 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C]"
                 />
+              ) : (
+                unreadCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -left-3 h-3.5 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#F43F5E]"
+                  />
+                )
               )}
               <button
                 type="button"
                 onClick={() => onSelectServer(srv.id)}
-                aria-label={`Open ${srv.name}`}
+                aria-label={`Open ${srv.name}${
+                  unreadCount > 0 ? ` (${unreadCount} unread)` : ''
+                }`}
                 aria-current={isActive ? 'page' : undefined}
-                title={srv.name}
+                title={
+                  unreadCount > 0
+                    ? `${srv.name} (+${unreadCount} unread)`
+                    : srv.name
+                }
                 className={`ink-btn relative flex h-11 w-11 items-center justify-center font-display text-xs font-extrabold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] ${colorClass} ${
                   isActive
                     ? 'rounded-xl ring-2 ring-[#4B55F6] ring-offset-2 ring-offset-[#C8CEFF]'
@@ -92,6 +156,14 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                 }`}
               >
                 <span>{srv.shortCode}</span>
+                {unreadCount > 0 && (
+                  <span
+                    className="absolute -top-1.5 -right-1.5 flex h-4 min-w-[18px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[9px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums"
+                    title={`+${unreadCount} unread message(s)`}
+                  >
+                    +{unreadCount > 99 ? '99' : unreadCount}
+                  </span>
+                )}
                 {activeVoiceCount > 0 && (
                   <span
                     className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums"

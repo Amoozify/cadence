@@ -6,10 +6,10 @@ import {
   CheckCircle2,
   Loader2,
   MailCheck,
-  MessageSquare,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { CARTOON_AVATAR_PRESETS } from '../utils/onboardingValidation';
+import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
 
 interface AuthViewProps {
   onBackToLanding: () => void;
@@ -86,8 +86,12 @@ export const AuthView: React.FC<AuthViewProps> = ({ onBackToLanding }) => {
           </button>
 
           <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]">
-              <MessageSquare className="h-4 w-4" />
+            <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C]">
+              <img
+                src={CADENCE_LOGO_SRC}
+                alt="Cadence logo"
+                className="h-7 w-7 object-contain"
+              />
             </span>
             <span className="font-display text-base font-extrabold text-[#11131C]">
               Cadence
