@@ -1,16 +1,19 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Headphones,
   HeadphoneOff,
   Keyboard,
+  Maximize2,
   Menu,
   MessageSquare,
   Mic,
   MicOff,
+  Minimize2,
   MonitorUp,
   PanelRight,
   PhoneOff,
+  Users,
   Volume2,
 } from 'lucide-react';
 import { MemberPresence } from '../types/voice';
@@ -57,7 +60,9 @@ const ScreenShareVideoCard: React.FC<{
   title: string;
   stream: MediaStream;
 }> = ({ title, stream }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
     if (videoRef.current) {
@@ -66,21 +71,78 @@ const ScreenShareVideoCard: React.FC<{
     }
   }, [stream]);
 
+  useEffect(() => {
+    const handleFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    if (!containerRef.current) return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await containerRef.current.requestFullscreen();
+      }
+    } catch {
+      // In-app fallback if iframe prevents Fullscreen API
+      setIsFullscreen((prev) => !prev);
+    }
+  };
+
   return (
-    <div className="overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#11131C] shadow-[4px_4px_0px_#11131C]">
-      <div className="flex items-center justify-between border-b-2 border-[#11131C] bg-[#4B55F6] px-4 py-2 text-xs font-extrabold text-white">
-        <span>{title}</span>
-        <span className="rounded border border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px]">
-          LIVE
-        </span>
+    <div
+      ref={containerRef}
+      className={`relative flex flex-col overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#11131C] shadow-[4px_4px_0px_#11131C] transition-all ${
+        isFullscreen
+          ? 'fixed inset-0 z-50 h-screen w-screen rounded-none border-0'
+          : 'flex-1 min-h-[460px] w-full'
+      }`}
+    >
+      {/* Top Video Header Bar */}
+      <div className="flex shrink-0 items-center justify-between border-b-2 border-[#11131C] bg-[#4B55F6] px-4 py-2.5 text-xs font-extrabold text-white">
+        <div className="flex items-center gap-2">
+          <span>{title}</span>
+          <span className="rounded border border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px]">
+            LIVE
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void toggleFullscreen()}
+            aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+            title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+            className="flex h-7 items-center gap-1.5 rounded-lg border border-[#11131C] bg-white/20 px-2.5 text-[11px] font-bold text-white shadow-[1px_1px_0px_#11131C] transition-colors hover:bg-white hover:text-[#11131C]"
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span>Exit Fullscreen</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span>Fullscreen</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
-      <video
-        ref={videoRef}
-        autoPlay
-        muted
-        playsInline
-        className="aspect-video max-h-[360px] w-full bg-black object-contain"
-      />
+
+      {/* Screen Share Video Stream */}
+      <div className="relative flex min-h-0 flex-1 items-center justify-center bg-black">
+        <video
+          ref={videoRef}
+          autoPlay
+          muted
+          playsInline
+          className="h-full w-full object-contain"
+        />
+      </div>
     </div>
   );
 };
@@ -116,6 +178,12 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   isPttActive = false,
   onOpenKeybindSettings,
 }) => {
+  const [showMemberTilesWhileSharing, setShowMemberTilesWhileSharing] =
+    useState(false);
+
+  const hasScreenShare =
+    (isSharingScreen && Boolean(screenStream)) || remoteScreenShares.length > 0;
+
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-[#E2E6FF]">
       {/* Voice Channel Header */}
@@ -140,6 +208,29 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          {hasScreenShare && (
+            <button
+              type="button"
+              onClick={() => setShowMemberTilesWhileSharing((prev) => !prev)}
+              aria-label={
+                showMemberTilesWhileSharing ? 'Hide Member Tiles' : 'Show Member Tiles'
+              }
+              title={
+                showMemberTilesWhileSharing ? 'Hide Member Tiles' : 'Show Member Tiles'
+              }
+              className={`ink-btn flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold ${
+                showMemberTilesWhileSharing
+                  ? 'bg-[#4B55F6] text-white'
+                  : 'bg-[#ECEEFF] text-[#11131C]'
+              }`}
+            >
+              <Users className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">
+                {showMemberTilesWhileSharing ? 'Hide Tiles' : 'Show Tiles'}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onToggleChat}
@@ -170,7 +261,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
         </div>
       </header>
 
-      {/* Voice Call Grid + Optional Live Screen Share */}
+      {/* Voice Call Grid + Live Screen Share */}
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-6">
         {audioPlaybackBlocked && onEnableAudio && (
           <div
@@ -212,6 +303,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           </div>
         )}
 
+        {/* Live Screen Shares (Self & Remote Peers) */}
         {isSharingScreen && screenStream && (
           <ScreenShareVideoCard
             title="You are sharing your screen"
@@ -227,55 +319,93 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           />
         ))}
 
-        <div className="grid flex-1 auto-rows-max grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {connectedMembers.map((member) => {
-            const isSelf = member.uid === selfUid;
-            const speaking =
-              (isSelf ? selfSpeaking : Boolean(speakingUids[member.uid])) &&
-              !member.isMuted &&
-              !member.isDeafened;
+        {/* Speaker Badges bar while screen sharing so users see who is talking without hiding the stream */}
+        {hasScreenShare && (
+          <div className="flex flex-wrap items-center gap-2 px-1">
+            {connectedMembers.map((member) => {
+              const isSelf = member.uid === selfUid;
+              const speaking =
+                (isSelf ? selfSpeaking : Boolean(speakingUids[member.uid])) &&
+                !member.isMuted &&
+                !member.isDeafened;
 
-            return (
-              <button
-                key={member.uid}
-                type="button"
-                onClick={() => onInspectMember?.(member)}
-                className={`flex flex-col items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[3px_3px_0px_#11131C] transition-transform hover:-translate-y-0.5 ${
-                  speaking ? 'ring-4 ring-[#48E58B]' : ''
-                }`}
-              >
-                <div className="relative">
+              return (
+                <div
+                  key={member.uid}
+                  className={`inline-flex items-center gap-2 rounded-full border-[1.5px] border-[#11131C] px-2.5 py-1 text-xs font-bold shadow-[1.5px_1.5px_0px_#11131C] transition-all ${
+                    speaking
+                      ? 'bg-[#48E58B] text-[#11131C] ring-2 ring-[#11131C]'
+                      : 'bg-[#ECEEFF] text-[#2F354D]'
+                  }`}
+                >
                   <img
                     src={member.avatar}
                     alt={member.displayName}
-                    className={`h-20 w-20 rounded-full border-2 border-[#11131C] bg-white object-cover ${
-                      speaking ? 'ring-4 ring-[#48E58B]' : ''
-                    }`}
+                    className="h-4 w-4 rounded-full border border-[#11131C] object-cover"
                   />
-                  {(member.isMuted || member.isDeafened) && (
-                    <span className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#11131C] bg-[#F43F5E] text-white">
-                      {member.isDeafened ? (
-                        <HeadphoneOff className="h-3.5 w-3.5" />
-                      ) : (
-                        <MicOff className="h-3.5 w-3.5" />
-                      )}
-                    </span>
-                  )}
+                  <span className="truncate max-w-[120px]">
+                    {member.displayName}
+                    {isSelf ? ' (You)' : ''}
+                  </span>
+                  {member.isMuted && <MicOff className="h-3 w-3 text-[#F43F5E]" />}
                 </div>
+              );
+            })}
+          </div>
+        )}
 
-                <p className="mt-3 font-display text-sm font-extrabold text-[#11131C]">
-                  {member.displayName}
-                  {isSelf ? ' (You)' : ''}
-                </p>
-                <p className="font-mono text-xs font-semibold text-[#4B5270]">
-                  @{member.username}
-                </p>
-              </button>
-            );
-          })}
-        </div>
+        {/* Big Member Avatar Grid: Automatically hidden while screen sharing so screen is 100% visible */}
+        {(!hasScreenShare || showMemberTilesWhileSharing) && (
+          <div className="grid flex-1 auto-rows-max grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {connectedMembers.map((member) => {
+              const isSelf = member.uid === selfUid;
+              const speaking =
+                (isSelf ? selfSpeaking : Boolean(speakingUids[member.uid])) &&
+                !member.isMuted &&
+                !member.isDeafened;
 
-        {connectedMembers.length <= 1 && (
+              return (
+                <button
+                  key={member.uid}
+                  type="button"
+                  onClick={() => onInspectMember?.(member)}
+                  className={`flex flex-col items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[3px_3px_0px_#11131C] transition-transform hover:-translate-y-0.5 ${
+                    speaking ? 'ring-4 ring-[#48E58B]' : ''
+                  }`}
+                >
+                  <div className="relative">
+                    <img
+                      src={member.avatar}
+                      alt={member.displayName}
+                      className={`h-20 w-20 rounded-full border-2 border-[#11131C] bg-white object-cover ${
+                        speaking ? 'ring-4 ring-[#48E58B]' : ''
+                      }`}
+                    />
+                    {(member.isMuted || member.isDeafened) && (
+                      <span className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#11131C] bg-[#F43F5E] text-white">
+                        {member.isDeafened ? (
+                          <HeadphoneOff className="h-3.5 w-3.5" />
+                        ) : (
+                          <MicOff className="h-3.5 w-3.5" />
+                        )}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="mt-3 font-display text-sm font-extrabold text-[#11131C]">
+                    {member.displayName}
+                    {isSelf ? ' (You)' : ''}
+                  </p>
+                  <p className="font-mono text-xs font-semibold text-[#4B5270]">
+                    @{member.username}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {!hasScreenShare && connectedMembers.length <= 1 && (
           <p className="text-center text-xs font-semibold text-[#3B4260]">
             You&apos;re in {channelName}. Live voice audio is active — other
             members who join this channel will hear you immediately.
@@ -307,65 +437,65 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
         )}
 
         <div className="flex flex-wrap items-center justify-center gap-3">
-        <button
-          type="button"
-          onClick={onToggleMute}
-          aria-pressed={isMuted}
-          className={`ink-btn flex h-11 items-center gap-2 rounded-full px-4 text-xs font-extrabold ${
-            isMuted
-              ? 'bg-[#F43F5E] text-white'
-              : 'bg-[#ECEEFF] text-[#11131C]'
-          }`}
-        >
-          {isMuted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-          <span>{isMuted ? 'Unmute' : 'Mute'}</span>
-        </button>
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-pressed={isMuted}
+            className={`ink-btn flex h-11 items-center gap-2 rounded-full px-4 text-xs font-extrabold ${
+              isMuted
+                ? 'bg-[#F43F5E] text-white'
+                : 'bg-[#ECEEFF] text-[#11131C]'
+            }`}
+          >
+            {isMuted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            <span>{isMuted ? 'Unmute' : 'Mute'}</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={onToggleDeafen}
-          aria-pressed={isDeafened}
-          className={`ink-btn flex h-11 items-center gap-2 rounded-full px-4 text-xs font-extrabold ${
-            isDeafened
-              ? 'bg-[#F43F5E] text-white'
-              : 'bg-[#ECEEFF] text-[#11131C]'
-          }`}
-        >
-          {isDeafened ? (
-            <HeadphoneOff className="h-4 w-4" />
-          ) : (
-            <Headphones className="h-4 w-4" />
-          )}
-          <span className="hidden sm:inline">
-            {isDeafened ? 'Undeafen' : 'Deafen'}
-          </span>
-        </button>
+          <button
+            type="button"
+            onClick={onToggleDeafen}
+            aria-pressed={isDeafened}
+            className={`ink-btn flex h-11 items-center gap-2 rounded-full px-4 text-xs font-extrabold ${
+              isDeafened
+                ? 'bg-[#F43F5E] text-white'
+                : 'bg-[#ECEEFF] text-[#11131C]'
+            }`}
+          >
+            {isDeafened ? (
+              <HeadphoneOff className="h-4 w-4" />
+            ) : (
+              <Headphones className="h-4 w-4" />
+            )}
+            <span className="hidden sm:inline">
+              {isDeafened ? 'Undeafen' : 'Deafen'}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          onClick={onToggleScreenShare}
-          aria-pressed={isSharingScreen}
-          className={`ink-btn flex h-11 items-center gap-2 rounded-full px-4 text-xs font-extrabold ${
-            isSharingScreen
-              ? 'bg-[#48E58B] text-[#11131C]'
-              : 'bg-[#ECEEFF] text-[#11131C]'
-          }`}
-        >
-          <MonitorUp className="h-4 w-4" />
-          <span className="hidden sm:inline">
-            {isSharingScreen ? 'Stop Share' : 'Share Screen'}
-          </span>
-        </button>
+          <button
+            type="button"
+            onClick={onToggleScreenShare}
+            aria-pressed={isSharingScreen}
+            className={`ink-btn flex h-11 items-center gap-2 rounded-full px-4 text-xs font-extrabold ${
+              isSharingScreen
+                ? 'bg-[#48E58B] text-[#11131C]'
+                : 'bg-[#ECEEFF] text-[#11131C]'
+            }`}
+          >
+            <MonitorUp className="h-4 w-4" />
+            <span className="hidden sm:inline">
+              {isSharingScreen ? 'Stop Share' : 'Share Screen'}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          onClick={onDisconnect}
-          aria-label="Disconnect from voice"
-          className="ink-btn flex h-11 items-center gap-2 rounded-full bg-[#F43F5E] px-5 text-xs font-extrabold text-white"
-        >
-          <PhoneOff className="h-4 w-4" />
-          <span>Disconnect</span>
-        </button>
+          <button
+            type="button"
+            onClick={onDisconnect}
+            aria-label="Disconnect from voice"
+            className="ink-btn flex h-11 items-center gap-2 rounded-full bg-[#F43F5E] px-5 text-xs font-extrabold text-white"
+          >
+            <PhoneOff className="h-4 w-4" />
+            <span>Disconnect</span>
+          </button>
         </div>
       </div>
     </div>

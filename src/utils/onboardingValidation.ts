@@ -51,10 +51,10 @@ export const CARTOON_AVATAR_PRESETS: AvatarPreset[] = [
 export const DEFAULT_COMMUNITY_SERVER: DiscordServer = {
   id: 'cadence-community',
   ownerId: 'system',
-  name: 'Cadence Lounge',
-  shortCode: 'CL',
+  name: 'Voskchat Lounge',
+  shortCode: 'VL',
   isPublic: true,
-  inviteCode: 'cadence-lounge',
+  inviteCode: 'voskchat-lounge',
   memberIds: [],
   textChannels: [
     { id: 'general', name: 'general', topic: 'Main server hangout and chat' },

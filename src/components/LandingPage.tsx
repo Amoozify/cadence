@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ArrowRight,
+  Download,
   Hash,
   MessageSquare,
   MonitorUp,
@@ -8,7 +9,6 @@ import {
   Volume2,
 } from 'lucide-react';
 import { CARTOON_AVATAR_PRESETS } from '../utils/onboardingValidation';
-import { AnimatedHeroScene } from './AnimatedHeroScene';
 import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
 
 interface LandingPageProps {
@@ -42,12 +42,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C]">
               <img
                 src={CADENCE_LOGO_SRC}
-                alt="Cadence logo"
+                alt="Voskchat logo"
                 className="h-8 w-8 object-contain"
               />
             </span>
             <span className="font-display text-lg font-extrabold tracking-tight text-[#11131C]">
-              Cadence
+              Voskchat
             </span>
           </a>
 
@@ -122,7 +122,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 direct messages inside a crisp comic-ink workspace.
               </p>
 
-              <div className="mt-8 flex flex-wrap items-center gap-4">
+              <div className="mt-8 flex flex-wrap items-center gap-3.5">
                 <button
                   type="button"
                   onClick={onPrimaryAction}
@@ -131,22 +131,28 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <span>{ctaLabel}</span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
+
+                <div
+                  className="inline-flex items-center gap-2.5 rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] px-4 py-3 text-sm font-extrabold text-[#11131C] shadow-[3px_3px_0px_#11131C]"
+                  title="Voskchat for Windows desktop app is currently in development"
+                >
+                  <Download className="h-4 w-4 text-[#4B55F6]" />
+                  <span>Download Windows</span>
+                  <span className="rounded-full border border-[#11131C] bg-[#FDE047] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] shadow-[1px_1px_0px_#11131C]">
+                    Coming Soon
+                  </span>
+                </div>
               </div>
             </div>
 
-            <div className="lg:col-span-6">
-              <div className="overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] shadow-[5px_5px_0px_#11131C]">
-                <div className="flex items-center justify-between border-b-2 border-[#11131C] bg-[#4B55F6] px-4 py-2.5 text-white">
-                  <div className="flex items-center gap-2 text-xs font-extrabold">
-                    <Volume2 className="h-4 w-4 text-[#48E58B]" />
-                    <span>Cadence Lounge · General Voice</span>
-                  </div>
-                  <span className="font-mono text-xs font-bold text-[#7CFFB2]">
-                    VOICE & CHAT
-                  </span>
-                </div>
-
-                <AnimatedHeroScene />
+            <div className="lg:col-span-6 flex items-center justify-center py-4">
+              <div className="relative flex flex-col items-center justify-center">
+                <img
+                  src={CADENCE_LOGO_SRC}
+                  alt="Voskchat mascot"
+                  className="voskchat-hero-mascot relative z-10 h-64 w-64 object-contain sm:h-80 sm:w-80 select-none filter drop-shadow-[0_16px_28px_rgba(75,85,246,0.3)]"
+                />
+                <div className="voskchat-mascot-shadow mt-2 h-4 w-48 rounded-full bg-[#11131C]/25 blur-[2px]" />
               </div>
             </div>
           </div>
@@ -259,7 +265,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="flex flex-col items-start justify-between gap-6 rounded-2xl border-2 border-[#11131C] bg-[#4B55F6] p-8 text-white shadow-[4px_4px_0px_#11131C] md:flex-row md:items-center">
             <div className="max-w-xl">
               <h2 className="font-display text-2xl font-extrabold tracking-tight sm:text-3xl">
-                Ready to open Cadence?
+                Ready to open Voskchat?
               </h2>
               <p className="mt-2 text-sm font-medium text-white/85">
                 Log in with Google, pick your username and avatar, and join the
@@ -284,10 +290,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="flex items-center gap-2 text-[#11131C]">
             <img
               src={CADENCE_LOGO_SRC}
-              alt="Cadence logo"
+              alt="Voskchat logo"
               className="h-6 w-6 rounded-lg border border-[#11131C] bg-white object-contain"
             />
-            <span className="font-display text-sm font-extrabold">Cadence</span>
+            <span className="font-display text-sm font-extrabold">Voskchat</span>
             <span>· Voice & Community Chat</span>
           </div>
           <div className="flex items-center gap-6">

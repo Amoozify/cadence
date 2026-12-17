@@ -9,6 +9,7 @@ import {
   Loader2,
   LogOut,
   Mic,
+  MonitorUp,
   Search,
   Trash2,
   Upload,
@@ -1129,7 +1130,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                     : 'text-[#F43F5E] hover:bg-[#252B43]'
                 }`}
               >
-                <span>⚡ Cadence Nitro & Boosts</span>
+                <span>⚡ Voskchat Nitro & Boosts</span>
               </button>
             </div>
           </div>
@@ -1169,7 +1170,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                 ? 'Notification & Sound Cues'
                 : tab === 'privacy'
                 ? 'Privacy & Safety'
-                : 'Cadence Nitro & Server Boosts'}
+                : 'Voskchat Nitro & Server Boosts'}
             </h2>
             <button
               type="button"
@@ -1557,7 +1558,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                     Account Management
                   </h3>
                   <p className="mt-1 text-xs text-[#8A95C5]">
-                    Disable your account or permanently delete your Cadence profile and messages.
+                    Disable your account or permanently delete your Voskchat profile and messages.
                   </p>
                   <div className="mt-4 flex gap-3">
                     <button
@@ -2144,7 +2145,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
               <div className="space-y-5">
                 <div className="rounded-2xl border-2 border-[#11131C] bg-gradient-to-r from-[#4B55F6] to-[#8B5CF6] p-6 text-white shadow-[4px_4px_0px_#11131C]">
                   <span className="rounded-full bg-white/20 px-3 py-1 font-mono text-[10px] font-extrabold uppercase">
-                    Cadence Nitro V1 Active
+                    Voskchat Nitro V1 Active
                   </span>
                   <h3 className="font-display text-xl font-black mt-2">Unlock Ultimate Chat & Voice Perks</h3>
                   <p className="mt-1 text-xs text-white/80">
@@ -2153,7 +2154,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                   <div className="mt-4 flex gap-3">
                     <button
                       type="button"
-                      onClick={() => alert('Cadence Nitro Boost Active! All premium features unlocked.')}
+                      onClick={() => alert('Voskchat Nitro Boost Active! All premium features unlocked.')}
                       className="rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-5 py-2.5 text-xs font-black text-[#11131C] shadow-[2px_2px_0px_#11131C]"
                     >
                       Redeem Server Boost 🚀
@@ -2189,4 +2190,87 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
     </div>
   );
 };
+
+export interface ScreenSharePickerModalProps {
+  onClose: () => void;
+  onStartFallback: () => void;
+}
+
+export const ScreenSharePickerModal: React.FC<ScreenSharePickerModalProps> = ({
+  onClose,
+  onStartFallback,
+}) => {
+  const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="screen-share-dialog-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/60 p-4 backdrop-blur-xs"
+    >
+      <div className="w-full max-w-md rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[5px_5px_0px_#11131C]">
+        <div className="flex items-center justify-between border-b-2 border-[#11131C] pb-3">
+          <div className="flex items-center gap-2">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white">
+              <MonitorUp className="h-4 w-4" />
+            </span>
+            <h3
+              id="screen-share-dialog-title"
+              className="font-display text-base font-extrabold text-[#11131C]"
+            >
+              Share Your Screen
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="mt-4 space-y-3 text-xs leading-relaxed text-[#2D334D]">
+          <p className="font-bold text-[#11131C]">
+            To select your actual desktop monitor, window, or Chrome tab:
+          </p>
+          <p>
+            Chrome security blocks the native screen picker popup inside embedded preview iframes. Open Voskchat in a full browser tab to select and share your actual screen with zero restrictions:
+          </p>
+
+          <a
+            href={currentUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-4 py-3 text-sm font-extrabold text-[#11131C] shadow-[2.5px_2.5px_0px_#11131C] transition-transform hover:-translate-y-0.5"
+          >
+            <span>Open in Full Tab to Select Screen ↗</span>
+          </a>
+
+          <div className="my-2 flex items-center gap-2">
+            <div className="h-[1.5px] flex-1 bg-[#11131C]/20" />
+            <span className="font-mono text-[10px] font-bold text-[#64748B] uppercase">
+              Or Test Here
+            </span>
+            <div className="h-[1.5px] flex-1 bg-[#11131C]/20" />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              onStartFallback();
+              onClose();
+            }}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-[#11131C] bg-white px-4 py-2.5 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] hover:bg-[#DCE0FF]"
+          >
+            <span>Preview with Simulated Screen</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 

@@ -46,7 +46,7 @@ export class ErrorBoundary extends React.Component<
               className="mt-5 inline-flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-4 py-2 text-sm font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5"
             >
               <RotateCcw className="h-4 w-4" />
-              Reload Cadence
+              Reload Voskchat
             </button>
           </div>
         </div>

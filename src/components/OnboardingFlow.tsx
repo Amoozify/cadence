@@ -152,12 +152,12 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C]">
               <img
                 src={CADENCE_LOGO_SRC}
-                alt="Cadence logo"
+                alt="Voskchat logo"
                 className="h-8 w-8 object-contain"
               />
             </span>
             <span className="font-display text-lg font-extrabold tracking-tight text-[#11131C]">
-              Cadence Setup
+              Voskchat Setup
             </span>
           </div>
 
@@ -513,7 +513,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                     </>
                   ) : (
                     <>
-                      <span>Enter Cadence</span>
+                      <span>Enter Voskchat</span>
                       <ArrowRight className="h-4 w-4" />
                     </>
                   )}

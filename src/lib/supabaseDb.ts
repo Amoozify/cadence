@@ -187,15 +187,22 @@ function mapMemberRow(raw: Record<string, unknown>): MemberPresence {
 }
 
 function mapServerRow(raw: Record<string, unknown>): DiscordServer {
+  const id = String(raw.id ?? '');
+  let name = String(raw.name ?? 'Server');
+  let shortCode = String(raw.short_code ?? 'SV');
+  if (id === DEFAULT_COMMUNITY_SERVER.id && (name === 'Cadence Lounge' || !raw.name)) {
+    name = DEFAULT_COMMUNITY_SERVER.name;
+    shortCode = DEFAULT_COMMUNITY_SERVER.shortCode;
+  }
   return {
-    id: String(raw.id ?? ''),
+    id,
     ownerId: String(raw.owner_id ?? ''),
-    name: String(raw.name ?? 'Server'),
-    shortCode: String(raw.short_code ?? 'SV'),
+    name,
+    shortCode,
     isPublic: Boolean(raw.is_public),
-    inviteCode: String(raw.invite_code ?? 'cadence-lounge'),
+    inviteCode: String(raw.invite_code ?? 'voskchat-lounge'),
     memberIds: Array.isArray(raw.member_ids)
-      ? raw.member_ids.map((id) => String(id))
+      ? raw.member_ids.map((i) => String(i))
       : [],
     textChannels: Array.isArray(raw.text_channels)
       ? (raw.text_channels as TextChannel[])
@@ -357,9 +364,25 @@ export const supabaseDb = {
 
   async ensureDefaultCommunityServer(uid: string): Promise<void> {
     const existing = await restRequest<Record<string, unknown>[]>(
-      `servers?id=eq.${encodeURIComponent(DEFAULT_COMMUNITY_SERVER.id)}&select=id&limit=1`
+      `servers?id=eq.${encodeURIComponent(DEFAULT_COMMUNITY_SERVER.id)}&select=id,name&limit=1`
     );
-    if (existing.length > 0) return;
+    if (existing.length > 0) {
+      if (existing[0].name === 'Cadence Lounge') {
+        await restRequest<unknown>(
+          `servers?id=eq.${encodeURIComponent(DEFAULT_COMMUNITY_SERVER.id)}`,
+          {
+            method: 'PATCH',
+            prefer: 'return=minimal',
+            body: {
+              name: DEFAULT_COMMUNITY_SERVER.name,
+              short_code: DEFAULT_COMMUNITY_SERVER.shortCode,
+              updated_at: new Date().toISOString(),
+            },
+          }
+        ).catch(() => undefined);
+      }
+      return;
+    }
 
     await restRequest<unknown>('servers?on_conflict=id', {
       method: 'POST',

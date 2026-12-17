@@ -66,7 +66,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
         >
           <img
             src={CADENCE_LOGO_SRC}
-            alt="Cadence Home"
+            alt="Voskchat Home"
             className="h-9 w-9 object-contain"
           />
         </button>

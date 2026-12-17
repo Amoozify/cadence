@@ -319,6 +319,41 @@ input[type="range"].studio-slider:hover::-webkit-slider-thumb {
   animation: cadence-splash-orbit 2.2s linear infinite;
 }
 
+@keyframes voskchat-hero-float {
+  0%, 100% {
+    transform: translateY(0px) rotate(-3deg) scale(1);
+  }
+  25% {
+    transform: translateY(-16px) rotate(3deg) scale(1.05);
+  }
+  50% {
+    transform: translateY(0px) rotate(5deg) scale(1);
+  }
+  75% {
+    transform: translateY(-12px) rotate(-4deg) scale(1.04);
+  }
+}
+
+.voskchat-hero-mascot {
+  animation: voskchat-hero-float 3.2s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+
+@keyframes voskchat-shadow-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scale(0.78);
+    opacity: 0.16;
+  }
+}
+
+.voskchat-mascot-shadow {
+  animation: voskchat-shadow-pulse 3.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

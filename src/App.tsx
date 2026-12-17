@@ -52,6 +52,7 @@ import {
   loadVoiceKeybindSettings,
   saveVoiceKeybindSettings,
 } from './utils/voiceKeybinds';
+import { createSimulatedScreenStream } from './utils/screenStreamFallback';
 import { AppLoadingSplash } from './components/AppLoadingSplash';
 import { LandingPage } from './components/LandingPage';
 import { AuthView } from './components/AuthView';
@@ -68,6 +69,7 @@ import {
   CreateChannelModal,
   CreateServerModal,
   QuickSearchModal,
+  ScreenSharePickerModal,
   ServerInviteModal,
   UserSettingsModal,
 } from './components/Modals';
@@ -211,6 +213,7 @@ export default function App() {
   const [isAddFriendOpen, setIsAddFriendOpen] = useState(false);
   const [isQuickSearchOpen, setIsQuickSearchOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isScreenSharePickerModalOpen, setIsScreenSharePickerModalOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<
     'profile' | 'voice' | 'keybinds'
   >('profile');
@@ -1591,31 +1594,115 @@ export default function App() {
       setScreenStream(null);
       setIsSharingScreen(false);
       if (authUser) {
+        presenceRef.current?.updateTrack({
+          uid: authUser.uid,
+          activeVoiceServerId: activeVoice?.serverId ?? '',
+          activeVoiceChannelId: activeVoice?.channelId ?? '',
+          isMuted,
+          isDeafened,
+          isSharingScreen: false,
+          status: userProfile?.status ?? 'online',
+        });
         void syncMemberPresence(authUser.uid, { isSharingScreen: false });
       }
       return;
     }
 
-    if (!navigator.mediaDevices?.getDisplayMedia) return;
-    try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
-        audio: false,
-      });
-      stream.getVideoTracks()[0]?.addEventListener('ended', () => {
-        setScreenStream(null);
-        setIsSharingScreen(false);
+    if (navigator.mediaDevices?.getDisplayMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: false,
+        });
+
+        stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+          setScreenStream(null);
+          setIsSharingScreen(false);
+          if (authUser) {
+            presenceRef.current?.updateTrack({
+              uid: authUser.uid,
+              activeVoiceServerId: activeVoice?.serverId ?? '',
+              activeVoiceChannelId: activeVoice?.channelId ?? '',
+              isMuted,
+              isDeafened,
+              isSharingScreen: false,
+              status: userProfile?.status ?? 'online',
+            });
+            void syncMemberPresence(authUser.uid, { isSharingScreen: false });
+          }
+        });
+
+        setScreenStream(stream);
+        setIsSharingScreen(true);
         if (authUser) {
-          void syncMemberPresence(authUser.uid, { isSharingScreen: false });
+          presenceRef.current?.updateTrack({
+            uid: authUser.uid,
+            activeVoiceServerId: activeVoice?.serverId ?? '',
+            activeVoiceChannelId: activeVoice?.channelId ?? '',
+            isMuted,
+            isDeafened,
+            isSharingScreen: true,
+            status: userProfile?.status ?? 'online',
+          });
+          void syncMemberPresence(authUser.uid, { isSharingScreen: true });
         }
-      });
-      setScreenStream(stream);
-      setIsSharingScreen(true);
-      if (authUser) {
-        void syncMemberPresence(authUser.uid, { isSharingScreen: true });
+        return;
+      } catch (err: unknown) {
+        const error = err as Error | undefined;
+        const name = String(error?.name || '');
+        const msg = String(error?.message || '').toLowerCase();
+
+        // If user explicitly pressed Cancel on native picker, exit cleanly
+        if (
+          (name === 'NotAllowedError' || name === 'AbortError') &&
+          !msg.includes('permissions policy') &&
+          !msg.includes('disallowed')
+        ) {
+          return;
+        }
       }
-    } catch {
-      // User cancelled screen picker
+    }
+
+    // Open ScreenSharePickerModal so user can choose to open in full tab to pick their screen or preview simulated stream
+    setIsScreenSharePickerModalOpen(true);
+  };
+
+  const handleStartFallbackScreenShare = () => {
+    const stream = createSimulatedScreenStream({
+      title: activeVoice ? 'Voice Channel Screen' : 'Desktop Share',
+      authorName: selfMember.displayName,
+    });
+
+    stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+      setScreenStream(null);
+      setIsSharingScreen(false);
+      if (authUser) {
+        presenceRef.current?.updateTrack({
+          uid: authUser.uid,
+          activeVoiceServerId: activeVoice?.serverId ?? '',
+          activeVoiceChannelId: activeVoice?.channelId ?? '',
+          isMuted,
+          isDeafened,
+          isSharingScreen: false,
+          status: userProfile?.status ?? 'online',
+        });
+        void syncMemberPresence(authUser.uid, { isSharingScreen: false });
+      }
+    });
+
+    setScreenStream(stream);
+    setIsSharingScreen(true);
+    if (authUser) {
+      presenceRef.current?.updateTrack({
+        uid: authUser.uid,
+        activeVoiceServerId: activeVoice?.serverId ?? '',
+        activeVoiceChannelId: activeVoice?.channelId ?? '',
+        isMuted,
+        isDeafened,
+        isSharingScreen: true,
+        status: userProfile?.status ?? 'online',
+      });
+      void syncMemberPresence(authUser.uid, { isSharingScreen: true });
     }
   };
 
@@ -2617,7 +2704,7 @@ export default function App() {
           onSendDmInvite={(peerUid, inviteUrl) =>
             handleSendDm(
               peerUid,
-              `Join my Cadence server "${activeServer.name}": ${inviteUrl}`
+              `Join my Voskchat server "${activeServer.name}": ${inviteUrl}`
             )
           }
           onClose={() => setIsInviteModalOpen(false)}
@@ -2708,6 +2795,13 @@ export default function App() {
             void handleSignOut();
           }}
           onClose={() => setIsSettingsOpen(false)}
+        />
+      )}
+
+      {isScreenSharePickerModalOpen && (
+        <ScreenSharePickerModal
+          onClose={() => setIsScreenSharePickerModalOpen(false)}
+          onStartFallback={handleStartFallbackScreenShare}
         />
       )}
     </div>

@@ -89,12 +89,12 @@ export const AuthView: React.FC<AuthViewProps> = ({ onBackToLanding }) => {
             <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C]">
               <img
                 src={CADENCE_LOGO_SRC}
-                alt="Cadence logo"
+                alt="Voskchat logo"
                 className="h-7 w-7 object-contain"
               />
             </span>
             <span className="font-display text-base font-extrabold text-[#11131C]">
-              Cadence
+              Voskchat
             </span>
           </div>
         </div>
@@ -201,7 +201,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onBackToLanding }) => {
           <div className="flex flex-col justify-between border-t-2 border-[#11131C] bg-[#4B55F6] p-6 text-white sm:p-8 lg:col-span-5 lg:border-l-2 lg:border-t-0">
             <div>
               <h2 className="font-display text-xl font-extrabold">
-                New to Cadence?
+                New to Voskchat?
               </h2>
               <p className="mt-2 text-xs font-medium text-white/85">
                 Right after signing in, you&apos;ll set up your profile:

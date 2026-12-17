@@ -3,10 +3,34 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function() {
+        try {
+          var origFetch = window.fetch;
+          var activeFetch = origFetch;
+          Object.defineProperty(window, 'fetch', {
+            configurable: true,
+            enumerable: true,
+            get: function() {
+              return activeFetch;
+            },
+            set: function(fn) {
+              activeFetch = fn;
+            }
+          });
+        } catch (e) {}
+
+        window.addEventListener('error', function(e) {
+          if (e && e.filename && e.filename.indexOf('chrome-extension://') !== -1) {
+            e.preventDefault();
+          }
+        }, true);
+      })();
+    </script>
     <link rel="icon" type="image/png" href="/assets/aistudio/Gemini_Generated_Image_42b3883742c37a97_00a1bc96.png" />
-    <title>Cadence — Voice & Community Chat</title>
+    <title>Voskchat — Voice & Community Chat</title>
     <meta name="description" content="Real-time voice channels, servers, friends, and direct messages in a cartoon Discord-style workspace." />
-    <meta property="og:title" content="Cadence — Voice & Community Chat" />
+    <meta property="og:title" content="Voskchat — Voice & Community Chat" />
     <meta property="og:description" content="Real-time voice channels, servers, friends, and direct messages in a cartoon Discord-style workspace." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
