@@ -118,266 +118,266 @@ export const RightPanel: React.FC<RightPanelProps> = ({
     return (
       <aside
         aria-label={`${dmPeer.displayName} profile sidebar`}
-        className="flex h-full w-72 shrink-0 flex-col border-l-2 border-[#11131C] bg-[#D5DAFF]"
+        className="flex h-full w-72 shrink-0 flex-col border-l-2 border-[#11131C] bg-[#D5DAFF] dark:border-[#323958] dark:bg-[#171B2A]"
       >
         {/* Scrollable Banner + Profile Details (so -mt-10 avatar never clips!) */}
         <div className="flex-1 overflow-y-auto">
           {/* Top Banner matching Discord DM Sidebar */}
-          <div className="relative h-24 border-b-2 border-[#11131C] bg-[#A5AEFF]">
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 opacity-25"
-            style={{
-              backgroundImage:
-                'radial-gradient(#4B55F6 1.5px, transparent 1.5px)',
-              backgroundSize: '12px 12px',
-            }}
-          />
+          <div className="relative h-24 border-b-2 border-[#11131C] bg-[#A5AEFF] dark:border-[#323958] dark:bg-[#2F379E]">
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 opacity-25"
+              style={{
+                backgroundImage:
+                  'radial-gradient(#4B55F6 1.5px, transparent 1.5px)',
+                backgroundSize: '12px 12px',
+              }}
+            />
 
-          <div className="relative flex items-center justify-end gap-1.5 p-2.5">
-            {isFriend ? (
-              <span
-                title="Friends"
-                className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C]"
-              >
-                <UserCheck className="h-4 w-4" />
-              </span>
-            ) : isIncomingPending && relation && onAcceptFriend ? (
-              <button
-                type="button"
-                onClick={() => onAcceptFriend(relation.id)}
-                aria-label="Accept friend request"
-                title="Accept Friend Request"
-                className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C]"
-              >
-                <Check className="h-4 w-4" />
-              </button>
-            ) : isPending ? (
-              <span
-                title="Friend Request Pending"
-                className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-white text-[#4B5270]"
-              >
-                <Clock className="h-4 w-4" />
-              </span>
-            ) : (
-              onSendFriendRequest && (
+            <div className="relative flex items-center justify-end gap-1.5 p-2.5">
+              {isFriend ? (
+                <span
+                  title="Friends"
+                  className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E]"
+                >
+                  <UserCheck className="h-4 w-4" />
+                </span>
+              ) : isIncomingPending && relation && onAcceptFriend ? (
                 <button
                   type="button"
-                  onClick={() => void onSendFriendRequest(dmPeer.uid)}
-                  aria-label={`Add ${dmPeer.displayName} as friend`}
-                  title="Add Friend"
-                  className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#11131C]/80 text-white shadow-[1.5px_1.5px_0px_#11131C] hover:bg-[#4B55F6]"
+                  onClick={() => onAcceptFriend(relation.id)}
+                  aria-label="Accept friend request"
+                  title="Accept Friend Request"
+                  className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E]"
                 >
-                  <UserPlus className="h-4 w-4" />
+                  <Check className="h-4 w-4" />
                 </button>
-              )
-            )}
-
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setMoreOpen((v) => !v)}
-                aria-label="More user actions"
-                className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#11131C]/80 text-white hover:bg-[#11131C]"
-              >
-                <MoreHorizontal className="h-4 w-4" />
-              </button>
-
-              {moreOpen && (
-                <div className="absolute right-0 top-9 z-20 w-44 overflow-hidden rounded-xl border-2 border-[#11131C] bg-white p-1 shadow-[3px_3px_0px_#11131C]">
+              ) : isPending ? (
+                <span
+                  title="Friend Request Pending"
+                  className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-white text-[#4B5270] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#B8C1E6]"
+                >
+                  <Clock className="h-4 w-4" />
+                </span>
+              ) : (
+                onSendFriendRequest && (
                   <button
                     type="button"
-                    onClick={() => void handleCopyId()}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-[#11131C] hover:bg-[#ECEEFF]"
+                    onClick={() => void onSendFriendRequest(dmPeer.uid)}
+                    aria-label={`Add ${dmPeer.displayName} as friend`}
+                    title="Add Friend"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#11131C]/80 text-white shadow-[1.5px_1.5px_0px_#11131C] hover:bg-[#4B55F6]"
                   >
-                    {copiedId ? (
-                      <Check className="h-3.5 w-3.5 text-[#15803D]" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
-                    )}
-                    <span>{copiedId ? 'Copied ID!' : 'Copy User ID'}</span>
+                    <UserPlus className="h-4 w-4" />
                   </button>
-                  {relation && onRemoveRelation && (
+                )
+              )}
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setMoreOpen((v) => !v)}
+                  aria-label="More user actions"
+                  className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#11131C]/80 text-white hover:bg-[#11131C]"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+
+                {moreOpen && (
+                  <div className="absolute right-0 top-9 z-20 w-44 overflow-hidden rounded-xl border-2 border-[#11131C] bg-white p-1 shadow-[3px_3px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1A1F30] dark:shadow-[3px_3px_0px_#06070C]">
                     <button
                       type="button"
-                      onClick={() => {
-                        onRemoveRelation(relation.id);
-                        setMoreOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-[#E11D48] hover:bg-[#FFE4E8]"
+                      onClick={() => void handleCopyId()}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#F1F4FF] dark:hover:bg-[#242A42]"
                     >
-                      <UserX className="h-3.5 w-3.5" />
-                      <span>
-                        {isFriend ? 'Remove Friend' : 'Cancel Request'}
-                      </span>
+                      {copiedId ? (
+                        <Check className="h-3.5 w-3.5 text-[#15803D] dark:text-[#48E58B]" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      <span>{copiedId ? 'Copied ID!' : 'Copy User ID'}</span>
                     </button>
-                  )}
-                </div>
-              )}
-            </div>
+                    {relation && onRemoveRelation && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onRemoveRelation(relation.id);
+                          setMoreOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-[#E11D48] hover:bg-[#FFE4E8] dark:text-[#FB7185] dark:hover:bg-[#3A1924]"
+                      >
+                        <UserX className="h-3.5 w-3.5" />
+                        <span>
+                          {isFriend ? 'Remove Friend' : 'Cancel Request'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
 
-            <button
-              type="button"
-              onClick={onCloseMobile}
-              aria-label="Close profile sidebar"
-              className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-white text-[#11131C] lg:hidden"
-            >
-              <X className="h-4 w-4" />
-            </button>
+              <button
+                type="button"
+                onClick={onCloseMobile}
+                aria-label="Close profile sidebar"
+                className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-white text-[#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] lg:hidden"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
-        </div>
 
           {/* Profile Details */}
           <div className="space-y-3 px-4 pb-4">
             <div className="relative z-10 flex items-end gap-2.5">
               <div className="relative -mt-10 h-[76px] w-[76px] shrink-0">
-              <img
-                src={dmPeer.avatar}
-                alt={dmPeer.displayName}
-                className="h-full w-full rounded-full border-[3px] border-[#11131C] bg-white object-cover shadow-[2px_2px_0px_#11131C]"
-              />
-              <span
-                title={STATUS_LABEL[dmPeer.status]}
-                className={`absolute bottom-0.5 right-0.5 h-5 w-5 rounded-full border-[3px] border-[#11131C] ${
-                  STATUS_DOT[dmPeer.status]
-                }`}
-              />
-            </div>
-
-            {dmPeer.customStatus && (
-              <div className="-mt-3 min-w-0 flex-1 rounded-xl border-2 border-[#11131C] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#11131C] shadow-[2px_2px_0px_#11131C]">
-                <p className="line-clamp-2 break-words">{dmPeer.customStatus}</p>
+                <img
+                  src={dmPeer.avatar}
+                  alt={dmPeer.displayName}
+                  className="h-full w-full rounded-full border-[3px] border-[#11131C] bg-white object-cover shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
+                />
+                <span
+                  title={STATUS_LABEL[dmPeer.status]}
+                  className={`absolute bottom-0.5 right-0.5 h-5 w-5 rounded-full border-[3px] border-[#11131C] dark:border-[#07090E] ${
+                    STATUS_DOT[dmPeer.status]
+                  }`}
+                />
               </div>
-            )}
-          </div>
 
-          <div>
-            <h2 className="truncate font-display text-lg font-extrabold text-[#11131C]">
-              {dmPeer.displayName}
-            </h2>
-            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-xs font-bold text-[#3B4260]">
-                @{dmPeer.username}
-              </span>
-              {isFriend && (
-                <span className="rounded border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#11131C]">
-                  FRIEND
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Mutual Servers Card */}
-          <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C]">
-            <button
-              type="button"
-              onClick={() => setShowMutualList((v) => !v)}
-              className="flex w-full items-center justify-between gap-2 text-left"
-            >
-              <div className="flex items-center gap-2">
-                <div className="flex -space-x-1.5">
-                  {mutualServers.slice(0, 3).map((srv) => (
-                    <span
-                      key={srv.id}
-                      className="flex h-6 w-6 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#4B55F6] font-mono text-[9px] font-extrabold text-white"
-                    >
-                      {srv.shortCode}
-                    </span>
-                  ))}
+              {dmPeer.customStatus && (
+                <div className="-mt-3 min-w-0 flex-1 rounded-xl border-2 border-[#11131C] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C]">
+                  <p className="line-clamp-2 break-words">{dmPeer.customStatus}</p>
                 </div>
-                <span className="text-xs font-extrabold text-[#11131C]">
-                  {mutualServers.length} Mutual{' '}
-                  {mutualServers.length === 1 ? 'Server' : 'Servers'}
-                </span>
-              </div>
-              {mutualServers.length > 0 && (
-                <span className="font-mono text-[10px] font-bold text-[#4B55F6]">
-                  {showMutualList ? 'Hide' : 'View'}
-                </span>
               )}
-            </button>
-
-            {showMutualList && mutualServers.length > 0 && (
-              <div className="mt-2.5 space-y-1.5 border-t border-[#11131C]/15 pt-2">
-                {mutualServers.map((srv) => (
-                  <button
-                    key={srv.id}
-                    type="button"
-                    onClick={() => onSelectServer?.(srv.id)}
-                    className="flex w-full items-center gap-2 rounded-lg border border-[#11131C]/20 bg-white px-2 py-1.5 text-left text-xs font-bold text-[#11131C] hover:bg-[#DCE0FF]"
-                  >
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[#11131C] bg-[#4B55F6] font-mono text-[9px] font-extrabold text-white">
-                      {srv.shortCode}
-                    </span>
-                    <span className="truncate">{srv.name}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Status & Voice Presence Card */}
-          <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C]">
-            <p className="font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase">
-              Status
-            </p>
-            <div className="mt-1 flex items-center gap-2">
-              <span
-                className={`h-2.5 w-2.5 rounded-full border border-[#11131C] ${
-                  STATUS_DOT[dmPeer.status]
-                }`}
-              />
-              <span className="text-xs font-bold text-[#11131C]">
-                {STATUS_LABEL[dmPeer.status]}
-              </span>
             </div>
 
-            {peerVoiceSrv && peerVoiceCh && (
+            <div>
+              <h2 className="truncate font-display text-lg font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                {dmPeer.displayName}
+              </h2>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                <span className="font-mono text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">
+                  @{dmPeer.username}
+                </span>
+                {isFriend && (
+                  <span className="rounded border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#11131C] dark:border-[#07090E]">
+                    FRIEND
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Mutual Servers Card */}
+            <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
               <button
                 type="button"
-                onClick={() => onJoinVoice(peerVoiceSrv.id, peerVoiceCh.id)}
-                className="mt-2.5 flex w-full items-center justify-between rounded-lg border-[1.5px] border-[#11131C] bg-[#A5AEFF] px-2.5 py-1.5 text-left text-xs font-bold text-[#11131C] hover:bg-[#48E58B]"
+                onClick={() => setShowMutualList((v) => !v)}
+                className="flex w-full items-center justify-between gap-2 text-left"
               >
-                <span className="flex items-center gap-1.5 truncate">
-                  <Volume2 className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">
-                    {peerVoiceSrv.name} · {peerVoiceCh.name}
+                <div className="flex items-center gap-2">
+                  <div className="flex -space-x-1.5">
+                    {mutualServers.slice(0, 3).map((srv) => (
+                      <span
+                        key={srv.id}
+                        className="flex h-6 w-6 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#4B55F6] font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]"
+                      >
+                        {srv.shortCode}
+                      </span>
+                    ))}
+                  </div>
+                  <span className="text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                    {mutualServers.length} Mutual{' '}
+                    {mutualServers.length === 1 ? 'Server' : 'Servers'}
                   </span>
-                </span>
-                <span className="font-mono text-[10px] font-extrabold uppercase">
-                  Join
-                </span>
+                </div>
+                {mutualServers.length > 0 && (
+                  <span className="font-mono text-[10px] font-bold text-[#4B55F6] dark:text-[#8B95FF]">
+                    {showMutualList ? 'Hide' : 'View'}
+                  </span>
+                )}
               </button>
-            )}
-          </div>
 
-          {/* Personal Note Card */}
-          <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C]">
-            <label
-              htmlFor={`dm-note-${dmPeer.uid}`}
-              className="block font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase"
-            >
-              Note
-            </label>
-            <textarea
-              id={`dm-note-${dmPeer.uid}`}
-              rows={2}
-              maxLength={200}
-              value={note}
-              onChange={(e) => handleNoteChange(e.target.value)}
-              placeholder="Click to add a private note..."
-              className="mt-1.5 w-full resize-none rounded-lg border border-[#11131C]/20 bg-white px-2 py-1.5 text-xs font-medium text-[#11131C] placeholder:text-[#64748B] focus:border-[#4B55F6] focus:outline-none"
+              {showMutualList && mutualServers.length > 0 && (
+                <div className="mt-2.5 space-y-1.5 border-t border-[#11131C]/15 pt-2 dark:border-white/10">
+                  {mutualServers.map((srv) => (
+                    <button
+                      key={srv.id}
+                      type="button"
+                      onClick={() => onSelectServer?.(srv.id)}
+                      className="flex w-full items-center gap-2 rounded-lg border border-[#11131C]/20 bg-white px-2 py-1.5 text-left text-xs font-bold text-[#11131C] hover:bg-[#DCE0FF] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
+                    >
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[#11131C] bg-[#4B55F6] font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]">
+                        {srv.shortCode}
+                      </span>
+                      <span className="truncate">{srv.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Status & Voice Presence Card */}
+            <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
+              <p className="font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#8E98C2]">
+                Status
+              </p>
+              <div className="mt-1 flex items-center gap-2">
+                <span
+                  className={`h-2.5 w-2.5 rounded-full border border-[#11131C] dark:border-[#07090E] ${
+                    STATUS_DOT[dmPeer.status]
+                  }`}
+                />
+                <span className="text-xs font-bold text-[#11131C] dark:text-[#F1F4FF]">
+                  {STATUS_LABEL[dmPeer.status]}
+                </span>
+              </div>
+
+              {peerVoiceSrv && peerVoiceCh && (
+                <button
+                  type="button"
+                  onClick={() => onJoinVoice(peerVoiceSrv.id, peerVoiceCh.id)}
+                  className="mt-2.5 flex w-full items-center justify-between rounded-lg border-[1.5px] border-[#11131C] bg-[#A5AEFF] px-2.5 py-1.5 text-left text-xs font-bold text-[#11131C] hover:bg-[#48E58B] dark:border-[#07090E]"
+                >
+                  <span className="flex items-center gap-1.5 truncate">
+                    <Volume2 className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">
+                      {peerVoiceSrv.name} · {peerVoiceCh.name}
+                    </span>
+                  </span>
+                  <span className="font-mono text-[10px] font-extrabold uppercase">
+                    Join
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {/* Personal Note Card */}
+            <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
+              <label
+                htmlFor={`dm-note-${dmPeer.uid}`}
+                className="block font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#8E98C2]"
+              >
+                Note
+              </label>
+              <textarea
+                id={`dm-note-${dmPeer.uid}`}
+                rows={2}
+                maxLength={200}
+                value={note}
+                onChange={(e) => handleNoteChange(e.target.value)}
+                placeholder="Click to add a private note..."
+                className="mt-1.5 w-full resize-none rounded-lg border border-[#11131C]/20 bg-white px-2 py-1.5 text-xs font-medium text-[#11131C] placeholder:text-[#64748B] focus:border-[#4B55F6] focus:outline-none dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2] dark:focus:border-[#8B95FF]"
               />
             </div>
           </div>
         </div>
 
         {/* Sticky Footer CTA matching Discord "View Full Profile" */}
-        <div className="shrink-0 border-t-2 border-[#11131C]/15 p-3">
+        <div className="shrink-0 border-t-2 border-[#11131C]/15 p-3 dark:border-[#323958]">
           <button
             type="button"
             onClick={() => onInspectMember(dmPeer)}
-            className="ink-btn w-full rounded-xl bg-[#ECEEFF] py-2.5 text-xs font-extrabold text-[#11131C] hover:bg-[#A5AEFF]"
+            className="ink-btn w-full rounded-xl bg-[#ECEEFF] py-2.5 text-xs font-extrabold text-[#11131C] hover:bg-[#A5AEFF] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#4B55F6]"
           >
             View Full Profile
           </button>
@@ -394,28 +394,28 @@ export const RightPanel: React.FC<RightPanelProps> = ({
     return (
       <aside
         aria-label="Active Now"
-        className="flex h-full w-72 shrink-0 flex-col border-l-2 border-[#11131C] bg-[#D5DAFF] p-4"
+        className="flex h-full w-72 shrink-0 flex-col border-l-2 border-[#11131C] bg-[#D5DAFF] p-4 dark:border-[#323958] dark:bg-[#171B2A]"
       >
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="font-display text-base font-extrabold text-[#11131C]">
+          <h2 className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
             Active Now
           </h2>
           <button
             type="button"
             onClick={onCloseMobile}
             aria-label="Close panel"
-            className="flex h-7 w-7 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#ECEEFF] lg:hidden"
+            className="flex h-7 w-7 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] lg:hidden"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {activeInVoice.length === 0 ? (
-          <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-5 text-center shadow-[2px_2px_0px_#11131C]">
-            <p className="font-display text-sm font-extrabold text-[#11131C]">
+          <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-5 text-center shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
+            <p className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
               It&apos;s quiet for now...
             </p>
-            <p className="mt-1.5 text-xs font-medium text-[#3B4260]">
+            <p className="mt-1.5 text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
               When a member hops into a server voice channel, you&apos;ll see
               their live room card here.
             </p>
@@ -430,7 +430,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               return (
                 <div
                   key={member.uid}
-                  className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3.5 shadow-[2px_2px_0px_#11131C]"
+                  className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3.5 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]"
                 >
                   <button
                     type="button"
@@ -440,13 +440,13 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                     <img
                       src={member.avatar}
                       alt={member.displayName}
-                      className="h-9 w-9 rounded-full border-2 border-[#11131C] object-cover"
+                      className="h-9 w-9 rounded-full border-2 border-[#11131C] object-cover dark:border-[#07090E]"
                     />
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-extrabold text-[#11131C]">
+                      <p className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                         {member.displayName}
                       </p>
-                      <p className="text-[11px] font-medium text-[#3B4260]">
+                      <p className="text-[11px] font-medium text-[#3B4260] dark:text-[#B8C1E6]">
                         In a Voice Channel
                       </p>
                     </div>
@@ -456,7 +456,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => onJoinVoice(srv.id, ch.id)}
-                      className="mt-3 flex w-full items-center justify-between rounded-lg border-[1.5px] border-[#11131C] bg-[#A5AEFF] px-3 py-2 text-left text-xs font-bold text-[#11131C] hover:bg-[#48E58B]"
+                      className="mt-3 flex w-full items-center justify-between rounded-lg border-[1.5px] border-[#11131C] bg-[#A5AEFF] px-3 py-2 text-left text-xs font-bold text-[#11131C] hover:bg-[#48E58B] dark:border-[#07090E]"
                     >
                       <span className="flex items-center gap-1.5 truncate">
                         <Volume2 className="h-3.5 w-3.5 shrink-0" />
@@ -484,17 +484,17 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   return (
     <aside
       aria-label="Members"
-      className="flex h-full w-64 shrink-0 flex-col border-l-2 border-[#11131C] bg-[#D5DAFF] p-4"
+      className="flex h-full w-64 shrink-0 flex-col border-l-2 border-[#11131C] bg-[#D5DAFF] p-4 dark:border-[#323958] dark:bg-[#171B2A]"
     >
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="font-display text-sm font-extrabold text-[#11131C]">
+        <h2 className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
           Members
         </h2>
         <button
           type="button"
           onClick={onCloseMobile}
           aria-label="Close members"
-          className="flex h-7 w-7 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#ECEEFF] lg:hidden"
+          className="flex h-7 w-7 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] lg:hidden"
         >
           <X className="h-4 w-4" />
         </button>
@@ -502,7 +502,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
 
       <div className="flex-1 space-y-5 overflow-y-auto">
         <div>
-          <p className="mb-2 font-mono text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase tabular-nums">
+          <p className="mb-2 font-mono text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase tabular-nums dark:text-[#8E98C2]">
             Online — {onlineMembers.length}
           </p>
           <ul className="space-y-1.5">
@@ -511,27 +511,27 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onInspectMember(member)}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF]"
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                 >
                   <span className="relative h-8 w-8 shrink-0">
                     <img
                       src={member.avatar}
                       alt={member.displayName}
-                      className="h-full w-full rounded-full border-[1.5px] border-[#11131C] object-cover"
+                      className="h-full w-full rounded-full border-[1.5px] border-[#11131C] object-cover dark:border-[#07090E]"
                     />
                     <span
-                      className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] ${
+                      className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] dark:border-[#07090E] ${
                         STATUS_DOT[member.status]
                       }`}
                     />
                   </span>
                   <span className="min-w-0">
-                    <span className="block truncate text-xs font-extrabold text-[#11131C]">
+                    <span className="block truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                       {member.displayName}
                       {member.uid === selfUid ? ' (You)' : ''}
                     </span>
                     {member.customStatus && (
-                      <span className="block truncate text-[10px] font-medium text-[#4B5270]">
+                      <span className="block truncate text-[10px] font-medium text-[#4B5270] dark:text-[#8E98C2]">
                         {member.customStatus}
                       </span>
                     )}
@@ -544,7 +544,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
 
         {offlineMembers.length > 0 && (
           <div>
-            <p className="mb-2 font-mono text-[11px] font-extrabold tracking-wider text-[#4B5270] uppercase tabular-nums">
+            <p className="mb-2 font-mono text-[11px] font-extrabold tracking-wider text-[#4B5270] uppercase tabular-nums dark:text-[#8E98C2]">
               Offline — {offlineMembers.length}
             </p>
             <ul className="space-y-1 opacity-75">
@@ -553,14 +553,14 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => onInspectMember(member)}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF]"
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                   >
                     <img
                       src={member.avatar}
                       alt={member.displayName}
-                      className="h-8 w-8 rounded-full border-[1.5px] border-[#11131C] object-cover"
+                      className="h-8 w-8 rounded-full border-[1.5px] border-[#11131C] object-cover dark:border-[#07090E]"
                     />
-                    <span className="truncate text-xs font-bold text-[#3B4260]">
+                    <span className="truncate text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">
                       {member.displayName}
                     </span>
                   </button>

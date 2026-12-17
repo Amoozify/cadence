@@ -36,6 +36,7 @@ import {
   sanitizeUsername,
   validateProfileDraft,
 } from '../utils/onboardingValidation';
+import { ThemeMode } from '../utils/theme';
 
 interface CreateChannelModalProps {
   kind: 'voice' | 'text';
@@ -72,17 +73,17 @@ export const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
       aria-labelledby="create-channel-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/55 p-4 backdrop-blur-xs"
     >
-      <div className="ink-card w-full max-w-md rounded-2xl bg-[#DCE0FF] p-6">
+      <div className="ink-card w-full max-w-md rounded-2xl bg-[#DCE0FF] p-6 dark:bg-[#1E2336]">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             {kind === 'voice' ? (
-              <Volume2 className="h-4 w-4 text-[#4B55F6]" />
+              <Volume2 className="h-4 w-4 text-[#4B55F6] dark:text-[#8B95FF]" />
             ) : (
-              <Hash className="h-4 w-4 text-[#4B55F6]" />
+              <Hash className="h-4 w-4 text-[#4B55F6] dark:text-[#8B95FF]" />
             )}
             <h2
               id="create-channel-title"
-              className="font-display text-base font-extrabold text-[#11131C]"
+              className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
             >
               {kind === 'voice' ? 'Create Voice Channel' : 'Create Text Channel'}
             </h2>
@@ -91,7 +92,7 @@ export const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -101,7 +102,7 @@ export const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
           <div>
             <label
               htmlFor="channel-name-input"
-              className="mb-1.5 block text-xs font-bold text-[#11131C]"
+              className="mb-1.5 block text-xs font-bold text-[#11131C] dark:text-[#E5EAFF]"
             >
               Channel Name
             </label>
@@ -116,16 +117,16 @@ export const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
                 setError('');
               }}
               placeholder={kind === 'voice' ? 'Lounge' : 'general-chat'}
-              className="h-10 w-full rounded-lg border-2 border-[#11131C] bg-white px-3.5 text-sm font-medium text-[#11131C] shadow-[2px_2px_0px_#11131C] focus:outline-none"
+              className="h-10 w-full rounded-lg border-2 border-[#11131C] bg-white px-3.5 text-sm font-medium text-[#11131C] shadow-[2px_2px_0px_#11131C] focus:outline-none dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2] dark:shadow-[2px_2px_0px_#06070C]"
             />
-            {error && <p className="mt-1.5 text-xs font-bold text-[#E11D48]">{error}</p>}
+            {error && <p className="mt-1.5 text-xs font-bold text-[#E11D48] dark:text-[#FB7185]">{error}</p>}
           </div>
 
           {kind === 'text' && (
             <div>
               <label
                 htmlFor="channel-topic-input"
-                className="mb-1.5 block text-xs font-bold text-[#11131C]"
+                className="mb-1.5 block text-xs font-bold text-[#11131C] dark:text-[#E5EAFF]"
               >
                 Topic (optional)
               </label>
@@ -135,7 +136,7 @@ export const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
                 placeholder="What is this channel about?"
-                className="h-10 w-full rounded-lg border-2 border-[#11131C] bg-white px-3.5 text-sm font-medium text-[#11131C] shadow-[2px_2px_0px_#11131C] focus:outline-none"
+                className="h-10 w-full rounded-lg border-2 border-[#11131C] bg-white px-3.5 text-sm font-medium text-[#11131C] shadow-[2px_2px_0px_#11131C] focus:outline-none dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2] dark:shadow-[2px_2px_0px_#06070C]"
               />
             </div>
           )}
@@ -144,7 +145,7 @@ export const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="ink-btn rounded-lg bg-[#ECEEFF] px-4 py-2 text-xs font-bold text-[#11131C]"
+              className="ink-btn rounded-lg bg-[#ECEEFF] px-4 py-2 text-xs font-bold text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]"
             >
               Cancel
             </button>
@@ -216,11 +217,11 @@ export const CreateServerModal: React.FC<CreateServerModalProps> = ({
       aria-labelledby="create-server-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/55 p-4 backdrop-blur-xs"
     >
-      <div className="ink-card w-full max-w-md rounded-2xl bg-[#DCE0FF] p-6">
+      <div className="ink-card w-full max-w-md rounded-2xl bg-[#DCE0FF] p-6 dark:bg-[#1E2336]">
         <div className="flex items-center justify-between">
           <h2
             id="create-server-title"
-            className="font-display text-base font-extrabold text-[#11131C]"
+            className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
           >
             {tab === 'create' ? 'Create a Private Server' : 'Join a Server'}
           </h2>
@@ -228,13 +229,13 @@ export const CreateServerModal: React.FC<CreateServerModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-1">
+        <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-1 dark:border-[#323958] dark:bg-[#151928]">
           <button
             type="button"
             onClick={() => {
@@ -243,8 +244,8 @@ export const CreateServerModal: React.FC<CreateServerModalProps> = ({
             }}
             className={`rounded-lg py-2 text-xs font-extrabold transition-colors ${
               tab === 'create'
-                ? 'border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white'
-                : 'text-[#3B4260] hover:text-[#11131C]'
+                ? 'border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white dark:border-[#07090E]'
+                : 'text-[#3B4260] hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:text-[#F1F4FF]'
             }`}
           >
             Create New
@@ -257,8 +258,8 @@ export const CreateServerModal: React.FC<CreateServerModalProps> = ({
             }}
             className={`rounded-lg py-2 text-xs font-extrabold transition-colors ${
               tab === 'join'
-                ? 'border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white'
-                : 'text-[#3B4260] hover:text-[#11131C]'
+                ? 'border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white dark:border-[#07090E]'
+                : 'text-[#3B4260] hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:text-[#F1F4FF]'
             }`}
           >
             Join by Invite
@@ -267,14 +268,14 @@ export const CreateServerModal: React.FC<CreateServerModalProps> = ({
 
         {tab === 'create' ? (
           <form onSubmit={handleCreateSubmit} className="mt-5 space-y-4">
-            <p className="text-xs font-medium text-[#3B4260]">
+            <p className="text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
               New servers are private to you until you share the invite link with
               friends.
             </p>
             <div>
               <label
                 htmlFor="srv-name-input"
-                className="mb-1.5 block text-xs font-bold text-[#11131C]"
+                className="mb-1.5 block text-xs font-bold text-[#11131C] dark:text-[#E5EAFF]"
               >
                 Server Name
               </label>
@@ -289,16 +290,16 @@ export const CreateServerModal: React.FC<CreateServerModalProps> = ({
                   setError('');
                 }}
                 placeholder="Gaming Squad"
-                className="h-10 w-full rounded-lg border-2 border-[#11131C] bg-white px-3.5 text-sm font-medium text-[#11131C] shadow-[2px_2px_0px_#11131C] focus:outline-none"
+                className="h-10 w-full rounded-lg border-2 border-[#11131C] bg-white px-3.5 text-sm font-medium text-[#11131C] shadow-[2px_2px_0px_#11131C] focus:outline-none dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2] dark:shadow-[2px_2px_0px_#06070C]"
               />
-              {error && <p className="mt-1.5 text-xs font-bold text-[#E11D48]">{error}</p>}
+              {error && <p className="mt-1.5 text-xs font-bold text-[#E11D48] dark:text-[#FB7185]">{error}</p>}
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="ink-btn rounded-lg bg-[#ECEEFF] px-4 py-2 text-xs font-bold text-[#11131C]"
+                className="ink-btn rounded-lg bg-[#ECEEFF] px-4 py-2 text-xs font-bold text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]"
               >
                 Cancel
               </button>
@@ -312,14 +313,14 @@ export const CreateServerModal: React.FC<CreateServerModalProps> = ({
           </form>
         ) : (
           <form onSubmit={(e) => void handleJoinSubmit(e)} className="mt-5 space-y-4">
-            <p className="text-xs font-medium text-[#3B4260]">
+            <p className="text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
               Enter an invite link or code shared by a friend to join their
               server.
             </p>
             <div>
               <label
                 htmlFor="srv-invite-input"
-                className="mb-1.5 block text-xs font-bold text-[#11131C]"
+                className="mb-1.5 block text-xs font-bold text-[#11131C] dark:text-[#E5EAFF]"
               >
                 Invite Link or Code
               </label>
@@ -333,16 +334,16 @@ export const CreateServerModal: React.FC<CreateServerModalProps> = ({
                   setError('');
                 }}
                 placeholder="e.g. k7m2x9p4 or https://.../?invite=k7m2x9p4"
-                className="h-10 w-full rounded-lg border-2 border-[#11131C] bg-white px-3.5 font-mono text-xs font-bold text-[#11131C] shadow-[2px_2px_0px_#11131C] focus:outline-none"
+                className="h-10 w-full rounded-lg border-2 border-[#11131C] bg-white px-3.5 font-mono text-xs font-bold text-[#11131C] shadow-[2px_2px_0px_#11131C] focus:outline-none dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2] dark:shadow-[2px_2px_0px_#06070C]"
               />
-              {error && <p className="mt-1.5 text-xs font-bold text-[#E11D48]">{error}</p>}
+              {error && <p className="mt-1.5 text-xs font-bold text-[#E11D48] dark:text-[#FB7185]">{error}</p>}
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="ink-btn rounded-lg bg-[#ECEEFF] px-4 py-2 text-xs font-bold text-[#11131C]"
+                className="ink-btn rounded-lg bg-[#ECEEFF] px-4 py-2 text-xs font-bold text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]"
               >
                 Cancel
               </button>
@@ -405,13 +406,13 @@ export const ServerInviteModal: React.FC<ServerInviteModalProps> = ({
       aria-labelledby="server-invite-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/55 p-4 backdrop-blur-xs"
     >
-      <div className="ink-card w-full max-w-md rounded-2xl bg-[#DCE0FF] p-6">
+      <div className="ink-card w-full max-w-md rounded-2xl bg-[#DCE0FF] p-6 dark:bg-[#1E2336]">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Link2 className="h-4 w-4 text-[#4B55F6]" />
+            <Link2 className="h-4 w-4 text-[#4B55F6] dark:text-[#8B95FF]" />
             <h2
               id="server-invite-title"
-              className="font-display text-base font-extrabold text-[#11131C]"
+              className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
             >
               Invite Friends to {server.name}
             </h2>
@@ -420,28 +421,28 @@ export const ServerInviteModal: React.FC<ServerInviteModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close invite modal"
-            className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <p className="mt-2 text-xs font-medium text-[#3B4260]">
+        <p className="mt-2 text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
           Share this link or invite code so friends can join this server.
         </p>
 
         <div className="mt-4 space-y-3">
           <div>
-            <p className="mb-1 text-[11px] font-extrabold tracking-wide text-[#2A304A] uppercase">
+            <p className="mb-1 text-[11px] font-extrabold tracking-wide text-[#2A304A] uppercase dark:text-[#8E98C2]">
               Server Invite Link
             </p>
-            <div className="flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-white p-1.5 shadow-[2px_2px_0px_#11131C]">
+            <div className="flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-white p-1.5 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#151928] dark:shadow-[2px_2px_0px_#06070C]">
               <input
                 type="text"
                 readOnly
                 value={inviteUrl}
                 aria-label="Server invite link"
-                className="min-w-0 flex-1 bg-transparent px-2 font-mono text-xs font-bold text-[#11131C] focus:outline-none"
+                className="min-w-0 flex-1 bg-transparent px-2 font-mono text-xs font-bold text-[#11131C] focus:outline-none dark:text-[#F1F4FF]"
               />
               <button
                 type="button"
@@ -459,17 +460,17 @@ export const ServerInviteModal: React.FC<ServerInviteModalProps> = ({
           </div>
 
           <div>
-            <p className="mb-1 text-[11px] font-extrabold tracking-wide text-[#2A304A] uppercase">
+            <p className="mb-1 text-[11px] font-extrabold tracking-wide text-[#2A304A] uppercase dark:text-[#8E98C2]">
               Invite Code
             </p>
-            <div className="flex items-center justify-between rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] px-3 py-2">
-              <span className="font-mono text-sm font-extrabold text-[#4B55F6]">
+            <div className="flex items-center justify-between rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] px-3 py-2 dark:border-[#323958] dark:bg-[#242A42]">
+              <span className="font-mono text-sm font-extrabold text-[#4B55F6] dark:text-[#8B95FF]">
                 {server.inviteCode}
               </span>
               <button
                 type="button"
                 onClick={() => void copyText(server.inviteCode, 'code')}
-                className="rounded-lg border-[1.5px] border-[#11131C] bg-white px-2.5 py-1 text-xs font-extrabold text-[#11131C] hover:bg-[#A5AEFF]"
+                className="rounded-lg border-[1.5px] border-[#11131C] bg-white px-2.5 py-1 text-xs font-extrabold text-[#11131C] hover:bg-[#A5AEFF] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF] dark:hover:bg-[#4B55F6]"
               >
                 {copiedCode ? 'Copied!' : 'Copy Code'}
               </button>
@@ -478,8 +479,8 @@ export const ServerInviteModal: React.FC<ServerInviteModalProps> = ({
         </div>
 
         {friends.length > 0 && (
-          <div className="mt-4 border-t-2 border-[#11131C]/15 pt-4">
-            <p className="mb-2 text-[11px] font-extrabold tracking-wide text-[#2A304A] uppercase">
+          <div className="mt-4 border-t-2 border-[#11131C]/15 pt-4 dark:border-[#323958]">
+            <p className="mb-2 text-[11px] font-extrabold tracking-wide text-[#2A304A] uppercase dark:text-[#8E98C2]">
               Send directly to a friend
             </p>
             <ul className="max-h-40 space-y-1.5 overflow-y-auto">
@@ -488,15 +489,15 @@ export const ServerInviteModal: React.FC<ServerInviteModalProps> = ({
                 return (
                   <li
                     key={friend.uid}
-                    className="flex items-center justify-between rounded-xl border-[1.5px] border-[#11131C] bg-[#ECEEFF] px-3 py-2"
+                    className="flex items-center justify-between rounded-xl border-[1.5px] border-[#11131C] bg-[#ECEEFF] px-3 py-2 dark:border-[#323958] dark:bg-[#242A42]"
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       <img
                         src={friend.avatar}
                         alt={friend.displayName}
-                        className="h-7 w-7 rounded-full border-[1.5px] border-[#11131C] object-cover"
+                        className="h-7 w-7 rounded-full border-[1.5px] border-[#11131C] object-cover dark:border-[#07090E]"
                       />
-                      <span className="truncate text-xs font-extrabold text-[#11131C]">
+                      <span className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                         {friend.displayName}
                       </span>
                     </div>
@@ -507,7 +508,7 @@ export const ServerInviteModal: React.FC<ServerInviteModalProps> = ({
                         onSendDmInvite(friend.uid, inviteUrl);
                         setSentTo((prev) => [...prev, friend.uid]);
                       }}
-                      className="rounded-lg border-[1.5px] border-[#11131C] bg-[#4B55F6] px-2.5 py-1 text-[11px] font-extrabold text-white disabled:bg-[#48E58B] disabled:text-[#11131C]"
+                      className="rounded-lg border-[1.5px] border-[#11131C] bg-[#4B55F6] px-2.5 py-1 text-[11px] font-extrabold text-white disabled:bg-[#48E58B] disabled:text-[#11131C] dark:border-[#07090E]"
                     >
                       {alreadySent ? 'Sent!' : 'Invite'}
                     </button>
@@ -573,11 +574,11 @@ export const AddFriendModal: React.FC<AddFriendModalProps> = ({
       aria-labelledby="add-friend-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/55 p-4 backdrop-blur-xs"
     >
-      <div className="ink-card w-full max-w-md rounded-2xl bg-[#DCE0FF] p-6">
+      <div className="ink-card w-full max-w-md rounded-2xl bg-[#DCE0FF] p-6 dark:bg-[#1E2336]">
         <div className="flex items-center justify-between">
           <h2
             id="add-friend-title"
-            className="font-display text-base font-extrabold text-[#11131C]"
+            className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
           >
             Add Friend
           </h2>
@@ -585,13 +586,13 @@ export const AddFriendModal: React.FC<AddFriendModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <p className="mt-1.5 text-xs font-medium text-[#3B4260]">
+        <p className="mt-1.5 text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
           Enter a member&apos;s username or pick from registered users below.
         </p>
 
@@ -604,7 +605,7 @@ export const AddFriendModal: React.FC<AddFriendModalProps> = ({
               setFeedback(null);
             }}
             placeholder="Enter a username..."
-            className="h-10 min-w-0 flex-1 rounded-lg border-2 border-[#11131C] bg-white px-3 text-sm font-medium text-[#11131C] focus:outline-none"
+            className="h-10 min-w-0 flex-1 rounded-lg border-2 border-[#11131C] bg-white px-3 text-sm font-medium text-[#11131C] focus:outline-none dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2]"
           />
           <button
             type="submit"
@@ -615,12 +616,12 @@ export const AddFriendModal: React.FC<AddFriendModalProps> = ({
         </form>
 
         {feedback && (
-          <p className="mt-2 text-xs font-bold text-[#4B55F6]">{feedback}</p>
+          <p className="mt-2 text-xs font-bold text-[#4B55F6] dark:text-[#8B95FF]">{feedback}</p>
         )}
 
         <div className="mt-4 max-h-52 space-y-1.5 overflow-y-auto">
           {filtered.length === 0 ? (
-            <p className="py-4 text-center text-xs font-medium text-[#4B5270]">
+            <p className="py-4 text-center text-xs font-medium text-[#4B5270] dark:text-[#8E98C2]">
               No other registered users match right now.
             </p>
           ) : (
@@ -629,19 +630,19 @@ export const AddFriendModal: React.FC<AddFriendModalProps> = ({
               return (
                 <div
                   key={member.uid}
-                  className="flex items-center justify-between rounded-xl border-[1.5px] border-[#11131C] bg-[#ECEEFF] px-3 py-2"
+                  className="flex items-center justify-between rounded-xl border-[1.5px] border-[#11131C] bg-[#ECEEFF] px-3 py-2 dark:border-[#323958] dark:bg-[#242A42]"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <img
                       src={member.avatar}
                       alt={member.displayName}
-                      className="h-8 w-8 rounded-full border-[1.5px] border-[#11131C] object-cover"
+                      className="h-8 w-8 rounded-full border-[1.5px] border-[#11131C] object-cover dark:border-[#07090E]"
                     />
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-extrabold text-[#11131C]">
+                      <p className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                         {member.displayName}
                       </p>
-                      <p className="truncate font-mono text-[11px] text-[#4B5270]">
+                      <p className="truncate font-mono text-[11px] text-[#4B5270] dark:text-[#8E98C2]">
                         @{member.username}
                       </p>
                     </div>
@@ -650,7 +651,7 @@ export const AddFriendModal: React.FC<AddFriendModalProps> = ({
                     type="button"
                     disabled={alreadyConnected}
                     onClick={() => void onSendRequest(member.uid)}
-                    className="inline-flex items-center gap-1 rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] px-2.5 py-1 text-[11px] font-extrabold text-[#11131C] disabled:bg-white disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] px-2.5 py-1 text-[11px] font-extrabold text-[#11131C] disabled:bg-white disabled:opacity-50 dark:border-[#07090E] dark:disabled:bg-[#171B2A] dark:disabled:text-[#8E98C2]"
                   >
                     <UserPlus className="h-3 w-3" />
                     <span>{alreadyConnected ? 'Added' : 'Add'}</span>
@@ -730,22 +731,22 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
       aria-label="Quick switcher"
       className="fixed inset-0 z-50 flex items-start justify-center bg-[#11131C]/55 p-4 pt-20 backdrop-blur-xs"
     >
-      <div className="ink-card w-full max-w-lg overflow-hidden rounded-2xl bg-[#DCE0FF]">
-        <div className="flex items-center gap-2.5 border-b-2 border-[#11131C] bg-white px-4 py-3">
-          <Search className="h-4 w-4 text-[#11131C]" />
+      <div className="ink-card w-full max-w-lg overflow-hidden rounded-2xl bg-[#DCE0FF] dark:bg-[#1E2336]">
+        <div className="flex items-center gap-2.5 border-b-2 border-[#11131C] bg-white px-4 py-3 dark:border-[#323958] dark:bg-[#151928]">
+          <Search className="h-4 w-4 text-[#11131C] dark:text-[#8E98C2]" />
           <input
             type="text"
             autoFocus
             value={queryText}
             onChange={(e) => setQueryText(e.target.value)}
             placeholder="Where would you like to go?"
-            className="flex-1 bg-transparent text-sm font-medium text-[#11131C] focus:outline-none"
+            className="flex-1 bg-transparent text-sm font-medium text-[#11131C] focus:outline-none dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2]"
           />
           <button
             type="button"
             onClick={onClose}
             aria-label="Close search"
-            className="flex h-7 w-7 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#ECEEFF]"
+            className="flex h-7 w-7 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -760,17 +761,17 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
                   onJumpDm(member.uid);
                   onClose();
                 }}
-                className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-bold text-[#11131C] hover:bg-[#A5AEFF]"
+                className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-bold text-[#11131C] hover:bg-[#A5AEFF] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
               >
                 <span className="flex items-center gap-2.5">
                   <img
                     src={member.avatar}
                     alt={member.displayName}
-                    className="h-6 w-6 rounded-full border border-[#11131C] object-cover"
+                    className="h-6 w-6 rounded-full border border-[#11131C] object-cover dark:border-[#07090E]"
                   />
                   <span>{member.displayName}</span>
                 </span>
-                <span className="font-mono text-xs text-[#3B4260]">
+                <span className="font-mono text-xs text-[#3B4260] dark:text-[#8E98C2]">
                   @{member.username}
                 </span>
               </button>
@@ -785,17 +786,17 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
                   onJumpChannel(item.serverId, item.channelId, item.kind);
                   onClose();
                 }}
-                className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-bold text-[#11131C] hover:bg-[#A5AEFF]"
+                className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-bold text-[#11131C] hover:bg-[#A5AEFF] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
               >
                 <span className="flex items-center gap-2.5">
                   {item.kind === 'voice' ? (
-                    <Volume2 className="h-4 w-4 text-[#4B55F6]" />
+                    <Volume2 className="h-4 w-4 text-[#4B55F6] dark:text-[#8B95FF]" />
                   ) : (
-                    <Hash className="h-4 w-4 text-[#3B4260]" />
+                    <Hash className="h-4 w-4 text-[#3B4260] dark:text-[#8E98C2]" />
                   )}
                   <span>{item.channelName}</span>
                 </span>
-                <span className="text-xs font-semibold text-[#3B4260]">
+                <span className="text-xs font-semibold text-[#3B4260] dark:text-[#8E98C2]">
                   {item.serverName}
                 </span>
               </button>
@@ -803,7 +804,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
           ))}
 
           {matchedMembers.length === 0 && matchedChannels.length === 0 && (
-            <li className="py-8 text-center text-xs font-semibold text-[#4B5270]">
+            <li className="py-8 text-center text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
               No channels or members found
             </li>
           )}
@@ -826,6 +827,7 @@ interface UserSettingsModalProps {
     | 'notifications'
     | 'privacy'
     | 'nitro';
+  onPreviewTheme?: (mode: ThemeMode) => void;
   onSave: (draft: OnboardingDraft) => Promise<void>;
   onSaveVoiceSettings?: (settings: VoiceKeybindSettings) => void;
   onSignOut: () => void;
@@ -836,6 +838,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
   profile,
   voiceSettings = DEFAULT_VOICE_KEYBIND_SETTINGS,
   initialTab = 'profile',
+  onPreviewTheme,
   onSave,
   onSaveVoiceSettings,
   onSignOut,
@@ -1659,27 +1662,33 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
                     <button
                       type="button"
-                      onClick={() => setDraft((d) => ({ ...d, theme: 'periwinkle' }))}
+                      onClick={() => {
+                        setDraft((d) => ({ ...d, theme: 'periwinkle' }));
+                        onPreviewTheme?.('light');
+                      }}
                       className={`flex flex-col rounded-xl border-2 border-[#11131C] p-3 text-left shadow-[2px_2px_0px_#11131C] ${
                         draft.theme === 'periwinkle'
                           ? 'bg-[#4B55F6] text-white'
                           : 'bg-[#1E2235] text-[#C5CDFA]'
                       }`}
                     >
-                      <span className="text-xs font-extrabold">Periwinkle Ink (Default)</span>
-                      <span className="text-[11px] opacity-85">Classic neo-cartoon purple & cream</span>
+                      <span className="text-xs font-extrabold">Periwinkle Light (Default)</span>
+                      <span className="text-[11px] opacity-85">Bright neo-cartoon periwinkle &amp; crisp ink</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => setDraft((d) => ({ ...d, theme: 'midnight' }))}
+                      onClick={() => {
+                        setDraft((d) => ({ ...d, theme: 'midnight' }));
+                        onPreviewTheme?.('dark');
+                      }}
                       className={`flex flex-col rounded-xl border-2 border-[#11131C] p-3 text-left shadow-[2px_2px_0px_#11131C] ${
                         draft.theme === 'midnight'
                           ? 'bg-[#11131C] text-white ring-2 ring-[#48E58B]'
                           : 'bg-[#1E2235] text-[#C5CDFA]'
                       }`}
                     >
-                      <span className="text-xs font-extrabold">Midnight Hacker (Nitro)</span>
-                      <span className="text-[11px] opacity-85">Deep dark OLED & neon green accents</span>
+                      <span className="text-xs font-extrabold">Midnight Dark</span>
+                      <span className="text-[11px] opacity-85">Deep slate night mode &amp; emerald accents</span>
                     </button>
                   </div>
                 </div>
@@ -2209,15 +2218,15 @@ export const ScreenSharePickerModal: React.FC<ScreenSharePickerModalProps> = ({
       aria-labelledby="screen-share-dialog-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/60 p-4 backdrop-blur-xs"
     >
-      <div className="w-full max-w-md rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[5px_5px_0px_#11131C]">
-        <div className="flex items-center justify-between border-b-2 border-[#11131C] pb-3">
+      <div className="w-full max-w-md rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[5px_5px_0px_#11131C] dark:border-[#323958] dark:bg-[#1E2336] dark:shadow-[5px_5px_0px_#06070C]">
+        <div className="flex items-center justify-between border-b-2 border-[#11131C] pb-3 dark:border-[#323958]">
           <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white dark:border-[#07090E]">
               <MonitorUp className="h-4 w-4" />
             </span>
             <h3
               id="screen-share-dialog-title"
-              className="font-display text-base font-extrabold text-[#11131C]"
+              className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
             >
               Share Your Screen
             </h3>
@@ -2226,14 +2235,14 @@ export const ScreenSharePickerModal: React.FC<ScreenSharePickerModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8]"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#3A1924]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="mt-4 space-y-3 text-xs leading-relaxed text-[#2D334D]">
-          <p className="font-bold text-[#11131C]">
+        <div className="mt-4 space-y-3 text-xs leading-relaxed text-[#2D334D] dark:text-[#B8C1E6]">
+          <p className="font-bold text-[#11131C] dark:text-[#F1F4FF]">
             To select your actual desktop monitor, window, or Chrome tab:
           </p>
           <p>
@@ -2244,17 +2253,17 @@ export const ScreenSharePickerModal: React.FC<ScreenSharePickerModalProps> = ({
             href={currentUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-4 py-3 text-sm font-extrabold text-[#11131C] shadow-[2.5px_2.5px_0px_#11131C] transition-transform hover:-translate-y-0.5"
+            className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-4 py-3 text-sm font-extrabold text-[#11131C] shadow-[2.5px_2.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[2.5px_2.5px_0px_#06070C]"
           >
             <span>Open in Full Tab to Select Screen ↗</span>
           </a>
 
           <div className="my-2 flex items-center gap-2">
-            <div className="h-[1.5px] flex-1 bg-[#11131C]/20" />
-            <span className="font-mono text-[10px] font-bold text-[#64748B] uppercase">
+            <div className="h-[1.5px] flex-1 bg-[#11131C]/20 dark:bg-[#323958]" />
+            <span className="font-mono text-[10px] font-bold text-[#64748B] uppercase dark:text-[#8E98C2]">
               Or Test Here
             </span>
-            <div className="h-[1.5px] flex-1 bg-[#11131C]/20" />
+            <div className="h-[1.5px] flex-1 bg-[#11131C]/20 dark:bg-[#323958]" />
           </div>
 
           <button
@@ -2263,7 +2272,7 @@ export const ScreenSharePickerModal: React.FC<ScreenSharePickerModalProps> = ({
               onStartFallback();
               onClose();
             }}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-[#11131C] bg-white px-4 py-2.5 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] hover:bg-[#DCE0FF]"
+            className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-[#11131C] bg-white px-4 py-2.5 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] hover:bg-[#DCE0FF] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C] dark:hover:bg-[#2C3352]"
           >
             <span>Preview with Simulated Screen</span>
           </button>

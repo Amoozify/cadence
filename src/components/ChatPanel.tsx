@@ -191,18 +191,18 @@ const AttachmentCard: React.FC<{
 
   if (att.kind === 'audio') {
     return (
-      <div className="mt-2 w-full max-w-sm rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C]">
+      <div className="mt-2 w-full max-w-sm rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white dark:border-[#07090E]">
               <FileAudio className="h-4 w-4" />
             </span>
             <div className="min-w-0">
-              <p className="truncate text-xs font-extrabold text-[#11131C]">
+              <p className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                 {att.name}
               </p>
               {att.size > 0 && (
-                <p className="font-mono text-[10px] font-semibold text-[#4B5270] tabular-nums">
+                <p className="font-mono text-[10px] font-semibold text-[#4B5270] tabular-nums dark:text-[#8E98C2]">
                   {formatFileSize(att.size)}
                 </p>
               )}
@@ -212,7 +212,7 @@ const AttachmentCard: React.FC<{
             type="button"
             onClick={() => void downloadAttachmentFile(att)}
             aria-label={`Download ${att.name}`}
-            className="ink-btn flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-[#11131C]"
+            className="ink-btn flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-[#11131C] dark:bg-[#171B2A] dark:text-[#F1F4FF]"
           >
             <Download className="h-3.5 w-3.5" />
           </button>
@@ -227,10 +227,10 @@ const AttachmentCard: React.FC<{
   const isText = att.kind === 'text';
 
   return (
-    <div className="mt-2 w-full max-w-md rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C]">
+    <div className="mt-2 w-full max-w-md rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
       <div className="flex items-center justify-between gap-2.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#4B55F6] text-white">
+          <div className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#4B55F6] text-white dark:border-[#07090E]">
             {isText ? (
               <FileCode2 className="h-4 w-4" />
             ) : (
@@ -241,10 +241,10 @@ const AttachmentCard: React.FC<{
             </span>
           </div>
           <div className="min-w-0">
-            <p className="truncate text-xs font-extrabold text-[#11131C]">
+            <p className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
               {att.name}
             </p>
-            <p className="font-mono text-[10px] font-semibold text-[#4B5270] tabular-nums">
+            <p className="font-mono text-[10px] font-semibold text-[#4B5270] tabular-nums dark:text-[#8E98C2]">
               {att.size > 0 ? formatFileSize(att.size) : ext}
             </p>
           </div>
@@ -255,7 +255,7 @@ const AttachmentCard: React.FC<{
             <button
               type="button"
               onClick={() => setShowTextPreview((v) => !v)}
-              className="ink-btn flex h-8 items-center gap-1 rounded-lg bg-white px-2.5 text-[11px] font-extrabold text-[#11131C]"
+              className="ink-btn flex h-8 items-center gap-1 rounded-lg bg-white px-2.5 text-[11px] font-extrabold text-[#11131C] dark:bg-[#171B2A] dark:text-[#F1F4FF]"
             >
               {showTextPreview ? (
                 <>
@@ -282,7 +282,7 @@ const AttachmentCard: React.FC<{
       </div>
 
       {isText && att.previewText && showTextPreview && (
-        <pre className="mt-2.5 max-h-56 overflow-auto rounded-xl border-2 border-[#11131C] bg-[#11131C] p-3 font-mono text-[11px] leading-relaxed text-[#E2E8F0] whitespace-pre-wrap break-words">
+        <pre className="mt-2.5 max-h-56 overflow-auto rounded-xl border-2 border-[#11131C] bg-[#11131C] p-3 font-mono text-[11px] leading-relaxed text-[#E2E8F0] whitespace-pre-wrap break-words dark:border-[#323958]">
           {att.previewText}
         </pre>
       )}
@@ -549,30 +549,30 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           void stageFiles(e.dataTransfer.files);
         }
       }}
-      className="relative flex h-full min-w-0 flex-1 flex-col bg-[#E2E6FF]"
+      className="relative flex h-full min-w-0 flex-1 flex-col bg-[#E2E6FF] dark:bg-[#1D2235]"
     >
       {/* Drag & Drop File Overlay */}
       {isDraggingFile && (
-        <div className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center rounded-2xl border-4 border-dashed border-[#4B55F6] bg-[#ECEEFF]/95 p-6 text-center shadow-[6px_6px_0px_#11131C]">
-          <Paperclip className="mb-2 h-10 w-10 text-[#4B55F6]" />
-          <p className="font-display text-lg font-extrabold text-[#11131C]">
+        <div className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center rounded-2xl border-4 border-dashed border-[#4B55F6] bg-[#ECEEFF]/95 p-6 text-center shadow-[6px_6px_0px_#11131C] dark:border-[#8B95FF] dark:bg-[#242A42]/95 dark:shadow-[6px_6px_0px_#06070C]">
+          <Paperclip className="mb-2 h-10 w-10 text-[#4B55F6] dark:text-[#8B95FF]" />
+          <p className="font-display text-lg font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
             Drop to Upload to {mode === 'channel' ? `#${title}` : `@${dmDisplayLabel}`}
           </p>
-          <p className="mt-1 text-xs font-semibold text-[#3B4260]">
+          <p className="mt-1 text-xs font-semibold text-[#3B4260] dark:text-[#B8C1E6]">
             Photos, GIFs, videos, audio, .txt, or any file format
           </p>
         </div>
       )}
 
       {!hideHeader && (
-        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b-2 border-[#11131C] bg-[#D8DCFF] px-3 sm:px-4">
+        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b-2 border-[#11131C] bg-[#D8DCFF] px-3 dark:border-[#323958] dark:bg-[#1A1F30] sm:px-4">
           <div className="flex min-w-0 items-center gap-2.5">
             {onOpenMobileSidebar && (
               <button
                 type="button"
                 onClick={onOpenMobileSidebar}
                 aria-label="Open navigation"
-                className="ink-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#ECEEFF] text-[#11131C] md:hidden"
+                className="ink-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF] md:hidden"
               >
                 <Menu className="h-4 w-4" />
               </button>
@@ -582,37 +582,37 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               <button
                 type="button"
                 onClick={() => onInspectAuthor?.(peer.uid)}
-                className="flex min-w-0 items-center gap-2.5 rounded-lg px-1 py-0.5 text-left hover:bg-[#ECEEFF]"
+                className="flex min-w-0 items-center gap-2.5 rounded-lg px-1 py-0.5 text-left hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                 aria-label={`Inspect ${peer.displayName}`}
               >
                 <span className="relative h-7 w-7 shrink-0">
                   <img
                     src={peer.avatar}
                     alt={peer.displayName}
-                    className="h-full w-full rounded-full border-[1.5px] border-[#11131C] bg-white object-cover"
+                    className="h-full w-full rounded-full border-[1.5px] border-[#11131C] bg-white object-cover dark:border-[#07090E]"
                   />
                   <span
-                    className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] ${
+                    className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] dark:border-[#07090E] ${
                       STATUS_DOT[peer.status]
                     }`}
                   />
                 </span>
-                <h1 className="truncate font-display text-sm font-extrabold text-[#11131C]">
+                <h1 className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                   {peer.displayName}
                 </h1>
               </button>
             ) : (
               <>
                 {mode === 'channel' ? (
-                  <Hash className="h-4 w-4 shrink-0 text-[#11131C]" />
+                  <Hash className="h-4 w-4 shrink-0 text-[#11131C] dark:text-[#8B95FF]" />
                 ) : (
-                  <AtSign className="h-4 w-4 shrink-0 text-[#4B55F6]" />
+                  <AtSign className="h-4 w-4 shrink-0 text-[#4B55F6] dark:text-[#8B95FF]" />
                 )}
-                <h1 className="truncate font-display text-sm font-extrabold text-[#11131C]">
+                <h1 className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                   {mode === 'dm' ? dmDisplayLabel : title}
                 </h1>
                 {subtitle && mode === 'channel' && (
-                  <span className="hidden truncate text-xs font-medium text-[#3B4260] sm:inline">
+                  <span className="hidden truncate text-xs font-medium text-[#3B4260] dark:text-[#8E98C2] sm:inline">
                     · {subtitle}
                   </span>
                 )}
@@ -633,7 +633,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       className={`ink-btn flex h-8 w-8 items-center justify-center rounded-lg ${
                         activeDmCall && !activeDmCall.video
                           ? 'bg-[#48E58B] text-[#11131C]'
-                          : 'bg-[#ECEEFF] text-[#11131C]'
+                          : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
                       }`}
                     >
                       <Phone className="h-4 w-4" />
@@ -646,7 +646,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       className={`ink-btn flex h-8 w-8 items-center justify-center rounded-lg ${
                         activeDmCall?.video
                           ? 'bg-[#48E58B] text-[#11131C]'
-                          : 'bg-[#ECEEFF] text-[#11131C]'
+                          : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
                       }`}
                     >
                       <Video className="h-4 w-4" />
@@ -663,12 +663,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   className={`ink-btn relative flex h-8 w-8 items-center justify-center rounded-lg ${
                     showPinnedOnly
                       ? 'bg-[#4B55F6] text-white'
-                      : 'bg-[#ECEEFF] text-[#11131C]'
+                      : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
                   }`}
                 >
                   <Pin className="h-4 w-4" />
                   {pinnedIds.length > 0 && (
-                    <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[9px] font-extrabold text-white">
+                    <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]">
                       {pinnedIds.length}
                     </span>
                   )}
@@ -688,7 +688,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 className={`ink-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
                   isRightPanelOpen
                     ? 'bg-[#4B55F6] text-white'
-                    : 'bg-[#ECEEFF] text-[#11131C]'
+                    : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
                 }`}
               >
                 {mode === 'dm' ? (
@@ -700,26 +700,26 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             )}
 
             {mode === 'dm' && (
-              <div className="hidden items-center gap-1.5 rounded-lg border-2 border-[#11131C] bg-white px-2.5 py-1 shadow-[1.5px_1.5px_0px_#11131C] sm:flex">
+              <div className="hidden items-center gap-1.5 rounded-lg border-2 border-[#11131C] bg-white px-2.5 py-1 shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#151928] dark:shadow-[1.5px_1.5px_0px_#06070C] sm:flex">
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={`Search @${dmHandle}`}
                   aria-label={`Search messages with ${dmHandle}`}
-                  className="w-28 bg-transparent text-xs font-semibold text-[#11131C] placeholder:text-[#64748B] focus:outline-none md:w-36"
+                  className="w-28 bg-transparent text-xs font-semibold text-[#11131C] placeholder:text-[#64748B] focus:outline-none dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2] md:w-36"
                 />
                 {searchQuery ? (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
                     aria-label="Clear search"
-                    className="text-[#4B5270] hover:text-[#11131C]"
+                    className="text-[#4B5270] hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:text-[#F1F4FF]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
                 ) : (
-                  <Search className="h-3.5 w-3.5 text-[#4B5270]" />
+                  <Search className="h-3.5 w-3.5 text-[#4B5270] dark:text-[#8E98C2]" />
                 )}
               </div>
             )}
@@ -729,7 +729,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
       {/* Active DM Call Strip */}
       {mode === 'dm' && activeDmCall && (
-        <div className="flex shrink-0 flex-col gap-2 border-b-2 border-[#11131C] bg-[#4B55F6] px-4 py-3 text-white">
+        <div className="flex shrink-0 flex-col gap-2 border-b-2 border-[#11131C] bg-[#4B55F6] px-4 py-3 text-white dark:border-[#323958]">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               {peer && (
@@ -813,12 +813,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
       {/* Filter Indicator */}
       {showPinnedOnly && (
-        <div className="flex shrink-0 items-center justify-between border-b-2 border-[#11131C]/15 bg-[#ECEEFF] px-4 py-1.5 text-xs font-bold text-[#11131C]">
+        <div className="flex shrink-0 items-center justify-between border-b-2 border-[#11131C]/15 bg-[#ECEEFF] px-4 py-1.5 text-xs font-bold text-[#11131C] dark:border-white/10 dark:bg-[#242A42] dark:text-[#F1F4FF]">
           <span>Showing {visibleMessages.length} pinned message(s)</span>
           <button
             type="button"
             onClick={() => setShowPinnedOnly(false)}
-            className="text-[#4B55F6] hover:underline"
+            className="text-[#4B55F6] hover:underline dark:text-[#8B95FF]"
           >
             Show all
           </button>
@@ -834,17 +834,17 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 <img
                   src={peer.avatar}
                   alt={peer.displayName}
-                  className="mb-3 h-16 w-16 rounded-full border-2 border-[#11131C] bg-white object-cover shadow-[3px_3px_0px_#11131C]"
+                  className="mb-3 h-16 w-16 rounded-full border-2 border-[#11131C] bg-white object-cover shadow-[3px_3px_0px_#11131C] dark:border-[#07090E] dark:shadow-[3px_3px_0px_#06070C]"
                 />
-                <p className="font-display text-lg font-extrabold text-[#11131C]">
+                <p className="font-display text-lg font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                   {peer.displayName}
                 </p>
-                <p className="font-mono text-xs font-bold text-[#4B5270]">
+                <p className="font-mono text-xs font-bold text-[#4B5270] dark:text-[#8E98C2]">
                   @{peer.username}
                 </p>
-                <p className="mt-2 max-w-xs text-xs font-medium text-[#3B4260]">
+                <p className="mt-2 max-w-xs text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
                   This is the beginning of your direct message history with{' '}
-                  <span className="font-bold text-[#11131C]">
+                  <span className="font-bold text-[#11131C] dark:text-[#F1F4FF]">
                     {peer.displayName}
                   </span>
                   .
@@ -852,7 +852,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               </>
             ) : (
               <>
-                <p className="font-display text-base font-extrabold text-[#11131C]">
+                <p className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                   {showPinnedOnly
                     ? 'No pinned messages yet'
                     : searchQuery
@@ -861,7 +861,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         mode === 'channel' ? `#${title}` : `@${dmHandle}`
                       }`}
                 </p>
-                <p className="mt-1 max-w-xs text-xs font-medium text-[#3B4260]">
+                <p className="mt-1 max-w-xs text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
                   {showPinnedOnly
                     ? 'Hover over any message and click the pin icon to save it here.'
                     : searchQuery
@@ -882,25 +882,25 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               return (
                 <article
                   key={msg.id}
-                  className={`group relative rounded-xl border-[1.5px] px-2.5 transition-colors hover:border-[#11131C]/20 hover:bg-[#ECEEFF] ${
+                  className={`group relative rounded-xl border-[1.5px] px-2.5 transition-colors hover:border-[#11131C]/20 hover:bg-[#ECEEFF] dark:hover:border-[#353D5E] dark:hover:bg-[#242A42] ${
                     isPinned
-                      ? 'border-[#4B55F6]/35 bg-[#ECEEFF]/75'
+                      ? 'border-[#4B55F6]/35 bg-[#ECEEFF]/75 dark:border-[#8B95FF]/40 dark:bg-[#242A42]/80'
                       : 'border-transparent'
                   } ${isGrouped ? 'py-0.5' : 'mt-2.5 pt-1.5 pb-1'}`}
                 >
                   {/* Reply Reference Line */}
                   {parsed.replyTo && (
-                    <div className="mb-1 flex items-center gap-1.5 pl-[18px] text-xs text-[#3B4260]">
+                    <div className="mb-1 flex items-center gap-1.5 pl-[18px] text-xs text-[#3B4260] dark:text-[#B8C1E6]">
                       <span
                         aria-hidden="true"
-                        className="h-2.5 w-4 rounded-tl-md border-l-2 border-t-2 border-[#4B55F6]"
+                        className="h-2.5 w-4 rounded-tl-md border-l-2 border-t-2 border-[#4B55F6] dark:border-[#8B95FF]"
                       />
-                      <span className="font-extrabold text-[#4B55F6]">
+                      <span className="font-extrabold text-[#4B55F6] dark:text-[#8B95FF]">
                         @{parsed.replyTo.authorName}
                       </span>
                       <span
                         dir="auto"
-                        className="truncate text-[11px] font-medium text-[#3B4260]"
+                        className="truncate text-[11px] font-medium text-[#3B4260] dark:text-[#B8C1E6]"
                       >
                         {parsed.replyTo.snippet}
                       </span>
@@ -910,7 +910,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   <div className="flex items-start gap-3">
                     {isGrouped ? (
                       <div className="flex w-9 shrink-0 items-center justify-end pt-0.5">
-                        <span className="font-mono text-[10px] font-semibold text-[#4B5270] opacity-0 transition-opacity duration-75 group-hover:opacity-100">
+                        <span className="font-mono text-[10px] font-semibold text-[#4B5270] opacity-0 transition-opacity duration-75 group-hover:opacity-100 dark:text-[#8E98C2]">
                           {msg.timestampLabel}
                         </span>
                       </div>
@@ -924,7 +924,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         <img
                           src={msg.authorAvatar}
                           alt={msg.authorName}
-                          className="h-9 w-9 rounded-full border-2 border-[#11131C] bg-white object-cover"
+                          className="h-9 w-9 rounded-full border-2 border-[#11131C] bg-white object-cover dark:border-[#07090E]"
                         />
                       </button>
                     )}
@@ -935,15 +935,15 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                           <button
                             type="button"
                             onClick={() => onInspectAuthor?.(msg.authorUid)}
-                            className="text-sm font-extrabold text-[#11131C] hover:underline"
+                            className="text-sm font-extrabold text-[#11131C] hover:underline dark:text-[#F1F4FF]"
                           >
                             {msg.authorName}
                           </button>
-                          <span className="font-mono text-[11px] font-semibold text-[#4B5270]">
+                          <span className="font-mono text-[11px] font-semibold text-[#4B5270] dark:text-[#8E98C2]">
                             {msg.timestampLabel}
                           </span>
                           {isPinned && (
-                            <span className="inline-flex items-center gap-0.5 rounded border border-[#11131C]/30 bg-[#A5AEFF]/50 px-1 py-0.2 font-mono text-[9px] font-extrabold text-[#11131C]">
+                            <span className="inline-flex items-center gap-0.5 rounded border border-[#11131C]/30 bg-[#A5AEFF]/50 px-1 py-0.2 font-mono text-[9px] font-extrabold text-[#11131C] dark:border-[#8B95FF]/40 dark:bg-[#4B55F6]/30 dark:text-[#CBD3F2]">
                               <Pin className="h-2.5 w-2.5" />
                               PINNED
                             </span>
@@ -952,7 +952,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       )}
 
                       {parsed.body && (
-                        <p className="text-left text-sm leading-relaxed font-medium text-[#1F2437] break-words whitespace-pre-wrap">
+                        <p className="text-left text-sm leading-relaxed font-medium text-[#1F2437] break-words whitespace-pre-wrap dark:text-[#E5EAFF]">
                           <span dir="auto">{parsed.body}</span>
                         </p>
                       )}
@@ -976,16 +976,16 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                           return (
                             <div
                               key={code}
-                              className="mt-2 max-w-xs rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C]"
+                              className="mt-2 max-w-xs rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]"
                             >
-                              <p className="font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase">
+                              <p className="font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#B8C1E6]">
                                 Server Invite
                               </p>
-                              <p className="mt-0.5 font-mono text-xs font-extrabold text-[#4B55F6]">
+                              <p className="mt-0.5 font-mono text-xs font-extrabold text-[#4B55F6] dark:text-[#8B95FF]">
                                 Invite Code: {code}
                               </p>
                               {err && (
-                                <p className="mt-1 text-[11px] font-bold text-[#E11D48]">
+                                <p className="mt-1 text-[11px] font-bold text-[#E11D48] dark:text-[#FB7185]">
                                   {err}
                                 </p>
                               )}
@@ -1028,8 +1028,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                                   }
                                   className={`inline-flex items-center gap-1 rounded-md border-[1.5px] px-2 py-0.5 text-xs font-bold ${
                                     reacted
-                                      ? 'border-[#11131C] bg-[#4B55F6] text-white'
-                                      : 'border-[#11131C] bg-white text-[#11131C]'
+                                      ? 'border-[#11131C] bg-[#4B55F6] text-white dark:border-[#8B95FF]'
+                                      : 'border-[#11131C] bg-white text-[#11131C] dark:border-[#353D5E] dark:bg-[#1A1F30] dark:text-[#F1F4FF]'
                                   }`}
                                 >
                                   <span>{rx.emoji}</span>
@@ -1044,7 +1044,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     </div>
 
                     {/* Hover Actions Bar */}
-                    <div className="absolute -top-2.5 right-2.5 z-10 flex items-center gap-0.5 rounded-lg border-2 border-[#11131C] bg-white p-0.5 opacity-0 shadow-[2px_2px_0px_#11131C] transition-opacity duration-75 group-hover:opacity-100">
+                    <div className="absolute -top-2.5 right-2.5 z-10 flex items-center gap-0.5 rounded-lg border-2 border-[#11131C] bg-white p-0.5 opacity-0 shadow-[2px_2px_0px_#11131C] transition-opacity duration-75 group-hover:opacity-100 dark:border-[#353D5E] dark:bg-[#1A1F30] dark:shadow-[2px_2px_0px_#06070C]">
                       <button
                         type="button"
                         onClick={() => {
@@ -1053,7 +1053,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         }}
                         aria-label={`Reply to ${msg.authorName}`}
                         title="Reply"
-                        className="flex h-7 w-7 items-center justify-center rounded-md text-[#11131C] hover:bg-[#DCE0FF]"
+                        className="flex h-7 w-7 items-center justify-center rounded-md text-[#11131C] hover:bg-[#DCE0FF] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
                       >
                         <CornerUpLeft className="h-3.5 w-3.5" />
                       </button>
@@ -1063,8 +1063,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         onClick={() => togglePinMessage(msg.id)}
                         aria-label={isPinned ? 'Unpin message' : 'Pin message'}
                         title={isPinned ? 'Unpin message' : 'Pin message'}
-                        className={`flex h-7 w-7 items-center justify-center rounded-md hover:bg-[#DCE0FF] ${
-                          isPinned ? 'text-[#4B55F6]' : 'text-[#11131C]'
+                        className={`flex h-7 w-7 items-center justify-center rounded-md hover:bg-[#DCE0FF] dark:hover:bg-[#2C3352] ${
+                          isPinned
+                            ? 'text-[#4B55F6] dark:text-[#8B95FF]'
+                            : 'text-[#11131C] dark:text-[#F1F4FF]'
                         }`}
                       >
                         <Pin className="h-3.5 w-3.5" />
@@ -1081,7 +1083,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                           }}
                           aria-label="Add reaction"
                           title="Add Reaction"
-                          className="flex h-7 w-7 items-center justify-center rounded-md text-[#11131C] hover:bg-[#DCE0FF]"
+                          className="flex h-7 w-7 items-center justify-center rounded-md text-[#11131C] hover:bg-[#DCE0FF] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
                         >
                           <SmilePlus className="h-3.5 w-3.5" />
                         </button>
@@ -1093,7 +1095,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                           onClick={() => onDeleteMessage(msg.id)}
                           aria-label="Delete message"
                           title="Delete"
-                          className="flex h-7 w-7 items-center justify-center rounded-md text-[#E11D48] hover:bg-[#FFE4E8]"
+                          className="flex h-7 w-7 items-center justify-center rounded-md text-[#E11D48] hover:bg-[#FFE4E8] dark:text-[#FB7185] dark:hover:bg-[#3A1924]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -1101,7 +1103,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     </div>
 
                     {pickerForId === msg.id && onToggleReaction && (
-                      <div className="absolute right-3 top-6 z-20 flex items-center gap-0.5 rounded-lg border-2 border-[#11131C] bg-white p-1 shadow-[2px_2px_0px_#11131C]">
+                      <div className="absolute right-3 top-6 z-20 flex items-center gap-0.5 rounded-lg border-2 border-[#11131C] bg-white p-1 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1A1F30] dark:shadow-[2px_2px_0px_#06070C]">
                         {QUICK_EMOJIS.map((emoji) => (
                           <button
                             key={emoji}
@@ -1110,7 +1112,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                               onToggleReaction(msg.id, emoji);
                               setPickerForId(null);
                             }}
-                            className="rounded px-1.5 py-0.5 text-sm hover:bg-[#DCE0FF]"
+                            className="rounded px-1.5 py-0.5 text-sm hover:bg-[#DCE0FF] dark:hover:bg-[#2C3352]"
                           >
                             {emoji}
                           </button>
@@ -1123,7 +1125,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                           }}
                           aria-label="More emojis"
                           title="Full Discord Emoji Pack"
-                          className="flex h-6 w-6 items-center justify-center rounded bg-[#ECEEFF] text-[#11131C] hover:bg-[#4B55F6] hover:text-white"
+                          className="flex h-6 w-6 items-center justify-center rounded bg-[#ECEEFF] text-[#11131C] hover:bg-[#4B55F6] hover:text-white dark:bg-[#242A42] dark:text-[#F1F4FF]"
                         >
                           <Plus className="h-3.5 w-3.5" />
                         </button>
@@ -1154,7 +1156,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       {/* Message Composer */}
       <form
         onSubmit={handleSubmit}
-        className="relative shrink-0 border-t-2 border-[#11131C]/15 bg-[#D8DCFF] p-3"
+        className="relative shrink-0 border-t-2 border-[#11131C]/15 bg-[#D8DCFF] p-3 dark:border-[#323958] dark:bg-[#1A1F30]"
       >
         {/* Discord-style Floating Emoji & GIF Drawer */}
         {composerPickerTab && (
@@ -1184,7 +1186,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         />
 
         {uploadError && (
-          <div className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-3 py-1.5 text-xs font-bold text-[#9F1239]">
+          <div className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-3 py-1.5 text-xs font-bold text-[#9F1239] dark:border-[#6B2137] dark:bg-[#3A1924] dark:text-[#FDA4AF]">
             <span>{uploadError}</span>
             <button
               type="button"
@@ -1197,14 +1199,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         )}
 
         {replyingTo && (
-          <div className="mb-1.5 flex items-center justify-between gap-2 rounded-t-xl border-2 border-b-0 border-[#11131C] bg-[#ECEEFF] px-3 py-1.5 text-xs">
+          <div className="mb-1.5 flex items-center justify-between gap-2 rounded-t-xl border-2 border-b-0 border-[#11131C] bg-[#ECEEFF] px-3 py-1.5 text-xs dark:border-[#353D5E] dark:bg-[#242A42]">
             <div className="flex min-w-0 items-center gap-1.5">
-              <CornerUpLeft className="h-3.5 w-3.5 shrink-0 text-[#4B55F6]" />
-              <span className="font-bold text-[#3B4260]">Replying to</span>
-              <span className="font-extrabold text-[#11131C]">
+              <CornerUpLeft className="h-3.5 w-3.5 shrink-0 text-[#4B55F6] dark:text-[#8B95FF]" />
+              <span className="font-bold text-[#3B4260] dark:text-[#B8C1E6]">Replying to</span>
+              <span className="font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                 @{replyingTo.authorName}
               </span>
-              <span dir="auto" className="truncate text-[#4B5270]">
+              <span dir="auto" className="truncate text-[#4B5270] dark:text-[#8E98C2]">
                 {parseRichMessage(replyingTo.content).body ||
                   parseRichMessage(replyingTo.content).attachments[0]?.name ||
                   'Attachment'}
@@ -1214,7 +1216,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               type="button"
               onClick={() => setReplyingTo(null)}
               aria-label="Cancel reply"
-              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8]"
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8] dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:hover:bg-[#3A1924]"
             >
               <X className="h-3 w-3" />
             </button>
@@ -1223,11 +1225,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
         {/* Staged Attachments Preview Strip */}
         {(pendingAttachments.length > 0 || isUploading) && (
-          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-2">
+          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-2 dark:border-[#353D5E] dark:bg-[#242A42]">
             {pendingAttachments.map((att) => (
               <div
                 key={att.id}
-                className="relative flex w-36 flex-col overflow-hidden rounded-xl border-2 border-[#11131C] bg-white p-1.5 shadow-[2px_2px_0px_#11131C]"
+                className="relative flex w-36 flex-col overflow-hidden rounded-xl border-2 border-[#11131C] bg-white p-1.5 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[2px_2px_0px_#06070C]"
               >
                 <button
                   type="button"
@@ -1237,7 +1239,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     )
                   }
                   aria-label={`Remove ${att.name}`}
-                  className="absolute right-1 top-1 z-10 flex h-5 w-5 items-center justify-center rounded-full border border-[#11131C] bg-[#F43F5E] text-white"
+                  className="absolute right-1 top-1 z-10 flex h-5 w-5 items-center justify-center rounded-full border border-[#11131C] bg-[#F43F5E] text-white dark:border-[#07090E]"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -1248,29 +1250,29 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     className="h-20 w-full rounded-lg bg-[#11131C] object-cover"
                   />
                 ) : (
-                  <div className="flex h-20 w-full flex-col items-center justify-center rounded-lg bg-[#DCE0FF] text-[#11131C]">
+                  <div className="flex h-20 w-full flex-col items-center justify-center rounded-lg bg-[#DCE0FF] text-[#11131C] dark:bg-[#111522] dark:text-[#F1F4FF]">
                     {att.kind === 'video' ? (
-                      <Film className="h-6 w-6 text-[#4B55F6]" />
+                      <Film className="h-6 w-6 text-[#4B55F6] dark:text-[#8B95FF]" />
                     ) : att.kind === 'audio' ? (
-                      <FileAudio className="h-6 w-6 text-[#4B55F6]" />
+                      <FileAudio className="h-6 w-6 text-[#4B55F6] dark:text-[#8B95FF]" />
                     ) : (
-                      <FileText className="h-6 w-6 text-[#4B55F6]" />
+                      <FileText className="h-6 w-6 text-[#4B55F6] dark:text-[#8B95FF]" />
                     )}
                     <span className="mt-1 font-mono text-[9px] font-extrabold uppercase">
                       {getFileExtension(att.name) || att.kind}
                     </span>
                   </div>
                 )}
-                <p className="mt-1 truncate text-[11px] font-bold text-[#11131C]">
+                <p className="mt-1 truncate text-[11px] font-bold text-[#11131C] dark:text-[#F1F4FF]">
                   {att.name}
                 </p>
-                <p className="font-mono text-[9px] font-semibold text-[#4B5270] tabular-nums">
+                <p className="font-mono text-[9px] font-semibold text-[#4B5270] tabular-nums dark:text-[#8E98C2]">
                   {formatFileSize(att.size)}
                 </p>
               </div>
             ))}
             {isUploading && (
-              <div className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-[#4B55F6]">
+              <div className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-[#4B55F6] dark:text-[#8B95FF]">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 <span>Preparing file...</span>
               </div>
@@ -1278,7 +1280,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </div>
         )}
 
-        <div className="flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white p-1.5 shadow-[2px_2px_0px_#11131C]">
+        <div className="flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white p-1.5 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#151928] dark:shadow-[2px_2px_0px_#06070C]">
           {/* + Attach File (Any Format: Photo, Video, GIF, TXT, PDF, ZIP, etc.) */}
           <button
             type="button"
@@ -1286,7 +1288,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             disabled={isUploading}
             aria-label="Attach files"
             title="Upload photo, video, GIF, .txt, or any file"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] hover:bg-[#4B55F6] hover:text-white disabled:opacity-50"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] hover:bg-[#4B55F6] hover:text-white disabled:opacity-50 dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#4B55F6]"
           >
             <Plus className="h-4 w-4" />
           </button>
@@ -1310,7 +1312,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 : `Message @${dmDisplayLabel}`
             }
             aria-label={`Message ${mode === 'dm' ? dmDisplayLabel : title}`}
-            className="min-w-0 flex-1 bg-transparent px-2 text-sm font-medium text-[#11131C] placeholder:text-[#64748B] focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent px-2 text-sm font-medium text-[#11131C] placeholder:text-[#64748B] focus:outline-none dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2]"
           />
 
           {/* GIFs & Stickers Drawer Button */}
@@ -1321,10 +1323,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             }
             aria-label="Open GIF and sticker picker"
             title="GIFs & Stickers"
-            className={`flex h-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] px-2 font-mono text-[11px] font-extrabold ${
+            className={`flex h-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] px-2 font-mono text-[11px] font-extrabold dark:border-[#353D5E] ${
               composerPickerTab === 'gif'
                 ? 'bg-[#4B55F6] text-white'
-                : 'bg-[#ECEEFF] text-[#11131C] hover:bg-[#DCE0FF]'
+                : 'bg-[#ECEEFF] text-[#11131C] hover:bg-[#DCE0FF] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]'
             }`}
           >
             GIF
@@ -1338,10 +1340,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             }
             aria-label="Open emoji picker"
             title="Emoji Pack"
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] ${
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] dark:border-[#353D5E] ${
               composerPickerTab === 'emoji'
                 ? 'bg-[#4B55F6] text-white'
-                : 'bg-[#ECEEFF] text-[#11131C] hover:bg-[#DCE0FF]'
+                : 'bg-[#ECEEFF] text-[#11131C] hover:bg-[#DCE0FF] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]'
             }`}
           >
             <Smile className="h-4 w-4" />
@@ -1353,7 +1355,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               isUploading || (!draft.trim() && pendingAttachments.length === 0)
             }
             aria-label="Send message"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] disabled:opacity-45"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] disabled:opacity-45 dark:border-[#07090E]"
           >
             <SendHorizontal className="h-4 w-4" />
           </button>

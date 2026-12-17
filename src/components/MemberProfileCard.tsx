@@ -111,15 +111,15 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
       aria-modal="true"
       aria-label={`${member.displayName} profile`}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/45 p-4 backdrop-blur-[1px] lg:justify-end lg:pr-[272px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/45 p-4 backdrop-blur-[1px] dark:bg-black/65 lg:justify-end lg:pr-[272px]"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[320px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[5px_5px_0px_#11131C]"
+        className="w-full max-w-[320px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[5px_5px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[5px_5px_0px_#06070C]"
       >
         {/* Top Banner with Quick Action Icons */}
         <div
-          className="relative h-24 border-b-2 border-[#11131C] bg-[#A5AEFF] bg-cover bg-center"
+          className="relative h-24 border-b-2 border-[#11131C] bg-[#A5AEFF] bg-cover bg-center dark:border-[#323958] dark:bg-[#2F379E]"
           style={
             banner ? { backgroundImage: `url(${banner})` } : undefined
           }
@@ -148,7 +148,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
                     }}
                     aria-label={`Message ${member.displayName}`}
                     title="Message"
-                    className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5 dark:border-[#07090E]"
                   >
                     <UserCheck className="h-4 w-4" />
                   </button>
@@ -158,7 +158,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
                     onClick={() => onAcceptFriend(relation.id)}
                     aria-label="Accept friend request"
                     title="Accept Friend Request"
-                    className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5 dark:border-[#07090E]"
                   >
                     <Check className="h-4 w-4" />
                   </button>
@@ -168,7 +168,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
                     disabled
                     aria-label="Friend request pending"
                     title="Friend Request Pending"
-                    className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-white text-[#4B5270] opacity-85"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-white text-[#4B5270] opacity-85 dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#B8C1E6]"
                   >
                     <Clock className="h-4 w-4" />
                   </button>
@@ -198,14 +198,14 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
               </button>
 
               {moreOpen && (
-                <div className="absolute right-0 top-9 z-20 w-44 overflow-hidden rounded-xl border-2 border-[#11131C] bg-white p-1 shadow-[3px_3px_0px_#11131C]">
+                <div className="absolute right-0 top-9 z-20 w-44 overflow-hidden rounded-xl border-2 border-[#11131C] bg-white p-1 shadow-[3px_3px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1A1F30] dark:shadow-[3px_3px_0px_#06070C]">
                   <button
                     type="button"
                     onClick={() => void handleCopyId()}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-[#11131C] hover:bg-[#ECEEFF]"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#F1F4FF] dark:hover:bg-[#242A42]"
                   >
                     {copiedId ? (
-                      <Check className="h-3.5 w-3.5 text-[#15803D]" />
+                      <Check className="h-3.5 w-3.5 text-[#15803D] dark:text-[#48E58B]" />
                     ) : (
                       <Copy className="h-3.5 w-3.5" />
                     )}
@@ -218,7 +218,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
                         onClose();
                         onOpenDm(member.uid);
                       }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-[#11131C] hover:bg-[#ECEEFF]"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#F1F4FF] dark:hover:bg-[#242A42]"
                     >
                       <MessageCircle className="h-3.5 w-3.5" />
                       <span>Open Direct Message</span>
@@ -231,7 +231,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
                         onRemoveRelation(relation.id);
                         setMoreOpen(false);
                       }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-[#E11D48] hover:bg-[#FFE4E8]"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-[#E11D48] hover:bg-[#FFE4E8] dark:text-[#FB7185] dark:hover:bg-[#3A1924]"
                     >
                       <UserX className="h-3.5 w-3.5" />
                       <span>
@@ -247,7 +247,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close user profile"
-              className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8]"
+              className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF] dark:hover:bg-[#3A1924]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -261,22 +261,22 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
               <img
                 src={member.avatar}
                 alt={member.displayName}
-                className="h-full w-full rounded-full border-[3px] border-[#11131C] bg-white object-cover shadow-[2px_2px_0px_#11131C]"
+                className="h-full w-full rounded-full border-[3px] border-[#11131C] bg-white object-cover shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
               />
               <span
                 title={STATUS_LABEL[member.status]}
-                className={`absolute bottom-0.5 right-0.5 h-5 w-5 rounded-full border-[3px] border-[#11131C] ${
+                className={`absolute bottom-0.5 right-0.5 h-5 w-5 rounded-full border-[3px] border-[#11131C] dark:border-[#07090E] ${
                   STATUS_DOT[member.status]
                 }`}
               />
             </div>
 
             {member.customStatus ? (
-              <div className="-mt-3 min-w-0 flex-1 rounded-xl border-2 border-[#11131C] bg-white px-3 py-1.5 text-xs font-semibold text-[#11131C] shadow-[2px_2px_0px_#11131C]">
+              <div className="-mt-3 min-w-0 flex-1 rounded-xl border-2 border-[#11131C] bg-white px-3 py-1.5 text-xs font-semibold text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C]">
                 <p className="line-clamp-2 break-words">{member.customStatus}</p>
               </div>
             ) : (
-              <div className="-mt-3 inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-2.5 py-1 text-[11px] font-bold text-[#3B4260] shadow-[2px_2px_0px_#11131C]">
+              <div className="-mt-3 inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-2.5 py-1 text-[11px] font-bold text-[#3B4260] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#CBD3F2] dark:shadow-[2px_2px_0px_#06070C]">
                 <span
                   className={`h-2 w-2 rounded-full ${STATUS_DOT[member.status]}`}
                 />
@@ -288,39 +288,39 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
           {/* Display Name & @username + Mutual Tag */}
           <div className="mt-3">
             <div className="flex items-center gap-2">
-              <h2 className="truncate font-display text-xl font-extrabold text-[#11131C]">
+              <h2 className="truncate font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                 {member.displayName}
               </h2>
               {isSelf && (
-                <span className="rounded border border-[#11131C] bg-[#A5AEFF] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C]">
+                <span className="rounded border border-[#11131C] bg-[#A5AEFF] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E]">
                   YOU
                 </span>
               )}
               {isFriend && (
-                <span className="rounded border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C]">
+                <span className="rounded border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E]">
                   FRIEND
                 </span>
               )}
             </div>
-            <p className="mt-0.5 font-mono text-xs font-bold text-[#3B4260]">
+            <p className="mt-0.5 font-mono text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">
               @{member.username}
             </p>
           </div>
 
           {/* Mutual Servers Bar */}
-          <div className="mt-3 flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C]">
+          <div className="mt-3 flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[2px_2px_0px_#06070C]">
             <div className="flex -space-x-1.5">
               {mutualServers.slice(0, 3).map((srv) => (
                 <span
                   key={srv.id}
                   title={srv.name}
-                  className="flex h-6 w-6 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#4B55F6] font-mono text-[9px] font-extrabold text-white"
+                  className="flex h-6 w-6 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#4B55F6] font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]"
                 >
                   {srv.shortCode}
                 </span>
               ))}
             </div>
-            <span className="text-xs font-bold text-[#2A304A]">
+            <span className="text-xs font-bold text-[#2A304A] dark:text-[#CBD3F2]">
               {mutualServers.length} Mutual{' '}
               {mutualServers.length === 1 ? 'Server' : 'Servers'}
             </span>
@@ -334,27 +334,27 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
                 onClose();
                 onOpenEditProfile();
               }}
-              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#4B55F6] py-2.5 text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5"
+              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#4B55F6] py-2.5 text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]"
             >
               <Edit3 className="h-3.5 w-3.5" />
               <span>Edit Profile</span>
             </button>
           ) : (
             <form onSubmit={handleSubmitDm} className="mt-3">
-              <div className="flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white p-1.5 shadow-[2px_2px_0px_#11131C]">
+              <div className="flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white p-1.5 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#151928] dark:shadow-[2px_2px_0px_#06070C]">
                 <input
                   type="text"
                   value={dmDraft}
                   onChange={(e) => setDmDraft(e.target.value)}
                   placeholder={`Message @${member.username}`}
                   aria-label={`Message @${member.username}`}
-                  className="min-w-0 flex-1 bg-transparent px-2 text-xs font-semibold text-[#11131C] placeholder:text-[#64748B] focus:outline-none"
+                  className="min-w-0 flex-1 bg-transparent px-2 text-xs font-semibold text-[#11131C] placeholder:text-[#64748B] focus:outline-none dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2]"
                 />
                 <button
                   type="submit"
                   disabled={!dmDraft.trim()}
                   aria-label={`Send message to @${member.username}`}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] disabled:opacity-40"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] disabled:opacity-40 dark:border-[#07090E]"
                 >
                   <SendHorizontal className="h-3.5 w-3.5" />
                 </button>

@@ -7,10 +7,12 @@ import {
   Home,
   Mic,
   MicOff,
+  Moon,
   PhoneOff,
   Plus,
   Search,
   Settings,
+  Sun,
   UserPlus,
   Users,
   Volume2,
@@ -23,6 +25,7 @@ import {
   PresenceStatus,
 } from '../types/voice';
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from '../lib/supabase';
+import { ThemeMode } from '../utils/theme';
 import { UserProfilePopover } from './UserProfilePopover';
 
 interface ChannelSidebarProps {
@@ -52,6 +55,8 @@ interface ChannelSidebarProps {
   onChangeCustomStatus: (customStatus: string) => void;
   onOpenInvite: () => void;
   onSignOut: () => void;
+  themeMode?: ThemeMode;
+  onToggleTheme?: () => void;
 }
 
 const STATUS_DOT: Record<MemberPresence['status'], string> = {
@@ -121,7 +126,7 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
         onClick={onDisconnectVoice}
         aria-label="Disconnect"
         title="Disconnect"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#F43F5E] text-white shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#F43F5E] text-white shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
       >
         <PhoneOff className="h-3.5 w-3.5" />
       </button>
@@ -156,19 +161,21 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   onChangeCustomStatus,
   onOpenInvite,
   onSignOut,
+  themeMode = 'light',
+  onToggleTheme,
 }) => {
   const [isProfilePopoverOpen, setIsProfilePopoverOpen] = useState(false);
 
   return (
     <aside
       aria-label="Channel and message navigation"
-      className="flex h-full w-56 shrink-0 flex-col border-r-2 border-[#11131C] bg-[#D0D6FF] lg:w-64"
+      className="flex h-full w-56 shrink-0 flex-col border-r-2 border-[#11131C] bg-[#D0D6FF] dark:border-[#323958] dark:bg-[#171B2A] lg:w-64"
     >
       {/* Top Search / Server Header */}
-      <div className="border-b-2 border-[#11131C] p-3">
+      <div className="border-b-2 border-[#11131C] p-3 dark:border-[#323958]">
         {mode === 'server' && server ? (
           <div className="mb-2.5 flex items-center justify-between gap-2 px-1">
-            <h2 className="truncate font-display text-sm font-extrabold tracking-tight text-[#11131C]">
+            <h2 className="truncate font-display text-sm font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
               {server.name}
             </h2>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -177,16 +184,39 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 onClick={onOpenInvite}
                 aria-label="Invite People"
                 title="Invite People"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
               >
                 <UserPlus className="h-3.5 w-3.5" />
               </button>
+              {onToggleTheme && (
+                <button
+                  type="button"
+                  onClick={onToggleTheme}
+                  aria-label={
+                    themeMode === 'dark'
+                      ? 'Switch to light mode'
+                      : 'Switch to dark mode'
+                  }
+                  title={
+                    themeMode === 'dark'
+                      ? 'Switch to light mode'
+                      : 'Switch to dark mode'
+                  }
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:bg-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#FDE047] dark:shadow-[1.5px_1.5px_0px_#06070C] dark:hover:bg-[#2C3352]"
+                >
+                  {themeMode === 'dark' ? (
+                    <Sun className="h-3.5 w-3.5" />
+                  ) : (
+                    <Moon className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onOpenLanding}
                 aria-label="Home Page"
                 title="Home Page"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:bg-white"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:bg-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[1.5px_1.5px_0px_#06070C] dark:hover:bg-[#2C3352]"
               >
                 <Home className="h-3.5 w-3.5" />
               </button>
@@ -194,18 +224,43 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
           </div>
         ) : (
           <div className="mb-2 flex items-center justify-between gap-2 px-1">
-            <span className="font-display text-sm font-extrabold tracking-tight text-[#11131C]">
+            <span className="font-display text-sm font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
               Voskchat
             </span>
-            <button
-              type="button"
-              onClick={onOpenLanding}
-              aria-label="Home Page"
-              title="Home Page"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:bg-white"
-            >
-              <Home className="h-3.5 w-3.5" />
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {onToggleTheme && (
+                <button
+                  type="button"
+                  onClick={onToggleTheme}
+                  aria-label={
+                    themeMode === 'dark'
+                      ? 'Switch to light mode'
+                      : 'Switch to dark mode'
+                  }
+                  title={
+                    themeMode === 'dark'
+                      ? 'Switch to light mode'
+                      : 'Switch to dark mode'
+                  }
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:bg-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#FDE047] dark:shadow-[1.5px_1.5px_0px_#06070C] dark:hover:bg-[#2C3352]"
+                >
+                  {themeMode === 'dark' ? (
+                    <Sun className="h-3.5 w-3.5" />
+                  ) : (
+                    <Moon className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOpenLanding}
+                aria-label="Home Page"
+                title="Home Page"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:bg-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[1.5px_1.5px_0px_#06070C] dark:hover:bg-[#2C3352]"
+              >
+                <Home className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -213,10 +268,10 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
           type="button"
           onClick={onOpenQuickSearch}
           aria-label="Find or start a conversation"
-          className="flex h-8 w-full items-center justify-between rounded-md border-2 border-[#11131C] bg-[#ECEEFF] px-2.5 text-xs font-medium text-[#4B5270] shadow-[2px_2px_0px_#11131C] transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6]"
+          className="flex h-8 w-full items-center justify-between rounded-md border-2 border-[#11131C] bg-[#ECEEFF] px-2.5 text-xs font-medium text-[#4B5270] shadow-[2px_2px_0px_#11131C] transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#B8C1E6] dark:shadow-[2px_2px_0px_#06070C] dark:hover:bg-[#2C3352]"
         >
           <span className="truncate">Find or start a conversation</span>
-          <Search className="h-3.5 w-3.5 shrink-0 text-[#11131C]" />
+          <Search className="h-3.5 w-3.5 shrink-0 text-[#11131C] dark:text-[#CBD3F2]" />
         </button>
       </div>
 
@@ -231,8 +286,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 aria-current={destination.kind === 'friends' ? 'page' : undefined}
                 className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-bold transition-all ${
                   destination.kind === 'friends'
-                    ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
-                    : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF]'
+                    ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
+                    : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'
                 }`}
               >
                 <Users className="h-4 w-4 shrink-0" />
@@ -244,7 +299,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               <div className="mb-2 flex items-center justify-between px-1">
                 <h3
                   id="dm-heading"
-                  className="text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase"
+                  className="text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase dark:text-[#8E98C2]"
                 >
                   Direct Messages
                 </h3>
@@ -252,14 +307,14 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   type="button"
                   onClick={onOpenQuickSearch}
                   aria-label="Start direct message"
-                  className="flex h-5 w-5 items-center justify-center rounded text-[#11131C] hover:bg-[#ECEEFF]"
+                  className="flex h-5 w-5 items-center justify-center rounded text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]"
                 >
                   <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                 </button>
               </div>
 
               {dmPeers.length === 0 ? (
-                <p className="px-2 py-3 text-xs font-medium text-[#4B5270]">
+                <p className="px-2 py-3 text-xs font-medium text-[#4B5270] dark:text-[#8E98C2]">
                   No conversations yet. Search for a member or add a friend.
                 </p>
               ) : (
@@ -275,20 +330,20 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                           onClick={() => onSelectDm(peer.uid)}
                           className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors ${
                             isActive
-                              ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
+                              ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
                               : unreadCount > 0
-                              ? 'border-2 border-[#F43F5E]/40 bg-[#FFE4E8]/55 text-[#11131C] hover:bg-[#FFE4E8]'
-                              : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF]'
+                              ? 'border-2 border-[#F43F5E]/40 bg-[#FFE4E8]/55 text-[#11131C] hover:bg-[#FFE4E8] dark:border-[#F43F5E]/50 dark:bg-[#3A1924]/70 dark:text-[#F1F4FF] dark:hover:bg-[#491F2E]'
+                              : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'
                           }`}
                         >
                           <span className="relative h-7 w-7 shrink-0">
                             <img
                               src={peer.avatar}
                               alt={peer.displayName}
-                              className="h-full w-full rounded-full border-[1.5px] border-[#11131C] object-cover"
+                              className="h-full w-full rounded-full border-[1.5px] border-[#11131C] object-cover dark:border-[#07090E]"
                             />
                             <span
-                              className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] ${
+                              className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] dark:border-[#07090E] ${
                                 STATUS_DOT[peer.status]
                               }`}
                             />
@@ -300,7 +355,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             {peer.customStatus && (
                               <span
                                 className={`block truncate text-[10px] font-medium ${
-                                  isActive ? 'text-white/80' : 'text-[#4B5270]'
+                                  isActive ? 'text-white/80' : 'text-[#4B5270] dark:text-[#8E98C2]'
                                 }`}
                               >
                                 {peer.customStatus}
@@ -308,7 +363,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             )}
                           </span>
                           {unreadCount > 0 && (
-                            <span className="shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums">
+                            <span className="shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E]">
                               +{unreadCount > 99 ? '99' : unreadCount}
                             </span>
                           )}
@@ -326,8 +381,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               {/* Text Channels */}
               <section aria-labelledby="text-channels-heading">
                 <div className="mb-2 flex items-center justify-between px-1">
-                  <div className="flex items-center gap-1 text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase">
-                    <ChevronDown className="h-3.5 w-3.5 text-[#11131C]" />
+                  <div className="flex items-center gap-1 text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase dark:text-[#8E98C2]">
+                    <ChevronDown className="h-3.5 w-3.5 text-[#11131C] dark:text-[#8E98C2]" />
                     <h3 id="text-channels-heading">Text Channels</h3>
                   </div>
                   {canManageServer && (
@@ -335,7 +390,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                       type="button"
                       onClick={() => onCreateChannel('text')}
                       aria-label="Create text channel"
-                      className="flex h-6 w-6 items-center justify-center rounded-md text-[#11131C] hover:bg-[#ECEEFF]"
+                      className="flex h-6 w-6 items-center justify-center rounded-md text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]"
                     >
                       <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                     </button>
@@ -358,10 +413,10 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                         onClick={() => onSelectTextChannel(server.id, tc.id)}
                         className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
                           isViewed
-                            ? 'border-2 border-[#11131C] bg-[#4B55F6] font-bold text-white shadow-[2px_2px_0px_#11131C]'
+                            ? 'border-2 border-[#11131C] bg-[#4B55F6] font-bold text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
                             : unreadCount > 0
-                            ? 'border-2 border-[#F43F5E]/40 bg-[#FFE4E8]/55 font-extrabold text-[#11131C] hover:bg-[#FFE4E8]'
-                            : 'border-2 border-transparent font-semibold text-[#2B314C] hover:bg-[#BFC7FF] hover:text-[#11131C]'
+                            ? 'border-2 border-[#F43F5E]/40 bg-[#FFE4E8]/55 font-extrabold text-[#11131C] hover:bg-[#FFE4E8] dark:border-[#F43F5E]/50 dark:bg-[#3A1924]/70 dark:text-[#F1F4FF] dark:hover:bg-[#491F2E]'
+                            : 'border-2 border-transparent font-semibold text-[#2B314C] hover:bg-[#BFC7FF] hover:text-[#11131C] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
                         }`}
                       >
                         <span className="flex min-w-0 items-center gap-2">
@@ -371,13 +426,13 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                                 ? 'text-white/90'
                                 : unreadCount > 0
                                 ? 'text-[#F43F5E]'
-                                : 'text-[#4B5270]'
+                                : 'text-[#4B5270] dark:text-[#8E98C2]'
                             }`}
                           />
                           <span className="truncate">{tc.name}</span>
                         </span>
                         {unreadCount > 0 && (
-                          <span className="shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums">
+                          <span className="shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E]">
                             +{unreadCount > 99 ? '99' : unreadCount}
                           </span>
                         )}
@@ -390,8 +445,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               {/* Voice Channels */}
               <section aria-labelledby="voice-channels-heading">
                 <div className="mb-2 flex items-center justify-between px-1">
-                  <div className="flex items-center gap-1 text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase">
-                    <ChevronDown className="h-3.5 w-3.5 text-[#11131C]" />
+                  <div className="flex items-center gap-1 text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase dark:text-[#8E98C2]">
+                    <ChevronDown className="h-3.5 w-3.5 text-[#11131C] dark:text-[#8E98C2]" />
                     <h3 id="voice-channels-heading">Voice Channels</h3>
                   </div>
                   {canManageServer && (
@@ -399,7 +454,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                       type="button"
                       onClick={() => onCreateChannel('voice')}
                       aria-label="Create voice channel"
-                      className="flex h-6 w-6 items-center justify-center rounded-md text-[#11131C] hover:bg-[#ECEEFF]"
+                      className="flex h-6 w-6 items-center justify-center rounded-md text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]"
                     >
                       <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                     </button>
@@ -425,14 +480,14 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                           onClick={() => onJoinVoiceChannel(server.id, vc.id)}
                           className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm font-semibold transition-all ${
                             isViewed
-                              ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
-                              : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF]'
+                              ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
+                              : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
                           }`}
                         >
                           <span className="flex min-w-0 items-center gap-2">
                             <Volume2
                               className={`h-4 w-4 shrink-0 ${
-                                isViewed ? 'text-[#48E58B]' : 'text-[#394163]'
+                                isViewed ? 'text-[#48E58B]' : 'text-[#394163] dark:text-[#8E98C2]'
                               }`}
                             />
                             <span className="truncate">{vc.name}</span>
@@ -440,7 +495,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                           {connectedMembers.length > 0 && (
                             <span
                               className={`shrink-0 font-mono text-[11px] font-bold tabular-nums ${
-                                isViewed ? 'text-white/90' : 'text-[#4B5270]'
+                                isViewed ? 'text-white/90' : 'text-[#4B5270] dark:text-[#8E98C2]'
                               }`}
                             >
                               {connectedMembers.length}
@@ -459,23 +514,23 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                                   <img
                                     src={member.avatar}
                                     alt={member.displayName}
-                                    className="h-5 w-5 shrink-0 rounded-full border-[1.5px] border-[#11131C] object-cover"
+                                    className="h-5 w-5 shrink-0 rounded-full border-[1.5px] border-[#11131C] object-cover dark:border-[#07090E]"
                                   />
-                                  <span className="truncate font-semibold text-[#11131C]">
+                                  <span className="truncate font-semibold text-[#11131C] dark:text-[#F1F4FF]">
                                     {member.displayName}
                                   </span>
                                 </div>
                                 <div className="flex shrink-0 items-center gap-1">
                                   {member.isSharingScreen && (
-                                    <span className="rounded border border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[9px] font-bold text-white">
+                                    <span className="rounded border border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[9px] font-bold text-white dark:border-[#07090E]">
                                       LIVE
                                     </span>
                                   )}
                                   {member.isMuted && (
-                                    <MicOff className="h-3 w-3 text-[#E11D48]" />
+                                    <MicOff className="h-3 w-3 text-[#E11D48] dark:text-[#FB7185]" />
                                   )}
                                   {member.isDeafened && (
-                                    <HeadphoneOff className="h-3 w-3 text-[#E11D48]" />
+                                    <HeadphoneOff className="h-3 w-3 text-[#E11D48] dark:text-[#FB7185]" />
                                   )}
                                 </div>
                               </li>
@@ -493,7 +548,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
       </div>
 
       {/* Bottom Indigo User Dock matching Discord reference */}
-      <div className="relative border-t-2 border-[#11131C] bg-[#4B55F6] p-3 text-white">
+      <div className="relative border-t-2 border-[#11131C] bg-[#4B55F6] p-3 text-white dark:border-[#323958] dark:bg-[#333B9E]">
         {isProfilePopoverOpen && (
           <UserProfilePopover
             selfMember={selfMember}
@@ -527,10 +582,10 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               <img
                 src={selfMember.avatar}
                 alt={selfMember.displayName}
-                className="h-full w-full rounded-full border-2 border-[#11131C] bg-white object-cover"
+                className="h-full w-full rounded-full border-2 border-[#11131C] bg-white object-cover dark:border-[#07090E]"
               />
               <span
-                className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] ${
+                className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] dark:border-[#07090E] ${
                   STATUS_DOT[selfMember.status]
                 }`}
               />
@@ -552,7 +607,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               aria-label={selfMember.isMuted ? 'Unmute' : 'Mute'}
               aria-pressed={selfMember.isMuted}
               title={selfMember.isMuted ? 'Unmute' : 'Mute'}
-              className={`flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors ${
+              className={`flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors dark:border-[#07090E] ${
                 selfMember.isMuted
                   ? 'bg-[#F43F5E] text-white'
                   : 'bg-white/15 text-white hover:bg-white/25'
@@ -570,7 +625,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               aria-label={selfMember.isDeafened ? 'Undeafen' : 'Deafen'}
               aria-pressed={selfMember.isDeafened}
               title={selfMember.isDeafened ? 'Undeafen' : 'Deafen'}
-              className={`flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors ${
+              className={`flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors dark:border-[#07090E] ${
                 selfMember.isDeafened
                   ? 'bg-[#F43F5E] text-white'
                   : 'bg-white/15 text-white hover:bg-white/25'
@@ -587,7 +642,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               onClick={onOpenSettings}
               aria-label="User Settings"
               title="User Settings"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white/15 text-white hover:bg-white/25"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white/15 text-white hover:bg-white/25 dark:border-[#07090E]"
             >
               <Settings className="h-4 w-4" />
             </button>
@@ -597,3 +652,4 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
     </aside>
   );
 };
+

@@ -53,6 +53,13 @@ import {
   saveVoiceKeybindSettings,
 } from './utils/voiceKeybinds';
 import { createSimulatedScreenStream } from './utils/screenStreamFallback';
+import {
+  ThemeMode,
+  applyThemeMode,
+  getInitialThemeMode,
+  modeToProfileTheme,
+  profileThemeToMode,
+} from './utils/theme';
 import { AppLoadingSplash } from './components/AppLoadingSplash';
 import { LandingPage } from './components/LandingPage';
 import { AuthView } from './components/AuthView';
@@ -140,6 +147,7 @@ function loadReadCursors(uid: string): ReadCursorStore {
 
 export default function App() {
   const [view, setView] = useState<AppView>(getInitialView);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(getInitialThemeMode);
   const [showAppSplash, setShowAppSplash] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authUser, setAuthUser] = useState<{
@@ -244,6 +252,10 @@ export default function App() {
   const isMutedOrDeafenedRef = useRef(false);
 
   useEffect(() => {
+    applyThemeMode(themeMode);
+  }, [themeMode]);
+
+  useEffect(() => {
     const mq = window.matchMedia('(min-width: 1024px)');
     const handleChange = (e: MediaQueryListEvent) => {
       setIsRightPanelOpen(e.matches);
@@ -315,6 +327,9 @@ export default function App() {
         setSchemaMissing(false);
         if (profile) {
           setUserProfile(profile);
+          if (profile.theme) {
+            setThemeMode(profileThemeToMode(profile.theme));
+          }
           if (viewRef.current === 'auth' || viewRef.current === 'onboarding') {
             setShowAppSplash(true);
           }
@@ -1042,6 +1057,40 @@ export default function App() {
     voiceRtcRef.current?.setLocalScreenStream(screenStream);
   }, [screenStream]);
 
+  // If a peer is already screen-sharing when we join (or stream hasn't arrived yet), request their stream
+  useEffect(() => {
+    if (!activeVoice || !voiceRtcRef.current) return;
+    const missingStreamPeerUids = effectiveMembers
+      .filter(
+        (m) =>
+          m.uid !== selfUid &&
+          m.activeVoiceServerId === activeVoice.serverId &&
+          m.activeVoiceChannelId === activeVoice.channelId &&
+          m.isSharingScreen &&
+          !remoteScreenStreams[m.uid]
+      )
+      .map((m) => m.uid);
+
+    if (missingStreamPeerUids.length === 0) return;
+
+    const timer1 = window.setTimeout(() => {
+      missingStreamPeerUids.forEach((uid) => {
+        voiceRtcRef.current?.requestScreenShare(uid);
+      });
+    }, 900);
+
+    const timer2 = window.setTimeout(() => {
+      missingStreamPeerUids.forEach((uid) => {
+        voiceRtcRef.current?.requestScreenShare(uid);
+      });
+    }, 3200);
+
+    return () => {
+      window.clearTimeout(timer1);
+      window.clearTimeout(timer2);
+    };
+  }, [activeVoice, effectiveMembers, remoteScreenStreams, selfUid]);
+
   // WebRTC Peer connection for 1-on-1 DM calls
   useEffect(() => {
     if (!activeDmCall || !authUser) {
@@ -1371,6 +1420,7 @@ export default function App() {
       }
 
       setUserProfile(payload);
+      setThemeMode(profileThemeToMode(payload.theme));
       setMembers((prev) =>
         prev.map((m) =>
           m.uid === uid
@@ -2137,6 +2187,21 @@ export default function App() {
     setView('landing');
   };
 
+  const handleToggleTheme = () => {
+    const nextMode: ThemeMode = themeMode === 'dark' ? 'light' : 'dark';
+    const nextProfileTheme = modeToProfileTheme(nextMode);
+    setThemeMode(nextMode);
+    setUserProfile((prev) => (prev ? { ...prev, theme: nextProfileTheme } : prev));
+    if (authUser && userProfile) {
+      void supabaseDb
+        .updateUserFields(authUser.uid, { theme: nextProfileTheme })
+        .catch((err) => {
+          if (err instanceof MissingSchemaError) setSchemaMissing(true);
+          else console.error('Failed to update theme preference:', err);
+        });
+    }
+  };
+
   const initialDraft: OnboardingDraft = useMemo(() => {
     const defaultName =
       authUser?.displayName?.trim().slice(0, ACCOUNT_LIMITS.DISPLAY_NAME_MAX) ||
@@ -2149,8 +2214,9 @@ export default function App() {
       avatar: userProfile?.avatar ?? CARTOON_AVATAR_PRESETS[0].image,
       status: userProfile?.status ?? 'online',
       customStatus: userProfile?.customStatus ?? '',
+      theme: userProfile?.theme ?? modeToProfileTheme(themeMode),
     };
-  }, [userProfile, authUser]);
+  }, [userProfile, authUser, themeMode]);
 
   if (showAppSplash) {
     return (
@@ -2168,6 +2234,8 @@ export default function App() {
       <LandingPage
         isAuthenticated={Boolean(authUser)}
         hasCompletedOnboarding={Boolean(userProfile?.onboardingCompleted)}
+        themeMode={themeMode}
+        onToggleTheme={handleToggleTheme}
         onPrimaryAction={() => {
           if (!authUser) {
             setView('auth');
@@ -2183,7 +2251,13 @@ export default function App() {
   }
 
   if (view === 'auth') {
-    return <AuthView onBackToLanding={() => setView('landing')} />;
+    return (
+      <AuthView
+        themeMode={themeMode}
+        onToggleTheme={handleToggleTheme}
+        onBackToLanding={() => setView('landing')}
+      />
+    );
   }
 
   if (view === 'onboarding') {
@@ -2192,6 +2266,8 @@ export default function App() {
         initialDraft={initialDraft}
         email={authUser?.email ?? 'account@cadence.chat'}
         selfUid={authUser?.uid}
+        themeMode={themeMode}
+        onToggleTheme={handleToggleTheme}
         isSubmitting={isSavingOnboarding}
         submitError={
           schemaMissing
@@ -2351,6 +2427,9 @@ export default function App() {
             isSharingScreen={isSharingScreen}
             screenStream={screenStream}
             remoteScreenShares={remoteScreenShares}
+            onRequestWatchStream={(peerUid) =>
+              voiceRtcRef.current?.requestScreenShare(peerUid)
+            }
             micError={micError}
             onRetryMic={() => setMicRetryTick((n) => n + 1)}
             audioPlaybackBlocked={audioPlaybackBlocked}
@@ -2374,7 +2453,7 @@ export default function App() {
             }}
           />
           {isVoiceChatOpen && (
-            <div className="hidden h-full w-80 shrink-0 border-l-2 border-[#11131C] md:flex md:flex-col">
+            <div className="hidden h-full w-80 shrink-0 border-l-2 border-[#11131C] dark:border-[#323958] md:flex md:flex-col">
               <ChatPanel
                 mode="channel"
                 title={vc?.name ?? 'voice-chat'}
@@ -2452,7 +2531,7 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#DCE0FF] text-[#11131C]">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#DCE0FF] text-[#11131C] dark:bg-[#0F111A] dark:text-[#F1F4FF]">
       {/* Desktop Left Rail + Sidebar (stays visible on medium/narrow desktop like Discord) */}
       <div className="hidden h-full md:flex">
         <ServerRail
@@ -2525,6 +2604,8 @@ export default function App() {
           onChangeCustomStatus={handleChangeCustomStatus}
           onOpenInvite={() => setIsInviteModalOpen(true)}
           onSignOut={() => void handleSignOut()}
+          themeMode={themeMode}
+          onToggleTheme={handleToggleTheme}
         />
       </div>
 
@@ -2631,6 +2712,8 @@ export default function App() {
                 setIsMobileSidebarOpen(false);
                 void handleSignOut();
               }}
+              themeMode={themeMode}
+              onToggleTheme={handleToggleTheme}
             />
           </div>
         </div>
@@ -2783,18 +2866,25 @@ export default function App() {
               avatar: selfMember.avatar,
               status: selfMember.status,
               customStatus: selfMember.customStatus,
+              theme: modeToProfileTheme(themeMode),
               onboardingCompleted: true,
             }
           }
           voiceSettings={voiceSettings}
           initialTab={settingsInitialTab}
+          onPreviewTheme={(mode) => setThemeMode(mode)}
           onSave={handleSaveProfile}
           onSaveVoiceSettings={handleSaveVoiceSettings}
           onSignOut={() => {
             setIsSettingsOpen(false);
             void handleSignOut();
           }}
-          onClose={() => setIsSettingsOpen(false)}
+          onClose={() => {
+            setIsSettingsOpen(false);
+            if (userProfile?.theme) {
+              setThemeMode(profileThemeToMode(userProfile.theme));
+            }
+          }}
         />
       )}
 

@@ -114,25 +114,25 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
   );
 
   return (
-    <div className="flex h-full min-w-0 flex-1 flex-col bg-[#E2E6FF]">
+    <div className="flex h-full min-w-0 flex-1 flex-col bg-[#E2E6FF] dark:bg-[#1D2235]">
       {/* Top Friends Header matching Discord screenshot */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b-2 border-[#11131C] bg-[#D8DCFF] px-3 sm:px-5">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b-2 border-[#11131C] bg-[#D8DCFF] px-3 dark:border-[#323958] dark:bg-[#1A1F30] sm:px-5">
         <div className="flex min-w-0 items-center gap-2 overflow-x-auto">
           <button
             type="button"
             onClick={onOpenMobileSidebar}
             aria-label="Open navigation"
-            className="ink-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#ECEEFF] text-[#11131C] md:hidden"
+            className="ink-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF] md:hidden"
           >
             <Menu className="h-4 w-4" />
           </button>
 
-          <div className="flex shrink-0 items-center gap-2 font-display text-sm font-extrabold text-[#11131C]">
-            <Users className="h-4 w-4 text-[#11131C]" />
+          <div className="flex shrink-0 items-center gap-2 font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+            <Users className="h-4 w-4 text-[#11131C] dark:text-[#8B95FF]" />
             <span>Friends</span>
           </div>
 
-          <div className="mx-1 h-4 w-[1.5px] shrink-0 bg-[#11131C]/25" />
+          <div className="mx-1 h-4 w-[1.5px] shrink-0 bg-[#11131C]/25 dark:bg-white/20" />
 
           <div className="flex shrink-0 items-center gap-1" role="tablist">
             {(
@@ -153,8 +153,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                   onClick={() => setActiveTab(tab.id)}
                   className={`rounded-md px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors ${
                     selected
-                      ? 'border-[1.5px] border-[#11131C] bg-[#A5AEFF] text-[#11131C]'
-                      : 'text-[#3B4260] hover:bg-[#ECEEFF] hover:text-[#11131C]'
+                      ? 'border-[1.5px] border-[#11131C] bg-[#A5AEFF] text-[#11131C] dark:border-[#07090E]'
+                      : 'text-[#3B4260] hover:bg-[#ECEEFF] hover:text-[#11131C] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
                   }`}
                 >
                   {tab.label}
@@ -171,7 +171,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
           <button
             type="button"
             onClick={onOpenAddFriend}
-            className="ml-1 shrink-0 rounded-md border-2 border-[#11131C] bg-[#48E58B] px-2.5 py-1 text-xs font-extrabold whitespace-nowrap text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5"
+            className="ml-1 shrink-0 rounded-md border-2 border-[#11131C] bg-[#48E58B] px-2.5 py-1 text-xs font-extrabold whitespace-nowrap text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
           >
             Add Friend
           </button>
@@ -185,7 +185,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
           className={`ink-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
             isRightPanelOpen
               ? 'bg-[#4B55F6] text-white'
-              : 'bg-[#ECEEFF] text-[#11131C]'
+              : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
           }`}
         >
           <PanelRight className="h-4 w-4" />
@@ -201,44 +201,44 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search"
             aria-label="Search friends"
-            className="h-10 w-full rounded-lg border-2 border-[#11131C] bg-[#ECEEFF] pl-3.5 pr-10 text-sm font-medium text-[#11131C] shadow-[2px_2px_0px_#11131C] placeholder:text-[#4B5270] focus:bg-white focus:outline-none"
+            className="h-10 w-full rounded-lg border-2 border-[#11131C] bg-[#ECEEFF] pl-3.5 pr-10 text-sm font-medium text-[#11131C] shadow-[2px_2px_0px_#11131C] placeholder:text-[#4B5270] focus:bg-white focus:outline-none dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C] dark:placeholder:text-[#8E98C2] dark:focus:bg-[#1A1F30]"
           />
-          <Search className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#11131C]" />
+          <Search className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#11131C] dark:text-[#CBD3F2]" />
         </div>
 
         {(activeTab === 'online' || activeTab === 'all') && (
           <>
-            <p className="mb-3 font-mono text-xs font-extrabold tracking-wider text-[#2A304A] uppercase tabular-nums">
+            <p className="mb-3 font-mono text-xs font-extrabold tracking-wider text-[#2A304A] uppercase tabular-nums dark:text-[#8E98C2]">
               {activeTab === 'online' ? 'Online' : 'All Friends'} —{' '}
               {filteredFriendRows.length}
             </p>
 
             {filteredFriendRows.length === 0 ? (
-              <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-8 text-center shadow-[3px_3px_0px_#11131C]">
-                <p className="font-display text-base font-extrabold text-[#11131C]">
+              <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-8 text-center shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]">
+                <p className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                   {activeTab === 'online'
                     ? 'No friends online right now'
                     : 'Your friends list is empty'}
                 </p>
-                <p className="mt-1.5 text-xs font-medium text-[#3B4260]">
+                <p className="mt-1.5 text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
                   Add real registered members by their @username to start
                   messaging or hopping into voice together.
                 </p>
                 <button
                   type="button"
                   onClick={onOpenAddFriend}
-                  className="mt-4 inline-flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-4 py-2 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C]"
+                  className="mt-4 inline-flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-4 py-2 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
                 >
                   <UserPlus className="h-3.5 w-3.5" />
                   <span>Add Friend</span>
                 </button>
               </div>
             ) : (
-              <ul className="divide-y divide-[#11131C]/15 border-t border-[#11131C]/15">
+              <ul className="divide-y divide-[#11131C]/15 border-t border-[#11131C]/15 dark:divide-white/10 dark:border-white/10">
                 {filteredFriendRows.map(({ relation, peer }) => (
                   <li
                     key={relation.id}
-                    className="flex items-center justify-between gap-3 px-2 py-3 hover:rounded-xl hover:bg-[#ECEEFF]"
+                    className="flex items-center justify-between gap-3 px-2 py-3 hover:rounded-xl hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                   >
                     <button
                       type="button"
@@ -249,24 +249,24 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                         <img
                           src={peer.avatar}
                           alt={peer.displayName}
-                          className="h-full w-full rounded-full border-2 border-[#11131C] object-cover"
+                          className="h-full w-full rounded-full border-2 border-[#11131C] object-cover dark:border-[#07090E]"
                         />
                         <span
-                          className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#11131C] ${
+                          className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#11131C] dark:border-[#07090E] ${
                             STATUS_DOT[peer.status]
                           }`}
                         />
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="truncate font-display text-sm font-extrabold text-[#11131C]">
+                          <span className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                             {peer.displayName}
                           </span>
-                          <span className="truncate font-mono text-xs font-semibold text-[#4B5270]">
+                          <span className="truncate font-mono text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
                             @{peer.username}
                           </span>
                         </div>
-                        <p className="truncate text-xs font-medium text-[#3B4260]">
+                        <p className="truncate text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
                           {peer.customStatus || STATUS_LABEL[peer.status]}
                         </p>
                       </div>
@@ -287,7 +287,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                         onClick={() => onRemoveRelation(relation.id)}
                         aria-label={`Remove ${peer.displayName}`}
                         title="Remove friend"
-                        className="ink-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#ECEEFF] text-[#11131C] hover:bg-[#FFE4E8] hover:text-[#E11D48]"
+                        className="ink-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#ECEEFF] text-[#11131C] hover:bg-[#FFE4E8] hover:text-[#E11D48] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#3A1924] dark:hover:text-[#FDA4AF]"
                       >
                         <X className="h-4 w-4" />
                       </button>
@@ -301,36 +301,36 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
         {activeTab === 'pending' && (
           <>
-            <p className="mb-3 font-mono text-xs font-extrabold tracking-wider text-[#2A304A] uppercase tabular-nums">
+            <p className="mb-3 font-mono text-xs font-extrabold tracking-wider text-[#2A304A] uppercase tabular-nums dark:text-[#8E98C2]">
               Pending — {pendingRelations.length}
             </p>
             {pendingRelations.length === 0 ? (
-              <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-8 text-center shadow-[3px_3px_0px_#11131C]">
-                <p className="font-display text-sm font-extrabold text-[#11131C]">
+              <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-8 text-center shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]">
+                <p className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                   No pending friend requests
                 </p>
               </div>
             ) : (
-              <ul className="divide-y divide-[#11131C]/15 border-t border-[#11131C]/15">
+              <ul className="divide-y divide-[#11131C]/15 border-t border-[#11131C]/15 dark:divide-white/10 dark:border-white/10">
                 {pendingRelations.map(({ relation, peer, isIncoming }) => (
                   <li
                     key={relation.id}
-                    className="flex items-center justify-between gap-3 px-2 py-3"
+                    className="flex items-center justify-between gap-3 px-2 py-3 hover:rounded-xl hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <img
                         src={peer.avatar}
                         alt={peer.displayName}
-                        className="h-10 w-10 shrink-0 rounded-full border-2 border-[#11131C] object-cover"
+                        className="h-10 w-10 shrink-0 rounded-full border-2 border-[#11131C] object-cover dark:border-[#07090E]"
                       />
                       <div className="min-w-0">
-                        <p className="truncate font-display text-sm font-extrabold text-[#11131C]">
+                        <p className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                           {peer.displayName}{' '}
-                          <span className="font-mono text-xs font-semibold text-[#4B5270]">
+                          <span className="font-mono text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
                             @{peer.username}
                           </span>
                         </p>
-                        <p className="text-xs font-medium text-[#3B4260]">
+                        <p className="text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
                           {isIncoming
                             ? 'Incoming Friend Request'
                             : 'Outgoing Friend Request'}
@@ -352,7 +352,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                         type="button"
                         onClick={() => onRemoveRelation(relation.id)}
                         aria-label={`Cancel request with ${peer.displayName}`}
-                        className="ink-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#ECEEFF] text-[#11131C] hover:bg-[#FFE4E8]"
+                        className="ink-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#ECEEFF] text-[#11131C] hover:bg-[#FFE4E8] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#3A1924] dark:hover:text-[#FDA4AF]"
                       >
                         <X className="h-4 w-4" />
                       </button>
@@ -366,37 +366,37 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
         {activeTab === 'blocked' && (
           <>
-            <p className="mb-3 font-mono text-xs font-extrabold tracking-wider text-[#2A304A] uppercase tabular-nums">
+            <p className="mb-3 font-mono text-xs font-extrabold tracking-wider text-[#2A304A] uppercase tabular-nums dark:text-[#8E98C2]">
               Blocked — {blockedRelations.length}
             </p>
             {blockedRelations.length === 0 ? (
-              <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-8 text-center shadow-[3px_3px_0px_#11131C]">
-                <Ban className="mx-auto h-6 w-6 text-[#4B5270]" />
-                <p className="mt-2 font-display text-sm font-extrabold text-[#11131C]">
+              <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-8 text-center shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]">
+                <Ban className="mx-auto h-6 w-6 text-[#4B5270] dark:text-[#8E98C2]" />
+                <p className="mt-2 font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                   You haven&apos;t blocked anyone
                 </p>
               </div>
             ) : (
-              <ul className="divide-y divide-[#11131C]/15 border-t border-[#11131C]/15">
+              <ul className="divide-y divide-[#11131C]/15 border-t border-[#11131C]/15 dark:divide-white/10 dark:border-white/10">
                 {blockedRelations.map(({ relation, peer }) => (
                   <li
                     key={relation.id}
-                    className="flex items-center justify-between gap-3 px-2 py-3"
+                    className="flex items-center justify-between gap-3 px-2 py-3 hover:rounded-xl hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <img
                         src={peer.avatar}
                         alt={peer.displayName}
-                        className="h-10 w-10 shrink-0 rounded-full border-2 border-[#11131C] object-cover"
+                        className="h-10 w-10 shrink-0 rounded-full border-2 border-[#11131C] object-cover dark:border-[#07090E]"
                       />
-                      <span className="truncate font-display text-sm font-extrabold text-[#11131C]">
+                      <span className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                         {peer.displayName}
                       </span>
                     </div>
                     <button
                       type="button"
                       onClick={() => onRemoveRelation(relation.id)}
-                      className="ink-btn rounded-lg bg-[#ECEEFF] px-3 py-1.5 text-xs font-bold text-[#11131C]"
+                      className="ink-btn rounded-lg bg-[#ECEEFF] px-3 py-1.5 text-xs font-bold text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]"
                     >
                       Unblock
                     </button>

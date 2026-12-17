@@ -6,6 +6,7 @@ export type VoiceSignalPayload =
   | { kind: 'hello'; fromUid: string }
   | { kind: 'bye'; fromUid: string }
   | { kind: 'screen-stop'; fromUid: string }
+  | { kind: 'request-screen'; fromUid: string; toUid: string }
   | {
       kind: 'audio-pcm';
       fromUid: string;
@@ -39,6 +40,7 @@ interface PeerEntry {
   pc: RTCPeerConnection;
   makingOffer: boolean;
   ignoreOffer: boolean;
+  needsNegotiation: boolean;
   pendingCandidates: RTCIceCandidateInit[];
   localCandidates: RTCIceCandidateInit[];
   audioTransceiver: RTCRtpTransceiver | null;
@@ -414,8 +416,14 @@ export class VoiceWebRtcManager {
       if (track && stream) {
         if (entry.videoSender) {
           void entry.videoSender.replaceTrack(track).catch(() => undefined);
+          if (entry.pc.signalingState !== 'stable') {
+            entry.needsNegotiation = true;
+          }
         } else {
           entry.videoSender = entry.pc.addTrack(track, stream);
+          if (entry.pc.signalingState !== 'stable') {
+            entry.needsNegotiation = true;
+          }
         }
       } else if (entry.videoSender) {
         try {
@@ -424,12 +432,24 @@ export class VoiceWebRtcManager {
           // Ignore removeTrack error
         }
         entry.videoSender = null;
+        if (entry.pc.signalingState !== 'stable') {
+          entry.needsNegotiation = true;
+        }
       }
     });
 
     if (!track) {
       this.sendSignal({ kind: 'screen-stop', fromUid: this.selfUid });
     }
+  }
+
+  public requestScreenShare(peerUid: string): void {
+    if (this.destroyed || !peerUid || peerUid === this.selfUid) return;
+    this.sendSignal({
+      kind: 'request-screen',
+      fromUid: this.selfUid,
+      toUid: peerUid,
+    });
   }
 
   public setDeafened(deafened: boolean): void {
@@ -673,6 +693,40 @@ export class VoiceWebRtcManager {
     return found;
   }
 
+  private async negotiatePeer(entry: PeerEntry): Promise<void> {
+    const pc = entry.pc;
+    if (this.destroyed || !this.peers.has(entry.uid)) return;
+    if (pc.signalingState !== 'stable' || entry.makingOffer) {
+      entry.needsNegotiation = true;
+      return;
+    }
+    try {
+      entry.needsNegotiation = false;
+      entry.makingOffer = true;
+      const offer = await pc.createOffer();
+      if (this.destroyed || pc.signalingState !== 'stable') {
+        entry.needsNegotiation = true;
+        return;
+      }
+      await pc.setLocalDescription(offer);
+      if (pc.localDescription) {
+        this.sendSignal({
+          kind: 'sdp',
+          fromUid: this.selfUid,
+          toUid: entry.uid,
+          description: pc.localDescription.toJSON(),
+        });
+      }
+    } catch {
+      // Ignore transient negotiation race; handled by polite peer
+    } finally {
+      entry.makingOffer = false;
+      if (entry.needsNegotiation && pc.signalingState === 'stable') {
+        void this.negotiatePeer(entry);
+      }
+    }
+  }
+
   private ensurePeer(peerUid: string, initiateOffer: boolean): PeerEntry {
     const existing = this.peers.get(peerUid);
     if (existing) return existing;
@@ -683,6 +737,7 @@ export class VoiceWebRtcManager {
       pc,
       makingOffer: false,
       ignoreOffer: false,
+      needsNegotiation: false,
       pendingCandidates: [],
       localCandidates: [],
       audioTransceiver: null,
@@ -723,26 +778,18 @@ export class VoiceWebRtcManager {
       }
     };
 
-    pc.onnegotiationneeded = async () => {
-      if (this.destroyed || !this.peers.has(peerUid)) return;
-      try {
-        entry.makingOffer = true;
-        const offer = await pc.createOffer();
-        if (this.destroyed || pc.signalingState !== 'stable') return;
-        await pc.setLocalDescription(offer);
-        if (pc.localDescription) {
-          this.sendSignal({
-            kind: 'sdp',
-            fromUid: this.selfUid,
-            toUid: peerUid,
-            description: pc.localDescription.toJSON(),
-          });
-        }
-      } catch {
-        // Ignore transient negotiation race; handled by polite peer
-      } finally {
-        entry.makingOffer = false;
+    pc.onsignalingstatechange = () => {
+      if (
+        pc.signalingState === 'stable' &&
+        entry.needsNegotiation &&
+        !entry.makingOffer
+      ) {
+        void this.negotiatePeer(entry);
       }
+    };
+
+    pc.onnegotiationneeded = () => {
+      void this.negotiatePeer(entry);
     };
 
     pc.ontrack = (evt) => {
@@ -968,6 +1015,31 @@ export class VoiceWebRtcManager {
       return;
     }
 
+    if (signal.kind === 'request-screen') {
+      if (signal.toUid !== this.selfUid) return;
+      const videoTrack = this.localScreenStream?.getVideoTracks()[0];
+      if (!videoTrack || !this.localScreenStream) return;
+      const entry = this.ensurePeer(signal.fromUid, false);
+      if (entry.videoSender) {
+        try {
+          entry.pc.removeTrack(entry.videoSender);
+        } catch {
+          // Ignore removeTrack error
+        }
+        entry.videoSender = entry.pc.addTrack(
+          videoTrack,
+          this.localScreenStream
+        );
+      } else {
+        entry.videoSender = entry.pc.addTrack(
+          videoTrack,
+          this.localScreenStream
+        );
+      }
+      await this.negotiatePeer(entry);
+      return;
+    }
+
     if (signal.toUid !== this.selfUid) return;
 
     const entry = this.ensurePeer(signal.fromUid, false);
@@ -1014,11 +1086,6 @@ export class VoiceWebRtcManager {
               pc.getTransceivers().find((t) => t.sender === added) ?? null;
           }
 
-          const videoTrack = this.localScreenStream?.getVideoTracks()[0];
-          if (videoTrack && this.localScreenStream && !entry.videoSender) {
-            entry.videoSender = pc.addTrack(videoTrack, this.localScreenStream);
-          }
-
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           if (pc.localDescription) {
@@ -1029,6 +1096,21 @@ export class VoiceWebRtcManager {
               description: pc.localDescription.toJSON(),
             });
           }
+
+          // Now signalingState is 'stable': attach active screen share and send renegotiation offer if needed
+          const videoTrack = this.localScreenStream?.getVideoTracks()[0];
+          if (videoTrack && this.localScreenStream) {
+            if (entry.videoSender) {
+              await entry.videoSender
+                .replaceTrack(videoTrack)
+                .catch(() => undefined);
+            } else {
+              entry.videoSender = pc.addTrack(videoTrack, this.localScreenStream);
+              await this.negotiatePeer(entry);
+            }
+          }
+        } else if (entry.needsNegotiation && pc.signalingState === 'stable') {
+          void this.negotiatePeer(entry);
         }
       } catch {
         // Ignore transient SDP negotiation error

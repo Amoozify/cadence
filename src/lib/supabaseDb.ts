@@ -290,13 +290,14 @@ export const supabaseDb = {
 
   async updateUserFields(
     uid: string,
-    patch: Partial<{ status: PresenceStatus; customStatus: string }>
+    patch: Partial<{ status: PresenceStatus; customStatus: string; theme: string }>
   ): Promise<void> {
     const body: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
     };
     if (patch.status !== undefined) body.status = patch.status;
     if (patch.customStatus !== undefined) body.custom_status = patch.customStatus;
+    if (patch.theme !== undefined) body.theme = patch.theme;
 
     await restRequest<unknown>(`users?uid=eq.${encodeURIComponent(uid)}`, {
       method: 'PATCH',

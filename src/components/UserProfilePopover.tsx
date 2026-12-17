@@ -106,10 +106,10 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
       ref={popoverRef}
       role="dialog"
       aria-label="User profile menu"
-      className="absolute bottom-full left-2 z-50 mb-2.5 w-[292px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[4px_4px_0px_#11131C] sm:w-[304px]"
+      className="absolute bottom-full left-2 z-50 mb-2.5 w-[292px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#1E2336] dark:text-[#F1F4FF] dark:shadow-[4px_4px_0px_#06070C] sm:w-[304px]"
     >
       {/* Top Banner matching Discord profile card */}
-      <div className="relative h-20 border-b-2 border-[#11131C] bg-[#4B55F6]">
+      <div className="relative h-20 border-b-2 border-[#11131C] bg-[#4B55F6] dark:border-[#323958]">
         <div
           aria-hidden="true"
           className="absolute inset-0 opacity-20"
@@ -127,7 +127,7 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
           }}
           aria-label="More profile options"
           title="Edit Profile"
-          className="absolute right-2.5 top-2.5 flex h-7 w-7 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#11131C]/75 text-white hover:bg-[#11131C]"
+          className="absolute right-2.5 top-2.5 flex h-7 w-7 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#11131C]/75 text-white hover:bg-[#11131C] dark:border-[#07090E]"
         >
           <MoreHorizontal className="h-4 w-4" />
         </button>
@@ -140,11 +140,11 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
             <img
               src={selfMember.avatar}
               alt={selfMember.displayName}
-              className="h-full w-full rounded-full border-[3px] border-[#11131C] bg-white object-cover shadow-[2px_2px_0px_#11131C]"
+              className="h-full w-full rounded-full border-[3px] border-[#11131C] bg-white object-cover shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
             />
             <span
               aria-label={`Status: ${activeStatus.label}`}
-              className={`absolute bottom-0.5 right-0.5 h-5 w-5 rounded-full border-[3px] border-[#11131C] ${activeStatus.dotClass}`}
+              className={`absolute bottom-0.5 right-0.5 h-5 w-5 rounded-full border-[3px] border-[#11131C] dark:border-[#07090E] ${activeStatus.dotClass}`}
             />
           </div>
 
@@ -153,7 +153,7 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
             {editingCustomStatus ? (
               <form
                 onSubmit={handleSaveCustomStatus}
-                className="flex items-center gap-1 rounded-xl border-2 border-[#11131C] bg-white px-2 py-1 shadow-[2px_2px_0px_#11131C]"
+                className="flex items-center gap-1 rounded-xl border-2 border-[#11131C] bg-white px-2 py-1 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#151928] dark:shadow-[2px_2px_0px_#06070C]"
               >
                 <input
                   type="text"
@@ -162,7 +162,7 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
                   value={customStatusDraft}
                   onChange={(e) => setCustomStatusDraft(e.target.value)}
                   placeholder="What are you up to?"
-                  className="min-w-0 flex-1 bg-transparent text-xs font-semibold text-[#11131C] focus:outline-none"
+                  className="min-w-0 flex-1 bg-transparent text-xs font-semibold text-[#11131C] focus:outline-none dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2]"
                 />
                 <button
                   type="submit"
@@ -178,7 +178,7 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
                     setEditingCustomStatus(false);
                   }}
                   aria-label="Cancel custom status"
-                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[#4B5270] hover:text-[#11131C]"
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[#4B5270] hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:text-[#F1F4FF]"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -187,9 +187,9 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
               <button
                 type="button"
                 onClick={() => setEditingCustomStatus(true)}
-                className="flex w-full items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-2.5 py-1.5 text-left text-xs font-semibold text-[#3B4260] shadow-[2px_2px_0px_#11131C] hover:bg-[#F5F6FF]"
+                className="flex w-full items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-2.5 py-1.5 text-left text-xs font-semibold text-[#3B4260] shadow-[2px_2px_0px_#11131C] hover:bg-[#F5F6FF] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#CBD3F2] dark:shadow-[2px_2px_0px_#06070C] dark:hover:bg-[#2C3352]"
               >
-                <Plus className="h-3.5 w-3.5 shrink-0 text-[#4B55F6]" />
+                <Plus className="h-3.5 w-3.5 shrink-0 text-[#4B55F6] dark:text-[#8B95FF]" />
                 <span className="truncate">
                   {selfMember.customStatus || 'Set a custom status'}
                 </span>
@@ -200,10 +200,10 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
 
         {/* Display Name & @username */}
         <div className="mt-2.5">
-          <h3 className="truncate font-display text-lg font-extrabold leading-tight text-[#11131C]">
+          <h3 className="truncate font-display text-lg font-extrabold leading-tight text-[#11131C] dark:text-[#F1F4FF]">
             {selfMember.displayName}
           </h3>
-          <p className="truncate font-mono text-xs font-bold text-[#3B4260]">
+          <p className="truncate font-mono text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">
             @{selfMember.username}
           </p>
         </div>
@@ -215,7 +215,7 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
             onClose();
             onEditProfile();
           }}
-          className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#4B55F6] py-2 text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5"
+          className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#4B55F6] py-2 text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
         >
           <Edit3 className="h-3.5 w-3.5" />
           <span>Edit Profile</span>
@@ -224,28 +224,28 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
         {/* Grouped Action Cards */}
         <div className="mt-3 space-y-2">
           {/* Status Card */}
-          <div className="overflow-hidden rounded-xl border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C]">
+          <div className="overflow-hidden rounded-xl border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
             <button
               type="button"
               onClick={() => setStatusMenuOpen((v) => !v)}
               aria-expanded={statusMenuOpen}
-              className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs font-extrabold text-[#11131C] hover:bg-[#F4F5FF]"
+              className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs font-extrabold text-[#11131C] hover:bg-[#F4F5FF] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
             >
               <span className="flex items-center gap-2.5">
                 <span
-                  className={`h-3 w-3 rounded-full border-[1.5px] border-[#11131C] ${activeStatus.dotClass}`}
+                  className={`h-3 w-3 rounded-full border-[1.5px] border-[#11131C] dark:border-[#07090E] ${activeStatus.dotClass}`}
                 />
                 <span>{activeStatus.label}</span>
               </span>
               <ChevronRight
-                className={`h-4 w-4 text-[#4B5270] transition-transform ${
+                className={`h-4 w-4 text-[#4B5270] transition-transform dark:text-[#8E98C2] ${
                   statusMenuOpen ? 'rotate-90' : ''
                 }`}
               />
             </button>
 
             {statusMenuOpen && (
-              <div className="border-t-[1.5px] border-[#11131C]/15 bg-[#F7F8FF] p-1.5">
+              <div className="border-t-[1.5px] border-[#11131C]/15 bg-[#F7F8FF] p-1.5 dark:border-[#323958] dark:bg-[#1A1F30]">
                 {(Object.keys(STATUS_META) as PresenceStatus[]).map((key) => {
                   const meta = STATUS_META[key];
                   const selected = selfMember.status === key;
@@ -260,12 +260,12 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
                       className={`flex w-full items-start justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
                         selected
                           ? 'bg-[#4B55F6] text-white'
-                          : 'text-[#11131C] hover:bg-[#DCE0FF]'
+                          : 'text-[#11131C] hover:bg-[#DCE0FF] dark:text-[#F1F4FF] dark:hover:bg-[#242A42]'
                       }`}
                     >
                       <span className="flex items-start gap-2">
                         <span
-                          className={`mt-0.5 h-2.5 w-2.5 shrink-0 rounded-full border border-[#11131C] ${meta.dotClass}`}
+                          className={`mt-0.5 h-2.5 w-2.5 shrink-0 rounded-full border border-[#11131C] dark:border-[#07090E] ${meta.dotClass}`}
                         />
                         <span>
                           <span className="block font-extrabold">
@@ -274,7 +274,9 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
                           {meta.desc && (
                             <span
                               className={`block text-[10px] font-medium ${
-                                selected ? 'text-white/80' : 'text-[#4B5270]'
+                                selected
+                                  ? 'text-white/80'
+                                  : 'text-[#4B5270] dark:text-[#8E98C2]'
                               }`}
                             >
                               {meta.desc}
@@ -291,38 +293,38 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
           </div>
 
           {/* Account & Copy ID Card */}
-          <div className="overflow-hidden rounded-xl border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C]">
+          <div className="overflow-hidden rounded-xl border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
             <button
               type="button"
               onClick={() => {
                 onClose();
                 onSignOut();
               }}
-              className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs font-extrabold text-[#11131C] hover:bg-[#F4F5FF]"
+              className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs font-extrabold text-[#11131C] hover:bg-[#F4F5FF] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
             >
               <span className="flex items-center gap-2.5">
-                <UserCheck className="h-4 w-4 text-[#4B55F6]" />
+                <UserCheck className="h-4 w-4 text-[#4B55F6] dark:text-[#8B95FF]" />
                 <span>Switch Accounts / Log Out</span>
               </span>
-              <ChevronRight className="h-4 w-4 text-[#4B5270]" />
+              <ChevronRight className="h-4 w-4 text-[#4B5270] dark:text-[#8E98C2]" />
             </button>
 
-            <div className="border-t-[1.5px] border-[#11131C]/15">
+            <div className="border-t-[1.5px] border-[#11131C]/15 dark:border-[#323958]">
               <button
                 type="button"
                 onClick={() => void handleCopyId()}
-                className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs font-extrabold text-[#11131C] hover:bg-[#F4F5FF]"
+                className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs font-extrabold text-[#11131C] hover:bg-[#F4F5FF] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
               >
                 <span className="flex items-center gap-2.5">
-                  <span className="flex h-4 w-4 items-center justify-center rounded border border-[#11131C] bg-[#D0D6FF] font-mono text-[8px] font-extrabold text-[#11131C]">
+                  <span className="flex h-4 w-4 items-center justify-center rounded border border-[#11131C] bg-[#D0D6FF] font-mono text-[8px] font-extrabold text-[#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF]">
                     ID
                   </span>
                   <span>{copiedId ? 'Copied User ID!' : 'Copy User ID'}</span>
                 </span>
                 {copiedId ? (
-                  <Check className="h-3.5 w-3.5 text-[#15803D]" />
+                  <Check className="h-3.5 w-3.5 text-[#15803D] dark:text-[#48E58B]" />
                 ) : (
-                  <Copy className="h-3.5 w-3.5 text-[#4B5270]" />
+                  <Copy className="h-3.5 w-3.5 text-[#4B5270] dark:text-[#8E98C2]" />
                 )}
               </button>
             </div>

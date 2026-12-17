@@ -7,6 +7,8 @@ import {
   Loader2,
   Mic,
   MicOff,
+  Moon,
+  Sun,
   Upload,
 } from 'lucide-react';
 import { uploadProfileMedia } from '../lib/supabaseStorage';
@@ -19,12 +21,15 @@ import {
   sanitizeUsername,
   validateProfileDraft,
 } from '../utils/onboardingValidation';
+import { ThemeMode } from '../utils/theme';
 import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
 
 interface OnboardingFlowProps {
   initialDraft: OnboardingDraft;
   email: string;
   selfUid?: string;
+  themeMode?: ThemeMode;
+  onToggleTheme?: () => void;
   isSubmitting: boolean;
   submitError: string | null;
   onComplete: (draft: OnboardingDraft) => Promise<void>;
@@ -35,6 +40,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   initialDraft,
   email,
   selfUid = 'onboarding',
+  themeMode = 'light',
+  onToggleTheme,
   isSubmitting,
   submitError,
   onComplete,
@@ -145,31 +152,56 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#DCE0FF] text-[#11131C]">
-      <header className="border-b-2 border-[#11131C] bg-[#D0D6FF]">
+    <div className="min-h-screen bg-[#DCE0FF] text-[#11131C] dark:bg-[#0F111A] dark:text-[#F1F4FF]">
+      <header className="border-b-2 border-[#11131C] bg-[#D0D6FF] dark:border-[#323958] dark:bg-[#171B2A]">
         <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C]">
+            <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
               <img
                 src={CADENCE_LOGO_SRC}
                 alt="Voskchat logo"
                 className="h-8 w-8 object-contain"
               />
             </span>
-            <span className="font-display text-lg font-extrabold tracking-tight text-[#11131C]">
+            <span className="font-display text-lg font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
               Voskchat Setup
             </span>
           </div>
 
-          {onSignOut && (
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="text-xs font-bold text-[#2A304A] hover:text-[#11131C]"
-            >
-              Log Out
-            </button>
-          )}
+          <div className="flex items-center gap-3">
+            {onToggleTheme && (
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                aria-label={
+                  themeMode === 'dark'
+                    ? 'Switch to light mode'
+                    : 'Switch to dark mode'
+                }
+                title={
+                  themeMode === 'dark'
+                    ? 'Switch to light mode'
+                    : 'Switch to dark mode'
+                }
+                className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#FDE047] dark:shadow-[2px_2px_0px_#06070C]"
+              >
+                {themeMode === 'dark' ? (
+                  <Sun className="h-3.5 w-3.5" />
+                ) : (
+                  <Moon className="h-3.5 w-3.5" />
+                )}
+              </button>
+            )}
+            {onSignOut && (
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="text-xs font-bold text-[#2A304A] hover:text-[#11131C] dark:text-[#B8C1E6] dark:hover:text-[#F1F4FF]"
+              >
+                Log Out
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -186,21 +218,21 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               return (
                 <li
                   key={item.id}
-                  className={`flex items-center gap-2.5 rounded-xl border-2 border-[#11131C] px-3.5 py-2.5 shadow-[2px_2px_0px_#11131C] ${
+                  className={`flex items-center gap-2.5 rounded-xl border-2 px-3.5 py-2.5 shadow-[2px_2px_0px_#11131C] dark:shadow-[2px_2px_0px_#06070C] ${
                     isActive
-                      ? 'bg-[#4B55F6] text-white'
+                      ? 'border-[#11131C] bg-[#4B55F6] text-white dark:border-[#353D5E]'
                       : isDone
-                        ? 'bg-[#48E58B] text-[#11131C]'
-                        : 'bg-[#ECEEFF] text-[#3B4260]'
+                        ? 'border-[#11131C] bg-[#48E58B] text-[#11131C] dark:border-[#07090E]'
+                        : 'border-[#11131C] bg-[#ECEEFF] text-[#3B4260] dark:border-[#323958] dark:bg-[#242A42] dark:text-[#B8C1E6]'
                   }`}
                 >
                   <span
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-[1.5px] border-[#11131C] font-mono text-xs font-extrabold ${
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-[1.5px] border-[#11131C] font-mono text-xs font-extrabold dark:border-[#07090E] ${
                       isActive
                         ? 'bg-white text-[#11131C]'
                         : isDone
                           ? 'bg-[#11131C] text-white'
-                          : 'bg-[#D0D6FF] text-[#11131C]'
+                          : 'bg-[#D0D6FF] text-[#11131C] dark:bg-[#171B2A] dark:text-[#F1F4FF]'
                     }`}
                   >
                     {isDone ? <Check className="h-3.5 w-3.5" /> : item.id}
@@ -214,21 +246,21 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           </ol>
         </nav>
 
-        <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[4px_4px_0px_#11131C] sm:p-8">
+        <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[4px_4px_0px_#06070C] sm:p-8">
           {step === 1 ? (
             <section aria-labelledby="profile-step-heading">
               <h1
                 id="profile-step-heading"
-                className="font-display text-2xl font-extrabold tracking-tight text-[#11131C]"
+                className="font-display text-2xl font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]"
               >
                 Create your Discord profile
               </h1>
-              <p className="mt-1 text-sm font-medium text-[#3B4260]">
+              <p className="mt-1 text-sm font-medium text-[#3B4260] dark:text-[#B8C1E6]">
                 Account: <span className="font-bold">{email}</span>
               </p>
 
               <div className="mt-6">
-                <p className="text-xs font-extrabold tracking-wide text-[#11131C] uppercase">
+                <p className="text-xs font-extrabold tracking-wide text-[#11131C] uppercase dark:text-[#F1F4FF]">
                   Choose an Avatar
                 </p>
                 <div className="mt-3 grid grid-cols-5 gap-2.5">
@@ -244,16 +276,16 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                         }}
                         aria-label={`Select ${preset.label}`}
                         aria-pressed={selected}
-                        className={`flex flex-col items-center rounded-xl border-2 border-[#11131C] p-2.5 transition-transform hover:-translate-y-0.5 ${
+                        className={`flex flex-col items-center rounded-xl border-2 p-2.5 transition-transform hover:-translate-y-0.5 ${
                           selected
-                            ? 'bg-[#48E58B] shadow-[3px_3px_0px_#11131C]'
-                            : 'bg-white shadow-[2px_2px_0px_#11131C]'
+                            ? 'border-[#11131C] bg-[#48E58B] shadow-[3px_3px_0px_#11131C] dark:border-[#07090E] dark:shadow-[3px_3px_0px_#06070C]'
+                            : 'border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[2px_2px_0px_#06070C]'
                         }`}
                       >
                         <img
                           src={preset.image}
                           alt={preset.label}
-                          className="h-12 w-12 rounded-full border-2 border-[#11131C] object-cover sm:h-14 sm:w-14"
+                          className="h-12 w-12 rounded-full border-2 border-[#11131C] object-cover dark:border-[#07090E] sm:h-14 sm:w-14"
                         />
                       </button>
                     );
@@ -261,13 +293,13 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 </div>
                 {!CARTOON_AVATAR_PRESETS.some((p) => p.image === draft.avatar) &&
                   draft.avatar && (
-                    <div className="mt-3 flex items-center gap-3 rounded-xl border-2 border-[#11131C] bg-[#48E58B]/25 p-2.5">
+                    <div className="mt-3 flex items-center gap-3 rounded-xl border-2 border-[#11131C] bg-[#48E58B]/25 p-2.5 dark:border-[#353D5E] dark:bg-[#48E58B]/15">
                       <img
                         src={draft.avatar}
                         alt="Uploaded avatar"
-                        className="h-11 w-11 rounded-full border-2 border-[#11131C] bg-white object-cover"
+                        className="h-11 w-11 rounded-full border-2 border-[#11131C] bg-white object-cover dark:border-[#07090E]"
                       />
-                      <span className="text-xs font-extrabold text-[#11131C]">
+                      <span className="text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                         Custom photo uploaded!
                       </span>
                     </div>
@@ -289,7 +321,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                     type="button"
                     disabled={uploadingAvatar}
                     onClick={() => avatarInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-3.5 py-2 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] hover:bg-[#D0D6FF] disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-3.5 py-2 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] hover:bg-[#D0D6FF] disabled:opacity-60 dark:border-[#353D5E] dark:bg-[#1A1F30] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C] dark:hover:bg-[#2C3352]"
                   >
                     {uploadingAvatar ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -305,7 +337,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 </div>
 
                 {errors.avatar && (
-                  <p className="mt-2 text-xs font-bold text-[#E11D48]">
+                  <p className="mt-2 text-xs font-bold text-[#E11D48] dark:text-[#FB7185]">
                     {errors.avatar}
                   </p>
                 )}
@@ -315,7 +347,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 <div>
                   <label
                     htmlFor="onboarding-display-name"
-                    className="block text-xs font-extrabold text-[#11131C]"
+                    className="block text-xs font-extrabold text-[#11131C] dark:text-[#CBD3F2]"
                   >
                     Display Name
                   </label>
@@ -329,10 +361,10 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                       setErrors((err) => ({ ...err, displayName: undefined }));
                     }}
                     placeholder="Your name"
-                    className="mt-1.5 h-11 w-full rounded-xl border-2 border-[#11131C] bg-white px-3.5 text-sm font-semibold text-[#11131C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6]"
+                    className="mt-1.5 h-11 w-full rounded-xl border-2 border-[#11131C] bg-white px-3.5 text-sm font-semibold text-[#11131C] placeholder:text-[#64748B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2]"
                   />
                   {errors.displayName && (
-                    <p className="mt-1 text-xs font-bold text-[#E11D48]">
+                    <p className="mt-1 text-xs font-bold text-[#E11D48] dark:text-[#FB7185]">
                       {errors.displayName}
                     </p>
                   )}
@@ -341,12 +373,12 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 <div>
                   <label
                     htmlFor="onboarding-username"
-                    className="block text-xs font-extrabold text-[#11131C]"
+                    className="block text-xs font-extrabold text-[#11131C] dark:text-[#CBD3F2]"
                   >
                     Username
                   </label>
                   <div className="relative mt-1.5">
-                    <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-sm font-bold text-[#4B55F6]">
+                    <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-sm font-bold text-[#4B55F6] dark:text-[#8B95FF]">
                       @
                     </span>
                     <input
@@ -362,11 +394,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                         setErrors((err) => ({ ...err, username: undefined }));
                       }}
                       placeholder="username"
-                      className="h-11 w-full rounded-xl border-2 border-[#11131C] bg-white pl-8 pr-3.5 font-mono text-sm font-bold text-[#11131C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6]"
+                      className="h-11 w-full rounded-xl border-2 border-[#11131C] bg-white pl-8 pr-3.5 font-mono text-sm font-bold text-[#11131C] placeholder:text-[#64748B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2]"
                     />
                   </div>
                   {errors.username && (
-                    <p className="mt-1 text-xs font-bold text-[#E11D48]">
+                    <p className="mt-1 text-xs font-bold text-[#E11D48] dark:text-[#FB7185]">
                       {errors.username}
                     </p>
                   )}
@@ -377,7 +409,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 <button
                   type="button"
                   onClick={handleNext}
-                  className="inline-flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-5 py-3 text-sm font-extrabold text-[#11131C] shadow-[3px_3px_0px_#11131C] transition-transform hover:-translate-y-0.5"
+                  className="inline-flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-5 py-3 text-sm font-extrabold text-[#11131C] shadow-[3px_3px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[3px_3px_0px_#06070C]"
                 >
                   <span>Continue</span>
                   <ArrowRight className="h-4 w-4" />
@@ -388,11 +420,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             <section aria-labelledby="audio-step-heading">
               <h1
                 id="audio-step-heading"
-                className="font-display text-2xl font-extrabold tracking-tight text-[#11131C]"
+                className="font-display text-2xl font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]"
               >
                 Set your status & check your mic
               </h1>
-              <p className="mt-1 text-sm font-medium text-[#3B4260]">
+              <p className="mt-1 text-sm font-medium text-[#3B4260] dark:text-[#B8C1E6]">
                 Optionally test your microphone before joining your friends.
               </p>
 
@@ -400,7 +432,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 <div>
                   <label
                     htmlFor="onboarding-status"
-                    className="block text-xs font-extrabold text-[#11131C]"
+                    className="block text-xs font-extrabold text-[#11131C] dark:text-[#CBD3F2]"
                   >
                     Default Status
                   </label>
@@ -413,7 +445,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                         status: e.target.value as PresenceStatus,
                       }))
                     }
-                    className="mt-1.5 h-11 w-full rounded-xl border-2 border-[#11131C] bg-white px-3.5 text-sm font-semibold text-[#11131C]"
+                    className="mt-1.5 h-11 w-full rounded-xl border-2 border-[#11131C] bg-white px-3.5 text-sm font-semibold text-[#11131C] dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF]"
                   >
                     <option value="online">Online</option>
                     <option value="idle">Idle</option>
@@ -424,7 +456,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 <div>
                   <label
                     htmlFor="onboarding-custom-status"
-                    className="block text-xs font-extrabold text-[#11131C]"
+                    className="block text-xs font-extrabold text-[#11131C] dark:text-[#CBD3F2]"
                   >
                     Custom Status (optional)
                   </label>
@@ -437,32 +469,32 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                       setDraft((d) => ({ ...d, customStatus: e.target.value }))
                     }
                     placeholder="Playing games or hanging out"
-                    className="mt-1.5 h-11 w-full rounded-xl border-2 border-[#11131C] bg-white px-3.5 text-sm font-medium text-[#11131C]"
+                    className="mt-1.5 h-11 w-full rounded-xl border-2 border-[#11131C] bg-white px-3.5 text-sm font-medium text-[#11131C] placeholder:text-[#64748B] dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2]"
                   />
                 </div>
               </div>
 
               {/* Real Mic Check */}
-              <div className="mt-5 rounded-xl border-2 border-[#11131C] bg-white p-5 shadow-[2px_2px_0px_#11131C]">
+              <div className="mt-5 rounded-xl border-2 border-[#11131C] bg-white p-5 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1A1F30] dark:shadow-[2px_2px_0px_#06070C]">
                 <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-2 text-sm font-extrabold text-[#11131C]">
+                  <span className="flex items-center gap-2 text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                     {micTesting ? (
-                      <Mic className="h-4 w-4 text-[#15803D]" />
+                      <Mic className="h-4 w-4 text-[#15803D] dark:text-[#48E58B]" />
                     ) : (
-                      <MicOff className="h-4 w-4 text-[#4B5270]" />
+                      <MicOff className="h-4 w-4 text-[#4B5270] dark:text-[#8E98C2]" />
                     )}
                     <span>Microphone Check</span>
                   </span>
                   <button
                     type="button"
                     onClick={toggleMicCheck}
-                    className="rounded-lg border-2 border-[#11131C] bg-[#A5AEFF] px-3 py-1.5 text-xs font-extrabold text-[#11131C]"
+                    className="rounded-lg border-2 border-[#11131C] bg-[#A5AEFF] px-3 py-1.5 text-xs font-extrabold text-[#11131C] dark:border-[#07090E]"
                   >
                     {micTesting ? 'Stop Test' : 'Let’s Check'}
                   </button>
                 </div>
 
-                <div className="mt-3 h-3 w-full overflow-hidden rounded-full border-[1.5px] border-[#11131C] bg-[#DCE0FF]">
+                <div className="mt-3 h-3 w-full overflow-hidden rounded-full border-[1.5px] border-[#11131C] bg-[#DCE0FF] dark:border-[#353D5E] dark:bg-[#0F111A]">
                   <div
                     className="h-full bg-[#48E58B] transition-all duration-75"
                     style={{ width: `${Math.round(micMeter * 100)}%` }}
@@ -470,7 +502,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 </div>
 
                 {micError && (
-                  <p className="mt-2 text-xs font-semibold text-[#E11D48]">
+                  <p className="mt-2 text-xs font-semibold text-[#E11D48] dark:text-[#FB7185]">
                     {micError}
                   </p>
                 )}
@@ -479,7 +511,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               {submitError && (
                 <div
                   role="alert"
-                  className="mt-4 flex items-start gap-2.5 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] p-3 text-xs font-bold text-[#9F1239]"
+                  className="mt-4 flex items-start gap-2.5 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] p-3 text-xs font-bold text-[#9F1239] dark:border-[#6B2137] dark:bg-[#3A1924] dark:text-[#FDA4AF]"
                 >
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>{submitError}</span>
@@ -494,7 +526,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                     setStep(1);
                   }}
                   disabled={isSubmitting}
-                  className="inline-flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-white px-4 py-2.5 text-sm font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C]"
+                  className="inline-flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-white px-4 py-2.5 text-sm font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1A1F30] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C]"
                 >
                   <ArrowLeft className="h-4 w-4" />
                   <span>Back</span>
@@ -504,7 +536,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                   type="button"
                   onClick={handleFinish}
                   disabled={isSubmitting}
-                  className="inline-flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-6 py-3 text-sm font-extrabold text-[#11131C] shadow-[3px_3px_0px_#11131C] transition-transform hover:-translate-y-0.5 disabled:opacity-70"
+                  className="inline-flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-6 py-3 text-sm font-extrabold text-[#11131C] shadow-[3px_3px_0px_#11131C] transition-transform hover:-translate-y-0.5 disabled:opacity-70 dark:border-[#07090E] dark:shadow-[3px_3px_0px_#06070C]"
                 >
                   {isSubmitting ? (
                     <>
@@ -526,3 +558,4 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     </div>
   );
 };
+

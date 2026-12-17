@@ -43,14 +43,14 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   return (
     <aside
       aria-label="Servers"
-      className="flex h-full w-[72px] shrink-0 flex-col items-center border-r-2 border-[#11131C] bg-[#C8CEFF] py-3.5"
+      className="flex h-full w-[72px] shrink-0 flex-col items-center border-r-2 border-[#11131C] bg-[#C8CEFF] py-3.5 dark:border-[#323958] dark:bg-[#131622]"
     >
       {/* Home / Direct Messages */}
       <div className="relative flex items-center">
         {isHomeActive && (
           <span
             aria-hidden="true"
-            className="absolute -left-3 h-7 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C]"
+            className="absolute -left-3 h-7 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#F1F4FF]"
           />
         )}
         <button
@@ -58,9 +58,9 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           onClick={onSelectHome}
           aria-label="Direct Messages and Friends"
           title="Direct Messages"
-          className={`ink-btn flex h-11 w-11 items-center justify-center overflow-hidden bg-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] ${
+          className={`ink-btn flex h-11 w-11 items-center justify-center overflow-hidden bg-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:bg-[#242A42] dark:focus-visible:ring-[#8B95FF] ${
             isHomeActive
-              ? 'rounded-xl ring-2 ring-[#4B55F6] ring-offset-2 ring-offset-[#C8CEFF]'
+              ? 'rounded-xl ring-2 ring-[#4B55F6] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#8B95FF] dark:ring-offset-[#131622]'
               : 'rounded-full'
           }`}
         >
@@ -82,21 +82,21 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             <div key={peer.uid} className="relative flex items-center">
               <span
                 aria-hidden="true"
-                className="absolute -left-3 h-4 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C]"
+                className="absolute -left-3 h-4 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#F1F4FF]"
               />
               <button
                 type="button"
                 onClick={() => onSelectDm?.(peer.uid)}
                 aria-label={`${peer.displayName} sent ${count} unread message(s)`}
                 title={`${peer.displayName} · +${count} new DM`}
-                className="ink-btn relative flex h-11 w-11 items-center justify-center rounded-xl bg-white p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C]"
+                className="ink-btn relative flex h-11 w-11 items-center justify-center rounded-xl bg-white p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:bg-[#242A42] dark:focus-visible:ring-[#8B95FF]"
               >
                 <img
                   src={peer.avatar}
                   alt={peer.displayName}
                   className="h-full w-full rounded-lg object-cover"
                 />
-                <span className="absolute -bottom-1.5 -right-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums">
+                <span className="absolute -bottom-1.5 -right-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E]">
                   +{count > 99 ? '99' : count}
                 </span>
               </button>
@@ -106,7 +106,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       )}
 
       <div
-        className="my-3 h-[2px] w-7 rounded-full bg-[#11131C]/25"
+        className="my-3 h-[2px] w-7 rounded-full bg-[#11131C]/25 dark:bg-white/20"
         aria-hidden="true"
       />
 
@@ -127,13 +127,13 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               {isActive ? (
                 <span
                   aria-hidden="true"
-                  className="absolute -left-3 h-6 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C]"
+                  className="absolute -left-3 h-6 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#F1F4FF]"
                 />
               ) : (
                 unreadCount > 0 && (
                   <span
                     aria-hidden="true"
-                    className="absolute -left-3 h-3.5 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#F43F5E]"
+                    className="absolute -left-3 h-3.5 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#F43F5E] dark:border-[#07090E]"
                   />
                 )
               )}
@@ -149,16 +149,16 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                     ? `${srv.name} (+${unreadCount} unread)`
                     : srv.name
                 }
-                className={`ink-btn relative flex h-11 w-11 items-center justify-center font-display text-xs font-extrabold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] ${colorClass} ${
+                className={`ink-btn relative flex h-11 w-11 items-center justify-center font-display text-xs font-extrabold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${colorClass} ${
                   isActive
-                    ? 'rounded-xl ring-2 ring-[#4B55F6] ring-offset-2 ring-offset-[#C8CEFF]'
+                    ? 'rounded-xl ring-2 ring-[#4B55F6] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#8B95FF] dark:ring-offset-[#131622]'
                     : 'rounded-full'
                 }`}
               >
                 <span>{srv.shortCode}</span>
                 {unreadCount > 0 && (
                   <span
-                    className="absolute -top-1.5 -right-1.5 flex h-4 min-w-[18px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[9px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums"
+                    className="absolute -top-1.5 -right-1.5 flex h-4 min-w-[18px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[9px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E]"
                     title={`+${unreadCount} unread message(s)`}
                   >
                     +{unreadCount > 99 ? '99' : unreadCount}
@@ -166,7 +166,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                 )}
                 {activeVoiceCount > 0 && (
                   <span
-                    className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums"
+                    className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums dark:border-[#07090E]"
                     title={`${activeVoiceCount} in voice`}
                   >
                     {activeVoiceCount}
@@ -182,7 +182,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           onClick={onOpenCreateServer}
           aria-label="Add a Server"
           title="Add a Server"
-          className="ink-btn mt-1 flex h-11 w-11 items-center justify-center rounded-full bg-[#48E58B] text-[#11131C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C]"
+          className="ink-btn mt-1 flex h-11 w-11 items-center justify-center rounded-full bg-[#48E58B] text-[#11131C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF]"
         >
           <Plus className="h-5 w-5 stroke-[2.5]" />
         </button>
