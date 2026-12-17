@@ -23,6 +23,13 @@ export interface UserProfile {
   status: PresenceStatus;
   customStatus: string;
   onboardingCompleted: boolean;
+  banner?: string;
+  aboutMe?: string;
+  accentColor?: string;
+  profileEffect?: string;
+  theme?: string;
+  soundEnabled?: boolean;
+  developerMode?: boolean;
 }
 
 export interface MemberPresence {

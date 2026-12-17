@@ -7,8 +7,7 @@ import {
   Loader2,
   MessageSquare,
 } from 'lucide-react';
-import { signInWithPopup } from 'firebase/auth';
-import { auth, googleProvider } from '../lib/firebase';
+import { supabase } from '../lib/supabase';
 import { CARTOON_AVATAR_PRESETS } from '../utils/onboardingValidation';
 
 interface AuthViewProps {
@@ -16,33 +15,55 @@ interface AuthViewProps {
 }
 
 export const AuthView: React.FC<AuthViewProps> = ({ onBackToLanding }) => {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const handleGoogleSignIn = async () => {
+  const handleSupabaseAuth = async (isSignup: boolean) => {
+    setErrorMessage(null);
+    if (!email.trim() || !password.trim()) {
+      setErrorMessage('Please enter both email and password.');
+      return;
+    }
+    setIsSigningIn(true);
+    try {
+      const authFn = isSignup ? supabase.auth.signUp : supabase.auth.signInWithPassword;
+      const { data, error } = await authFn({ email: email.trim(), password });
+      if (error) {
+        // If sign-in failed because user doesn't exist, try signup automatically
+        if (!isSignup && error.message.includes('Invalid login credentials')) {
+          const { error: signUpErr } = await supabase.auth.signUp({ email: email.trim(), password });
+          if (signUpErr) throw signUpErr;
+        } else {
+          throw error;
+        }
+      }
+    } catch (error: unknown) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Supabase authentication failed.'
+      );
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
+
+  const handleInstantDemoLogin = async () => {
     setErrorMessage(null);
     setIsSigningIn(true);
     try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (error: unknown) {
-      const code =
-        typeof error === 'object' && error !== null && 'code' in error
-          ? String((error as { code: string }).code)
-          : '';
-
-      if (code === 'auth/popup-closed-by-user') {
-        setErrorMessage('Sign-in popup was closed before completing.');
-      } else if (code === 'auth/popup-blocked') {
-        setErrorMessage(
-          'Your browser blocked the sign-in popup. Please allow popups and try again.'
-        );
-      } else {
-        setErrorMessage(
-          error instanceof Error
-            ? error.message
-            : 'Unable to sign in right now. Please try again.'
-        );
+      const demoEmail = `member_${Math.floor(Math.random() * 90000 + 10000)}@cadence.chat`;
+      const demoPassword = 'cadence_secure_password_123';
+      
+      const { error: signUpErr } = await supabase.auth.signUp({ email: demoEmail, password: demoPassword });
+      if (signUpErr) {
+        const { error: signInErr } = await supabase.auth.signInWithPassword({ email: demoEmail, password: demoPassword });
+        if (signInErr) throw signInErr;
       }
+    } catch (error: unknown) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Instant Supabase demo login failed.'
+      );
     } finally {
       setIsSigningIn(false);
     }
@@ -96,27 +117,71 @@ export const AuthView: React.FC<AuthViewProps> = ({ onBackToLanding }) => {
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              disabled={isSigningIn}
-              className="mt-7 flex w-full items-center justify-center gap-3 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-5 py-3.5 text-sm font-extrabold text-[#11131C] shadow-[3px_3px_0px_#11131C] transition-transform hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-70"
-            >
-              {isSigningIn ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Signing in with Google...</span>
-                </>
-              ) : (
-                <>
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-white font-display text-xs font-extrabold text-[#11131C]">
-                    G
-                  </span>
-                  <span>Continue with Google</span>
-                  <ArrowRight className="h-4 w-4" />
-                </>
-              )}
-            </button>
+            <div className="mt-6 space-y-4">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#3B4260]">
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@example.com"
+                  className="h-11 w-full rounded-xl border-2 border-[#11131C] bg-white px-3.5 text-sm font-semibold text-[#11131C] shadow-[2px_2px_0px_#11131C] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#3B4260]">
+                  Password
+                </label>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••••••"
+                  className="h-11 w-full rounded-xl border-2 border-[#11131C] bg-white px-3.5 text-sm font-semibold text-[#11131C] shadow-[2px_2px_0px_#11131C] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => handleSupabaseAuth(false)}
+                  disabled={isSigningIn}
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-4 py-3 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 disabled:opacity-75"
+                >
+                  {isSigningIn ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <>
+                      <span>Log In</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSupabaseAuth(true)}
+                  disabled={isSigningIn}
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#4B55F6] px-4 py-3 text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 disabled:opacity-75"
+                >
+                  <span>Sign Up</span>
+                </button>
+              </div>
+
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={handleInstantDemoLogin}
+                  disabled={isSigningIn}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-4 py-2.5 text-xs font-extrabold text-[#9F1239] shadow-[2px_2px_0px_#11131C] hover:bg-[#F43F5E] hover:text-white"
+                >
+                  <span>⚡ Instant Supabase Guest Login</span>
+                </button>
+              </div>
+            </div>
           </div>
 
           <div className="flex flex-col justify-between border-t-2 border-[#11131C] bg-[#4B55F6] p-6 text-white sm:p-8 lg:col-span-5 lg:border-l-2 lg:border-t-0">

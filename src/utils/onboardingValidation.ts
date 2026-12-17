@@ -74,6 +74,13 @@ export interface OnboardingDraft {
   avatar: string;
   status: PresenceStatus;
   customStatus: string;
+  banner?: string;
+  aboutMe?: string;
+  accentColor?: string;
+  profileEffect?: string;
+  theme?: string;
+  soundEnabled?: boolean;
+  developerMode?: boolean;
 }
 
 export interface OnboardingValidationErrors {
@@ -150,6 +157,13 @@ export function buildUserProfilePayload(
     status: draft.status,
     customStatus: draft.customStatus.trim().slice(0, ACCOUNT_LIMITS.CUSTOM_STATUS_MAX),
     onboardingCompleted: true,
+    banner: draft.banner?.trim().slice(0, 400),
+    aboutMe: draft.aboutMe?.trim().slice(0, 200),
+    accentColor: draft.accentColor || '#4B55F6',
+    profileEffect: draft.profileEffect || 'none',
+    theme: draft.theme || 'periwinkle',
+    soundEnabled: draft.soundEnabled ?? true,
+    developerMode: draft.developerMode ?? false,
   };
 }
 

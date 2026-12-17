@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { User, onAuthStateChanged, signOut } from 'firebase/auth';
+import { supabase } from './lib/supabase';
 import {
   arrayUnion,
   collection,
@@ -101,7 +101,11 @@ function formatNowLabel(): string {
 export default function App() {
   const [view, setView] = useState<AppView>(getInitialView);
   const [authReady, setAuthReady] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [firebaseUser, setFirebaseUser] = useState<{
+    uid: string;
+    email: string;
+    displayName?: string;
+  } | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isSavingOnboarding, setIsSavingOnboarding] = useState(false);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
@@ -192,13 +196,29 @@ export default function App() {
     }
   };
 
-  // Auth Gate
+  // Auth Gate with Supabase
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
+    supabase.auth.getSession().then(({ data: { session } }) => {
       setAuthReady(true);
+      const user = session?.user;
+      if (user) {
+        const adaptedUser = {
+          uid: user.id,
+          email: user.email ?? '',
+          displayName: user.user_metadata?.full_name ?? user.email?.split('@')[0] ?? 'User',
+        } as any;
+        setFirebaseUser(adaptedUser);
+      } else {
+        setFirebaseUser(null);
+        setUserProfile(null);
+      }
+    });
 
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+      setAuthReady(true);
+      const user = session?.user;
       if (!user) {
+        setFirebaseUser(null);
         setUserProfile(null);
         setSyncedServerIds([]);
         setMembers([]);
@@ -208,10 +228,17 @@ export default function App() {
         return;
       }
 
-      const userPath = `users/${user.uid}`;
+      const adaptedUser = {
+        uid: user.id,
+        email: user.email ?? '',
+        displayName: user.user_metadata?.full_name ?? user.email?.split('@')[0] ?? 'User',
+      } as any;
+      setFirebaseUser(adaptedUser);
+
+      const userPath = `users/${user.id}`;
       let snap;
       try {
-        snap = await getDoc(doc(db, 'users', user.uid));
+        snap = await getDoc(doc(db, 'users', user.id));
       } catch (error) {
         handleFirestoreError(error, OperationType.GET, userPath);
         return;
@@ -241,7 +268,7 @@ export default function App() {
 
         if (hasValidDiscordProfile) {
           const profile: UserProfile = {
-            uid: user.uid,
+            uid: user.id,
             email:
               typeof raw.email === 'string' && raw.email.trim().length >= 3
                 ? raw.email.trim().slice(0, 200)
@@ -260,11 +287,10 @@ export default function App() {
           if (viewRef.current === 'auth' || viewRef.current === 'onboarding') {
             setView('app');
           }
-          // Sync public member presence doc without any undefined values
-          const memberPath = `members/${user.uid}`;
+          const memberPath = `members/${user.id}`;
           try {
-            await setDoc(doc(db, 'members', user.uid), {
-              uid: user.uid,
+            await setDoc(doc(db, 'members', user.id), {
+              uid: user.id,
               displayName: profile.displayName,
               username: profile.username,
               avatar: profile.avatar,
@@ -282,7 +308,6 @@ export default function App() {
             handleFirestoreError(error, OperationType.WRITE, memberPath);
           }
         } else {
-          // Legacy pre-Discord doc or incomplete onboarding
           setUserProfile(null);
           if (viewRef.current !== 'app') {
             setView('onboarding');
@@ -296,7 +321,9 @@ export default function App() {
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      subscription.unsubscribe();
+    };
   }, []);
 
   // Ensure default shared community server exists once authenticated
@@ -1394,7 +1421,7 @@ export default function App() {
         isSharingScreen: false,
       });
     }
-    await signOut(auth);
+    await supabase.auth.signOut();
     setView('landing');
   };
 

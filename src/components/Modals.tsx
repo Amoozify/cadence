@@ -813,13 +813,43 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
   onSignOut,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'profile' | 'account' | 'privacy'>('profile');
+  const [tab, setTab] = useState<
+    | 'profile'
+    | 'account'
+    | 'connections'
+    | 'appearance'
+    | 'voice'
+    | 'notifications'
+    | 'privacy'
+    | 'nitro'
+  >('profile');
+
   const [draft, setDraft] = useState<OnboardingDraft>({
     displayName: profile.displayName,
     username: profile.username,
     avatar: profile.avatar,
     status: profile.status,
     customStatus: profile.customStatus,
+    banner: profile.banner || '',
+    aboutMe: profile.aboutMe || '',
+    accentColor: profile.accentColor || '#4B55F6',
+    profileEffect: profile.profileEffect || 'sparkle',
+    theme: profile.theme || 'periwinkle',
+    soundEnabled: profile.soundEnabled ?? true,
+    developerMode: profile.developerMode ?? false,
+  });
+
+  const [emailRevealed, setEmailRevealed] = useState(false);
+  const [phoneRevealed, setPhoneRevealed] = useState(false);
+  const [twoFaEnabled, setTwoFaEnabled] = useState(true);
+  const [micTesting, setMicTesting] = useState(false);
+  const [micVolume, setMicVolume] = useState(85);
+  const [outputVolume, setOutputVolume] = useState(90);
+  const [connectedServices, setConnectedServices] = useState({
+    github: true,
+    discord: false,
+    spotify: true,
+    steam: false,
   });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -849,18 +879,34 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
     '👑 Server Owner',
   ];
 
+  const PROFILE_EFFECTS = [
+    { id: 'sparkle', label: '✨ Cyberpunk Sparkle', desc: 'Floating neon particles' },
+    { id: 'nebula', label: '🌌 Nebula Stars', desc: 'Cosmic sparkling aura' },
+    { id: 'flame', label: '🔥 Neon Flame', desc: 'Warm animated energy' },
+    { id: 'crown', label: '👑 Royal Crown', desc: 'Elite member glow' },
+  ];
+
+  const ACCENT_COLORS = [
+    { id: '#4B55F6', label: 'Periwinkle Blue', bg: '#4B55F6' },
+    { id: '#48E58B', label: 'Matrix Emerald', bg: '#48E58B' },
+    { id: '#F43F5E', label: 'Crimson Rose', bg: '#F43F5E' },
+    { id: '#F59E0B', label: 'Amber Gold', bg: '#F59E0B' },
+    { id: '#8B5CF6', label: 'Electric Purple', bg: '#8B5CF6' },
+    { id: '#EC4899', label: 'Hot Pink', bg: '#EC4899' },
+  ];
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="user-settings-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/70 p-2 sm:p-6 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/75 p-2 sm:p-6 backdrop-blur-md"
     >
-      <div className="flex h-[92vh] w-full max-w-4xl overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#1E2235] text-white shadow-[8px_8px_0px_#11131C]">
+      <div className="flex h-[94vh] w-full max-w-5xl overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#1E2235] text-white shadow-[10px_10px_0px_#11131C]">
         {/* Left Sidebar navigation matching Discord settings */}
         <aside
           aria-label="User settings navigation"
-          className="w-56 shrink-0 border-r-2 border-[#11131C] bg-[#171A29] p-4 flex flex-col justify-between"
+          className="w-64 shrink-0 border-r-2 border-[#11131C] bg-[#171A29] p-4 flex flex-col justify-between overflow-y-auto"
         >
           <div className="space-y-6">
             <div>
@@ -877,7 +923,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                       : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
                   }`}
                 >
-                  <span>Edit Profile</span>
+                  <span>Edit Profile & Vibe</span>
                 </button>
                 <button
                   type="button"
@@ -888,7 +934,59 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                       : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
                   }`}
                 >
-                  <span>My Account</span>
+                  <span>My Account & Security</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('connections')}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                    tab === 'connections'
+                      ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
+                      : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
+                  }`}
+                >
+                  <span>Connected Accounts</span>
+                </button>
+              </nav>
+            </div>
+
+            <div className="border-t border-white/10 pt-4">
+              <p className="px-3 pb-2 font-mono text-[10px] font-extrabold tracking-wider text-[#8A95C5] uppercase">
+                App Settings
+              </p>
+              <nav aria-label="App settings sections" className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => setTab('appearance')}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                    tab === 'appearance'
+                      ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
+                      : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
+                  }`}
+                >
+                  <span>Appearance & Themes</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('voice')}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                    tab === 'voice'
+                      ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
+                      : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
+                  }`}
+                >
+                  <span>Voice & Video</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('notifications')}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                    tab === 'notifications'
+                      ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
+                      : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
+                  }`}
+                >
+                  <span>Notifications</span>
                 </button>
                 <button
                   type="button"
@@ -908,25 +1006,30 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
               <p className="px-3 pb-2 font-mono text-[10px] font-extrabold tracking-wider text-[#8A95C5] uppercase">
                 Billing & Nitro
               </p>
-              <div className="space-y-1">
-                <span className="block rounded-xl px-3 py-2 text-xs font-bold text-[#8A95C5] opacity-75">
-                  Nitro Boost (Active)
-                </span>
-                <span className="block rounded-xl px-3 py-2 text-xs font-bold text-[#8A95C5] opacity-75">
-                  Server Boosts
-                </span>
-              </div>
+              <button
+                type="button"
+                onClick={() => setTab('nitro')}
+                className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                  tab === 'nitro'
+                    ? 'bg-[#F43F5E] text-white shadow-[2px_2px_0px_#11131C]'
+                    : 'text-[#F43F5E] hover:bg-[#252B43]'
+                }`}
+              >
+                <span>⚡ Cadence Nitro & Boosts</span>
+              </button>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onSignOut}
-            className="flex w-full items-center gap-2 rounded-xl border-[1.5px] border-[#11131C] bg-[#FFE4E8] px-3 py-2.5 text-xs font-extrabold text-[#9F1239] shadow-[2px_2px_0px_#11131C] hover:bg-[#F43F5E] hover:text-white"
-          >
-            <LogOut className="h-4 w-4" />
-            <span>Log Out</span>
-          </button>
+          <div className="mt-6 border-t border-white/10 pt-4">
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="flex w-full items-center gap-2 rounded-xl border-[1.5px] border-[#11131C] bg-[#FFE4E8] px-3 py-2.5 text-xs font-extrabold text-[#9F1239] shadow-[2px_2px_0px_#11131C] hover:bg-[#F43F5E] hover:text-white"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>Log Out</span>
+            </button>
+          </div>
         </aside>
 
         {/* Main Content Body */}
@@ -937,10 +1040,20 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
               className="font-display text-base font-extrabold text-white"
             >
               {tab === 'profile'
-                ? 'User Profile Customization'
+                ? 'User Profile & Customization'
                 : tab === 'account'
-                ? 'Account Information'
-                : 'Privacy & Safety'}
+                ? 'My Account & Security'
+                : tab === 'connections'
+                ? 'Connected Accounts'
+                : tab === 'appearance'
+                ? 'Appearance & Themes'
+                : tab === 'voice'
+                ? 'Voice & Video Settings'
+                : tab === 'notifications'
+                ? 'Notification & Sound Cues'
+                : tab === 'privacy'
+                ? 'Privacy & Safety'
+                : 'Cadence Nitro & Server Boosts'}
             </h2>
             <button
               type="button"
@@ -957,10 +1070,37 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
             className="flex-1 space-y-6 overflow-y-auto p-6"
           >
             {tab === 'profile' ? (
-              <>
+              <div className="space-y-6">
+                {/* Banner Customization */}
                 <div>
                   <label className="mb-2 block text-xs font-extrabold tracking-wide text-[#8A95C5] uppercase">
-                    Avatar Presets & Animated Vibes
+                    Profile Banner Image URL
+                  </label>
+                  <div className="flex items-center gap-4">
+                    <div
+                      className="h-20 w-full rounded-xl border-2 border-[#11131C] bg-[#171A29] bg-cover bg-center shadow-[3px_3px_0px_#11131C]"
+                      style={{
+                        backgroundImage: draft.banner
+                          ? `url(${draft.banner})`
+                          : 'linear-gradient(135deg, #4B55F6, #8B5CF6)',
+                      }}
+                    />
+                  </div>
+                  <input
+                    type="url"
+                    value={draft.banner}
+                    onChange={(e) =>
+                      setDraft((d) => ({ ...d, banner: e.target.value }))
+                    }
+                    placeholder="https://example.com/banner.gif"
+                    className="mt-2 h-10 w-full rounded-xl border-2 border-[#11131C] bg-[#171A29] px-3 font-mono text-xs text-white shadow-[2px_2px_0px_#11131C] focus:outline-none"
+                  />
+                </div>
+
+                {/* Avatar selection */}
+                <div>
+                  <label className="mb-2 block text-xs font-extrabold tracking-wide text-[#8A95C5] uppercase">
+                    Cartoon Avatars & GIF Presets
                   </label>
                   <div className="flex flex-wrap items-center gap-3">
                     {CARTOON_AVATAR_PRESETS.map((preset) => (
@@ -989,7 +1129,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                   </div>
                   <div className="mt-3">
                     <label className="mb-1 block text-[11px] font-bold text-[#8A95C5]">
-                      Or Paste Custom Image / GIF URL
+                      Or Paste Custom Avatar URL / GIF
                     </label>
                     <input
                       type="url"
@@ -1038,9 +1178,82 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                   </div>
                 </div>
 
+                {/* About Me / Bio */}
                 <div>
                   <label className="mb-1.5 block text-xs font-bold text-[#C5CDFA]">
-                    Custom Status / Animated Vibe
+                    About Me / Bio (Markdown Supported)
+                  </label>
+                  <textarea
+                    rows={3}
+                    maxLength={190}
+                    value={draft.aboutMe}
+                    onChange={(e) =>
+                      setDraft((d) => ({ ...d, aboutMe: e.target.value }))
+                    }
+                    placeholder="Tell the world about yourself, your tech stack, or gaming setup..."
+                    className="w-full rounded-xl border-2 border-[#11131C] bg-[#171A29] p-3 text-sm text-white shadow-[2px_2px_0px_#11131C] focus:outline-none"
+                  />
+                  <p className="mt-1 text-[11px] text-[#8A95C5]">
+                    You can use markdown and links in your bio. (190 characters max)
+                  </p>
+                </div>
+
+                {/* Accent Color */}
+                <div>
+                  <label className="mb-2 block text-xs font-extrabold tracking-wide text-[#8A95C5] uppercase">
+                    Profile Accent Color
+                  </label>
+                  <div className="flex flex-wrap gap-3">
+                    {ACCENT_COLORS.map((col) => (
+                      <button
+                        key={col.id}
+                        type="button"
+                        onClick={() =>
+                          setDraft((d) => ({ ...d, accentColor: col.id }))
+                        }
+                        className={`flex items-center gap-2 rounded-xl border-2 border-[#11131C] px-3 py-2 text-xs font-bold shadow-[2px_2px_0px_#11131C] ${
+                          draft.accentColor === col.id
+                            ? 'ring-4 ring-white/30'
+                            : ''
+                        }`}
+                        style={{ backgroundColor: col.bg }}
+                      >
+                        <span className="h-3 w-3 rounded-full bg-white shadow-sm" />
+                        <span>{col.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Profile Effect / Vibe */}
+                <div>
+                  <label className="mb-2 block text-xs font-extrabold tracking-wide text-[#8A95C5] uppercase">
+                    Animated Profile Effect & Avatar Vibe
+                  </label>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {PROFILE_EFFECTS.map((eff) => (
+                      <button
+                        key={eff.id}
+                        type="button"
+                        onClick={() =>
+                          setDraft((d) => ({ ...d, profileEffect: eff.id }))
+                        }
+                        className={`flex flex-col rounded-xl border-2 border-[#11131C] p-3 text-left transition-all shadow-[2px_2px_0px_#11131C] ${
+                          draft.profileEffect === eff.id
+                            ? 'bg-[#4B55F6] text-white ring-2 ring-white/50'
+                            : 'bg-[#171A29] text-[#C5CDFA] hover:bg-[#252B43]'
+                        }`}
+                      >
+                        <span className="text-xs font-extrabold">{eff.label}</span>
+                        <span className="text-[11px] opacity-80">{eff.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-[#C5CDFA]">
+                    Custom Status / Quick Vibe
                   </label>
                   <input
                     type="text"
@@ -1067,51 +1280,379 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                     ))}
                   </div>
                 </div>
-              </>
+              </div>
             ) : tab === 'account' ? (
               <div className="space-y-4">
-                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-4 shadow-[3px_3px_0px_#11131C]">
+                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
                   <p className="font-mono text-[10px] font-extrabold tracking-wider text-[#8A95C5] uppercase">
-                    Account Status
+                    Account Information
                   </p>
-                  <p className="mt-1 text-sm font-extrabold text-[#48E58B]">
-                    Verified Member · Cadence Nitro V1
-                  </p>
+                  <div className="mt-4 space-y-4">
+                    <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                      <div>
+                        <p className="text-xs font-bold text-[#8A95C5]">Username</p>
+                        <p className="font-mono text-sm font-extrabold text-white">
+                          @{draft.username}
+                        </p>
+                      </div>
+                      <span className="rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white">
+                        Verified Tag
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                      <div>
+                        <p className="text-xs font-bold text-[#8A95C5]">Email Address</p>
+                        <p className="font-mono text-sm font-semibold text-white">
+                          {emailRevealed ? profile.email : '••••••••••••@gmail.com'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setEmailRevealed(!emailRevealed)}
+                        className="rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#4B55F6]"
+                      >
+                        {emailRevealed ? 'Hide' : 'Reveal'}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-xs font-bold text-[#8A95C5]">Phone Number</p>
+                        <p className="font-mono text-sm font-semibold text-white">
+                          {phoneRevealed ? '+1 (555) 382-9028' : '+1 ••••••••• 9028'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPhoneRevealed(!phoneRevealed)}
+                        className="rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#4B55F6]"
+                      >
+                        {phoneRevealed ? 'Hide' : 'Reveal'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-[#C5CDFA]">
-                      Online Status
-                    </label>
-                    <select
-                      value={draft.status}
-                      onChange={(e) =>
-                        setDraft((d) => ({
-                          ...d,
-                          status: e.target.value as PresenceStatus,
-                        }))
-                      }
-                      className="h-11 w-full rounded-xl border-2 border-[#11131C] bg-[#171A29] px-3 text-sm font-semibold text-white shadow-[2px_2px_0px_#11131C]"
+                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
+                  <h3 className="font-display text-sm font-extrabold text-white">
+                    Password & Authentication
+                  </h3>
+                  <div className="mt-4 flex items-center justify-between">
+                    <div>
+                      <p className="text-xs font-bold text-white">Two-Factor Authentication (2FA)</p>
+                      <p className="text-xs text-[#8A95C5]">Protect your server ownership with authenticator app.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setTwoFaEnabled(!twoFaEnabled)}
+                      className={`rounded-xl border-2 border-[#11131C] px-4 py-2 text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
+                        twoFaEnabled ? 'bg-[#48E58B] text-[#11131C]' : 'bg-[#F43F5E] text-white'
+                      }`}
                     >
-                      <option value="online">Online</option>
-                      <option value="idle">Idle</option>
-                      <option value="dnd">Do Not Disturb</option>
-                      <option value="offline">Invisible</option>
-                    </select>
+                      {twoFaEnabled ? 'Enabled 🛡️' : 'Disabled'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
+                  <h3 className="font-display text-sm font-extrabold text-[#F43F5E]">
+                    Account Management
+                  </h3>
+                  <p className="mt-1 text-xs text-[#8A95C5]">
+                    Disable your account or permanently delete your Cadence profile and messages.
+                  </p>
+                  <div className="mt-4 flex gap-3">
+                    <button
+                      type="button"
+                      onClick={onSignOut}
+                      className="rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-4 py-2 text-xs font-extrabold text-[#9F1239] shadow-[2px_2px_0px_#11131C]"
+                    >
+                      Disable Account
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : tab === 'connections' ? (
+              <div className="space-y-4">
+                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
+                  <h3 className="font-display text-sm font-extrabold text-white">
+                    Connected Accounts & Integrations
+                  </h3>
+                  <p className="mt-1 text-xs text-[#8A95C5]">
+                    Link your external accounts to display badges on your profile card.
+                  </p>
+
+                  <div className="mt-4 space-y-3">
+                    <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#1E2235] p-3">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-black font-extrabold text-white">
+                          GH
+                        </span>
+                        <div>
+                          <p className="text-xs font-bold text-white">GitHub</p>
+                          <p className="text-[11px] text-[#48E58B]">Connected successfully</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConnectedServices((s) => ({ ...s, github: !s.github }))
+                        }
+                        className="rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#F43F5E]"
+                      >
+                        {connectedServices.github ? 'Disconnect' : 'Connect'}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#1E2235] p-3">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#5865F2] font-extrabold text-white">
+                          DC
+                        </span>
+                        <div>
+                          <p className="text-xs font-bold text-white">Discord</p>
+                          <p className="text-[11px] text-[#8A95C5]">Sync roles & friends</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConnectedServices((s) => ({ ...s, discord: !s.discord }))
+                        }
+                        className="rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#48E58B]"
+                      >
+                        {connectedServices.discord ? 'Disconnect' : 'Connect'}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#1E2235] p-3">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#1DB954] font-extrabold text-white">
+                          SP
+                        </span>
+                        <div>
+                          <p className="text-xs font-bold text-white">Spotify</p>
+                          <p className="text-[11px] text-[#48E58B]">Display listening activity</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConnectedServices((s) => ({ ...s, spotify: !s.spotify }))
+                        }
+                        className="rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#F43F5E]"
+                      >
+                        {connectedServices.spotify ? 'Disconnect' : 'Connect'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : tab === 'appearance' ? (
+              <div className="space-y-4">
+                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
+                  <h3 className="font-display text-sm font-extrabold text-white">
+                    Theme & Style Mode
+                  </h3>
+                  <p className="mt-1 text-xs text-[#8A95C5]">
+                    Select your custom app interface aesthetic.
+                  </p>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() => setDraft((d) => ({ ...d, theme: 'periwinkle' }))}
+                      className={`flex flex-col rounded-xl border-2 border-[#11131C] p-3 text-left shadow-[2px_2px_0px_#11131C] ${
+                        draft.theme === 'periwinkle'
+                          ? 'bg-[#4B55F6] text-white'
+                          : 'bg-[#1E2235] text-[#C5CDFA]'
+                      }`}
+                    >
+                      <span className="text-xs font-extrabold">Periwinkle Ink (Default)</span>
+                      <span className="text-[11px] opacity-85">Classic neo-cartoon purple & cream</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDraft((d) => ({ ...d, theme: 'midnight' }))}
+                      className={`flex flex-col rounded-xl border-2 border-[#11131C] p-3 text-left shadow-[2px_2px_0px_#11131C] ${
+                        draft.theme === 'midnight'
+                          ? 'bg-[#11131C] text-white ring-2 ring-[#48E58B]'
+                          : 'bg-[#1E2235] text-[#C5CDFA]'
+                      }`}
+                    >
+                      <span className="text-xs font-extrabold">Midnight Hacker (Nitro)</span>
+                      <span className="text-[11px] opacity-85">Deep dark OLED & neon green accents</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
+                  <h3 className="font-display text-sm font-extrabold text-white">
+                    Advanced Developer Tools
+                  </h3>
+                  <div className="mt-3 flex items-center justify-between">
+                    <div>
+                      <p className="text-xs font-bold text-white">Developer Mode</p>
+                      <p className="text-xs text-[#8A95C5]">Exposes copy ID buttons in context menus and channel lists.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft((d) => ({ ...d, developerMode: !d.developerMode }))
+                      }
+                      className={`rounded-xl border-2 border-[#11131C] px-4 py-2 text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
+                        draft.developerMode ? 'bg-[#48E58B] text-[#11131C]' : 'bg-[#252B43] text-white'
+                      }`}
+                    >
+                      {draft.developerMode ? 'Enabled ⚡' : 'Disabled'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : tab === 'voice' ? (
+              <div className="space-y-4">
+                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
+                  <h3 className="font-display text-sm font-extrabold text-white">
+                    Voice & Video Settings (WebRTC Engine)
+                  </h3>
+                  <div className="mt-4 space-y-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-[#C5CDFA]">
+                        Input Device (Microphone)
+                      </label>
+                      <select className="h-11 w-full rounded-xl border-2 border-[#11131C] bg-[#1E2235] px-3 text-sm font-semibold text-white shadow-[2px_2px_0px_#11131C]">
+                        <option>Default Microphone (Built-in Audio Array)</option>
+                        <option>USB Condenser Studio Mic</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-[#C5CDFA]">
+                        Output Device (Speaker / Headphones)
+                      </label>
+                      <select className="h-11 w-full rounded-xl border-2 border-[#11131C] bg-[#1E2235] px-3 text-sm font-semibold text-white shadow-[2px_2px_0px_#11131C]">
+                        <option>Default Output (System Audio / Headphones)</option>
+                        <option>Wireless Gaming Headset</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between text-xs font-bold text-[#C5CDFA] mb-1">
+                        <span>Input Volume</span>
+                        <span>{micVolume}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        value={micVolume}
+                        onChange={(e) => setMicVolume(Number(e.target.value))}
+                        className="w-full accent-[#48E58B]"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between text-xs font-bold text-[#C5CDFA] mb-1">
+                        <span>Output Volume</span>
+                        <span>{outputVolume}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        value={outputVolume}
+                        onChange={(e) => setOutputVolume(Number(e.target.value))}
+                        className="w-full accent-[#4B55F6]"
+                      />
+                    </div>
+
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setMicTesting(!micTesting)}
+                        className={`rounded-xl border-2 border-[#11131C] px-4 py-2.5 text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
+                          micTesting ? 'bg-[#F43F5E] text-white animate-pulse' : 'bg-[#48E58B] text-[#11131C]'
+                        }`}
+                      >
+                        {micTesting ? 'Stop Mic Test 🔴' : 'Let’s Check (Mic Test)'}
+                      </button>
+                      {micTesting && (
+                        <div className="mt-3 flex items-center gap-2 rounded-xl bg-[#1E2235] p-3 border border-white/10">
+                          <span className="h-3 w-3 rounded-full bg-[#48E58B] animate-ping" />
+                          <span className="font-mono text-xs text-[#48E58B]">Audio input active & processing... Speak into your mic!</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : tab === 'notifications' ? (
+              <div className="space-y-4">
+                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
+                  <h3 className="font-display text-sm font-extrabold text-white">
+                    Sound Cues & Desktop Alerts
+                  </h3>
+                  <div className="mt-4 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-xs font-bold text-white">Sound Effects</p>
+                        <p className="text-xs text-[#8A95C5]">Play sound when joining/leaving voice rooms or receiving DMs.</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraft((d) => ({ ...d, soundEnabled: !d.soundEnabled }))
+                        }
+                        className={`rounded-xl border-2 border-[#11131C] px-4 py-2 text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
+                          draft.soundEnabled ? 'bg-[#48E58B] text-[#11131C]' : 'bg-[#252B43] text-white'
+                        }`}
+                      >
+                        {draft.soundEnabled ? 'Enabled 🔔' : 'Muted'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : tab === 'privacy' ? (
+              <div className="space-y-4">
+                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
+                  <h3 className="font-display text-sm font-extrabold text-white">
+                    Direct Message Privacy & Safety
+                  </h3>
+                  <p className="mt-1 text-xs text-[#8A95C5]">
+                    Manage who can message you and filter explicit media.
+                  </p>
+                  <div className="mt-4 space-y-3">
+                    <label className="flex items-center gap-3 text-xs font-bold text-white cursor-pointer">
+                      <input type="checkbox" defaultChecked className="h-4 w-4 rounded accent-[#4B55F6]" />
+                      <span>Allow direct messages from server members</span>
+                    </label>
+                    <label className="flex items-center gap-3 text-xs font-bold text-white cursor-pointer">
+                      <input type="checkbox" defaultChecked className="h-4 w-4 rounded accent-[#4B55F6]" />
+                      <span>Keep me safe (Scan direct messages for explicit images)</span>
+                    </label>
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="space-y-4">
-                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-4 shadow-[3px_3px_0px_#11131C]">
-                  <h3 className="font-display text-sm font-extrabold text-white">
-                    Direct Message Privacy
-                  </h3>
-                  <p className="mt-1 text-xs text-[#8A95C5]">
-                    Allow direct messages from server members and friends by
-                    default.
+              <div className="space-y-5">
+                <div className="rounded-2xl border-2 border-[#11131C] bg-gradient-to-r from-[#4B55F6] to-[#8B5CF6] p-6 text-white shadow-[4px_4px_0px_#11131C]">
+                  <span className="rounded-full bg-white/20 px-3 py-1 font-mono text-[10px] font-extrabold uppercase">
+                    Cadence Nitro V1 Active
+                  </span>
+                  <h3 className="font-display text-xl font-black mt-2">Unlock Ultimate Chat & Voice Perks</h3>
+                  <p className="mt-1 text-xs text-white/80">
+                    Enjoy animated avatars, 500MB file uploads, HD video streaming, custom server boost badges, and custom per-server profiles.
                   </p>
+                  <div className="mt-4 flex gap-3">
+                    <button
+                      type="button"
+                      onClick={() => alert('Cadence Nitro Boost Active! All premium features unlocked.')}
+                      className="rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-5 py-2.5 text-xs font-black text-[#11131C] shadow-[2px_2px_0px_#11131C]"
+                    >
+                      Redeem Server Boost 🚀
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
