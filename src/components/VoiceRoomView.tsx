@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import {
+  AlertCircle,
   Headphones,
   HeadphoneOff,
   Menu,
@@ -13,16 +14,26 @@ import {
 } from 'lucide-react';
 import { MemberPresence } from '../types/voice';
 
+export interface RemoteScreenShareItem {
+  uid: string;
+  displayName: string;
+  stream: MediaStream;
+}
+
 interface VoiceRoomViewProps {
   serverName: string;
   channelName: string;
   connectedMembers: MemberPresence[];
   selfUid: string;
   selfSpeaking: boolean;
+  speakingUids?: Record<string, boolean>;
   isMuted: boolean;
   isDeafened: boolean;
   isSharingScreen: boolean;
   screenStream: MediaStream | null;
+  remoteScreenShares?: RemoteScreenShareItem[];
+  micError?: string | null;
+  onRetryMic?: () => void;
   onToggleMute: () => void;
   onToggleDeafen: () => void;
   onToggleScreenShare: () => void;
@@ -35,16 +46,52 @@ interface VoiceRoomViewProps {
   onInspectMember?: (member: MemberPresence) => void;
 }
 
+const ScreenShareVideoCard: React.FC<{
+  title: string;
+  stream: MediaStream;
+}> = ({ title, stream }) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.srcObject = stream;
+      void videoRef.current.play().catch(() => undefined);
+    }
+  }, [stream]);
+
+  return (
+    <div className="overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#11131C] shadow-[4px_4px_0px_#11131C]">
+      <div className="flex items-center justify-between border-b-2 border-[#11131C] bg-[#4B55F6] px-4 py-2 text-xs font-extrabold text-white">
+        <span>{title}</span>
+        <span className="rounded border border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px]">
+          LIVE
+        </span>
+      </div>
+      <video
+        ref={videoRef}
+        autoPlay
+        muted
+        playsInline
+        className="aspect-video max-h-[360px] w-full bg-black object-contain"
+      />
+    </div>
+  );
+};
+
 export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   serverName,
   channelName,
   connectedMembers,
   selfUid,
   selfSpeaking,
+  speakingUids = {},
   isMuted,
   isDeafened,
   isSharingScreen,
   screenStream,
+  remoteScreenShares = [],
+  micError,
+  onRetryMic,
   onToggleMute,
   onToggleDeafen,
   onToggleScreenShare,
@@ -56,14 +103,6 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   onToggleMembers,
   onInspectMember,
 }) => {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.srcObject = screenStream;
-    }
-  }, [screenStream]);
-
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-[#E2E6FF]">
       {/* Voice Channel Header */}
@@ -120,28 +159,49 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
 
       {/* Voice Call Grid + Optional Live Screen Share */}
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-6">
-        {isSharingScreen && screenStream && (
-          <div className="overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#11131C] shadow-[4px_4px_0px_#11131C]">
-            <div className="flex items-center justify-between border-b-2 border-[#11131C] bg-[#4B55F6] px-4 py-2 text-xs font-extrabold text-white">
-              <span>You are sharing your screen</span>
-              <span className="rounded border border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px]">
-                LIVE
-              </span>
+        {micError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-4 py-2.5 text-xs font-bold text-[#9F1239] shadow-[2px_2px_0px_#11131C]"
+          >
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{micError}</span>
             </div>
-            <video
-              ref={videoRef}
-              autoPlay
-              muted
-              playsInline
-              className="aspect-video max-h-[360px] w-full bg-black object-contain"
-            />
+            {onRetryMic && (
+              <button
+                type="button"
+                onClick={onRetryMic}
+                className="ink-btn rounded-lg bg-white px-3 py-1 text-xs font-extrabold text-[#11131C]"
+              >
+                Retry Mic
+              </button>
+            )}
           </div>
         )}
+
+        {isSharingScreen && screenStream && (
+          <ScreenShareVideoCard
+            title="You are sharing your screen"
+            stream={screenStream}
+          />
+        )}
+
+        {remoteScreenShares.map((share) => (
+          <ScreenShareVideoCard
+            key={share.uid}
+            title={`${share.displayName}'s Screen`}
+            stream={share.stream}
+          />
+        ))}
 
         <div className="grid flex-1 auto-rows-max grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {connectedMembers.map((member) => {
             const isSelf = member.uid === selfUid;
-            const speaking = isSelf && selfSpeaking && !member.isMuted;
+            const speaking =
+              (isSelf ? selfSpeaking : Boolean(speakingUids[member.uid])) &&
+              !member.isMuted &&
+              !member.isDeafened;
 
             return (
               <button
@@ -160,9 +220,13 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                       speaking ? 'ring-4 ring-[#48E58B]' : ''
                     }`}
                   />
-                  {member.isMuted && (
+                  {(member.isMuted || member.isDeafened) && (
                     <span className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#11131C] bg-[#F43F5E] text-white">
-                      <MicOff className="h-3.5 w-3.5" />
+                      {member.isDeafened ? (
+                        <HeadphoneOff className="h-3.5 w-3.5" />
+                      ) : (
+                        <MicOff className="h-3.5 w-3.5" />
+                      )}
                     </span>
                   )}
                 </div>
@@ -181,8 +245,8 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
 
         {connectedMembers.length <= 1 && (
           <p className="text-center text-xs font-semibold text-[#3B4260]">
-            You&apos;re in {channelName}. Other signed-in members who join this
-            channel appear here live.
+            You&apos;re in {channelName}. Live voice audio is active — other
+            members who join this channel will hear you immediately.
           </p>
         )}
       </div>

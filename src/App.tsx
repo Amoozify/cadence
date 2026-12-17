@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from './lib/supabase';
 import { MissingSchemaError, supabaseDb } from './lib/supabaseDb';
+import { VoiceWebRtcManager } from './lib/voiceWebRtc';
 import {
   AppView,
   CenterDestination,
@@ -123,6 +124,14 @@ export default function App() {
   const [isMuted, setIsMuted] = useState(false);
   const [isDeafened, setIsDeafened] = useState(false);
   const [selfSpeaking, setSelfSpeaking] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
+  const [micRetryTick, setMicRetryTick] = useState(0);
+  const [remoteSpeakingMap, setRemoteSpeakingMap] = useState<
+    Record<string, boolean>
+  >({});
+  const [remoteScreenStreams, setRemoteScreenStreams] = useState<
+    Record<string, MediaStream>
+  >({});
   const [isSharingScreen, setIsSharingScreen] = useState(false);
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
 
@@ -153,11 +162,17 @@ export default function App() {
     muted: boolean;
   } | null>(null);
   const [dmCallStream, setDmCallStream] = useState<MediaStream | null>(null);
+  const [dmRemoteVideoStream, setDmRemoteVideoStream] =
+    useState<MediaStream | null>(null);
 
   const viewRef = useRef<AppView>(view);
   viewRef.current = view;
   const micStreamRef = useRef<MediaStream | null>(null);
   const micRafRef = useRef<number | null>(null);
+  const voiceRtcRef = useRef<VoiceWebRtcManager | null>(null);
+  const dmRtcRef = useRef<VoiceWebRtcManager | null>(null);
+  const isMutedOrDeafenedRef = useRef(false);
+  isMutedOrDeafenedRef.current = isMuted || isDeafened;
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 1024px)');
@@ -395,64 +410,221 @@ export default function App() {
     };
   }, [authReady, authUser, activeMsgServerId, syncedServerIds]);
 
-  // Real microphone level listener while connected in voice
+  // Real microphone capture + level listener while connected in voice
   useEffect(() => {
+    let audioCtx: AudioContext | null = null;
     const cleanup = () => {
+      voiceRtcRef.current?.setLocalAudioStream(null);
       micStreamRef.current?.getTracks().forEach((t) => t.stop());
       micStreamRef.current = null;
       if (micRafRef.current) cancelAnimationFrame(micRafRef.current);
       micRafRef.current = null;
+      if (audioCtx) {
+        void audioCtx.close().catch(() => undefined);
+        audioCtx = null;
+      }
       setSelfSpeaking(false);
+      setMicError(null);
     };
 
-    if (!activeVoice || isMuted || isDeafened) {
+    if (!activeVoice) {
       cleanup();
       return cleanup;
     }
 
     if (!navigator.mediaDevices?.getUserMedia) {
+      setMicError('Your browser does not support microphone capture.');
       return cleanup;
     }
 
     let cancelled = false;
     void navigator.mediaDevices
-      .getUserMedia({ audio: true })
+      .getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      })
       .then((stream) => {
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
+        setMicError(null);
+        stream.getAudioTracks().forEach((track) => {
+          track.enabled = !isMutedOrDeafenedRef.current;
+        });
         micStreamRef.current = stream;
+        voiceRtcRef.current?.setLocalAudioStream(stream);
+
         const AudioCtx =
           window.AudioContext ||
           (window as unknown as { webkitAudioContext: typeof AudioContext })
             .webkitAudioContext;
-        const ctx = new AudioCtx();
-        const source = ctx.createMediaStreamSource(stream);
-        const analyser = ctx.createAnalyser();
+        audioCtx = new AudioCtx();
+        const source = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
         analyser.fftSize = 256;
         source.connect(analyser);
         const buf = new Uint8Array(analyser.frequencyBinCount);
 
         const tick = () => {
-          analyser.getByteFrequencyData(buf);
-          const avg = buf.reduce((a, b) => a + b, 0) / buf.length;
-          setSelfSpeaking(avg > 12);
+          if (isMutedOrDeafenedRef.current) {
+            setSelfSpeaking(false);
+          } else {
+            analyser.getByteFrequencyData(buf);
+            const avg = buf.reduce((a, b) => a + b, 0) / buf.length;
+            setSelfSpeaking(avg > 12);
+          }
           micRafRef.current = requestAnimationFrame(tick);
         };
         tick();
       })
       .catch(() => {
-        // Headless or mic permission not granted yet
+        if (!cancelled) {
+          setMicError(
+            'Microphone access blocked or unavailable. Allow mic access so others can hear you.'
+          );
+        }
       });
 
     return () => {
       cancelled = true;
       cleanup();
     };
-  }, [activeVoice, isMuted, isDeafened]);
+  }, [activeVoice?.serverId, activeVoice?.channelId, micRetryTick]);
+
+  // Toggle mic track enabled immediately on Mute/Deafen without dropping WebRTC
+  useEffect(() => {
+    const enabled = !(isMuted || isDeafened);
+    micStreamRef.current?.getAudioTracks().forEach((track) => {
+      track.enabled = enabled;
+    });
+    if (!enabled) {
+      setSelfSpeaking(false);
+    }
+    voiceRtcRef.current?.setDeafened(isDeafened);
+    voiceRtcRef.current?.resumeAudioPlayback();
+  }, [isMuted, isDeafened]);
 
   const selfUid = authUser?.uid ?? 'local_preview';
+
+  // WebRTC Peer Mesh for live voice audio & screen share across users
+  useEffect(() => {
+    if (!activeVoice || !authUser) {
+      voiceRtcRef.current?.destroy();
+      voiceRtcRef.current = null;
+      setRemoteSpeakingMap({});
+      setRemoteScreenStreams({});
+      return;
+    }
+
+    const manager = new VoiceWebRtcManager({
+      roomId: `cadence_voice_${activeVoice.serverId}_${activeVoice.channelId}`,
+      selfUid: authUser.uid,
+      onRemoteVideoStream: (peerUid, stream) => {
+        setRemoteScreenStreams((prev) => ({ ...prev, [peerUid]: stream }));
+      },
+      onRemoteVideoRemoved: (peerUid) => {
+        setRemoteScreenStreams((prev) => {
+          if (!(peerUid in prev)) return prev;
+          const next = { ...prev };
+          delete next[peerUid];
+          return next;
+        });
+      },
+      onRemoteSpeakingChange: (peerUid, speaking) => {
+        setRemoteSpeakingMap((prev) => {
+          if (Boolean(prev[peerUid]) === speaking) return prev;
+          return { ...prev, [peerUid]: speaking };
+        });
+      },
+    });
+
+    voiceRtcRef.current = manager;
+    manager.setDeafened(isDeafened);
+    if (micStreamRef.current) {
+      manager.setLocalAudioStream(micStreamRef.current);
+    }
+    if (screenStream) {
+      manager.setLocalScreenStream(screenStream);
+    }
+
+    return () => {
+      manager.destroy();
+      if (voiceRtcRef.current === manager) {
+        voiceRtcRef.current = null;
+      }
+      setRemoteSpeakingMap({});
+      setRemoteScreenStreams({});
+    };
+  }, [activeVoice?.serverId, activeVoice?.channelId, authUser?.uid]);
+
+  // Keep WebRTC peer list synced with active voice channel members
+  useEffect(() => {
+    if (!activeVoice || !voiceRtcRef.current) return;
+    const peerUids = members
+      .filter(
+        (m) =>
+          m.uid !== selfUid &&
+          m.activeVoiceServerId === activeVoice.serverId &&
+          m.activeVoiceChannelId === activeVoice.channelId
+      )
+      .map((m) => m.uid);
+    voiceRtcRef.current.syncPeers(peerUids);
+  }, [members, activeVoice, selfUid]);
+
+  // Forward screen-share MediaStream updates to active WebRTC peers
+  useEffect(() => {
+    voiceRtcRef.current?.setLocalScreenStream(screenStream);
+  }, [screenStream]);
+
+  // WebRTC Peer connection for 1-on-1 DM calls
+  useEffect(() => {
+    if (!activeDmCall || !authUser) {
+      dmRtcRef.current?.destroy();
+      dmRtcRef.current = null;
+      setDmRemoteVideoStream(null);
+      return;
+    }
+
+    const dmRoom = `cadence_dm_${makeDmKey(authUser.uid, activeDmCall.peerUid)}`;
+    const manager = new VoiceWebRtcManager({
+      roomId: dmRoom,
+      selfUid: authUser.uid,
+      onRemoteVideoStream: (_peerUid, stream) => {
+        setDmRemoteVideoStream(stream);
+      },
+      onRemoteVideoRemoved: () => {
+        setDmRemoteVideoStream(null);
+      },
+      onRemoteSpeakingChange: () => undefined,
+    });
+
+    dmRtcRef.current = manager;
+    manager.syncPeers([activeDmCall.peerUid]);
+    if (dmCallStream) {
+      manager.setLocalAudioStream(dmCallStream);
+      if (activeDmCall.video) {
+        manager.setLocalScreenStream(dmCallStream);
+      }
+    }
+
+    return () => {
+      manager.destroy();
+      if (dmRtcRef.current === manager) {
+        dmRtcRef.current = null;
+      }
+      setDmRemoteVideoStream(null);
+    };
+  }, [activeDmCall?.peerUid, authUser?.uid]);
+
+  useEffect(() => {
+    if (!dmRtcRef.current || !activeDmCall) return;
+    dmRtcRef.current.setLocalAudioStream(dmCallStream);
+    dmRtcRef.current.setLocalScreenStream(activeDmCall.video ? dmCallStream : null);
+  }, [dmCallStream, activeDmCall?.video]);
   const selfMember: MemberPresence = useMemo(() => {
     const found = members.find((m) => m.uid === selfUid);
     if (found) return found;
@@ -1213,7 +1385,9 @@ export default function App() {
           onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
           onInspectAuthor={(uid) => setInspectedMemberUid(uid)}
           activeDmCall={callForThisPeer}
-          dmVideoStream={callForThisPeer?.video ? dmCallStream : null}
+          dmVideoStream={
+            dmRemoteVideoStream ?? (callForThisPeer?.video ? dmCallStream : null)
+          }
           onStartDmCall={(withVideo) =>
             void handleStartDmCall(destination.peerUid, withVideo)
           }
@@ -1231,6 +1405,15 @@ export default function App() {
         (m) =>
           m.activeVoiceServerId === destination.serverId &&
           m.activeVoiceChannelId === destination.channelId
+      );
+      const remoteScreenShares = Object.entries(remoteScreenStreams).map(
+        ([uid, stream]) => ({
+          uid,
+          displayName:
+            allMembersWithSelf.find((m) => m.uid === uid)?.displayName ??
+            'Member',
+          stream,
+        })
       );
       const voiceChatMsgs: DisplayMessage[] = channelMessages
         .filter((m) => m.channelId === destination.channelId)
@@ -1253,10 +1436,14 @@ export default function App() {
             connectedMembers={connected}
             selfUid={selfUid}
             selfSpeaking={selfSpeaking}
+            speakingUids={remoteSpeakingMap}
             isMuted={isMuted}
             isDeafened={isDeafened}
             isSharingScreen={isSharingScreen}
             screenStream={screenStream}
+            remoteScreenShares={remoteScreenShares}
+            micError={micError}
+            onRetryMic={() => setMicRetryTick((n) => n + 1)}
             onToggleMute={handleToggleMute}
             onToggleDeafen={handleToggleDeafen}
             onToggleScreenShare={() => void handleToggleScreenShare()}
