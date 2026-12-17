@@ -126,6 +126,7 @@ export default function App() {
   const [selfSpeaking, setSelfSpeaking] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
   const [micRetryTick, setMicRetryTick] = useState(0);
+  const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false);
   const [remoteSpeakingMap, setRemoteSpeakingMap] = useState<
     Record<string, boolean>
   >({});
@@ -218,6 +219,12 @@ export default function App() {
         setChannelMessages([]);
         setDmMessages([]);
         setFriendRelations([]);
+        if (
+          (viewRef.current === 'app' || viewRef.current === 'onboarding') &&
+          !new URLSearchParams(window.location.search).has('autostart')
+        ) {
+          setView('auth');
+        }
         return;
       }
 
@@ -281,7 +288,8 @@ export default function App() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'TOKEN_REFRESHED') return;
       void handleSessionUser(session?.user ?? null);
     });
 
@@ -517,6 +525,7 @@ export default function App() {
       voiceRtcRef.current = null;
       setRemoteSpeakingMap({});
       setRemoteScreenStreams({});
+      setAudioPlaybackBlocked(false);
       return;
     }
 
@@ -540,6 +549,9 @@ export default function App() {
           return { ...prev, [peerUid]: speaking };
         });
       },
+      onPlaybackBlockedChange: (blocked) => {
+        setAudioPlaybackBlocked(blocked);
+      },
     });
 
     voiceRtcRef.current = manager;
@@ -551,13 +563,22 @@ export default function App() {
       manager.setLocalScreenStream(screenStream);
     }
 
+    const unlockPlayback = () => {
+      manager.resumeAudioPlayback();
+    };
+    window.addEventListener('pointerdown', unlockPlayback, { passive: true });
+    window.addEventListener('keydown', unlockPlayback, { passive: true });
+
     return () => {
+      window.removeEventListener('pointerdown', unlockPlayback);
+      window.removeEventListener('keydown', unlockPlayback);
       manager.destroy();
       if (voiceRtcRef.current === manager) {
         voiceRtcRef.current = null;
       }
       setRemoteSpeakingMap({});
       setRemoteScreenStreams({});
+      setAudioPlaybackBlocked(false);
     };
   }, [activeVoice?.serverId, activeVoice?.channelId, authUser?.uid]);
 
@@ -1444,6 +1465,8 @@ export default function App() {
             remoteScreenShares={remoteScreenShares}
             micError={micError}
             onRetryMic={() => setMicRetryTick((n) => n + 1)}
+            audioPlaybackBlocked={audioPlaybackBlocked}
+            onEnableAudio={() => voiceRtcRef.current?.resumeAudioPlayback()}
             onToggleMute={handleToggleMute}
             onToggleDeafen={handleToggleDeafen}
             onToggleScreenShare={() => void handleToggleScreenShare()}

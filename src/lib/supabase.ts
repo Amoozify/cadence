@@ -24,8 +24,24 @@ const authListeners = new Set<AuthChangeListener>();
 
 function safeGetStorage(key: string): string | null {
   try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const tabValue = window.sessionStorage.getItem(key);
+      if (tabValue) return tabValue;
+    }
+  } catch {
+    // Ignore sessionStorage errors
+  }
+  try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      return window.localStorage.getItem(key);
+      const sharedValue = window.localStorage.getItem(key);
+      if (sharedValue) {
+        try {
+          window.sessionStorage?.setItem(key, sharedValue);
+        } catch {
+          // Ignore sessionStorage errors
+        }
+        return sharedValue;
+      }
     }
   } catch {
     // Fallback to memory storage
@@ -34,6 +50,17 @@ function safeGetStorage(key: string): string | null {
 }
 
 function safeSetStorage(key: string, value: string | null): void {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      if (value === null) {
+        window.sessionStorage.removeItem(key);
+      } else {
+        window.sessionStorage.setItem(key, value);
+      }
+    }
+  } catch {
+    // Ignore sessionStorage errors
+  }
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       if (value === null) {
@@ -94,9 +121,103 @@ function extractAuthError(data: Record<string, unknown>, fallback: string): stri
   return raw;
 }
 
+let refreshInFlight: Promise<SupabaseSession | null> | null = null;
+
+function decodeJwtExp(token: string): number | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length < 2) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const json = atob(padded);
+    const payload = JSON.parse(json) as { exp?: unknown };
+    return typeof payload.exp === 'number' ? payload.exp : null;
+  } catch {
+    return null;
+  }
+}
+
+function isSessionExpiredOrSoon(session: SupabaseSession): boolean {
+  const exp =
+    typeof session.expires_at === 'number'
+      ? session.expires_at
+      : decodeJwtExp(session.access_token);
+  if (!exp) return false;
+  const nowSec = Math.floor(Date.now() / 1000);
+  return exp <= nowSec + 60;
+}
+
 export const supabaseAuth = {
   getSession(): SupabaseSession | null {
     return readStoredSession();
+  },
+
+  async refreshSession(force = false): Promise<SupabaseSession | null> {
+    const current = readStoredSession();
+    if (!current) return null;
+    if (!force && !isSessionExpiredOrSoon(current)) {
+      return current;
+    }
+    if (!current.refresh_token) {
+      if (isSessionExpiredOrSoon(current) || force) {
+        persistSession(null, 'SIGNED_OUT');
+        return null;
+      }
+      return current;
+    }
+
+    if (refreshInFlight) {
+      return refreshInFlight;
+    }
+
+    refreshInFlight = (async () => {
+      try {
+        const res = await safeFetch(
+          `${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`,
+          {
+            method: 'POST',
+            headers: {
+              apikey: SUPABASE_ANON_KEY,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ refresh_token: current.refresh_token }),
+          }
+        );
+
+        if (!res.ok) {
+          if (res.status === 400 || res.status === 401 || res.status === 403) {
+            persistSession(null, 'SIGNED_OUT');
+            return null;
+          }
+          return null;
+        }
+
+        const data = (await res.json()) as Record<string, unknown>;
+        if (typeof data.access_token !== 'string' || !data.user) {
+          persistSession(null, 'SIGNED_OUT');
+          return null;
+        }
+
+        const refreshed = data as unknown as SupabaseSession;
+        persistSession(refreshed, 'TOKEN_REFRESHED');
+        return refreshed;
+      } catch {
+        return null;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+
+    return refreshInFlight;
+  },
+
+  async ensureFreshSession(): Promise<SupabaseSession | null> {
+    const current = readStoredSession();
+    if (!current) return null;
+    if (isSessionExpiredOrSoon(current)) {
+      return this.refreshSession(true);
+    }
+    return current;
   },
 
   async signIn(email: string, password: string): Promise<SupabaseSession> {
@@ -253,7 +374,10 @@ export const supabase = {
 
     getSession: async () => {
       const fromHash = await hydrateSessionFromHash();
-      const session = fromHash ?? readStoredSession();
+      if (fromHash) {
+        return { data: { session: fromHash }, error: null };
+      }
+      const session = await supabaseAuth.ensureFreshSession();
       return { data: { session }, error: null };
     },
 

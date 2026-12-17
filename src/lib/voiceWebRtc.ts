@@ -20,6 +20,7 @@ export type VoiceSignalPayload =
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
@@ -29,7 +30,7 @@ interface PeerEntry {
   makingOffer: boolean;
   ignoreOffer: boolean;
   pendingCandidates: RTCIceCandidateInit[];
-  audioSender: RTCRtpSender | null;
+  audioTransceiver: RTCRtpTransceiver | null;
   videoSender: RTCRtpSender | null;
   audioEl: HTMLAudioElement | null;
   audioStream: MediaStream | null;
@@ -44,6 +45,7 @@ export interface VoiceWebRtcOptions {
   onRemoteVideoStream: (peerUid: string, stream: MediaStream) => void;
   onRemoteVideoRemoved: (peerUid: string) => void;
   onRemoteSpeakingChange: (peerUid: string, speaking: boolean) => void;
+  onPlaybackBlockedChange?: (blocked: boolean) => void;
 }
 
 function getRealtimeWsUrl(): string {
@@ -54,6 +56,23 @@ function getRealtimeWsUrl(): string {
   return `${base}/realtime/v1/websocket?apikey=${encodeURIComponent(
     SUPABASE_ANON_KEY
   )}&vsn=1.0.0`;
+}
+
+function getAudioHostElement(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  let host = document.getElementById('cadence-webrtc-audio-host');
+  if (!host) {
+    host = document.createElement('div');
+    host.id = 'cadence-webrtc-audio-host';
+    host.setAttribute('aria-hidden', 'true');
+    host.style.position = 'fixed';
+    host.style.width = '0';
+    host.style.height = '0';
+    host.style.overflow = 'hidden';
+    host.style.pointerEvents = 'none';
+    document.body.appendChild(host);
+  }
+  return host;
 }
 
 export class VoiceWebRtcManager {
@@ -69,6 +88,7 @@ export class VoiceWebRtcManager {
     peerUid: string,
     speaking: boolean
   ) => void;
+  private readonly onPlaybackBlockedChange?: (blocked: boolean) => void;
 
   private ws: WebSocket | null = null;
   private joined = false;
@@ -77,6 +97,7 @@ export class VoiceWebRtcManager {
   private heartbeatTimer: number | null = null;
   private reconnectTimer: number | null = null;
   private helloTimer: number | null = null;
+  private lastHelloReplyAt = 0;
   private pendingBroadcasts: VoiceSignalPayload[] = [];
 
   private peers = new Map<string, PeerEntry>();
@@ -91,6 +112,7 @@ export class VoiceWebRtcManager {
     this.onRemoteVideoStream = options.onRemoteVideoStream;
     this.onRemoteVideoRemoved = options.onRemoteVideoRemoved;
     this.onRemoteSpeakingChange = options.onRemoteSpeakingChange;
+    this.onPlaybackBlockedChange = options.onPlaybackBlockedChange;
 
     this.connectSocket();
   }
@@ -164,7 +186,7 @@ export class VoiceWebRtcManager {
               if (!this.destroyed && this.joined) {
                 this.sendSignal({ kind: 'hello', fromUid: this.selfUid });
               }
-            }, 8000);
+            }, 5000);
           }
           return;
         }
@@ -266,10 +288,18 @@ export class VoiceWebRtcManager {
     const track = stream?.getAudioTracks()[0] ?? null;
 
     this.peers.forEach((entry) => {
-      if (entry.audioSender) {
-        void entry.audioSender.replaceTrack(track).catch(() => undefined);
-      } else if (track && stream) {
-        entry.audioSender = entry.pc.addTrack(track, stream);
+      const transceiver = this.findAudioTransceiver(entry);
+      if (transceiver) {
+        transceiver.direction = 'sendrecv';
+        void transceiver.sender.replaceTrack(track).catch(() => undefined);
+      } else if (
+        track &&
+        stream &&
+        (this.selfUid > entry.uid || entry.pc.remoteDescription !== null)
+      ) {
+        const added = entry.pc.addTrack(track, stream);
+        entry.audioTransceiver =
+          entry.pc.getTransceivers().find((t) => t.sender === added) ?? null;
       }
     });
   }
@@ -310,14 +340,40 @@ export class VoiceWebRtcManager {
   }
 
   public resumeAudioPlayback(): void {
+    let anyBlocked = false;
     this.peers.forEach((entry) => {
-      if (entry.audioEl && entry.audioEl.paused) {
-        void entry.audioEl.play().catch(() => undefined);
+      if (entry.audioEl) {
+        entry.audioEl.muted = this.isDeafened;
+        if (entry.audioEl.paused) {
+          void entry.audioEl.play().catch(() => {
+            anyBlocked = true;
+            this.onPlaybackBlockedChange?.(true);
+          });
+        }
       }
       if (entry.audioCtx && entry.audioCtx.state === 'suspended') {
         void entry.audioCtx.resume().catch(() => undefined);
       }
     });
+    if (!anyBlocked) {
+      this.onPlaybackBlockedChange?.(false);
+    }
+  }
+
+  private findAudioTransceiver(entry: PeerEntry): RTCRtpTransceiver | null {
+    if (entry.audioTransceiver) return entry.audioTransceiver;
+    const found =
+      entry.pc
+        .getTransceivers()
+        .find(
+          (t) =>
+            t.sender.track?.kind === 'audio' ||
+            t.receiver.track?.kind === 'audio'
+        ) ?? null;
+    if (found) {
+      entry.audioTransceiver = found;
+    }
+    return found;
   }
 
   private ensurePeer(peerUid: string, initiateOffer: boolean): PeerEntry {
@@ -331,7 +387,7 @@ export class VoiceWebRtcManager {
       makingOffer: false,
       ignoreOffer: false,
       pendingCandidates: [],
-      audioSender: null,
+      audioTransceiver: null,
       videoSender: null,
       audioEl: null,
       audioStream: null,
@@ -340,15 +396,6 @@ export class VoiceWebRtcManager {
       audioCtx: null,
     };
     this.peers.set(peerUid, entry);
-
-    const audioTrack = this.localAudioStream?.getAudioTracks()[0];
-    if (audioTrack && this.localAudioStream) {
-      entry.audioSender = pc.addTrack(audioTrack, this.localAudioStream);
-    }
-    const videoTrack = this.localScreenStream?.getVideoTracks()[0];
-    if (videoTrack && this.localScreenStream) {
-      entry.videoSender = pc.addTrack(videoTrack, this.localScreenStream);
-    }
 
     pc.onicecandidate = (evt) => {
       if (evt.candidate) {
@@ -365,7 +412,9 @@ export class VoiceWebRtcManager {
       if (this.destroyed || !this.peers.has(peerUid)) return;
       try {
         entry.makingOffer = true;
-        await pc.setLocalDescription();
+        const offer = await pc.createOffer();
+        if (this.destroyed || pc.signalingState !== 'stable') return;
+        await pc.setLocalDescription(offer);
         if (pc.localDescription) {
           this.sendSignal({
             kind: 'sdp',
@@ -375,7 +424,7 @@ export class VoiceWebRtcManager {
           });
         }
       } catch {
-        // Ignore negotiation race; handled by polite rollback
+        // Ignore transient negotiation race; handled by polite peer
       } finally {
         entry.makingOffer = false;
       }
@@ -413,9 +462,21 @@ export class VoiceWebRtcManager {
       }
     };
 
-    if (initiateOffer && !audioTrack && !videoTrack) {
-      // Ensure transceiver exists so connection still negotiates audio receive-only
-      pc.addTransceiver('audio', { direction: 'recvonly' });
+    // Only the deterministic initiator creates the initial audio transceiver & offer.
+    // The responder receives it via setRemoteDescription(offer) and attaches its
+    // local audio track to that exact transceiver before creating the answer.
+    if (initiateOffer) {
+      const audioTrack = this.localAudioStream?.getAudioTracks()[0] ?? null;
+      const transceiver = pc.addTransceiver(audioTrack ?? 'audio', {
+        direction: 'sendrecv',
+        ...(this.localAudioStream ? { streams: [this.localAudioStream] } : {}),
+      });
+      entry.audioTransceiver = transceiver;
+
+      const videoTrack = this.localScreenStream?.getVideoTracks()[0];
+      if (videoTrack && this.localScreenStream) {
+        entry.videoSender = pc.addTrack(videoTrack, this.localScreenStream);
+      }
     }
 
     return entry;
@@ -431,12 +492,27 @@ export class VoiceWebRtcManager {
       entry.audioCtx = null;
     }
 
-    const audio = entry.audioEl ?? new Audio();
-    audio.autoplay = true;
+    let audio = entry.audioEl;
+    if (!audio) {
+      audio = document.createElement('audio');
+      audio.autoplay = true;
+      audio.setAttribute('playsinline', 'true');
+      const host = getAudioHostElement();
+      host?.appendChild(audio);
+      entry.audioEl = audio;
+    }
+
     audio.muted = this.isDeafened;
+    audio.volume = 1;
     audio.srcObject = stream;
-    entry.audioEl = audio;
-    void audio.play().catch(() => undefined);
+    void audio
+      .play()
+      .then(() => {
+        this.onPlaybackBlockedChange?.(false);
+      })
+      .catch(() => {
+        this.onPlaybackBlockedChange?.(true);
+      });
 
     try {
       const AudioCtx =
@@ -445,6 +521,9 @@ export class VoiceWebRtcManager {
           .webkitAudioContext;
       if (AudioCtx) {
         const ctx = new AudioCtx();
+        if (ctx.state === 'suspended') {
+          void ctx.resume().catch(() => undefined);
+        }
         const src = ctx.createMediaStreamSource(stream);
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
@@ -459,7 +538,7 @@ export class VoiceWebRtcManager {
           }
           analyser.getByteFrequencyData(buf);
           const avg = buf.reduce((sum, v) => sum + v, 0) / buf.length;
-          this.onRemoteSpeakingChange(entry.uid, avg > 10);
+          this.onRemoteSpeakingChange(entry.uid, avg > 8);
         }, 120);
       }
     } catch {
@@ -484,7 +563,8 @@ export class VoiceWebRtcManager {
         void (async () => {
           try {
             existing.makingOffer = true;
-            await existing.pc.setLocalDescription();
+            const offer = await existing.pc.createOffer();
+            await existing.pc.setLocalDescription(offer);
             if (existing.pc.localDescription) {
               this.sendSignal({
                 kind: 'sdp',
@@ -499,6 +579,12 @@ export class VoiceWebRtcManager {
             existing.makingOffer = false;
           }
         })();
+      }
+
+      // Immediately announce ourselves back so initiator connects without waiting 5s
+      if (!shouldInitiate && Date.now() - this.lastHelloReplyAt > 1200) {
+        this.lastHelloReplyAt = Date.now();
+        this.sendSignal({ kind: 'hello', fromUid: this.selfUid });
       }
       return;
     }
@@ -548,7 +634,28 @@ export class VoiceWebRtcManager {
         }
 
         if (desc.type === 'offer') {
-          await pc.setLocalDescription();
+          const audioTransceiver = this.findAudioTransceiver(entry);
+          const audioTrack = this.localAudioStream?.getAudioTracks()[0] ?? null;
+          if (audioTransceiver) {
+            audioTransceiver.direction = 'sendrecv';
+            if (audioTrack) {
+              await audioTransceiver.sender
+                .replaceTrack(audioTrack)
+                .catch(() => undefined);
+            }
+          } else if (audioTrack && this.localAudioStream) {
+            const added = pc.addTrack(audioTrack, this.localAudioStream);
+            entry.audioTransceiver =
+              pc.getTransceivers().find((t) => t.sender === added) ?? null;
+          }
+
+          const videoTrack = this.localScreenStream?.getVideoTracks()[0];
+          if (videoTrack && this.localScreenStream && !entry.videoSender) {
+            entry.videoSender = pc.addTrack(videoTrack, this.localScreenStream);
+          }
+
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
           if (pc.localDescription) {
             this.sendSignal({
               kind: 'sdp',
@@ -587,6 +694,7 @@ export class VoiceWebRtcManager {
     }
     if (entry.audioEl) {
       entry.audioEl.srcObject = null;
+      entry.audioEl.remove();
     }
     try {
       entry.pc.close();
@@ -602,6 +710,7 @@ export class VoiceWebRtcManager {
     this.sendSignal({ kind: 'bye', fromUid: this.selfUid });
     this.destroyed = true;
     this.clearSocketTimers();
+    this.onPlaybackBlockedChange?.(false);
 
     for (const uid of Array.from(this.peers.keys())) {
       this.closePeer(uid);

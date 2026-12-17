@@ -34,6 +34,8 @@ interface VoiceRoomViewProps {
   remoteScreenShares?: RemoteScreenShareItem[];
   micError?: string | null;
   onRetryMic?: () => void;
+  audioPlaybackBlocked?: boolean;
+  onEnableAudio?: () => void;
   onToggleMute: () => void;
   onToggleDeafen: () => void;
   onToggleScreenShare: () => void;
@@ -92,6 +94,8 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   remoteScreenShares = [],
   micError,
   onRetryMic,
+  audioPlaybackBlocked = false,
+  onEnableAudio,
   onToggleMute,
   onToggleDeafen,
   onToggleScreenShare,
@@ -159,6 +163,25 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
 
       {/* Voice Call Grid + Optional Live Screen Share */}
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-6">
+        {audioPlaybackBlocked && onEnableAudio && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-[#11131C] bg-[#FEF3C7] px-4 py-2.5 text-xs font-bold text-[#78350F] shadow-[2px_2px_0px_#11131C]"
+          >
+            <div className="flex items-center gap-2">
+              <Volume2 className="h-4 w-4 shrink-0" />
+              <span>Your browser paused incoming voice audio. Click to hear other members.</span>
+            </div>
+            <button
+              type="button"
+              onClick={onEnableAudio}
+              className="ink-btn rounded-lg bg-[#48E58B] px-3 py-1 text-xs font-extrabold text-[#11131C]"
+            >
+              Enable Sound
+            </button>
+          </div>
+        )}
+
         {micError && (
           <div
             role="alert"

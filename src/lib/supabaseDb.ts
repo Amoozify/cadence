@@ -32,15 +32,17 @@ async function safeFetch(url: string, init: RequestInit): Promise<Response> {
   return fn(url, init);
 }
 
-function getHeaders(extra: Record<string, string> = {}): Record<string, string> {
-  const session = supabaseAuth.getSession();
+function buildHeaders(
+  accessToken: string | undefined,
+  extra: Record<string, string> = {}
+): Record<string, string> {
   const headers: Record<string, string> = {
     apikey: SUPABASE_ANON_KEY,
     'Content-Type': 'application/json',
     ...extra,
   };
-  if (session?.access_token) {
-    headers.Authorization = `Bearer ${session.access_token}`;
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
   }
   return headers;
 }
@@ -51,9 +53,12 @@ async function restRequest<T>(
     method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
     body?: unknown;
     prefer?: string;
-  } = {}
+  } = {},
+  hasRetried = false
 ): Promise<T> {
-  const headers = getHeaders(
+  const session = await supabaseAuth.ensureFreshSession();
+  const headers = buildHeaders(
+    session?.access_token,
     options.prefer ? { Prefer: options.prefer } : {}
   );
   const res = await safeFetch(`${SUPABASE_URL}/rest/v1/${path}`, {
@@ -86,6 +91,18 @@ async function restRequest<T>(
       typeof errObj.message === 'string'
         ? errObj.message
         : `Supabase REST error (${res.status})`;
+
+    const isJwtExpired =
+      res.status === 401 ||
+      code === 'PGRST301' ||
+      msg.toLowerCase().includes('jwt expired');
+
+    if (isJwtExpired && !hasRetried) {
+      const refreshed = await supabaseAuth.refreshSession(true);
+      if (refreshed?.access_token) {
+        return restRequest<T>(path, options, true);
+      }
+    }
 
     if (
       code === 'PGRST205' ||
