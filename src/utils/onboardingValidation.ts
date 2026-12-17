@@ -48,11 +48,47 @@ export const CARTOON_AVATAR_PRESETS: AvatarPreset[] = [
   },
 ];
 
+export const VOSKCHAT_SERVER_LOGO =
+  '/assets/aistudio/Gemini_Generated_Image_42b3883742c37a97_00a1bc96.png';
+
+export const LOFI_CHILL_BOT_UID = 'bot-lofi-247';
+
+export function isChillingChannel(
+  channel?: { id?: string; kind?: 'voice' | 'chilling' } | null
+): boolean {
+  if (!channel) return false;
+  if (channel.kind === 'chilling') return true;
+  const id = String(channel.id ?? '');
+  return id === 'vc-chilling' || id.startsWith('vc-chilling-');
+}
+
+export function createLofiBotPresence(
+  serverId: string,
+  channelId: string
+): MemberPresence {
+  return {
+    uid: LOFI_CHILL_BOT_UID,
+    displayName: 'Vosk Lofi Bot',
+    username: 'lofi_247',
+    avatar: VOSKCHAT_SERVER_LOGO,
+    status: 'online',
+    customStatus: '24/7 Relaxing Lofi Beats',
+    isDirectoryListed: false,
+    activeVoiceServerId: serverId,
+    activeVoiceChannelId: channelId,
+    isMuted: false,
+    isDeafened: false,
+    isSharingScreen: false,
+    isBot: true,
+  };
+}
+
 export const DEFAULT_COMMUNITY_SERVER: DiscordServer = {
   id: 'cadence-community',
   ownerId: 'system',
   name: 'Voskchat Lounge',
   shortCode: 'VL',
+  iconUrl: VOSKCHAT_SERVER_LOGO,
   isPublic: true,
   inviteCode: 'voskchat-lounge',
   memberIds: [],
@@ -62,9 +98,10 @@ export const DEFAULT_COMMUNITY_SERVER: DiscordServer = {
     { id: 'memes-media', name: 'memes-media', topic: 'Share funny moments and clips' },
   ],
   voiceChannels: [
-    { id: 'vc-general', name: 'General' },
-    { id: 'vc-gaming', name: 'Gaming' },
-    { id: 'vc-chill', name: 'Chill Lounge' },
+    { id: 'vc-general', name: 'General', kind: 'voice' },
+    { id: 'vc-gaming', name: 'Gaming', kind: 'voice' },
+    { id: 'vc-chill', name: 'Chill Lounge', kind: 'voice' },
+    { id: 'vc-chilling', name: 'Chilling 24/7', kind: 'chilling' },
   ],
 };
 
@@ -226,9 +263,9 @@ export function extractInviteCode(rawInput: string): string {
         trimmed.startsWith('http') ? trimmed : `https://cadence.app/${trimmed.replace(/^\/+/, '')}`
       );
       const param = url.searchParams.get('invite');
-      if (param) return param.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
+      if (param) return param.replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase().slice(0, 24);
       const seg = url.pathname.split('/').filter(Boolean).pop() ?? '';
-      return seg.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
+      return seg.replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase().slice(0, 24);
     }
   } catch {
     // Fall back to direct sanitization
@@ -238,6 +275,7 @@ export function extractInviteCode(rawInput: string): string {
     .filter(Boolean)
     .pop()!
     .replace(/[^a-zA-Z0-9_-]/g, '')
+    .toLowerCase()
     .slice(0, 24);
 }
 
@@ -346,11 +384,11 @@ export function resolvePendingTimestampMs(
 }
 
 export function extractInviteCodesFromText(text: string): string[] {
-  const regex = /(?:https?:\/\/[^\s]+)?\/\?invite=([a-zA-Z0-9_-]{4,24})/g;
+  const regex = /(?:https?:\/\/[^\s]+)?\/?\?invite=([a-zA-Z0-9_-]{4,24})/g;
   const codes = new Set<string>();
   let match: RegExpExecArray | null;
   while ((match = regex.exec(text)) !== null) {
-    if (match[1]) codes.add(match[1]);
+    if (match[1]) codes.add(match[1].toLowerCase());
   }
   return Array.from(codes);
 }

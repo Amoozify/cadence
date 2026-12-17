@@ -49,6 +49,7 @@ import {
 } from '../utils/discordEmojiPack';
 import { downloadAttachmentFile, uploadChatFile } from '../lib/supabaseStorage';
 import { EmojiGifPicker, StickerMotionIcon } from './EmojiGifPicker';
+import { OwnerBadge } from './OwnerBadge';
 
 export interface DisplayMessage {
   id: string;
@@ -56,6 +57,7 @@ export interface DisplayMessage {
   authorName: string;
   authorUsername?: string;
   authorAvatar: string;
+  authorIsOwner?: boolean;
   content: string;
   timestampLabel: string;
   reactions?: MessageReaction[];
@@ -69,6 +71,7 @@ interface ChatPanelProps {
   peer?: MemberPresence | null;
   messages: DisplayMessage[];
   selfUid: string;
+  canModerate?: boolean;
   onSendMessage: (content: string) => void;
   onDeleteMessage?: (messageId: string) => void;
   onToggleReaction?: (messageId: string, emoji: string) => void;
@@ -83,6 +86,9 @@ interface ChatPanelProps {
   onToggleDmCallMute?: () => void;
   onEndDmCall?: () => void;
   onJoinInvite?: (inviteCode: string) => Promise<string | null>;
+  disableInputReason?: string | null;
+  slowmodeNotice?: string | null;
+  onDismissSlowmodeNotice?: () => void;
 }
 
 const QUICK_EMOJIS = ['👍', '🔥', '😂', '❤️', '💀', '😭', '🎉'];
@@ -298,6 +304,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   peer,
   messages,
   selfUid,
+  canModerate = false,
   onSendMessage,
   onDeleteMessage,
   onToggleReaction,
@@ -312,6 +319,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onToggleDmCallMute,
   onEndDmCall,
   onJoinInvite,
+  disableInputReason = null,
+  slowmodeNotice = null,
+  onDismissSlowmodeNotice,
 }) => {
   const [draft, setDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -481,7 +491,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isUploading) return;
+    if (isUploading || disableInputReason) return;
     const payload = encodeRichMessage({
       replyTo: replyingTo
         ? { authorName: replyingTo.authorName, content: replyingTo.content }
@@ -600,6 +610,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 <h1 className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                   {peer.displayName}
                 </h1>
+                {peer.isOwner && <OwnerBadge size="xs" tooltipSide="bottom" />}
               </button>
             ) : (
               <>
@@ -836,9 +847,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   alt={peer.displayName}
                   className="mb-3 h-16 w-16 rounded-full border-2 border-[#11131C] bg-white object-cover shadow-[3px_3px_0px_#11131C] dark:border-[#07090E] dark:shadow-[3px_3px_0px_#06070C]"
                 />
-                <p className="font-display text-lg font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                  {peer.displayName}
-                </p>
+                <div className="flex items-center justify-center gap-1.5">
+                  <p className="font-display text-lg font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                    {peer.displayName}
+                  </p>
+                  {peer.isOwner && <OwnerBadge size="sm" />}
+                </div>
                 <p className="font-mono text-xs font-bold text-[#4B5270] dark:text-[#8E98C2]">
                   @{peer.username}
                 </p>
@@ -931,14 +945,17 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
                     <div className="min-w-0 flex-1">
                       {!isGrouped && (
-                        <div className="flex items-baseline gap-2">
-                          <button
-                            type="button"
-                            onClick={() => onInspectAuthor?.(msg.authorUid)}
-                            className="text-sm font-extrabold text-[#11131C] hover:underline dark:text-[#F1F4FF]"
-                          >
-                            {msg.authorName}
-                          </button>
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onInspectAuthor?.(msg.authorUid)}
+                              className="text-sm font-extrabold text-[#11131C] hover:underline dark:text-[#F1F4FF]"
+                            >
+                              {msg.authorName}
+                            </button>
+                            {msg.authorIsOwner && <OwnerBadge size="xs" />}
+                          </span>
                           <span className="font-mono text-[11px] font-semibold text-[#4B5270] dark:text-[#8E98C2]">
                             {msg.timestampLabel}
                           </span>
@@ -1089,7 +1106,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         </button>
                       )}
 
-                      {onDeleteMessage && msg.authorUid === selfUid && (
+                      {onDeleteMessage &&
+                        (msg.authorUid === selfUid ||
+                          (mode === 'channel' && canModerate)) && (
                         <button
                           type="button"
                           onClick={() => onDeleteMessage(msg.id)}
@@ -1184,6 +1203,27 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             e.target.value = '';
           }}
         />
+
+        {disableInputReason && (
+          <div className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-3 py-1.5 text-xs font-extrabold text-[#9F1239] dark:border-[#6B2137] dark:bg-[#3A1924] dark:text-[#FDA4AF]">
+            <span>{disableInputReason}</span>
+          </div>
+        )}
+
+        {slowmodeNotice && !disableInputReason && (
+          <div className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border-2 border-[#11131C] bg-[#FEF3C7] px-3 py-1.5 text-xs font-bold text-[#92400E] dark:border-[#92400E]/60 dark:bg-[#451A03] dark:text-[#FDE68A]">
+            <span>{slowmodeNotice}</span>
+            {onDismissSlowmodeNotice && (
+              <button
+                type="button"
+                onClick={onDismissSlowmodeNotice}
+                aria-label="Dismiss notice"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
 
         {uploadError && (
           <div className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-3 py-1.5 text-xs font-bold text-[#9F1239] dark:border-[#6B2137] dark:bg-[#3A1924] dark:text-[#FDA4AF]">
@@ -1285,7 +1325,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            disabled={isUploading}
+            disabled={isUploading || Boolean(disableInputReason)}
             aria-label="Attach files"
             title="Upload photo, video, GIF, .txt, or any file"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] hover:bg-[#4B55F6] hover:text-white disabled:opacity-50 dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#4B55F6]"
@@ -1297,9 +1337,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             ref={inputRef}
             type="text"
             dir="auto"
+            disabled={Boolean(disableInputReason)}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onPaste={(e) => {
+              if (disableInputReason) return;
               const files = Array.from(e.clipboardData?.files ?? []);
               if (files.length > 0) {
                 e.preventDefault();
@@ -1307,12 +1349,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               }
             }}
             placeholder={
-              mode === 'channel'
+              disableInputReason
+                ? disableInputReason
+                : mode === 'channel'
                 ? `Message #${title}`
                 : `Message @${dmDisplayLabel}`
             }
             aria-label={`Message ${mode === 'dm' ? dmDisplayLabel : title}`}
-            className="min-w-0 flex-1 bg-transparent px-2 text-sm font-medium text-[#11131C] placeholder:text-[#64748B] focus:outline-none dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2]"
+            className="min-w-0 flex-1 bg-transparent px-2 text-sm font-medium text-[#11131C] placeholder:text-[#64748B] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2]"
           />
 
           {/* GIFs & Stickers Drawer Button */}
@@ -1352,7 +1396,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           <button
             type="submit"
             disabled={
-              isUploading || (!draft.trim() && pendingAttachments.length === 0)
+              isUploading ||
+              Boolean(disableInputReason) ||
+              (!draft.trim() && pendingAttachments.length === 0)
             }
             aria-label="Send message"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] disabled:opacity-45 dark:border-[#07090E]"

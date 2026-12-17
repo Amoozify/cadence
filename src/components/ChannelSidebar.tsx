@@ -1,17 +1,22 @@
 import React, { useState } from 'react';
 import {
+  Bot,
   ChevronDown,
+  ChevronRight,
   Hash,
   Headphones,
   HeadphoneOff,
   Home,
+  Lock,
   Mic,
   MicOff,
   Moon,
+  Music,
   PhoneOff,
   Plus,
   Search,
   Settings,
+  ShieldCheck,
   Sun,
   UserPlus,
   Users,
@@ -25,7 +30,12 @@ import {
   PresenceStatus,
 } from '../types/voice';
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from '../lib/supabase';
+import {
+  createLofiBotPresence,
+  isChillingChannel,
+} from '../utils/onboardingValidation';
 import { ThemeMode } from '../utils/theme';
+import { OwnerBadge } from './OwnerBadge';
 import { UserProfilePopover } from './UserProfilePopover';
 
 interface ChannelSidebarProps {
@@ -54,7 +64,16 @@ interface ChannelSidebarProps {
   onChangeStatus: (status: PresenceStatus) => void;
   onChangeCustomStatus: (customStatus: string) => void;
   onOpenInvite: () => void;
+  onOpenServerSettings?: () => void;
+  onEditChannel?: (
+    serverId: string,
+    channelId: string,
+    kind: 'text' | 'voice'
+  ) => void;
   onSignOut: () => void;
+  isOwner?: boolean;
+  onOpenAdminPanel?: () => void;
+  isInChillingChannel?: boolean;
   themeMode?: ThemeMode;
   onToggleTheme?: () => void;
 }
@@ -160,11 +179,23 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   onChangeStatus,
   onChangeCustomStatus,
   onOpenInvite,
+  onOpenServerSettings,
+  onEditChannel,
   onSignOut,
+  isOwner = false,
+  onOpenAdminPanel,
+  isInChillingChannel = false,
   themeMode = 'light',
   onToggleTheme,
 }) => {
   const [isProfilePopoverOpen, setIsProfilePopoverOpen] = useState(false);
+  const [collapsedCategories, setCollapsedCategories] = useState<
+    Record<string, boolean>
+  >({});
+
+  const toggleCategoryCollapse = (catId: string) => {
+    setCollapsedCategories((prev) => ({ ...prev, [catId]: !prev[catId] }));
+  };
 
   return (
     <aside
@@ -174,105 +205,95 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
       {/* Top Search / Server Header */}
       <div className="border-b-2 border-[#11131C] p-3 dark:border-[#323958]">
         {mode === 'server' && server ? (
-          <div className="mb-2.5 flex items-center justify-between gap-2 px-1">
-            <h2 className="truncate font-display text-sm font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
-              {server.name}
-            </h2>
+          <div className="flex items-center justify-between gap-2 px-1 py-0.5">
+            <div className="flex min-w-0 items-center gap-2">
+              {server.iconUrl && (
+                <img
+                  src={server.iconUrl}
+                  alt={server.name}
+                  className="h-6 w-6 shrink-0 rounded-md border-[1.5px] border-[#11131C] bg-white object-contain dark:border-[#353D5E] dark:bg-[#242A42]"
+                />
+              )}
+              <h2 className="truncate font-display text-sm font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
+                {server.name}
+              </h2>
+            </div>
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 onClick={onOpenInvite}
                 aria-label="Invite People"
                 title="Invite People"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
               >
                 <UserPlus className="h-3.5 w-3.5" />
               </button>
-              {onToggleTheme && (
+              {canManageServer && onOpenServerSettings && (
                 <button
                   type="button"
-                  onClick={onToggleTheme}
-                  aria-label={
-                    themeMode === 'dark'
-                      ? 'Switch to light mode'
-                      : 'Switch to dark mode'
-                  }
-                  title={
-                    themeMode === 'dark'
-                      ? 'Switch to light mode'
-                      : 'Switch to dark mode'
-                  }
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:bg-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#FDE047] dark:shadow-[1.5px_1.5px_0px_#06070C] dark:hover:bg-[#2C3352]"
+                  onClick={onOpenServerSettings}
+                  aria-label="Server Settings"
+                  title="Server Settings"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 hover:bg-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[1.5px_1.5px_0px_#06070C] dark:hover:bg-[#2C3352]"
                 >
-                  {themeMode === 'dark' ? (
-                    <Sun className="h-3.5 w-3.5" />
-                  ) : (
-                    <Moon className="h-3.5 w-3.5" />
-                  )}
+                  <Settings className="h-3.5 w-3.5" />
                 </button>
               )}
-              <button
-                type="button"
-                onClick={onOpenLanding}
-                aria-label="Home Page"
-                title="Home Page"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:bg-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[1.5px_1.5px_0px_#06070C] dark:hover:bg-[#2C3352]"
-              >
-                <Home className="h-3.5 w-3.5" />
-              </button>
             </div>
           </div>
         ) : (
-          <div className="mb-2 flex items-center justify-between gap-2 px-1">
-            <span className="font-display text-sm font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
-              Voskchat
-            </span>
-            <div className="flex shrink-0 items-center gap-1.5">
-              {onToggleTheme && (
+          <>
+            <div className="mb-2 flex items-center justify-between gap-2 px-1">
+              <span className="font-display text-sm font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
+                Voskchat
+              </span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {onToggleTheme && (
+                  <button
+                    type="button"
+                    onClick={onToggleTheme}
+                    aria-label={
+                      themeMode === 'dark'
+                        ? 'Switch to light mode'
+                        : 'Switch to dark mode'
+                    }
+                    title={
+                      themeMode === 'dark'
+                        ? 'Switch to light mode'
+                        : 'Switch to dark mode'
+                    }
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:bg-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#FDE047] dark:shadow-[1.5px_1.5px_0px_#06070C] dark:hover:bg-[#2C3352]"
+                  >
+                    {themeMode === 'dark' ? (
+                      <Sun className="h-3.5 w-3.5" />
+                    ) : (
+                      <Moon className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={onToggleTheme}
-                  aria-label={
-                    themeMode === 'dark'
-                      ? 'Switch to light mode'
-                      : 'Switch to dark mode'
-                  }
-                  title={
-                    themeMode === 'dark'
-                      ? 'Switch to light mode'
-                      : 'Switch to dark mode'
-                  }
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:bg-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#FDE047] dark:shadow-[1.5px_1.5px_0px_#06070C] dark:hover:bg-[#2C3352]"
+                  onClick={onOpenLanding}
+                  aria-label="Home Page"
+                  title="Home Page"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:bg-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[1.5px_1.5px_0px_#06070C] dark:hover:bg-[#2C3352]"
                 >
-                  {themeMode === 'dark' ? (
-                    <Sun className="h-3.5 w-3.5" />
-                  ) : (
-                    <Moon className="h-3.5 w-3.5" />
-                  )}
+                  <Home className="h-3.5 w-3.5" />
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={onOpenLanding}
-                aria-label="Home Page"
-                title="Home Page"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:bg-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[1.5px_1.5px_0px_#06070C] dark:hover:bg-[#2C3352]"
-              >
-                <Home className="h-3.5 w-3.5" />
-              </button>
+              </div>
             </div>
-          </div>
-        )}
 
-        <button
-          type="button"
-          onClick={onOpenQuickSearch}
-          aria-label="Find or start a conversation"
-          className="flex h-8 w-full items-center justify-between rounded-md border-2 border-[#11131C] bg-[#ECEEFF] px-2.5 text-xs font-medium text-[#4B5270] shadow-[2px_2px_0px_#11131C] transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#B8C1E6] dark:shadow-[2px_2px_0px_#06070C] dark:hover:bg-[#2C3352]"
-        >
-          <span className="truncate">Find or start a conversation</span>
-          <Search className="h-3.5 w-3.5 shrink-0 text-[#11131C] dark:text-[#CBD3F2]" />
-        </button>
+            <button
+              type="button"
+              onClick={onOpenQuickSearch}
+              aria-label="Find or start a conversation"
+              className="flex h-8 w-full items-center justify-between rounded-md border-2 border-[#11131C] bg-[#ECEEFF] px-2.5 text-xs font-medium text-[#4B5270] shadow-[2px_2px_0px_#11131C] transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#B8C1E6] dark:shadow-[2px_2px_0px_#06070C] dark:hover:bg-[#2C3352]"
+            >
+              <span className="truncate">Find or start a conversation</span>
+              <Search className="h-3.5 w-3.5 shrink-0 text-[#11131C] dark:text-[#CBD3F2]" />
+            </button>
+          </>
+        )}
       </div>
 
       {/* Main List */}
@@ -349,8 +370,11 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             />
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-xs font-bold">
-                              {peer.displayName}
+                            <span className="flex items-center gap-1.5">
+                              <span className="truncate text-xs font-bold">
+                                {peer.displayName}
+                              </span>
+                              {peer.isOwner && <OwnerBadge size="xs" />}
                             </span>
                             {peer.customStatus && (
                               <span
@@ -398,47 +422,70 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 </div>
 
                 <div className="space-y-1">
-                  {server.textChannels.map((tc) => {
-                    const isViewed =
-                      destination.kind === 'text' &&
-                      destination.serverId === server.id &&
-                      destination.channelId === tc.id;
-                    const chKey = `${server.id}::${tc.id}`;
-                    const unreadCount = isViewed ? 0 : unreadByChannel[chKey] ?? 0;
+                  {server.textChannels
+                    .filter((tc) => !tc.categoryId || !server.categories?.some((c) => c.id === tc.categoryId))
+                    .map((tc) => {
+                      const isViewed =
+                        destination.kind === 'text' &&
+                        destination.serverId === server.id &&
+                        destination.channelId === tc.id;
+                      const chKey = `${server.id}::${tc.id}`;
+                      const unreadCount = isViewed ? 0 : unreadByChannel[chKey] ?? 0;
 
-                    return (
-                      <button
-                        key={tc.id}
-                        type="button"
-                        onClick={() => onSelectTextChannel(server.id, tc.id)}
-                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
-                          isViewed
-                            ? 'border-2 border-[#11131C] bg-[#4B55F6] font-bold text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
-                            : unreadCount > 0
-                            ? 'border-2 border-[#F43F5E]/40 bg-[#FFE4E8]/55 font-extrabold text-[#11131C] hover:bg-[#FFE4E8] dark:border-[#F43F5E]/50 dark:bg-[#3A1924]/70 dark:text-[#F1F4FF] dark:hover:bg-[#491F2E]'
-                            : 'border-2 border-transparent font-semibold text-[#2B314C] hover:bg-[#BFC7FF] hover:text-[#11131C] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
-                        }`}
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <Hash
-                            className={`h-4 w-4 shrink-0 ${
-                              isViewed
-                                ? 'text-white/90'
-                                : unreadCount > 0
-                                ? 'text-[#F43F5E]'
-                                : 'text-[#4B5270] dark:text-[#8E98C2]'
-                            }`}
-                          />
-                          <span className="truncate">{tc.name}</span>
-                        </span>
-                        {unreadCount > 0 && (
-                          <span className="shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E]">
-                            +{unreadCount > 99 ? '99' : unreadCount}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
+                      return (
+                        <div
+                          key={tc.id}
+                          className={`group flex w-full items-center gap-1 rounded-lg transition-colors ${
+                            isViewed
+                              ? 'border-2 border-[#11131C] bg-[#4B55F6] font-bold text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
+                              : unreadCount > 0
+                              ? 'border-2 border-[#F43F5E]/40 bg-[#FFE4E8]/55 font-extrabold text-[#11131C] hover:bg-[#FFE4E8] dark:border-[#F43F5E]/50 dark:bg-[#3A1924]/70 dark:text-[#F1F4FF] dark:hover:bg-[#491F2E]'
+                              : 'border-2 border-transparent font-semibold text-[#2B314C] hover:bg-[#BFC7FF] hover:text-[#11131C] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onSelectTextChannel(server.id, tc.id)}
+                            className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2.5 py-1.5 text-left text-sm"
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <Hash
+                                className={`h-4 w-4 shrink-0 ${
+                                  isViewed
+                                    ? 'text-white/90'
+                                    : unreadCount > 0
+                                    ? 'text-[#F43F5E]'
+                                    : 'text-[#4B5270] dark:text-[#8E98C2]'
+                                }`}
+                              />
+                              <span className="truncate">{tc.name}</span>
+                            </span>
+                            {unreadCount > 0 && (
+                              <span className="shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E]">
+                                +{unreadCount > 99 ? '99' : unreadCount}
+                              </span>
+                            )}
+                          </button>
+                          {canManageServer && onEditChannel && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onEditChannel(server.id, tc.id, 'text')
+                              }
+                              aria-label={`Edit #${tc.name}`}
+                              title={`Edit #${tc.name}`}
+                              className={`mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity group-hover:opacity-100 hover:opacity-100 ${
+                                isViewed
+                                  ? 'text-white/90 hover:bg-white/20'
+                                  : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
+                              }`}
+                            >
+                              <Settings className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
                 </div>
               </section>
 
@@ -462,90 +509,475 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  {server.voiceChannels.map((vc) => {
-                    const isViewed =
-                      destination.kind === 'voice' &&
-                      destination.serverId === server.id &&
-                      destination.channelId === vc.id;
-                    const connectedMembers = members.filter(
-                      (m) =>
-                        m.activeVoiceServerId === server.id &&
-                        m.activeVoiceChannelId === vc.id
-                    );
+                  {server.voiceChannels
+                    .filter(
+                      (vc) =>
+                        !isChillingChannel(vc) &&
+                        (!vc.categoryId ||
+                          !server.categories?.some((c) => c.id === vc.categoryId))
+                    )
+                    .map((vc) => {
+                      const isViewed =
+                        destination.kind === 'voice' &&
+                        destination.serverId === server.id &&
+                        destination.channelId === vc.id;
+                      const connectedMembers = members.filter(
+                        (m) =>
+                          m.activeVoiceServerId === server.id &&
+                          m.activeVoiceChannelId === vc.id
+                      );
 
-                    return (
-                      <div key={vc.id} className="space-y-1">
-                        <button
-                          type="button"
-                          onClick={() => onJoinVoiceChannel(server.id, vc.id)}
-                          className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm font-semibold transition-all ${
-                            isViewed
-                              ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
-                              : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
-                          }`}
-                        >
-                          <span className="flex min-w-0 items-center gap-2">
-                            <Volume2
-                              className={`h-4 w-4 shrink-0 ${
-                                isViewed ? 'text-[#48E58B]' : 'text-[#394163] dark:text-[#8E98C2]'
-                              }`}
-                            />
-                            <span className="truncate">{vc.name}</span>
-                          </span>
-                          {connectedMembers.length > 0 && (
-                            <span
-                              className={`shrink-0 font-mono text-[11px] font-bold tabular-nums ${
-                                isViewed ? 'text-white/90' : 'text-[#4B5270] dark:text-[#8E98C2]'
-                              }`}
+                      return (
+                        <div key={vc.id} className="space-y-1">
+                          <div
+                            className={`group flex w-full items-center gap-1 rounded-lg font-semibold transition-all ${
+                              isViewed
+                                ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
+                                : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onJoinVoiceChannel(server.id, vc.id)}
+                              className="flex min-w-0 flex-1 items-center justify-between px-2.5 py-2 text-left text-sm"
                             >
-                              {connectedMembers.length}
-                            </span>
-                          )}
-                        </button>
-
-                        {connectedMembers.length > 0 && (
-                          <ul className="space-y-1 pl-5 pr-1">
-                            {connectedMembers.map((member) => (
-                              <li
-                                key={member.uid}
-                                className="flex items-center justify-between rounded-md px-2 py-1 text-xs"
+                              <span className="flex min-w-0 items-center gap-2">
+                                <Volume2
+                                  className={`h-4 w-4 shrink-0 ${
+                                    isViewed
+                                      ? 'text-[#48E58B]'
+                                      : 'text-[#394163] dark:text-[#8E98C2]'
+                                  }`}
+                                />
+                                <span className="truncate">{vc.name}</span>
+                              </span>
+                              {connectedMembers.length > 0 && (
+                                <span
+                                  className={`shrink-0 font-mono text-[11px] font-bold tabular-nums ${
+                                    isViewed
+                                      ? 'text-white/90'
+                                      : 'text-[#4B5270] dark:text-[#8E98C2]'
+                                  }`}
+                                >
+                                  {connectedMembers.length}
+                                </span>
+                              )}
+                            </button>
+                            {canManageServer && onEditChannel && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onEditChannel(server.id, vc.id, 'voice')
+                                }
+                                aria-label={`Edit ${vc.name}`}
+                                title={`Edit ${vc.name}`}
+                                className={`mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity group-hover:opacity-100 hover:opacity-100 ${
+                                  isViewed
+                                    ? 'text-white/90 hover:bg-white/20'
+                                    : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
+                                }`}
                               >
-                                <div className="flex min-w-0 items-center gap-2">
-                                  <img
-                                    src={member.avatar}
-                                    alt={member.displayName}
-                                    className="h-5 w-5 shrink-0 rounded-full border-[1.5px] border-[#11131C] object-cover dark:border-[#07090E]"
-                                  />
-                                  <span className="truncate font-semibold text-[#11131C] dark:text-[#F1F4FF]">
-                                    {member.displayName}
-                                  </span>
-                                </div>
-                                <div className="flex shrink-0 items-center gap-1">
-                                  {member.isSharingScreen && (
-                                    <span className="rounded border border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[9px] font-bold text-white dark:border-[#07090E]">
-                                      LIVE
+                                <Settings className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+
+                          {connectedMembers.length > 0 && (
+                            <ul className="space-y-1 pl-5 pr-1">
+                              {connectedMembers.map((member) => (
+                                <li
+                                  key={member.uid}
+                                  className="flex items-center justify-between rounded-md px-2 py-1 text-xs"
+                                >
+                                  <div className="flex min-w-0 items-center gap-2">
+                                    <img
+                                      src={member.avatar}
+                                      alt={member.displayName}
+                                      className="h-5 w-5 shrink-0 rounded-full border-[1.5px] border-[#11131C] object-cover dark:border-[#07090E]"
+                                    />
+                                    <span className="truncate font-semibold text-[#11131C] dark:text-[#F1F4FF]">
+                                      {member.displayName}
                                     </span>
-                                  )}
-                                  {member.isMuted && (
-                                    <MicOff className="h-3 w-3 text-[#E11D48] dark:text-[#FB7185]" />
-                                  )}
-                                  {member.isDeafened && (
-                                    <HeadphoneOff className="h-3 w-3 text-[#E11D48] dark:text-[#FB7185]" />
-                                  )}
-                                </div>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    );
-                  })}
+                                    {member.isOwner && <OwnerBadge size="xs" />}
+                                  </div>
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    {member.isSharingScreen && (
+                                      <span className="rounded border border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[9px] font-bold text-white dark:border-[#07090E]">
+                                        LIVE
+                                      </span>
+                                    )}
+                                    {member.isMuted && (
+                                      <MicOff className="h-3 w-3 text-[#E11D48] dark:text-[#FB7185]" />
+                                    )}
+                                    {member.isDeafened && (
+                                      <HeadphoneOff className="h-3 w-3 text-[#E11D48] dark:text-[#FB7185]" />
+                                    )}
+                                  </div>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      );
+                    })}
                 </div>
               </section>
+
+              {/* Dedicated Chilling Section (24/7 Lofi Bot & Auto-Mute Zone) */}
+              {server.voiceChannels.some(
+                (vc) =>
+                  isChillingChannel(vc) &&
+                  (!vc.categoryId ||
+                    !server.categories?.some((c) => c.id === vc.categoryId))
+              ) && (
+                <section aria-labelledby="chilling-channels-heading">
+                  <div className="mb-2 flex items-center justify-between px-1">
+                    <div className="flex items-center gap-1.5 text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase dark:text-[#8E98C2]">
+                      <Music className="h-3.5 w-3.5 text-[#4B55F6] dark:text-[#48E58B]" />
+                      <h3 id="chilling-channels-heading">Chilling</h3>
+                    </div>
+                    <span className="rounded border border-[#11131C]/20 bg-[#48E58B]/25 px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#11131C] dark:border-[#48E58B]/40 dark:bg-[#48E58B]/15 dark:text-[#48E58B]">
+                      24/7 LOFI
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {server.voiceChannels
+                      .filter(
+                        (vc) =>
+                          isChillingChannel(vc) &&
+                          (!vc.categoryId ||
+                            !server.categories?.some((c) => c.id === vc.categoryId))
+                      )
+                      .map((vc) => {
+                        const isViewed =
+                          destination.kind === 'voice' &&
+                          destination.serverId === server.id &&
+                          destination.channelId === vc.id;
+                        const lofiBot = createLofiBotPresence(server.id, vc.id);
+                        const humanMembers = members.filter(
+                          (m) =>
+                            m.activeVoiceServerId === server.id &&
+                            m.activeVoiceChannelId === vc.id &&
+                            !m.isBot
+                        );
+                        const connectedMembers = [lofiBot, ...humanMembers];
+
+                        return (
+                          <div key={vc.id} className="space-y-1">
+                            <div
+                              className={`group flex w-full items-center gap-1 rounded-lg font-semibold transition-all ${
+                                isViewed
+                                  ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
+                                  : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => onJoinVoiceChannel(server.id, vc.id)}
+                                className="flex min-w-0 flex-1 items-center justify-between px-2.5 py-2 text-left text-sm"
+                              >
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <Headphones
+                                    className={`h-4 w-4 shrink-0 ${
+                                      isViewed
+                                        ? 'text-[#48E58B]'
+                                        : 'text-[#4B55F6] dark:text-[#48E58B]'
+                                    }`}
+                                  />
+                                  <span className="truncate">{vc.name}</span>
+                                </span>
+                                <span
+                                  className={`shrink-0 font-mono text-[11px] font-bold tabular-nums ${
+                                    isViewed
+                                      ? 'text-[#48E58B]'
+                                      : 'text-[#4B5270] dark:text-[#8E98C2]'
+                                  }`}
+                                >
+                                  {connectedMembers.length}
+                                </span>
+                              </button>
+                              {canManageServer && onEditChannel && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onEditChannel(server.id, vc.id, 'voice')
+                                  }
+                                  aria-label={`Edit ${vc.name}`}
+                                  title={`Edit ${vc.name}`}
+                                  className={`mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity group-hover:opacity-100 hover:opacity-100 ${
+                                    isViewed
+                                      ? 'text-white/90 hover:bg-white/20'
+                                      : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
+                                  }`}
+                                >
+                                  <Settings className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+
+                            <ul className="space-y-1 pl-5 pr-1">
+                              {connectedMembers.map((member) => (
+                                <li
+                                  key={member.uid}
+                                  className="flex items-center justify-between rounded-md px-2 py-1 text-xs"
+                                >
+                                  <div className="flex min-w-0 items-center gap-2">
+                                    <img
+                                      src={member.avatar}
+                                      alt={member.displayName}
+                                      className={`h-5 w-5 shrink-0 rounded-full border-[1.5px] object-cover ${
+                                        member.isBot
+                                          ? 'border-[#48E58B] bg-white ring-2 ring-[#48E58B]/40 dark:bg-[#242A42]'
+                                          : 'border-[#11131C] dark:border-[#07090E]'
+                                      }`}
+                                    />
+                                    <span className="truncate font-semibold text-[#11131C] dark:text-[#F1F4FF]">
+                                      {member.displayName}
+                                    </span>
+                                    {member.isBot && (
+                                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[#11131C] bg-[#4B55F6] px-1 py-0.5 font-mono text-[8px] font-extrabold text-white dark:border-[#07090E]">
+                                        <Bot className="h-2.5 w-2.5" />
+                                        BOT
+                                      </span>
+                                    )}
+                                    {member.isOwner && <OwnerBadge size="xs" />}
+                                  </div>
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    {member.isBot ? (
+                                      <span className="inline-flex items-center gap-1 rounded border border-[#11131C] bg-[#48E58B] px-1 py-0.5 font-mono text-[8px] font-extrabold text-[#11131C] dark:border-[#07090E]">
+                                        LOFI
+                                      </span>
+                                    ) : (
+                                      <>
+                                        {(member.isMuted || isChillingChannel(vc)) && (
+                                          <MicOff className="h-3 w-3 text-[#E11D48] dark:text-[#FB7185]" />
+                                        )}
+                                        {member.isDeafened && (
+                                          <HeadphoneOff className="h-3 w-3 text-[#E11D48] dark:text-[#FB7185]" />
+                                        )}
+                                      </>
+                                    )}
+                                  </div>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </section>
+              )}
+
+              {/* Custom Server Categories */}
+              {server.categories?.map((cat) => {
+                const catText = server.textChannels.filter(
+                  (tc) => tc.categoryId === cat.id
+                );
+                const catVoice = server.voiceChannels.filter(
+                  (vc) => vc.categoryId === cat.id
+                );
+                const isCollapsed = Boolean(collapsedCategories[cat.id]);
+
+                return (
+                  <section key={cat.id} aria-label={cat.name}>
+                    <div className="mb-1.5 flex items-center justify-between px-1">
+                      <button
+                        type="button"
+                        onClick={() => toggleCategoryCollapse(cat.id)}
+                        className="flex min-w-0 items-center gap-1 text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:text-[#F1F4FF]"
+                      >
+                        {isCollapsed ? (
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                        )}
+                        <span className="truncate">{cat.name}</span>
+                      </button>
+                      {canManageServer && onOpenServerSettings && (
+                        <button
+                          type="button"
+                          onClick={onOpenServerSettings}
+                          aria-label={`Manage ${cat.name}`}
+                          title="Manage Category & Channels"
+                          className="flex h-5 w-5 items-center justify-center rounded text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]"
+                        >
+                          <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                        </button>
+                      )}
+                    </div>
+
+                    {!isCollapsed && (
+                      <div className="space-y-1">
+                        {catText.length === 0 && catVoice.length === 0 ? (
+                          <p className="px-2 py-1 text-[11px] font-medium text-[#4B5270]/80 dark:text-[#8E98C2]/80">
+                            Empty category
+                          </p>
+                        ) : (
+                          <>
+                            {catText.map((tc) => {
+                              const isViewed =
+                                destination.kind === 'text' &&
+                                destination.serverId === server.id &&
+                                destination.channelId === tc.id;
+                              const chKey = `${server.id}::${tc.id}`;
+                              const unreadCount = isViewed
+                                ? 0
+                                : unreadByChannel[chKey] ?? 0;
+                              return (
+                                <div
+                                  key={tc.id}
+                                  className={`group flex w-full items-center gap-1 rounded-lg transition-colors ${
+                                    isViewed
+                                      ? 'border-2 border-[#11131C] bg-[#4B55F6] font-bold text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
+                                      : 'border-2 border-transparent font-semibold text-[#2B314C] hover:bg-[#BFC7FF] hover:text-[#11131C] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onSelectTextChannel(server.id, tc.id)
+                                    }
+                                    className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2.5 py-1.5 text-left text-sm"
+                                  >
+                                    <span className="flex min-w-0 items-center gap-2">
+                                      <Hash className="h-4 w-4 shrink-0 opacity-85" />
+                                      <span className="truncate">{tc.name}</span>
+                                    </span>
+                                    {unreadCount > 0 && (
+                                      <span className="shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white tabular-nums dark:border-[#07090E]">
+                                        +{unreadCount > 99 ? '99' : unreadCount}
+                                      </span>
+                                    )}
+                                  </button>
+                                  {canManageServer && onEditChannel && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onEditChannel(server.id, tc.id, 'text')
+                                      }
+                                      aria-label={`Edit #${tc.name}`}
+                                      title={`Edit #${tc.name}`}
+                                      className={`mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity group-hover:opacity-100 hover:opacity-100 ${
+                                        isViewed
+                                          ? 'text-white/90 hover:bg-white/20'
+                                          : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
+                                      }`}
+                                    >
+                                      <Settings className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                            {catVoice.map((vc) => {
+                              const isViewed =
+                                destination.kind === 'voice' &&
+                                destination.serverId === server.id &&
+                                destination.channelId === vc.id;
+                              const isChill = isChillingChannel(vc);
+                              const connectedMembers = members.filter(
+                                (m) =>
+                                  m.activeVoiceServerId === server.id &&
+                                  m.activeVoiceChannelId === vc.id
+                              );
+                              return (
+                                <div
+                                  key={vc.id}
+                                  className={`group flex w-full items-center gap-1 rounded-lg font-semibold transition-all ${
+                                    isViewed
+                                      ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
+                                      : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onJoinVoiceChannel(server.id, vc.id)
+                                    }
+                                    className="flex min-w-0 flex-1 items-center justify-between px-2.5 py-2 text-left text-sm"
+                                  >
+                                    <span className="flex min-w-0 items-center gap-2">
+                                      {isChill ? (
+                                        <Headphones className="h-4 w-4 shrink-0 text-[#48E58B]" />
+                                      ) : (
+                                        <Volume2 className="h-4 w-4 shrink-0 opacity-85" />
+                                      )}
+                                      <span className="truncate">{vc.name}</span>
+                                    </span>
+                                    {connectedMembers.length > 0 && (
+                                      <span className="shrink-0 font-mono text-[11px] font-bold tabular-nums">
+                                        {connectedMembers.length}
+                                      </span>
+                                    )}
+                                  </button>
+                                  {canManageServer && onEditChannel && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onEditChannel(server.id, vc.id, 'voice')
+                                      }
+                                      aria-label={`Edit ${vc.name}`}
+                                      title={`Edit ${vc.name}`}
+                                      className={`mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity group-hover:opacity-100 hover:opacity-100 ${
+                                        isViewed
+                                          ? 'text-white/90 hover:bg-white/20'
+                                          : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
+                                      }`}
+                                    >
+                                      <Settings className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
             </>
           )
         )}
       </div>
+
+      {/* Owner Admin Panel Entry (Pinned just above the User Dock) */}
+      {isOwner && onOpenAdminPanel && (
+        <div className="shrink-0 border-t-2 border-[#11131C]/15 px-3 py-2.5 dark:border-[#323958]">
+          <button
+            type="button"
+            onClick={onOpenAdminPanel}
+            aria-current={destination.kind === 'admin' ? 'page' : undefined}
+            className={`flex w-full items-center justify-between gap-2 rounded-xl border-2 px-3 py-2 text-left text-xs font-extrabold transition-all ${
+              destination.kind === 'admin'
+                ? 'border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#8B95FF] dark:shadow-[2px_2px_0px_#06070C]'
+                : 'border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 hover:bg-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C] dark:hover:bg-[#2C3352]'
+            }`}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <ShieldCheck
+                className={`h-4 w-4 shrink-0 ${
+                  destination.kind === 'admin'
+                    ? 'text-[#FEF08A]'
+                    : 'text-[#4B55F6] dark:text-[#8B95FF]'
+                }`}
+              />
+              <span className="truncate">Admin Panel</span>
+            </span>
+            <span
+              className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase ${
+                destination.kind === 'admin'
+                  ? 'bg-white/20 text-[#FEF08A]'
+                  : 'border border-[#11131C]/20 bg-[#FDE047] text-[#11131C] dark:border-[#07090E]'
+              }`}
+            >
+              ROOT
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* Bottom Indigo User Dock matching Discord reference */}
       <div className="relative border-t-2 border-[#11131C] bg-[#4B55F6] p-3 text-white dark:border-[#323958] dark:bg-[#333B9E]">
@@ -591,9 +1023,12 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               />
             </div>
             <div className="min-w-0">
-              <p className="truncate text-xs font-bold text-white">
-                {selfMember.displayName}
-              </p>
+              <div className="flex items-center gap-1.5">
+                <p className="truncate text-xs font-bold text-white">
+                  {selfMember.displayName}
+                </p>
+                {selfMember.isOwner && <OwnerBadge size="xs" />}
+              </div>
               <p className="truncate text-[10px] font-medium text-white/80">
                 {selfMember.customStatus || `@${selfMember.username}`}
               </p>
@@ -604,19 +1039,35 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
             <button
               type="button"
               onClick={onToggleMute}
-              aria-label={selfMember.isMuted ? 'Unmute' : 'Mute'}
-              aria-pressed={selfMember.isMuted}
-              title={selfMember.isMuted ? 'Unmute' : 'Mute'}
-              className={`flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors dark:border-[#07090E] ${
-                selfMember.isMuted
+              disabled={isInChillingChannel}
+              aria-label={
+                isInChillingChannel
+                  ? 'Auto-muted in Chilling 24/7'
+                  : selfMember.isMuted
+                  ? 'Unmute'
+                  : 'Mute'
+              }
+              aria-pressed={selfMember.isMuted || isInChillingChannel}
+              title={
+                isInChillingChannel
+                  ? 'Auto-muted in Chilling 24/7'
+                  : selfMember.isMuted
+                  ? 'Unmute'
+                  : 'Mute'
+              }
+              className={`relative flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors dark:border-[#07090E] ${
+                selfMember.isMuted || isInChillingChannel
                   ? 'bg-[#F43F5E] text-white'
                   : 'bg-white/15 text-white hover:bg-white/25'
-              }`}
+              } ${isInChillingChannel ? 'cursor-not-allowed opacity-90' : ''}`}
             >
-              {selfMember.isMuted ? (
+              {selfMember.isMuted || isInChillingChannel ? (
                 <MicOff className="h-4 w-4" />
               ) : (
                 <Mic className="h-4 w-4" />
+              )}
+              {isInChillingChannel && (
+                <Lock className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-[#11131C] p-0.5 text-[#FEF08A]" />
               )}
             </button>
             <button

@@ -16,6 +16,7 @@ import {
   MemberPresence,
 } from '../types/voice';
 import { filterMembersList } from '../utils/onboardingValidation';
+import { OwnerBadge } from './OwnerBadge';
 
 interface FriendsViewProps {
   selfUid: string;
@@ -258,10 +259,11 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                         />
                       </div>
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5">
                           <span className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                             {peer.displayName}
                           </span>
+                          {peer.isOwner && <OwnerBadge size="xs" />}
                           <span className="truncate font-mono text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
                             @{peer.username}
                           </span>
@@ -324,12 +326,15 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                         className="h-10 w-10 shrink-0 rounded-full border-2 border-[#11131C] object-cover dark:border-[#07090E]"
                       />
                       <div className="min-w-0">
-                        <p className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                          {peer.displayName}{' '}
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                            {peer.displayName}
+                          </span>
+                          {peer.isOwner && <OwnerBadge size="xs" />}
                           <span className="font-mono text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
                             @{peer.username}
                           </span>
-                        </p>
+                        </div>
                         <p className="text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
                           {isIncoming
                             ? 'Incoming Friend Request'
@@ -389,9 +394,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                         alt={peer.displayName}
                         className="h-10 w-10 shrink-0 rounded-full border-2 border-[#11131C] object-cover dark:border-[#07090E]"
                       />
-                      <span className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                        {peer.displayName}
-                      </span>
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                          {peer.displayName}
+                        </span>
+                        {peer.isOwner && <OwnerBadge size="xs" />}
+                      </div>
                     </div>
                     <button
                       type="button"

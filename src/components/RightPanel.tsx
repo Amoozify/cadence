@@ -16,6 +16,7 @@ import {
   MemberPresence,
 } from '../types/voice';
 import { computeMutualServers } from '../utils/onboardingValidation';
+import { OwnerBadge } from './OwnerBadge';
 
 interface RightPanelProps {
   mode: 'friends' | 'dm' | 'server';
@@ -252,9 +253,12 @@ export const RightPanel: React.FC<RightPanelProps> = ({
             </div>
 
             <div>
-              <h2 className="truncate font-display text-lg font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                {dmPeer.displayName}
-              </h2>
+              <div className="flex items-center gap-1.5">
+                <h2 className="truncate font-display text-lg font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                  {dmPeer.displayName}
+                </h2>
+                {dmPeer.isOwner && <OwnerBadge size="sm" />}
+              </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                 <span className="font-mono text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">
                   @{dmPeer.username}
@@ -443,9 +447,12 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                       className="h-9 w-9 rounded-full border-2 border-[#11131C] object-cover dark:border-[#07090E]"
                     />
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                        {member.displayName}
-                      </p>
+                      <div className="flex items-center gap-1">
+                        <p className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                          {member.displayName}
+                        </p>
+                        {member.isOwner && <OwnerBadge size="xs" />}
+                      </div>
                       <p className="text-[11px] font-medium text-[#3B4260] dark:text-[#B8C1E6]">
                         In a Voice Channel
                       </p>
@@ -526,9 +533,12 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                     />
                   </span>
                   <span className="min-w-0">
-                    <span className="block truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                      {member.displayName}
-                      {member.uid === selfUid ? ' (You)' : ''}
+                    <span className="flex items-center gap-1">
+                      <span className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                        {member.displayName}
+                        {member.uid === selfUid ? ' (You)' : ''}
+                      </span>
+                      {member.isOwner && <OwnerBadge size="xs" />}
                     </span>
                     {member.customStatus && (
                       <span className="block truncate text-[10px] font-medium text-[#4B5270] dark:text-[#8E98C2]">
@@ -560,8 +570,11 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                       alt={member.displayName}
                       className="h-8 w-8 rounded-full border-[1.5px] border-[#11131C] object-cover dark:border-[#07090E]"
                     />
-                    <span className="truncate text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">
-                      {member.displayName}
+                    <span className="flex min-w-0 items-center gap-1">
+                      <span className="truncate text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">
+                        {member.displayName}
+                      </span>
+                      {member.isOwner && <OwnerBadge size="xs" />}
                     </span>
                   </button>
                 </li>

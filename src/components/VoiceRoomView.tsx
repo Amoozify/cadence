@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Bot,
+  Disc3,
   Eye,
   EyeOff,
   Headphones,
   HeadphoneOff,
   Keyboard,
+  Lock,
   Maximize2,
   Menu,
   MessageSquare,
@@ -13,12 +16,16 @@ import {
   MicOff,
   Minimize2,
   MonitorUp,
+  Music,
   PanelRight,
   PhoneOff,
+  Radio,
   Users,
   Volume2,
 } from 'lucide-react';
 import { MemberPresence } from '../types/voice';
+import { LofiPlayerState } from '../utils/lofiPlayer';
+import { OwnerBadge } from './OwnerBadge';
 
 export interface RemoteScreenShareItem {
   uid: string;
@@ -57,6 +64,10 @@ interface VoiceRoomViewProps {
   pttKeyLabel?: string;
   isPttActive?: boolean;
   onOpenKeybindSettings?: () => void;
+  isChillingChannel?: boolean;
+  lofiState?: LofiPlayerState;
+  onResumeLofi?: () => void;
+  onChangeLofiVolume?: (volume: number) => void;
 }
 
 const ScreenShareVideoCard: React.FC<{
@@ -194,6 +205,10 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   pttKeyLabel = 'V',
   isPttActive = false,
   onOpenKeybindSettings,
+  isChillingChannel = false,
+  lofiState,
+  onResumeLofi,
+  onChangeLofiVolume,
 }) => {
   const [showMemberTilesWhileSharing, setShowMemberTilesWhileSharing] =
     useState(false);
@@ -244,13 +259,23 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
             <Menu className="h-4 w-4" />
           </button>
 
-          <Volume2 className="h-4 w-4 shrink-0 text-[#11131C] dark:text-[#8B95FF]" />
+          {isChillingChannel ? (
+            <Music className="h-4 w-4 shrink-0 text-[#4B55F6] dark:text-[#48E58B]" />
+          ) : (
+            <Volume2 className="h-4 w-4 shrink-0 text-[#11131C] dark:text-[#8B95FF]" />
+          )}
           <h1 className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
             {channelName}
           </h1>
           <span className="hidden text-xs font-semibold text-[#3B4260] dark:text-[#8E98C2] sm:inline">
             · {serverName}
           </span>
+          {isChillingChannel && (
+            <span className="hidden items-center gap-1 rounded-md border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E] sm:inline-flex">
+              <Lock className="h-2.5 w-2.5" />
+              AUTO-MUTE
+            </span>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
@@ -328,7 +353,76 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           </div>
         )}
 
-        {micError && (
+        {isChillingChannel && (
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 border-[#11131C] bg-gradient-to-r from-[#EEF0FF] via-[#E5FBF0] to-[#ECEEFF] p-4 shadow-[3px_3px_0px_#11131C] dark:border-[#353D5E] dark:from-[#1B2238] dark:via-[#16292B] dark:to-[#1F243C] dark:shadow-[3px_3px_0px_#06070C]">
+            <div className="flex min-w-0 items-center gap-3.5">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#07090E]">
+                <Disc3
+                  className={`h-6 w-6 ${
+                    lofiState?.isPlaying && !isDeafened ? 'animate-spin' : ''
+                  }`}
+                  style={{ animationDuration: '6s' }}
+                />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded border border-[#11131C] bg-[#4B55F6] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white dark:border-[#07090E]">
+                    <Radio className="h-2.5 w-2.5" />
+                    {lofiState?.isConnecting
+                      ? 'CONNECTING BOT...'
+                      : '24/7 LOFI BOT'}
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded border border-[#11131C]/25 bg-white/80 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#E11D48] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#FB7185]">
+                    <MicOff className="h-2.5 w-2.5" />
+                    Auto-Muted
+                  </span>
+                </div>
+                <p className="mt-1 truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                  Vosk Lofi Bot
+                </p>
+                <p className="truncate text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
+                  {isDeafened
+                    ? 'You are deafened — undeafen to hear Vosk Lofi Bot.'
+                    : lofiState?.trackTitle ??
+                      'Sleep Lofi Radio · 24/7 Live Stream'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {lofiState?.isBlocked && onResumeLofi && (
+                <button
+                  type="button"
+                  onClick={onResumeLofi}
+                  className="ink-btn rounded-xl bg-[#48E58B] px-3.5 py-2 text-xs font-extrabold text-[#11131C]"
+                >
+                  Start Bot Audio
+                </button>
+              )}
+              {onChangeLofiVolume && (
+                <label className="flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-white px-3 py-1.5 text-xs font-bold text-[#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF]">
+                  <Volume2 className="h-3.5 w-3.5 text-[#4B55F6] dark:text-[#48E58B]" />
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round((lofiState?.volume ?? 0.6) * 100)}
+                    onChange={(e) =>
+                      onChangeLofiVolume(Number(e.target.value) / 100)
+                    }
+                    aria-label="Lofi bot volume"
+                    className="h-1.5 w-24 cursor-pointer accent-[#4B55F6]"
+                  />
+                  <span className="w-8 text-right font-mono text-[10px] tabular-nums">
+                    {Math.round((lofiState?.volume ?? 0.6) * 100)}%
+                  </span>
+                </label>
+              )}
+            </div>
+          </div>
+        )}
+
+        {micError && !isChillingChannel && (
           <div
             role="alert"
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-4 py-2.5 text-xs font-bold text-[#9F1239] shadow-[2px_2px_0px_#11131C] dark:border-[#6B2137] dark:bg-[#3A1924] dark:text-[#FDA4AF] dark:shadow-[2px_2px_0px_#06070C]"
@@ -399,6 +493,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                     {member.displayName}
                     {isSelf ? ' (You)' : ''}
                   </span>
+                  {member.isOwner && <OwnerBadge size="xs" />}
                   {member.isMuted && <MicOff className="h-3 w-3 text-[#F43F5E]" />}
                   {isHiddenLive && (
                     <button
@@ -421,36 +516,61 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           <div className="grid flex-1 auto-rows-max grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {connectedMembers.map((member) => {
               const isSelf = member.uid === selfUid;
+              const isBotSpeaking =
+                Boolean(member.isBot) &&
+                Boolean(lofiState?.isPlaying) &&
+                !isDeafened;
               const speaking =
-                (isSelf ? selfSpeaking : Boolean(speakingUids[member.uid])) &&
-                !member.isMuted &&
-                !member.isDeafened;
+                isBotSpeaking ||
+                ((isSelf ? selfSpeaking : Boolean(speakingUids[member.uid])) &&
+                  !member.isMuted &&
+                  !member.isDeafened &&
+                  !isChillingChannel);
+              const memberMuted =
+                !member.isBot && (member.isMuted || isChillingChannel);
               const hasRemoteStream = remoteScreenShares.some(
                 (s) => s.uid === member.uid
               );
               const isLiveOther =
-                !isSelf && (member.isSharingScreen || hasRemoteStream);
+                !isSelf &&
+                !member.isBot &&
+                (member.isSharingScreen || hasRemoteStream);
 
               return (
                 <div
                   key={member.uid}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => onInspectMember?.(member)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onInspectMember?.(member);
-                    }
-                  }}
-                  className={`relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[3px_3px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C] ${
-                    speaking ? 'ring-4 ring-[#48E58B]' : ''
-                  }`}
+                  role={member.isBot ? undefined : 'button'}
+                  tabIndex={member.isBot ? undefined : 0}
+                  onClick={
+                    member.isBot ? undefined : () => onInspectMember?.(member)
+                  }
+                  onKeyDown={
+                    member.isBot
+                      ? undefined
+                      : (e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onInspectMember?.(member);
+                          }
+                        }
+                  }
+                  className={`relative flex flex-col items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[3px_3px_0px_#11131C] transition-transform dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C] ${
+                    member.isBot
+                      ? 'bg-gradient-to-b from-[#E9FBF2] to-[#ECEEFF] dark:from-[#172B2D] dark:to-[#242A42]'
+                      : 'cursor-pointer hover:-translate-y-0.5'
+                  } ${speaking ? 'ring-4 ring-[#48E58B]' : ''}`}
                 >
-                  {isLiveOther && (
-                    <span className="absolute right-3 top-3 rounded border border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] dark:border-[#07090E]">
-                      LIVE
+                  {member.isBot ? (
+                    <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] shadow-[1px_1px_0px_#11131C] dark:border-[#07090E]">
+                      <Music className="h-3 w-3" />
+                      24/7 LOFI
                     </span>
+                  ) : (
+                    isLiveOther && (
+                      <span className="absolute right-3 top-3 rounded border border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] dark:border-[#07090E]">
+                        LIVE
+                      </span>
+                    )
                   )}
 
                   <div className="relative">
@@ -461,23 +581,39 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                         speaking ? 'ring-4 ring-[#48E58B]' : ''
                       }`}
                     />
-                    {(member.isMuted || member.isDeafened) && (
-                      <span className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#11131C] bg-[#F43F5E] text-white dark:border-[#07090E]">
-                        {member.isDeafened ? (
-                          <HeadphoneOff className="h-3.5 w-3.5" />
-                        ) : (
-                          <MicOff className="h-3.5 w-3.5" />
-                        )}
+                    {member.isBot ? (
+                      <span className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#11131C] bg-[#4B55F6] text-white dark:border-[#07090E]">
+                        <Bot className="h-3.5 w-3.5" />
                       </span>
+                    ) : (
+                      (memberMuted || member.isDeafened) && (
+                        <span className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#11131C] bg-[#F43F5E] text-white dark:border-[#07090E]">
+                          {member.isDeafened ? (
+                            <HeadphoneOff className="h-3.5 w-3.5" />
+                          ) : (
+                            <MicOff className="h-3.5 w-3.5" />
+                          )}
+                        </span>
+                      )
                     )}
                   </div>
 
-                  <p className="mt-3 font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                    {member.displayName}
-                    {isSelf ? ' (You)' : ''}
-                  </p>
+                  <div className="mt-3 flex max-w-full items-center justify-center gap-1.5">
+                    <p className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                      {member.displayName}
+                      {isSelf ? ' (You)' : ''}
+                    </p>
+                    {member.isBot && (
+                      <span className="rounded border border-[#11131C] bg-[#4B55F6] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]">
+                        BOT
+                      </span>
+                    )}
+                    {member.isOwner && <OwnerBadge size="xs" />}
+                  </div>
                   <p className="font-mono text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
-                    @{member.username}
+                    {member.isBot
+                      ? lofiState?.trackTitle ?? 'Playing Lofi Beats'
+                      : `@${member.username}`}
                   </p>
 
                   {isLiveOther && (
@@ -499,7 +635,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           </div>
         )}
 
-        {!hasVisibleScreenShare && connectedMembers.length <= 1 && (
+        {!hasVisibleScreenShare && connectedMembers.length <= 1 && !isChillingChannel && (
           <p className="text-center text-xs font-semibold text-[#3B4260] dark:text-[#8E98C2]">
             You&apos;re in {channelName}. Live voice audio is active — other
             members who join this channel will hear you immediately.
@@ -509,7 +645,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
 
       {/* Discord Call Controls Bar */}
       <div className="flex shrink-0 flex-col items-center gap-2 border-t-2 border-[#11131C] bg-[#D0D6FF] px-4 py-3 dark:border-[#323958] dark:bg-[#171B2A]">
-        {inputMode === 'push_to_talk' && (
+        {inputMode === 'push_to_talk' && !isChillingChannel && (
           <button
             type="button"
             onClick={onOpenKeybindSettings}
@@ -534,15 +670,34 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           <button
             type="button"
             onClick={onToggleMute}
-            aria-pressed={isMuted}
+            disabled={isChillingChannel}
+            aria-pressed={isMuted || isChillingChannel}
+            title={
+              isChillingChannel
+                ? 'Listeners are automatically muted in Chilling 24/7'
+                : isMuted
+                ? 'Unmute'
+                : 'Mute'
+            }
             className={`ink-btn flex h-11 items-center gap-2 rounded-full px-4 text-xs font-extrabold ${
-              isMuted
+              isMuted || isChillingChannel
                 ? 'bg-[#F43F5E] text-white'
                 : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
-            }`}
+            } ${isChillingChannel ? 'cursor-not-allowed opacity-90' : ''}`}
           >
-            {isMuted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-            <span>{isMuted ? 'Unmute' : 'Mute'}</span>
+            {isMuted || isChillingChannel ? (
+              <MicOff className="h-4 w-4" />
+            ) : (
+              <Mic className="h-4 w-4" />
+            )}
+            <span>
+              {isChillingChannel
+                ? 'Auto-Muted'
+                : isMuted
+                ? 'Unmute'
+                : 'Mute'}
+            </span>
+            {isChillingChannel && <Lock className="h-3.5 w-3.5 opacity-85" />}
           </button>
 
           <button

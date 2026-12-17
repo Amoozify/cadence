@@ -1,0 +1,1048 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Activity,
+  ArrowUpRight,
+  Eye,
+  Lock,
+  Menu,
+  MessageCircle,
+  MessageSquare,
+  MonitorUp,
+  RefreshCw,
+  Search,
+  Server,
+  ShieldCheck,
+  Users,
+  Volume2,
+  X,
+} from 'lucide-react';
+import {
+  ChannelMessage,
+  DiscordServer,
+  MemberPresence,
+  PresenceStatus,
+} from '../types/voice';
+import { ChannelMessageStub } from '../lib/supabaseDb';
+import { isOwnerEmail } from '../utils/adminPermissions';
+import { OwnerBadge } from './OwnerBadge';
+
+export interface AdminUserRecord {
+  uid: string;
+  email: string;
+  displayName: string;
+  username: string;
+  avatar: string;
+  status: PresenceStatus;
+  customStatus: string;
+  theme: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface AdminDashboardViewProps {
+  isOwner: boolean;
+  selfUid: string;
+  selfEmail?: string;
+  members: MemberPresence[];
+  adminUsers: AdminUserRecord[];
+  servers: DiscordServer[];
+  channelMessageStubs: ChannelMessageStub[];
+  channelMessages: ChannelMessage[];
+  isLoadingAdminData?: boolean;
+  lastRefreshedAt?: number;
+  onRefresh: () => void;
+  onInspectMember: (member: MemberPresence) => void;
+  onOpenDm: (peerUid: string) => void;
+  onSelectServer: (serverId: string) => void;
+  onOpenMobileSidebar: () => void;
+}
+
+type RosterFilter = 'all' | 'online' | 'voice' | 'offline';
+type RosterSort = 'status' | 'recent' | 'name';
+
+const STATUS_DOT: Record<PresenceStatus, string> = {
+  online: 'bg-[#22C55E]',
+  idle: 'bg-[#F59E0B]',
+  dnd: 'bg-[#F43F5E]',
+  offline: 'bg-[#94A3B8]',
+};
+
+const STATUS_LABEL: Record<PresenceStatus, string> = {
+  online: 'Online',
+  idle: 'Idle',
+  dnd: 'Do Not Disturb',
+  offline: 'Offline',
+};
+
+const STATUS_RING_COLOR: Record<PresenceStatus, string> = {
+  online: '#22C55E',
+  idle: '#F59E0B',
+  dnd: '#F43F5E',
+  offline: '#94A3B8',
+};
+
+const STATUS_SORT_WEIGHT: Record<PresenceStatus, number> = {
+  online: 0,
+  idle: 1,
+  dnd: 2,
+  offline: 3,
+};
+
+function formatShortDate(iso?: string): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+function formatRelativeTime(iso?: string): string {
+  if (!iso) return 'Active recently';
+  const ms = new Date(iso).getTime();
+  if (Number.isNaN(ms)) return '—';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 30) return `${days}d ago`;
+  return formatShortDate(iso);
+}
+
+export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
+  isOwner,
+  selfUid,
+  selfEmail,
+  members,
+  adminUsers,
+  servers,
+  channelMessageStubs,
+  channelMessages,
+  isLoadingAdminData = false,
+  lastRefreshedAt,
+  onRefresh,
+  onInspectMember,
+  onOpenDm,
+  onSelectServer,
+  onOpenMobileSidebar,
+}) => {
+  const [rosterFilter, setRosterFilter] = useState<RosterFilter>('all');
+  const [rosterSort, setRosterSort] = useState<RosterSort>('status');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [hoveredStatus, setHoveredStatus] = useState<PresenceStatus | null>(null);
+
+  const serverNameById = useMemo(
+    () => new Map(servers.map((s) => [s.id, s])),
+    [servers]
+  );
+
+  // Merge full auth-table user records (when admin RLS is applied) with live member presence directory
+  const mergedAccounts = useMemo(() => {
+    const memberByUid = new Map(members.map((m) => [m.uid, m]));
+    const userByUid = new Map(adminUsers.map((u) => [u.uid, u]));
+    const allUids = new Set<string>([
+      ...members.map((m) => m.uid),
+      ...adminUsers.map((u) => u.uid),
+    ]);
+
+    return Array.from(allUids).map((uid) => {
+      const m = memberByUid.get(uid);
+      const u = userByUid.get(uid);
+      const email =
+        u?.email || m?.email || (uid === selfUid ? selfEmail ?? '' : '');
+      const status: PresenceStatus = m?.status ?? u?.status ?? 'offline';
+      const displayName = m?.displayName || u?.displayName || 'Member';
+      const username = m?.username || u?.username || 'member';
+      const avatar = m?.avatar || u?.avatar || '';
+      const customStatus = m?.customStatus ?? u?.customStatus ?? '';
+      const ownerAccount =
+        Boolean(m?.isOwner) || isOwnerEmail(email) || (uid === selfUid && isOwner);
+
+      const presence: MemberPresence = m ?? {
+        uid,
+        displayName,
+        username,
+        avatar,
+        status,
+        customStatus,
+        isDirectoryListed: true,
+        activeVoiceServerId: '',
+        activeVoiceChannelId: '',
+        isMuted: false,
+        isDeafened: false,
+        isSharingScreen: false,
+        isOwner: ownerAccount,
+        email,
+        createdAt: u?.createdAt,
+        updatedAt: u?.updatedAt,
+      };
+
+      const activeSrv = presence.activeVoiceServerId
+        ? serverNameById.get(presence.activeVoiceServerId)
+        : undefined;
+      const activeVc = activeSrv?.voiceChannels.find(
+        (v) => v.id === presence.activeVoiceChannelId
+      );
+
+      return {
+        uid,
+        email,
+        displayName,
+        username,
+        avatar,
+        status,
+        customStatus,
+        isOwnerAccount: ownerAccount,
+        inVoice: Boolean(presence.activeVoiceChannelId),
+        voiceLocation:
+          activeSrv && activeVc
+            ? `${activeSrv.name} · ${activeVc.name}`
+            : presence.activeVoiceChannelId
+              ? 'In Voice Room'
+              : '',
+        isSharingScreen: presence.isSharingScreen,
+        createdAt: u?.createdAt || m?.createdAt || '',
+        updatedAt: m?.updatedAt || u?.updatedAt || '',
+        presence,
+      };
+    });
+  }, [members, adminUsers, selfUid, selfEmail, isOwner, serverNameById]);
+
+  const metrics = useMemo(() => {
+    const totalUsers = mergedAccounts.length;
+    const byStatus: Record<PresenceStatus, number> = {
+      online: 0,
+      idle: 0,
+      dnd: 0,
+      offline: 0,
+    };
+    let inVoiceCount = 0;
+    let liveStreamsCount = 0;
+    let registeredLast7d = 0;
+    const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+
+    mergedAccounts.forEach((acc) => {
+      byStatus[acc.status] += 1;
+      if (acc.inVoice) inVoiceCount += 1;
+      if (acc.isSharingScreen) liveStreamsCount += 1;
+      if (acc.createdAt) {
+        const ts = new Date(acc.createdAt).getTime();
+        if (!Number.isNaN(ts) && ts >= sevenDaysAgo) {
+          registeredLast7d += 1;
+        }
+      }
+    });
+
+    const onlineTotal = byStatus.online + byStatus.idle + byStatus.dnd;
+    const onlinePct =
+      totalUsers > 0 ? Math.round((onlineTotal / totalUsers) * 100) : 0;
+
+    const totalChannels = servers.reduce(
+      (sum, srv) => sum + srv.textChannels.length + srv.voiceChannels.length,
+      0
+    );
+
+    // Deduplicate message stubs + loaded channelMessages
+    const uniqueMsgIds = new Map<string, { serverId: string; createdAtMs: number }>();
+    channelMessageStubs.forEach((s) =>
+      uniqueMsgIds.set(s.id, { serverId: s.serverId, createdAtMs: s.createdAtMs })
+    );
+    channelMessages.forEach((m) =>
+      uniqueMsgIds.set(m.id, { serverId: m.serverId, createdAtMs: m.createdAtMs })
+    );
+
+    const msgCountByServer = new Map<string, number>();
+    const last24hCut = Date.now() - 24 * 60 * 60 * 1000;
+    let messagesLast24h = 0;
+
+    uniqueMsgIds.forEach((item) => {
+      msgCountByServer.set(
+        item.serverId,
+        (msgCountByServer.get(item.serverId) ?? 0) + 1
+      );
+      if (item.createdAtMs >= last24hCut) {
+        messagesLast24h += 1;
+      }
+    });
+
+    const serverActivity = servers
+      .map((srv) => {
+        const msgCount = msgCountByServer.get(srv.id) ?? 0;
+        const voiceActive = mergedAccounts.filter(
+          (acc) => acc.presence.activeVoiceServerId === srv.id
+        ).length;
+        return {
+          server: srv,
+          msgCount,
+          voiceActive,
+          channelCount: srv.textChannels.length + srv.voiceChannels.length,
+        };
+      })
+      .sort((a, b) => b.msgCount - a.msgCount || b.voiceActive - a.voiceActive);
+
+    return {
+      totalUsers,
+      onlineTotal,
+      onlinePct,
+      byStatus,
+      inVoiceCount,
+      liveStreamsCount,
+      registeredLast7d,
+      totalServers: servers.length,
+      totalChannels,
+      totalMessages: uniqueMsgIds.size,
+      messagesLast24h,
+      serverActivity,
+    };
+  }, [mergedAccounts, servers, channelMessageStubs, channelMessages]);
+
+  const filteredRoster = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = mergedAccounts.filter((acc) => {
+      if (rosterFilter === 'online' && acc.status === 'offline') return false;
+      if (rosterFilter === 'voice' && !acc.inVoice) return false;
+      if (rosterFilter === 'offline' && acc.status !== 'offline') return false;
+      if (q) {
+        const hay =
+          `${acc.displayName} ${acc.username} ${acc.email}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    list.sort((a, b) => {
+      if (rosterSort === 'name') {
+        return a.displayName.localeCompare(b.displayName);
+      }
+      if (rosterSort === 'recent') {
+        const ta = new Date(a.createdAt || a.updatedAt || 0).getTime() || 0;
+        const tb = new Date(b.createdAt || b.updatedAt || 0).getTime() || 0;
+        return tb - ta || a.displayName.localeCompare(b.displayName);
+      }
+      return (
+        STATUS_SORT_WEIGHT[a.status] - STATUS_SORT_WEIGHT[b.status] ||
+        Number(b.inVoice) - Number(a.inVoice) ||
+        a.displayName.localeCompare(b.displayName)
+      );
+    });
+
+    return list;
+  }, [mergedAccounts, rosterFilter, rosterSort, searchQuery]);
+
+  // Donut Chart Segments
+  const donutSegments = useMemo(() => {
+    const radius = 50;
+    const circumference = 2 * Math.PI * radius;
+    const total = Math.max(1, metrics.totalUsers);
+    const order: PresenceStatus[] = ['online', 'idle', 'dnd', 'offline'];
+    let offsetAccum = 0;
+
+    return order.map((status) => {
+      const count = metrics.byStatus[status];
+      const fraction = metrics.totalUsers > 0 ? count / total : 0;
+      const dashLength = fraction * circumference;
+      const segment = {
+        status,
+        count,
+        pct: Math.round(fraction * 100),
+        color: STATUS_RING_COLOR[status],
+        dashArray: `${dashLength} ${circumference}`,
+        dashOffset: -offsetAccum,
+      };
+      offsetAccum += dashLength;
+      return segment;
+    });
+  }, [metrics]);
+
+  if (!isOwner) {
+    return (
+      <div className="flex h-full min-w-0 flex-1 flex-col items-center justify-center bg-[#E2E6FF] p-6 text-center dark:bg-[#1D2235]">
+        <div className="max-w-sm rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[4px_4px_0px_#06070C]">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] text-[#E11D48] dark:border-[#07090E] dark:bg-[#3A1924] dark:text-[#FB7185]">
+            <Lock className="h-6 w-6" />
+          </div>
+          <h2 className="font-display text-lg font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+            Restricted Hub Console
+          </h2>
+          <p className="mt-1.5 text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
+            Only the verified Voskchat Hub owner account can access full
+            administrative analytics and user controls.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const maxServerMsgs = Math.max(
+    1,
+    ...metrics.serverActivity.map((item) => item.msgCount)
+  );
+  const activeVoiceRooms = metrics.serverActivity.flatMap((item) =>
+    item.server.voiceChannels
+      .map((vc) => {
+        const occupants = mergedAccounts.filter(
+          (acc) =>
+            acc.presence.activeVoiceServerId === item.server.id &&
+            acc.presence.activeVoiceChannelId === vc.id
+        );
+        return {
+          server: item.server,
+          channel: vc,
+          occupants,
+        };
+      })
+      .filter((r) => r.occupants.length > 0)
+  );
+
+  const hasEmailsUnlocked = adminUsers.length > 1 || metrics.totalUsers <= 1;
+
+  return (
+    <div className="flex h-full min-w-0 flex-1 flex-col bg-[#E2E6FF] dark:bg-[#1D2235]">
+      {/* Top Admin Header */}
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b-2 border-[#11131C] bg-[#D8DCFF] px-3 dark:border-[#323958] dark:bg-[#1A1F30] sm:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onOpenMobileSidebar}
+            aria-label="Open navigation"
+            className="ink-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF] md:hidden"
+          >
+            <Menu className="h-4 w-4" />
+          </button>
+
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]">
+            <ShieldCheck className="h-4 w-4" />
+          </div>
+
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <h1 className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                Admin Panel · Hub Analytics
+              </h1>
+              <OwnerBadge size="xs" tooltipSide="bottom" />
+            </div>
+            <p className="hidden truncate font-mono text-[10px] font-semibold text-[#3B4260] dark:text-[#8E98C2] sm:block">
+              Full Permission Root · {selfEmail || 'forverlaster@gmail.com'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {lastRefreshedAt && (
+            <span className="hidden font-mono text-[11px] font-semibold text-[#3B4260] tabular-nums dark:text-[#8E98C2] md:inline">
+              Synced{' '}
+              {new Date(lastRefreshedAt).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              })}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={isLoadingAdminData}
+            className="ink-btn flex h-8 items-center gap-1.5 rounded-lg bg-[#ECEEFF] px-3 text-xs font-extrabold whitespace-nowrap text-[#11131C] hover:bg-white disabled:opacity-60 dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${isLoadingAdminData ? 'animate-spin' : ''}`}
+            />
+            <span>Refresh</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Scrollable Analytics Body */}
+      <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
+        {/* Optional hint if admin RLS policies in schema.sql haven't been re-applied yet */}
+        {!hasEmailsUnlocked && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#11131C] bg-[#FEF3C7] px-4 py-2.5 text-xs font-bold text-[#78350F] shadow-[2px_2px_0px_#11131C] dark:border-[#6B501B] dark:bg-[#362912] dark:text-[#FCD34D] dark:shadow-[2px_2px_0px_#06070C]">
+            <span>
+              Live roster & analytics active. Run the updated{' '}
+              <code className="rounded bg-black/10 px-1 py-0.5 font-mono text-[11px]">
+                supabase/schema.sql
+              </code>{' '}
+              in Supabase SQL Editor to also unlock account emails & registration
+              dates across all users.
+            </span>
+          </div>
+        )}
+
+        {/* KPI Cards Strip */}
+        <section
+          aria-label="Key Hub Metrics"
+          className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4"
+        >
+          {/* KPI 1: Registered Users */}
+          <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-4 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[11px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#8E98C2]">
+                Registered Users
+              </span>
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#A5AEFF] text-[#11131C] dark:border-[#07090E]">
+                <Users className="h-4 w-4" />
+              </span>
+            </div>
+            <p className="mt-2 font-mono text-3xl font-extrabold text-[#11131C] tabular-nums dark:text-[#F1F4FF]">
+              {metrics.totalUsers}
+            </p>
+            <p className="mt-1 text-xs font-semibold text-[#3B4260] tabular-nums dark:text-[#B8C1E6]">
+              {metrics.registeredLast7d > 0
+                ? `+${metrics.registeredLast7d} joined last 7d`
+                : `${metrics.totalUsers} total hub accounts`}
+            </p>
+          </div>
+
+          {/* KPI 2: Online Right Now */}
+          <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-4 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[11px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#8E98C2]">
+                Online Right Now
+              </span>
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] dark:border-[#07090E]">
+                <Activity className="h-4 w-4" />
+              </span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <p className="font-mono text-3xl font-extrabold text-[#11131C] tabular-nums dark:text-[#F1F4FF]">
+                {metrics.onlineTotal}
+              </p>
+              <span className="rounded border border-[#11131C]/25 bg-[#48E58B]/30 px-1.5 py-0.5 font-mono text-[11px] font-extrabold text-[#15803D] tabular-nums dark:border-[#48E58B]/40 dark:bg-[#48E58B]/15 dark:text-[#48E58B]">
+                {metrics.onlinePct}% active
+              </span>
+            </div>
+            <p className="mt-1 font-mono text-[11px] font-semibold text-[#3B4260] tabular-nums dark:text-[#B8C1E6]">
+              {metrics.byStatus.online} Online · {metrics.byStatus.idle} Idle ·{' '}
+              {metrics.byStatus.dnd} DND
+            </p>
+          </div>
+
+          {/* KPI 3: Voice & Live Streams */}
+          <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-4 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[11px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#8E98C2]">
+                Voice & Streams
+              </span>
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white dark:border-[#07090E]">
+                <Volume2 className="h-4 w-4" />
+              </span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-2.5">
+              <p className="font-mono text-3xl font-extrabold text-[#11131C] tabular-nums dark:text-[#F1F4FF]">
+                {metrics.inVoiceCount}
+              </p>
+              {metrics.liveStreamsCount > 0 && (
+                <span className="inline-flex items-center gap-1 rounded border border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white tabular-nums dark:border-[#07090E]">
+                  <MonitorUp className="h-3 w-3" />
+                  {metrics.liveStreamsCount} LIVE
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-xs font-semibold text-[#3B4260] tabular-nums dark:text-[#B8C1E6]">
+              {activeVoiceRooms.length} active voice{' '}
+              {activeVoiceRooms.length === 1 ? 'room' : 'rooms'} right now
+            </p>
+          </div>
+
+          {/* KPI 4: Servers & Message Volume */}
+          <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-4 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[11px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#8E98C2]">
+                Hub Content
+              </span>
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#FDE047] text-[#11131C] dark:border-[#07090E]">
+                <MessageSquare className="h-4 w-4" />
+              </span>
+            </div>
+            <p className="mt-2 font-mono text-3xl font-extrabold text-[#11131C] tabular-nums dark:text-[#F1F4FF]">
+              {metrics.totalMessages}
+            </p>
+            <p className="mt-1 font-mono text-[11px] font-semibold text-[#3B4260] tabular-nums dark:text-[#B8C1E6]">
+              {metrics.totalServers} servers · {metrics.totalChannels} channels
+              {metrics.messagesLast24h > 0
+                ? ` · ${metrics.messagesLast24h} today`
+                : ''}
+            </p>
+          </div>
+        </section>
+
+        {/* Visual Analytics Row: Presence Donut + Server Activity Bars */}
+        <section
+          aria-label="Analytics Charts"
+          className="grid grid-cols-1 gap-4 lg:grid-cols-12"
+        >
+          {/* Left 5 cols: Presence Distribution Donut + Live Voice Rooms */}
+          <div className="flex flex-col justify-between rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-5 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C] lg:col-span-5">
+            <div>
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                  Live Presence Telemetry
+                </h2>
+                <span className="rounded border border-[#11131C]/20 bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-[#3B4260] tabular-nums dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#CBD3F2]">
+                  REALTIME
+                </span>
+              </div>
+
+              <div className="mt-4 flex flex-col items-center gap-5 sm:flex-row">
+                {/* Interactive SVG Donut Chart */}
+                <div className="relative h-36 w-36 shrink-0">
+                  <svg
+                    viewBox="0 0 132 132"
+                    className="h-full w-full -rotate-90"
+                    role="img"
+                    aria-label="User presence status distribution"
+                  >
+                    <circle
+                      cx="66"
+                      cy="66"
+                      r="50"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="18"
+                      className="text-[#D0D6FF] dark:text-[#171B2A]"
+                    />
+                    {metrics.totalUsers > 0 &&
+                      donutSegments.map(
+                        (seg) =>
+                          seg.count > 0 && (
+                            <circle
+                              key={seg.status}
+                              cx="66"
+                              cy="66"
+                              r="50"
+                              fill="none"
+                              stroke={seg.color}
+                              strokeWidth={
+                                hoveredStatus === seg.status ? '21' : '18'
+                              }
+                              strokeDasharray={seg.dashArray}
+                              strokeDashoffset={seg.dashOffset}
+                              className="cursor-pointer transition-all duration-150"
+                              onMouseEnter={() => setHoveredStatus(seg.status)}
+                              onMouseLeave={() => setHoveredStatus(null)}
+                            />
+                          )
+                      )}
+                  </svg>
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <span className="font-mono text-2xl font-extrabold text-[#11131C] tabular-nums dark:text-[#F1F4FF]">
+                      {hoveredStatus
+                        ? metrics.byStatus[hoveredStatus]
+                        : metrics.onlineTotal}
+                    </span>
+                    <span className="font-mono text-[10px] font-bold tracking-wide text-[#4B5270] uppercase dark:text-[#8E98C2]">
+                      {hoveredStatus
+                        ? STATUS_LABEL[hoveredStatus]
+                        : 'Online Now'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Legend Breakdown */}
+                <div className="w-full flex-1 space-y-2">
+                  {donutSegments.map((seg) => (
+                    <button
+                      key={seg.status}
+                      type="button"
+                      onMouseEnter={() => setHoveredStatus(seg.status)}
+                      onMouseLeave={() => setHoveredStatus(null)}
+                      onClick={() =>
+                        setRosterFilter(
+                          seg.status === 'offline' ? 'offline' : 'online'
+                        )
+                      }
+                      className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors ${
+                        hoveredStatus === seg.status
+                          ? 'border-[#11131C] bg-white dark:border-[#8B95FF] dark:bg-[#171B2A]'
+                          : 'border-transparent bg-white/60 hover:bg-white dark:bg-[#171B2A]/60 dark:hover:bg-[#171B2A]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 font-bold text-[#11131C] dark:text-[#F1F4FF]">
+                        <span
+                          className={`h-2.5 w-2.5 rounded-full border border-[#11131C] dark:border-[#07090E] ${STATUS_DOT[seg.status]}`}
+                        />
+                        <span>{STATUS_LABEL[seg.status]}</span>
+                      </span>
+                      <span className="font-mono text-xs font-extrabold text-[#3B4260] tabular-nums dark:text-[#CBD3F2]">
+                        {seg.count}{' '}
+                        <span className="text-[10px] text-[#64748B] dark:text-[#8E98C2]">
+                          ({seg.pct}%)
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Active Voice Rooms Strip */}
+            <div className="mt-4 border-t border-[#11131C]/15 pt-3 dark:border-white/10">
+              <p className="mb-2 font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#8E98C2]">
+                Live Voice Channels ({activeVoiceRooms.length})
+              </p>
+              {activeVoiceRooms.length === 0 ? (
+                <p className="text-xs font-medium text-[#4B5270] dark:text-[#8E98C2]">
+                  No members are inside voice channels right now.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {activeVoiceRooms.map((room) => (
+                    <div
+                      key={`${room.server.id}_${room.channel.id}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#11131C] bg-white px-2.5 py-1 text-xs font-bold text-[#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF]"
+                    >
+                      <Volume2 className="h-3.5 w-3.5 text-[#4B55F6] dark:text-[#8B95FF]" />
+                      <span>
+                        {room.server.shortCode} · {room.channel.name}
+                      </span>
+                      <span className="rounded bg-[#48E58B] px-1.5 py-0.2 font-mono text-[10px] font-extrabold text-[#11131C] tabular-nums">
+                        {room.occupants.length}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right 7 cols: Server & Channel Message Activity Chart */}
+          <div className="flex flex-col justify-between rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-5 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C] lg:col-span-7">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                    Server Activity & Channel Footprint
+                  </h2>
+                  <p className="mt-0.5 text-xs font-medium text-[#3B4260] dark:text-[#8E98C2]">
+                    Indexed message volume and active voice presence across hub
+                    servers
+                  </p>
+                </div>
+                <span className="flex items-center gap-1 rounded border border-[#11131C]/20 bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-[#3B4260] tabular-nums dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#CBD3F2]">
+                  <Server className="h-3 w-3" />
+                  {servers.length} SERVERS
+                </span>
+              </div>
+
+              <div className="mt-4 space-y-3">
+                {metrics.serverActivity.map((row) => {
+                  const pct = Math.max(
+                    6,
+                    Math.round((row.msgCount / maxServerMsgs) * 100)
+                  );
+                  return (
+                    <div key={row.server.id} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => onSelectServer(row.server.id)}
+                          className="group flex min-w-0 items-center gap-2 text-left font-extrabold text-[#11131C] hover:text-[#4B55F6] dark:text-[#F1F4FF] dark:hover:text-[#8B95FF]"
+                        >
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#4B55F6] font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]">
+                            {row.server.shortCode}
+                          </span>
+                          <span className="truncate">{row.server.name}</span>
+                          <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
+                        </button>
+                        <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] font-bold text-[#3B4260] tabular-nums dark:text-[#CBD3F2]">
+                          <span>{row.channelCount} ch</span>
+                          {row.voiceActive > 0 && (
+                            <span className="rounded bg-[#48E58B]/30 px-1.5 py-0.5 text-[#15803D] dark:bg-[#48E58B]/15 dark:text-[#48E58B]">
+                              {row.voiceActive} voice
+                            </span>
+                          )}
+                          <span className="min-w-[54px] text-right font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                            {row.msgCount} msg
+                          </span>
+                        </div>
+                      </div>
+                      <div className="h-3 w-full overflow-hidden rounded-full border border-[#11131C]/35 bg-white dark:border-[#353D5E] dark:bg-[#171B2A]">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[#4B55F6] to-[#48E58B] transition-all duration-300"
+                          style={{ width: `${row.msgCount === 0 ? 4 : pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#11131C]/15 pt-3 text-[11px] font-semibold text-[#3B4260] dark:border-white/10 dark:text-[#8E98C2]">
+              <span>
+                Click any server name to jump directly into its channels with full
+                management access.
+              </span>
+              <span className="font-mono font-bold tabular-nums">
+                {metrics.messagesLast24h} msgs / 24h
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* Registered Users & Live Online Roster Table */}
+        <section
+          aria-label="Registered Users and Live Status"
+          className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]"
+        >
+          {/* Toolbar */}
+          <div className="flex flex-col gap-3 border-b-2 border-[#11131C]/15 p-4 dark:border-[#323958] lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <h2 className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                Registered Accounts & Live Users
+              </h2>
+              <p className="text-xs font-medium text-[#3B4260] dark:text-[#8E98C2]">
+                Showing {filteredRoster.length} of {mergedAccounts.length}{' '}
+                registered hub members
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Filter Pills/Tabs */}
+              <div className="flex items-center gap-1 rounded-xl border-[1.5px] border-[#11131C] bg-white p-1 dark:border-[#353D5E] dark:bg-[#171B2A]">
+                {(
+                  [
+                    { id: 'all', label: 'All', count: mergedAccounts.length },
+                    { id: 'online', label: 'Online', count: metrics.onlineTotal },
+                    { id: 'voice', label: 'In Voice', count: metrics.inVoiceCount },
+                    {
+                      id: 'offline',
+                      label: 'Offline',
+                      count: metrics.byStatus.offline,
+                    },
+                  ] as const
+                ).map((tab) => {
+                  const active = rosterFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setRosterFilter(tab.id)}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold whitespace-nowrap transition-colors ${
+                        active
+                          ? 'bg-[#4B55F6] text-white'
+                          : 'text-[#3B4260] hover:bg-[#ECEEFF] dark:text-[#B8C1E6] dark:hover:bg-[#242A42]'
+                      }`}
+                    >
+                      {tab.label}{' '}
+                      <span className="font-mono opacity-80 tabular-nums">
+                        {tab.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Sort Select */}
+              <select
+                aria-label="Sort user roster"
+                value={rosterSort}
+                onChange={(e) => setRosterSort(e.target.value as RosterSort)}
+                className="h-9 rounded-xl border-[1.5px] border-[#11131C] bg-white px-2.5 text-xs font-bold text-[#11131C] focus:border-[#4B55F6] focus:outline-none dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF]"
+              >
+                <option value="status">Sort: Online First</option>
+                <option value="recent">Sort: Most Recent</option>
+                <option value="name">Sort: Display Name</option>
+              </select>
+
+              {/* Search Box */}
+              <div className="relative min-w-[200px] flex-1 sm:flex-initial">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#4B5270] dark:text-[#8E98C2]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search user, @handle, email..."
+                  aria-label="Search registered users"
+                  className="h-9 w-full rounded-xl border-[1.5px] border-[#11131C] bg-white pl-8 pr-7 text-xs font-semibold text-[#11131C] placeholder:text-[#64748B] focus:border-[#4B55F6] focus:outline-none dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2]"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear user filter"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[#4B5270] hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:text-[#F1F4FF]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Data Grid Table */}
+          {filteredRoster.length === 0 ? (
+            <div className="p-10 text-center">
+              <p className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                No matching accounts found
+              </p>
+              <p className="mt-1 text-xs font-medium text-[#3B4260] dark:text-[#8E98C2]">
+                Clear your search filter or switch tabs to view all registered
+                users.
+              </p>
+              {(searchQuery || rosterFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setRosterFilter('all');
+                  }}
+                  className="ink-btn mt-3 rounded-lg bg-[#48E58B] px-3.5 py-1.5 text-xs font-extrabold text-[#11131C]"
+                >
+                  Reset Filters
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-[#11131C]/15 bg-[#D8DCFF]/60 font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:border-[#323958] dark:bg-[#1A1F30] dark:text-[#8E98C2]">
+                    <th className="px-4 py-2.5">User</th>
+                    <th className="px-4 py-2.5">Account Email</th>
+                    <th className="px-4 py-2.5">Presence</th>
+                    <th className="px-4 py-2.5">Voice / Live</th>
+                    <th className="px-4 py-2.5">Registered / Activity</th>
+                    <th className="px-4 py-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#11131C]/10 text-xs dark:divide-[#323958]">
+                  {filteredRoster.map((acc) => (
+                    <tr
+                      key={acc.uid}
+                      className="transition-colors hover:bg-white/70 dark:hover:bg-[#1E243B]"
+                    >
+                      <td className="px-4 py-2.5">
+                        <div className="flex items-center gap-2.5">
+                          <span className="relative h-8 w-8 shrink-0">
+                            <img
+                              src={acc.avatar}
+                              alt={acc.displayName}
+                              className="h-full w-full rounded-full border-[1.5px] border-[#11131C] bg-white object-cover dark:border-[#07090E]"
+                            />
+                            <span
+                              className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] dark:border-[#07090E] ${STATUS_DOT[acc.status]}`}
+                            />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate font-display text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                                {acc.displayName}
+                              </span>
+                              {acc.isOwnerAccount && (
+                                <OwnerBadge size="xs" />
+                              )}
+                              {acc.uid === selfUid && (
+                                <span className="rounded border border-[#11131C]/30 bg-[#A5AEFF] px-1 py-0.2 font-mono text-[9px] font-extrabold text-[#11131C]">
+                                  YOU
+                                </span>
+                              )}
+                            </div>
+                            <p className="truncate font-mono text-[11px] font-semibold text-[#4B5270] dark:text-[#8E98C2]">
+                              @{acc.username}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="px-4 py-2.5 font-mono text-[11px] font-semibold text-[#2B314C] dark:text-[#CBD3F2]">
+                        {acc.email || (
+                          <span className="text-[#64748B] dark:text-[#8E98C2]">
+                            Directory Profile
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-2.5">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT[acc.status]}`}
+                          />
+                          <span className="font-bold text-[#11131C] dark:text-[#F1F4FF]">
+                            {STATUS_LABEL[acc.status]}
+                          </span>
+                        </div>
+                        {acc.customStatus && (
+                          <p className="mt-0.5 max-w-[160px] truncate text-[10px] text-[#4B5270] dark:text-[#8E98C2]">
+                            {acc.customStatus}
+                          </p>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-2.5">
+                        {acc.inVoice ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 rounded-md border border-[#11131C]/25 bg-[#48E58B]/25 px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#15803D] dark:border-[#48E58B]/40 dark:bg-[#48E58B]/15 dark:text-[#48E58B]">
+                              <Volume2 className="h-3 w-3" />
+                              <span className="max-w-[130px] truncate">
+                                {acc.voiceLocation}
+                              </span>
+                            </span>
+                            {acc.isSharingScreen && (
+                              <span className="rounded border border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]">
+                                LIVE
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="font-mono text-[11px] text-[#64748B] dark:text-[#8E98C2]">
+                            —
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-2.5 font-mono text-[11px] font-semibold text-[#3B4260] tabular-nums dark:text-[#B8C1E6]">
+                        {acc.createdAt ? (
+                          <div>
+                            <p className="font-bold text-[#11131C] dark:text-[#F1F4FF]">
+                              {formatShortDate(acc.createdAt)}
+                            </p>
+                            <p className="text-[10px] text-[#64748B] dark:text-[#8E98C2]">
+                              Seen {formatRelativeTime(acc.updatedAt)}
+                            </p>
+                          </div>
+                        ) : (
+                          <span>{formatRelativeTime(acc.updatedAt)}</span>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-2.5 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onInspectMember(acc.presence)}
+                            title="Inspect Profile"
+                            aria-label={`Inspect ${acc.displayName}`}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#11131C] bg-white text-[#11131C] hover:bg-[#A5AEFF] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF] dark:hover:bg-[#4B55F6]"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                          </button>
+                          {acc.uid !== selfUid && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenDm(acc.uid)}
+                              title="Direct Message"
+                              aria-label={`Message ${acc.displayName}`}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#11131C] bg-[#4B55F6] text-white hover:bg-[#3A44E3] dark:border-[#07090E]"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+};

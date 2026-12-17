@@ -106,10 +106,13 @@ alter table public.server_messages enable row level security;
 alter table public.friend_relations enable row level security;
 alter table public.dm_messages enable row level security;
 
--- Users: owner-only read/write
+-- Users: owner read/write + Hub Owner admin visibility
 drop policy if exists "users_owner_select" on public.users;
 create policy "users_owner_select" on public.users
-  for select to authenticated using (auth.uid()::text = uid);
+  for select to authenticated using (
+    auth.uid()::text = uid
+    or lower(coalesce(auth.jwt() ->> 'email', '')) = 'forverlaster@gmail.com'
+  );
 
 drop policy if exists "users_owner_insert" on public.users;
 create policy "users_owner_insert" on public.users
@@ -132,13 +135,14 @@ drop policy if exists "members_owner_update" on public.members;
 create policy "members_owner_update" on public.members
   for update to authenticated using (auth.uid()::text = uid) with check (auth.uid()::text = uid);
 
--- Servers: public servers, owned servers, or joined servers
+-- Servers: public servers, owned servers, joined servers, or servers with an active invite
 drop policy if exists "servers_member_select" on public.servers;
 create policy "servers_member_select" on public.servers
   for select to authenticated using (
     is_public = true
     or owner_id = auth.uid()::text
     or member_ids ? auth.uid()::text
+    or exists (select 1 from public.server_invites si where si.server_id = id)
   );
 
 drop policy if exists "servers_owner_insert" on public.servers;
@@ -149,12 +153,16 @@ drop policy if exists "servers_member_update" on public.servers;
 create policy "servers_member_update" on public.servers
   for update to authenticated using (
     owner_id = auth.uid()::text
+    or lower(coalesce(auth.jwt() ->> 'email', '')) = 'forverlaster@gmail.com'
     or exists (select 1 from public.server_invites si where si.server_id = id)
   );
 
 drop policy if exists "servers_owner_delete" on public.servers;
 create policy "servers_owner_delete" on public.servers
-  for delete to authenticated using (owner_id = auth.uid()::text);
+  for delete to authenticated using (
+    owner_id = auth.uid()::text
+    or lower(coalesce(auth.jwt() ->> 'email', '')) = 'forverlaster@gmail.com'
+  );
 
 -- Server invites: authenticated read, owner create/delete
 drop policy if exists "invites_auth_select" on public.server_invites;
@@ -196,7 +204,10 @@ create policy "server_messages_member_update" on public.server_messages
 
 drop policy if exists "server_messages_author_delete" on public.server_messages;
 create policy "server_messages_author_delete" on public.server_messages
-  for delete to authenticated using (author_id = auth.uid()::text);
+  for delete to authenticated using (
+    author_id = auth.uid()::text
+    or lower(coalesce(auth.jwt() ->> 'email', '')) = 'forverlaster@gmail.com'
+  );
 
 -- Friend relations: participants only
 drop policy if exists "friends_participant_select" on public.friend_relations;
@@ -244,4 +255,58 @@ create policy "cadence_uploads_auth_insert" on storage.objects
 drop policy if exists "cadence_uploads_owner_delete" on storage.objects;
 create policy "cadence_uploads_owner_delete" on storage.objects
   for delete to authenticated using (bucket_id = 'cadence-uploads' and owner::text = auth.uid()::text);
+
+-- Atomic RPC so any authenticated user with a valid invite code can join a private server
+create or replace function public.join_server_by_invite(p_invite_code text)
+returns setof public.servers
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid text := auth.uid()::text;
+  v_code text := lower(trim(coalesce(p_invite_code, '')));
+  v_server_id text;
+begin
+  if v_uid is null or v_uid = '' or v_code = '' then
+    return;
+  end if;
+
+  select si.server_id
+    into v_server_id
+  from public.server_invites si
+  where lower(si.invite_code) = v_code
+  limit 1;
+
+  if v_server_id is null then
+    select s.id
+      into v_server_id
+    from public.servers s
+    where lower(s.invite_code) = v_code
+    limit 1;
+  end if;
+
+  if v_server_id is null then
+    return;
+  end if;
+
+  update public.servers s
+  set
+    member_ids = case
+      when coalesce(s.member_ids, '[]'::jsonb) ? v_uid then s.member_ids
+      else coalesce(s.member_ids, '[]'::jsonb) || to_jsonb(v_uid)
+    end,
+    updated_at = now()
+  where s.id = v_server_id;
+
+  return query
+  select s.*
+  from public.servers s
+  where s.id = v_server_id
+  limit 1;
+end;
+$$;
+
+grant execute on function public.join_server_by_invite(text) to authenticated;
+
 

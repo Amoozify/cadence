@@ -6,6 +6,8 @@ import {
   MemberPresence,
   MessageReaction,
   PresenceStatus,
+  ServerCategory,
+  ServerRole,
   TextChannel,
   UserProfile,
   VoiceChannel,
@@ -14,6 +16,8 @@ import {
   ACCOUNT_LIMITS,
   CARTOON_AVATAR_PRESETS,
   DEFAULT_COMMUNITY_SERVER,
+  VOSKCHAT_SERVER_LOGO,
+  isChillingChannel,
 } from '../utils/onboardingValidation';
 import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseAuth } from './supabase';
 
@@ -183,7 +187,55 @@ function mapMemberRow(raw: Record<string, unknown>): MemberPresence {
     isMuted: Boolean(raw.is_muted),
     isDeafened: Boolean(raw.is_deafened),
     isSharingScreen: Boolean(raw.is_sharing_screen),
+    updatedAt: typeof raw.updated_at === 'string' ? raw.updated_at : undefined,
   };
+}
+
+const SERVER_META_CHANNEL_ID = '__vosk_server_meta__';
+
+interface PackedServerMeta {
+  id: string;
+  name: string;
+  topic: string;
+  iconUrl?: string;
+  categories?: ServerCategory[];
+  bannedIds?: string[];
+  timeouts?: Record<string, number>;
+  memberRoles?: Record<string, ServerRole>;
+  slowmodeSeconds?: number;
+  welcomeMessage?: string;
+}
+
+function packTextChannelsWithMeta(srv: DiscordServer): Array<TextChannel | PackedServerMeta> {
+  const cleanChannels = srv.textChannels
+    .filter((tc) => tc.id !== SERVER_META_CHANNEL_ID)
+    .slice(0, 25);
+
+  const hasMeta =
+    Boolean(srv.iconUrl) ||
+    Boolean(srv.categories?.length) ||
+    Boolean(srv.bannedIds?.length) ||
+    Boolean(srv.timeouts && Object.keys(srv.timeouts).length > 0) ||
+    Boolean(srv.memberRoles && Object.keys(srv.memberRoles).length > 0) ||
+    Boolean(srv.slowmodeSeconds && srv.slowmodeSeconds > 0) ||
+    Boolean(srv.welcomeMessage?.trim());
+
+  if (!hasMeta) return cleanChannels;
+
+  const meta: PackedServerMeta = {
+    id: SERVER_META_CHANNEL_ID,
+    name: '__meta__',
+    topic: '',
+    iconUrl: srv.iconUrl || undefined,
+    categories: srv.categories?.slice(0, 15),
+    bannedIds: srv.bannedIds?.slice(0, 200),
+    timeouts: srv.timeouts,
+    memberRoles: srv.memberRoles,
+    slowmodeSeconds: srv.slowmodeSeconds || undefined,
+    welcomeMessage: srv.welcomeMessage?.trim() || undefined,
+  };
+
+  return [...cleanChannels, meta];
 }
 
 function mapServerRow(raw: Record<string, unknown>): DiscordServer {
@@ -194,22 +246,95 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
     name = DEFAULT_COMMUNITY_SERVER.name;
     shortCode = DEFAULT_COMMUNITY_SERVER.shortCode;
   }
+
+  const rawTextArr = Array.isArray(raw.text_channels)
+    ? (raw.text_channels as Array<Record<string, unknown>>)
+    : [];
+  const metaRaw = rawTextArr.find(
+    (item) => String(item?.id ?? '') === SERVER_META_CHANNEL_ID
+  );
+  const textChannels: TextChannel[] = rawTextArr
+    .filter((item) => String(item?.id ?? '') !== SERVER_META_CHANNEL_ID)
+    .map((item) => ({
+      id: String(item.id ?? ''),
+      name: String(item.name ?? 'general'),
+      topic: String(item.topic ?? ''),
+      categoryId:
+        typeof item.categoryId === 'string' && item.categoryId
+          ? item.categoryId
+          : undefined,
+    }));
+
+  const rawVoice = Array.isArray(raw.voice_channels)
+    ? (raw.voice_channels as VoiceChannel[]).map((vc) => ({
+        ...vc,
+        kind: isChillingChannel(vc) ? ('chilling' as const) : ('voice' as const),
+      }))
+    : [];
+
+  if (!rawVoice.some((vc) => isChillingChannel(vc))) {
+    rawVoice.push({
+      id: id === DEFAULT_COMMUNITY_SERVER.id ? 'vc-chilling' : `vc-chilling-${id}`,
+      name: 'Chilling 24/7',
+      kind: 'chilling',
+    });
+  }
+
+  const metaIconUrl =
+    typeof metaRaw?.iconUrl === 'string' && metaRaw.iconUrl.trim()
+      ? metaRaw.iconUrl.trim()
+      : undefined;
+
+  const iconUrl =
+    metaIconUrl ||
+    (typeof raw.icon_url === 'string' && raw.icon_url.trim()
+      ? raw.icon_url
+      : id === DEFAULT_COMMUNITY_SERVER.id
+      ? VOSKCHAT_SERVER_LOGO
+      : undefined);
+
+  const categories = Array.isArray(metaRaw?.categories)
+    ? (metaRaw.categories as ServerCategory[])
+    : undefined;
+  const bannedIds = Array.isArray(metaRaw?.bannedIds)
+    ? (metaRaw.bannedIds as unknown[]).map((x) => String(x))
+    : undefined;
+  const timeouts =
+    metaRaw?.timeouts && typeof metaRaw.timeouts === 'object'
+      ? (metaRaw.timeouts as Record<string, number>)
+      : undefined;
+  const memberRoles =
+    metaRaw?.memberRoles && typeof metaRaw.memberRoles === 'object'
+      ? (metaRaw.memberRoles as Record<string, ServerRole>)
+      : undefined;
+  const slowmodeSeconds =
+    typeof metaRaw?.slowmodeSeconds === 'number'
+      ? metaRaw.slowmodeSeconds
+      : undefined;
+  const welcomeMessage =
+    typeof metaRaw?.welcomeMessage === 'string'
+      ? metaRaw.welcomeMessage
+      : undefined;
+
   return {
     id,
     ownerId: String(raw.owner_id ?? ''),
     name,
     shortCode,
+    iconUrl,
     isPublic: Boolean(raw.is_public),
     inviteCode: String(raw.invite_code ?? 'voskchat-lounge'),
     memberIds: Array.isArray(raw.member_ids)
       ? raw.member_ids.map((i) => String(i))
       : [],
-    textChannels: Array.isArray(raw.text_channels)
-      ? (raw.text_channels as TextChannel[])
-      : [],
-    voiceChannels: Array.isArray(raw.voice_channels)
-      ? (raw.voice_channels as VoiceChannel[])
-      : [],
+    textChannels,
+    voiceChannels: rawVoice,
+    categories,
+    bannedIds,
+    timeouts,
+    memberRoles,
+    slowmodeSeconds,
+    welcomeMessage,
   };
 }
 
@@ -358,9 +483,49 @@ export const supabaseDb = {
 
   async listMembers(): Promise<MemberPresence[]> {
     const rows = await restRequest<Record<string, unknown>[]>(
-      'members?is_directory_listed=eq.true&select=*&limit=100'
+      'members?is_directory_listed=eq.true&select=*&limit=250'
     );
     return rows.map(mapMemberRow);
+  },
+
+  async listAllUsersForAdmin(): Promise<
+    Array<{
+      uid: string;
+      email: string;
+      displayName: string;
+      username: string;
+      avatar: string;
+      status: PresenceStatus;
+      customStatus: string;
+      theme: string;
+      createdAt: string;
+      updatedAt: string;
+    }>
+  > {
+    try {
+      const rows = await restRequest<Record<string, unknown>[]>(
+        'users?select=uid,email,display_name,username,avatar,status,custom_status,theme,created_at,updated_at&order=created_at.desc&limit=500'
+      );
+      return rows.map((raw) => ({
+        uid: String(raw.uid ?? ''),
+        email: String(raw.email ?? ''),
+        displayName: String(raw.display_name ?? 'Member'),
+        username: String(raw.username ?? 'member'),
+        avatar: String(raw.avatar ?? CARTOON_AVATAR_PRESETS[0].image),
+        status: (raw.status === 'online' ||
+        raw.status === 'idle' ||
+        raw.status === 'dnd' ||
+        raw.status === 'offline'
+          ? raw.status
+          : 'offline') as PresenceStatus,
+        customStatus: String(raw.custom_status ?? ''),
+        theme: String(raw.theme ?? 'periwinkle'),
+        createdAt: String(raw.created_at ?? ''),
+        updatedAt: String(raw.updated_at ?? ''),
+      }));
+    } catch {
+      return [];
+    }
   },
 
   async ensureDefaultCommunityServer(uid: string): Promise<void> {
@@ -420,9 +585,9 @@ export const supabaseDb = {
         name: srv.name,
         short_code: srv.shortCode,
         is_public: srv.isPublic,
-        invite_code: srv.inviteCode,
+        invite_code: srv.inviteCode.toLowerCase(),
         member_ids: srv.memberIds,
-        text_channels: srv.textChannels,
+        text_channels: packTextChannelsWithMeta(srv),
         voice_channels: srv.voiceChannels,
         updated_at: new Date().toISOString(),
       },
@@ -432,7 +597,7 @@ export const supabaseDb = {
       method: 'POST',
       prefer: 'resolution=merge-duplicates,return=minimal',
       body: {
-        invite_code: srv.inviteCode,
+        invite_code: srv.inviteCode.toLowerCase(),
         server_id: srv.id,
         server_name: srv.name,
         short_code: srv.shortCode,
@@ -444,33 +609,160 @@ export const supabaseDb = {
   async updateServerChannels(
     serverId: string,
     textChannels: TextChannel[],
-    voiceChannels: VoiceChannel[]
+    voiceChannels: VoiceChannel[],
+    existingServer?: DiscordServer
   ): Promise<void> {
+    const packedText = existingServer
+      ? packTextChannelsWithMeta({ ...existingServer, textChannels })
+      : textChannels.slice(0, 25);
     await restRequest<unknown>(`servers?id=eq.${encodeURIComponent(serverId)}`, {
       method: 'PATCH',
       prefer: 'return=minimal',
       body: {
-        text_channels: textChannels.slice(0, 25),
+        text_channels: packedText,
         voice_channels: voiceChannels.slice(0, 25),
         updated_at: new Date().toISOString(),
       },
     });
   },
 
+  async updateServerConfig(
+    srv: DiscordServer,
+    previousInviteCode?: string
+  ): Promise<void> {
+    const nextCode = srv.inviteCode.trim().toLowerCase();
+    await restRequest<unknown>(`servers?id=eq.${encodeURIComponent(srv.id)}`, {
+      method: 'PATCH',
+      prefer: 'return=minimal',
+      body: {
+        name: srv.name,
+        short_code: srv.shortCode,
+        is_public: srv.isPublic,
+        invite_code: nextCode,
+        member_ids: srv.memberIds,
+        text_channels: packTextChannelsWithMeta(srv),
+        voice_channels: srv.voiceChannels.slice(0, 25),
+        updated_at: new Date().toISOString(),
+      },
+    });
+
+    if (previousInviteCode && previousInviteCode.toLowerCase() !== nextCode) {
+      await restRequest<unknown>(
+        `server_invites?server_id=eq.${encodeURIComponent(
+          srv.id
+        )}&invite_code=eq.${encodeURIComponent(previousInviteCode.toLowerCase())}`,
+        { method: 'DELETE', prefer: 'return=minimal' }
+      ).catch(() => undefined);
+    }
+
+    await restRequest<unknown>('server_invites?on_conflict=invite_code', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: {
+        invite_code: nextCode,
+        server_id: srv.id,
+        server_name: srv.name,
+        short_code: srv.shortCode,
+        owner_id: srv.ownerId,
+      },
+    });
+  },
+
+  async deleteServer(serverId: string): Promise<void> {
+    await restRequest<unknown>(
+      `server_invites?server_id=eq.${encodeURIComponent(serverId)}`,
+      { method: 'DELETE', prefer: 'return=minimal' }
+    ).catch(() => undefined);
+    await restRequest<unknown>(`servers?id=eq.${encodeURIComponent(serverId)}`, {
+      method: 'DELETE',
+      prefer: 'return=minimal',
+    });
+  },
+
+  async ensureServerInvite(srv: DiscordServer): Promise<void> {
+    if (!srv.id || !srv.inviteCode) return;
+    await restRequest<unknown>('server_invites?on_conflict=invite_code', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: {
+        invite_code: srv.inviteCode.toLowerCase(),
+        server_id: srv.id,
+        server_name: srv.name,
+        short_code: srv.shortCode,
+        owner_id: srv.ownerId,
+      },
+    });
+  },
+
   async joinServerByInvite(code: string, uid: string): Promise<DiscordServer | null> {
+    const normalizedCode = code.trim().toLowerCase();
+    if (!normalizedCode) return null;
+
+    // Preferred path: atomic SECURITY DEFINER RPC handles private server lookup & membership update cleanly
+    try {
+      const rpcRows = await restRequest<Record<string, unknown>[]>(
+        'rpc/join_server_by_invite',
+        {
+          method: 'POST',
+          body: { p_invite_code: normalizedCode },
+        }
+      );
+      if (Array.isArray(rpcRows) && rpcRows.length > 0) {
+        const srv = mapServerRow(rpcRows[0]);
+        if (srv.bannedIds?.includes(uid)) {
+          if (srv.memberIds.includes(uid)) {
+            const cleaned = srv.memberIds.filter((id) => id !== uid);
+            void restRequest<unknown>(`servers?id=eq.${encodeURIComponent(srv.id)}`, {
+              method: 'PATCH',
+              prefer: 'return=minimal',
+              body: { member_ids: cleaned, updated_at: new Date().toISOString() },
+            }).catch(() => undefined);
+          }
+          throw new Error('SERVER_BANNED: You are banned from this server.');
+        }
+        return srv;
+      }
+      // RPC exists and returned empty -> invite truly doesn't exist
+      return null;
+    } catch (rpcErr) {
+      if (
+        rpcErr instanceof MissingSchemaError ||
+        (rpcErr instanceof Error && rpcErr.message.startsWith('SERVER_BANNED:'))
+      ) {
+        throw rpcErr;
+      }
+      // Fall back to direct REST lookup if the RPC function hasn't been installed in Supabase yet
+    }
+
     const invRows = await restRequest<Record<string, unknown>[]>(
-      `server_invites?invite_code=eq.${encodeURIComponent(code)}&select=*&limit=1`
+      `server_invites?invite_code=ilike.${encodeURIComponent(normalizedCode)}&select=*&limit=1`
     );
-    if (!invRows.length) return null;
-    const serverId = String(invRows[0].server_id ?? '');
+
+    let serverId = invRows.length > 0 ? String(invRows[0].server_id ?? '') : '';
+
+    if (!serverId) {
+      const directSrvRows = await restRequest<Record<string, unknown>[]>(
+        `servers?invite_code=ilike.${encodeURIComponent(normalizedCode)}&select=*&limit=1`
+      );
+      if (!directSrvRows.length) return null;
+      serverId = String(directSrvRows[0].id ?? '');
+    }
+
     if (!serverId) return null;
 
     const srvRows = await restRequest<Record<string, unknown>[]>(
       `servers?id=eq.${encodeURIComponent(serverId)}&select=*&limit=1`
     );
-    if (!srvRows.length) return null;
+    if (!srvRows.length) {
+      throw new Error(
+        'INVITE_RLS_BLOCKED: Invite exists, but Supabase RLS blocked reading private server details. Run updated supabase/schema.sql in Supabase SQL Editor.'
+      );
+    }
 
     const srv = mapServerRow(srvRows[0]);
+    if (srv.bannedIds?.includes(uid)) {
+      throw new Error('SERVER_BANNED: You are banned from this server.');
+    }
     if (!srv.memberIds.includes(uid)) {
       const nextMembers = [...srv.memberIds, uid];
       await restRequest<unknown>(`servers?id=eq.${encodeURIComponent(serverId)}`, {

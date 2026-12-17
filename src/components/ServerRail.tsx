@@ -149,13 +149,27 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                     ? `${srv.name} (+${unreadCount} unread)`
                     : srv.name
                 }
-                className={`ink-btn relative flex h-11 w-11 items-center justify-center font-display text-xs font-extrabold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${colorClass} ${
+                className={`ink-btn relative flex h-11 w-11 items-center justify-center font-display text-xs font-extrabold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${
+                  srv.iconUrl
+                    ? 'bg-white p-0.5 text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
+                    : colorClass
+                } ${
                   isActive
                     ? 'rounded-xl ring-2 ring-[#4B55F6] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#8B95FF] dark:ring-offset-[#131622]'
                     : 'rounded-full'
                 }`}
               >
-                <span>{srv.shortCode}</span>
+                {srv.iconUrl ? (
+                  <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-[inherit]">
+                    <img
+                      src={srv.iconUrl}
+                      alt={srv.name}
+                      className="h-full w-full object-contain"
+                    />
+                  </span>
+                ) : (
+                  <span>{srv.shortCode}</span>
+                )}
                 {unreadCount > 0 && (
                   <span
                     className="absolute -top-1.5 -right-1.5 flex h-4 min-w-[18px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[9px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E]"

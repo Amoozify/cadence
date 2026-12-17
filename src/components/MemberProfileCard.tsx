@@ -18,6 +18,7 @@ import {
   MemberPresence,
 } from '../types/voice';
 import { computeMutualServers } from '../utils/onboardingValidation';
+import { OwnerBadge } from './OwnerBadge';
 
 interface MemberProfileCardProps {
   member: MemberPresence;
@@ -288,16 +289,19 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
           {/* Display Name & @username + Mutual Tag */}
           <div className="mt-3">
             <div className="flex items-center gap-2">
-              <h2 className="truncate font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                {member.displayName}
-              </h2>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <h2 className="truncate font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                  {member.displayName}
+                </h2>
+                {member.isOwner && <OwnerBadge size="sm" />}
+              </div>
               {isSelf && (
-                <span className="rounded border border-[#11131C] bg-[#A5AEFF] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E]">
+                <span className="shrink-0 rounded border border-[#11131C] bg-[#A5AEFF] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E]">
                   YOU
                 </span>
               )}
               {isFriend && (
-                <span className="rounded border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E]">
+                <span className="shrink-0 rounded border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E]">
                   FRIEND
                 </span>
               )}

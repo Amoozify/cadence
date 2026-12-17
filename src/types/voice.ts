@@ -4,6 +4,7 @@ export type FriendsTab = 'online' | 'all' | 'pending' | 'blocked';
 
 export type CenterDestination =
   | { kind: 'friends' }
+  | { kind: 'admin' }
   | { kind: 'dm'; peerUid: string }
   | { kind: 'text'; serverId: string; channelId: string }
   | { kind: 'voice'; serverId: string; channelId: string };
@@ -45,17 +46,32 @@ export interface MemberPresence {
   isMuted: boolean;
   isDeafened: boolean;
   isSharingScreen: boolean;
+  isOwner?: boolean;
+  isBot?: boolean;
+  email?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
+
+export interface ServerCategory {
+  id: string;
+  name: string;
+}
+
+export type ServerRole = 'admin' | 'moderator' | 'vip' | 'member';
 
 export interface TextChannel {
   id: string;
   name: string;
   topic: string;
+  categoryId?: string;
 }
 
 export interface VoiceChannel {
   id: string;
   name: string;
+  kind?: 'voice' | 'chilling';
+  categoryId?: string;
 }
 
 export interface DiscordServer {
@@ -63,11 +79,18 @@ export interface DiscordServer {
   ownerId: string;
   name: string;
   shortCode: string;
+  iconUrl?: string;
   isPublic: boolean;
   inviteCode: string;
   memberIds: string[];
   textChannels: TextChannel[];
   voiceChannels: VoiceChannel[];
+  categories?: ServerCategory[];
+  bannedIds?: string[];
+  timeouts?: Record<string, number>;
+  memberRoles?: Record<string, ServerRole>;
+  slowmodeSeconds?: number;
+  welcomeMessage?: string;
 }
 
 export interface MessageReaction {

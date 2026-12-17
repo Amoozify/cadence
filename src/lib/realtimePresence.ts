@@ -9,6 +9,7 @@ export interface LivePresenceState {
   isDeafened: boolean;
   isSharingScreen: boolean;
   status: PresenceStatus;
+  isOwner?: boolean;
 }
 
 interface RawPresenceMeta extends Partial<LivePresenceState> {
@@ -346,6 +347,7 @@ export class RealtimePresenceClient {
       isDeafened: Boolean(raw.isDeafened),
       isSharingScreen: Boolean(raw.isSharingScreen),
       status,
+      isOwner: Boolean(raw.isOwner),
     };
   }
 

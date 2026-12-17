@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { MemberPresence, PresenceStatus } from '../types/voice';
 import { ACCOUNT_LIMITS } from '../utils/onboardingValidation';
+import { OwnerBadge } from './OwnerBadge';
 
 interface UserProfilePopoverProps {
   selfMember: MemberPresence;
@@ -200,9 +201,12 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
 
         {/* Display Name & @username */}
         <div className="mt-2.5">
-          <h3 className="truncate font-display text-lg font-extrabold leading-tight text-[#11131C] dark:text-[#F1F4FF]">
-            {selfMember.displayName}
-          </h3>
+          <div className="flex items-center gap-1.5">
+            <h3 className="truncate font-display text-lg font-extrabold leading-tight text-[#11131C] dark:text-[#F1F4FF]">
+              {selfMember.displayName}
+            </h3>
+            {selfMember.isOwner && <OwnerBadge size="sm" />}
+          </div>
           <p className="truncate font-mono text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">
             @{selfMember.username}
           </p>
