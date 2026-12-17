@@ -1,0 +1,518 @@
+import React, { useState } from 'react';
+import {
+  ChevronDown,
+  Hash,
+  Headphones,
+  HeadphoneOff,
+  Home,
+  Mic,
+  MicOff,
+  PhoneOff,
+  Plus,
+  Search,
+  Settings,
+  UserPlus,
+  Users,
+  Volume2,
+  Wifi,
+} from 'lucide-react';
+import {
+  CenterDestination,
+  DiscordServer,
+  MemberPresence,
+  PresenceStatus,
+} from '../types/voice';
+import { UserProfilePopover } from './UserProfilePopover';
+
+interface ChannelSidebarProps {
+  mode: 'home' | 'server';
+  server: DiscordServer | null;
+  destination: CenterDestination;
+  members: MemberPresence[];
+  dmPeers: MemberPresence[];
+  selfMember: MemberPresence;
+  activeVoiceServerName: string | null;
+  activeVoiceChannelName: string | null;
+  onSelectFriends: () => void;
+  onSelectDm: (peerUid: string) => void;
+  onSelectTextChannel: (serverId: string, channelId: string) => void;
+  onJoinVoiceChannel: (serverId: string, channelId: string) => void;
+  onCreateChannel: (kind: 'text' | 'voice') => void;
+  canManageServer: boolean;
+  onToggleMute: () => void;
+  onToggleDeafen: () => void;
+  onDisconnectVoice: () => void;
+  onOpenQuickSearch: () => void;
+  onOpenSettings: () => void;
+  onOpenLanding: () => void;
+  onChangeStatus: (status: PresenceStatus) => void;
+  onChangeCustomStatus: (customStatus: string) => void;
+  onOpenInvite: () => void;
+  onSignOut: () => void;
+}
+
+const STATUS_DOT: Record<MemberPresence['status'], string> = {
+  online: 'bg-[#22C55E]',
+  idle: 'bg-[#F59E0B]',
+  dnd: 'bg-[#F43F5E]',
+  offline: 'bg-[#94A3B8]',
+};
+
+export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
+  mode,
+  server,
+  destination,
+  members,
+  dmPeers,
+  selfMember,
+  activeVoiceServerName,
+  activeVoiceChannelName,
+  onSelectFriends,
+  onSelectDm,
+  onSelectTextChannel,
+  onJoinVoiceChannel,
+  onCreateChannel,
+  canManageServer,
+  onToggleMute,
+  onToggleDeafen,
+  onDisconnectVoice,
+  onOpenQuickSearch,
+  onOpenSettings,
+  onOpenLanding,
+  onChangeStatus,
+  onChangeCustomStatus,
+  onOpenInvite,
+  onSignOut,
+}) => {
+  const [isProfilePopoverOpen, setIsProfilePopoverOpen] = useState(false);
+
+  return (
+    <aside
+      aria-label="Channel and message navigation"
+      className="flex h-full w-56 shrink-0 flex-col border-r-2 border-[#11131C] bg-[#D0D6FF] lg:w-64"
+    >
+      {/* Top Search / Server Header */}
+      <div className="border-b-2 border-[#11131C] p-3">
+        {mode === 'server' && server ? (
+          <div className="mb-2.5 flex items-center justify-between gap-2 px-1">
+            <h2 className="truncate font-display text-sm font-extrabold tracking-tight text-[#11131C]">
+              {server.name}
+            </h2>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onOpenInvite}
+                aria-label="Invite People"
+                title="Invite People"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={onOpenLanding}
+                aria-label="Home Page"
+                title="Home Page"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:bg-white"
+              >
+                <Home className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="mb-2 flex items-center justify-between gap-2 px-1">
+            <span className="font-display text-sm font-extrabold tracking-tight text-[#11131C]">
+              Cadence
+            </span>
+            <button
+              type="button"
+              onClick={onOpenLanding}
+              aria-label="Home Page"
+              title="Home Page"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:bg-white"
+            >
+              <Home className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={onOpenQuickSearch}
+          aria-label="Find or start a conversation"
+          className="flex h-8 w-full items-center justify-between rounded-md border-2 border-[#11131C] bg-[#ECEEFF] px-2.5 text-xs font-medium text-[#4B5270] shadow-[2px_2px_0px_#11131C] transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6]"
+        >
+          <span className="truncate">Find or start a conversation</span>
+          <Search className="h-3.5 w-3.5 shrink-0 text-[#11131C]" />
+        </button>
+      </div>
+
+      {/* Main List */}
+      <div className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+        {mode === 'home' ? (
+          <>
+            <div>
+              <button
+                type="button"
+                onClick={onSelectFriends}
+                aria-current={destination.kind === 'friends' ? 'page' : undefined}
+                className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-bold transition-all ${
+                  destination.kind === 'friends'
+                    ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
+                    : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF]'
+                }`}
+              >
+                <Users className="h-4 w-4 shrink-0" />
+                <span>Friends</span>
+              </button>
+            </div>
+
+            <section aria-labelledby="dm-heading">
+              <div className="mb-2 flex items-center justify-between px-1">
+                <h3
+                  id="dm-heading"
+                  className="text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase"
+                >
+                  Direct Messages
+                </h3>
+                <button
+                  type="button"
+                  onClick={onOpenQuickSearch}
+                  aria-label="Start direct message"
+                  className="flex h-5 w-5 items-center justify-center rounded text-[#11131C] hover:bg-[#ECEEFF]"
+                >
+                  <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                </button>
+              </div>
+
+              {dmPeers.length === 0 ? (
+                <p className="px-2 py-3 text-xs font-medium text-[#4B5270]">
+                  No conversations yet. Search for a member or add a friend.
+                </p>
+              ) : (
+                <ul className="space-y-1">
+                  {dmPeers.map((peer) => {
+                    const isActive =
+                      destination.kind === 'dm' && destination.peerUid === peer.uid;
+                    return (
+                      <li key={peer.uid}>
+                        <button
+                          type="button"
+                          onClick={() => onSelectDm(peer.uid)}
+                          className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors ${
+                            isActive
+                              ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
+                              : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF]'
+                          }`}
+                        >
+                          <span className="relative h-7 w-7 shrink-0">
+                            <img
+                              src={peer.avatar}
+                              alt={peer.displayName}
+                              className="h-full w-full rounded-full border-[1.5px] border-[#11131C] object-cover"
+                            />
+                            <span
+                              className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] ${
+                                STATUS_DOT[peer.status]
+                              }`}
+                            />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-bold">
+                              {peer.displayName}
+                            </span>
+                            {peer.customStatus && (
+                              <span
+                                className={`block truncate text-[10px] font-medium ${
+                                  isActive ? 'text-white/80' : 'text-[#4B5270]'
+                                }`}
+                              >
+                                {peer.customStatus}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          </>
+        ) : (
+          server && (
+            <>
+              {/* Text Channels */}
+              <section aria-labelledby="text-channels-heading">
+                <div className="mb-2 flex items-center justify-between px-1">
+                  <div className="flex items-center gap-1 text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase">
+                    <ChevronDown className="h-3.5 w-3.5 text-[#11131C]" />
+                    <h3 id="text-channels-heading">Text Channels</h3>
+                  </div>
+                  {canManageServer && (
+                    <button
+                      type="button"
+                      onClick={() => onCreateChannel('text')}
+                      aria-label="Create text channel"
+                      className="flex h-6 w-6 items-center justify-center rounded-md text-[#11131C] hover:bg-[#ECEEFF]"
+                    >
+                      <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-1">
+                  {server.textChannels.map((tc) => {
+                    const isViewed =
+                      destination.kind === 'text' &&
+                      destination.serverId === server.id &&
+                      destination.channelId === tc.id;
+                    return (
+                      <button
+                        key={tc.id}
+                        type="button"
+                        onClick={() => onSelectTextChannel(server.id, tc.id)}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm font-semibold transition-colors ${
+                          isViewed
+                            ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
+                            : 'border-2 border-transparent text-[#2B314C] hover:bg-[#BFC7FF] hover:text-[#11131C]'
+                        }`}
+                      >
+                        <Hash
+                          className={`h-4 w-4 shrink-0 ${
+                            isViewed ? 'text-white/90' : 'text-[#4B5270]'
+                          }`}
+                        />
+                        <span className="truncate">{tc.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Voice Channels */}
+              <section aria-labelledby="voice-channels-heading">
+                <div className="mb-2 flex items-center justify-between px-1">
+                  <div className="flex items-center gap-1 text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase">
+                    <ChevronDown className="h-3.5 w-3.5 text-[#11131C]" />
+                    <h3 id="voice-channels-heading">Voice Channels</h3>
+                  </div>
+                  {canManageServer && (
+                    <button
+                      type="button"
+                      onClick={() => onCreateChannel('voice')}
+                      aria-label="Create voice channel"
+                      className="flex h-6 w-6 items-center justify-center rounded-md text-[#11131C] hover:bg-[#ECEEFF]"
+                    >
+                      <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  {server.voiceChannels.map((vc) => {
+                    const isViewed =
+                      destination.kind === 'voice' &&
+                      destination.serverId === server.id &&
+                      destination.channelId === vc.id;
+                    const connectedMembers = members.filter(
+                      (m) =>
+                        m.activeVoiceServerId === server.id &&
+                        m.activeVoiceChannelId === vc.id
+                    );
+
+                    return (
+                      <div key={vc.id} className="space-y-1">
+                        <button
+                          type="button"
+                          onClick={() => onJoinVoiceChannel(server.id, vc.id)}
+                          className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm font-semibold transition-all ${
+                            isViewed
+                              ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
+                              : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF]'
+                          }`}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <Volume2
+                              className={`h-4 w-4 shrink-0 ${
+                                isViewed ? 'text-[#48E58B]' : 'text-[#394163]'
+                              }`}
+                            />
+                            <span className="truncate">{vc.name}</span>
+                          </span>
+                          {connectedMembers.length > 0 && (
+                            <span
+                              className={`shrink-0 font-mono text-[11px] font-bold tabular-nums ${
+                                isViewed ? 'text-white/90' : 'text-[#4B5270]'
+                              }`}
+                            >
+                              {connectedMembers.length}
+                            </span>
+                          )}
+                        </button>
+
+                        {connectedMembers.length > 0 && (
+                          <ul className="space-y-1 pl-5 pr-1">
+                            {connectedMembers.map((member) => (
+                              <li
+                                key={member.uid}
+                                className="flex items-center justify-between rounded-md px-2 py-1 text-xs"
+                              >
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <img
+                                    src={member.avatar}
+                                    alt={member.displayName}
+                                    className="h-5 w-5 shrink-0 rounded-full border-[1.5px] border-[#11131C] object-cover"
+                                  />
+                                  <span className="truncate font-semibold text-[#11131C]">
+                                    {member.displayName}
+                                  </span>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1">
+                                  {member.isSharingScreen && (
+                                    <span className="rounded border border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[9px] font-bold text-white">
+                                      LIVE
+                                    </span>
+                                  )}
+                                  {member.isMuted && (
+                                    <MicOff className="h-3 w-3 text-[#E11D48]" />
+                                  )}
+                                  {member.isDeafened && (
+                                    <HeadphoneOff className="h-3 w-3 text-[#E11D48]" />
+                                  )}
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            </>
+          )
+        )}
+      </div>
+
+      {/* Bottom Indigo User Dock matching Discord reference */}
+      <div className="relative border-t-2 border-[#11131C] bg-[#4B55F6] p-3 text-white">
+        {isProfilePopoverOpen && (
+          <UserProfilePopover
+            selfMember={selfMember}
+            onEditProfile={onOpenSettings}
+            onChangeStatus={onChangeStatus}
+            onChangeCustomStatus={onChangeCustomStatus}
+            onSignOut={onSignOut}
+            onClose={() => setIsProfilePopoverOpen(false)}
+          />
+        )}
+
+        {activeVoiceChannelName && (
+          <div className="mb-2.5 flex items-center justify-between border-b border-white/25 pb-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[#7CFFB2]">
+                <Wifi className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">Voice Connected</span>
+              </div>
+              <p className="truncate text-[11px] font-medium text-white/85">
+                {activeVoiceChannelName}
+                {activeVoiceServerName ? ` / ${activeVoiceServerName}` : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onDisconnectVoice}
+              aria-label="Disconnect"
+              title="Disconnect"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#F43F5E] text-white shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5"
+            >
+              <PhoneOff className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            data-user-dock-trigger="true"
+            aria-expanded={isProfilePopoverOpen}
+            aria-label="Open profile menu"
+            onClick={() => setIsProfilePopoverOpen((v) => !v)}
+            title="Profile & Status"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-white/10"
+          >
+            <div className="relative h-8 w-8 shrink-0">
+              <img
+                src={selfMember.avatar}
+                alt={selfMember.displayName}
+                className="h-full w-full rounded-full border-2 border-[#11131C] bg-white object-cover"
+              />
+              <span
+                className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] ${
+                  STATUS_DOT[selfMember.status]
+                }`}
+              />
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-bold text-white">
+                {selfMember.displayName}
+              </p>
+              <p className="truncate text-[10px] font-medium text-white/80">
+                {selfMember.customStatus || `@${selfMember.username}`}
+              </p>
+            </div>
+          </button>
+
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={onToggleMute}
+              aria-label={selfMember.isMuted ? 'Unmute' : 'Mute'}
+              aria-pressed={selfMember.isMuted}
+              title={selfMember.isMuted ? 'Unmute' : 'Mute'}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors ${
+                selfMember.isMuted
+                  ? 'bg-[#F43F5E] text-white'
+                  : 'bg-white/15 text-white hover:bg-white/25'
+              }`}
+            >
+              {selfMember.isMuted ? (
+                <MicOff className="h-4 w-4" />
+              ) : (
+                <Mic className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onToggleDeafen}
+              aria-label={selfMember.isDeafened ? 'Undeafen' : 'Deafen'}
+              aria-pressed={selfMember.isDeafened}
+              title={selfMember.isDeafened ? 'Undeafen' : 'Deafen'}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors ${
+                selfMember.isDeafened
+                  ? 'bg-[#F43F5E] text-white'
+                  : 'bg-white/15 text-white hover:bg-white/25'
+              }`}
+            >
+              {selfMember.isDeafened ? (
+                <HeadphoneOff className="h-4 w-4" />
+              ) : (
+                <Headphones className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="User Settings"
+              title="User Settings"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white/15 text-white hover:bg-white/25"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+};

@@ -1,0 +1,575 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Check,
+  Clock,
+  Copy,
+  MoreHorizontal,
+  UserCheck,
+  UserPlus,
+  UserX,
+  Volume2,
+  X,
+} from 'lucide-react';
+import {
+  DiscordServer,
+  FriendRelation,
+  MemberPresence,
+} from '../types/voice';
+import { computeMutualServers } from '../utils/onboardingValidation';
+
+interface RightPanelProps {
+  mode: 'friends' | 'dm' | 'server';
+  members: MemberPresence[];
+  servers: DiscordServer[];
+  selfUid: string;
+  dmPeer?: MemberPresence | null;
+  relations?: FriendRelation[];
+  onSendFriendRequest?: (targetUid: string) => Promise<void>;
+  onAcceptFriend?: (relationId: string) => void;
+  onRemoveRelation?: (relationId: string) => void;
+  onSelectServer?: (serverId: string) => void;
+  onJoinVoice: (serverId: string, channelId: string) => void;
+  onInspectMember: (member: MemberPresence) => void;
+  onCloseMobile: () => void;
+}
+
+const STATUS_DOT: Record<MemberPresence['status'], string> = {
+  online: 'bg-[#22C55E]',
+  idle: 'bg-[#F59E0B]',
+  dnd: 'bg-[#F43F5E]',
+  offline: 'bg-[#94A3B8]',
+};
+
+const STATUS_LABEL: Record<MemberPresence['status'], string> = {
+  online: 'Online',
+  idle: 'Idle',
+  dnd: 'Do Not Disturb',
+  offline: 'Offline',
+};
+
+export const RightPanel: React.FC<RightPanelProps> = ({
+  mode,
+  members,
+  servers,
+  selfUid,
+  dmPeer,
+  relations = [],
+  onSendFriendRequest,
+  onAcceptFriend,
+  onRemoveRelation,
+  onSelectServer,
+  onJoinVoice,
+  onInspectMember,
+  onCloseMobile,
+}) => {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
+  const [showMutualList, setShowMutualList] = useState(false);
+  const [note, setNote] = useState('');
+
+  useEffect(() => {
+    setMoreOpen(false);
+    setShowMutualList(false);
+    if (!dmPeer) return;
+    try {
+      setNote(window.localStorage.getItem(`cadence_note_${dmPeer.uid}`) ?? '');
+    } catch {
+      setNote('');
+    }
+  }, [dmPeer?.uid]);
+
+  if (mode === 'dm' && dmPeer) {
+    const relation = relations.find(
+      (r) =>
+        (r.fromUid === selfUid && r.toUid === dmPeer.uid) ||
+        (r.toUid === selfUid && r.fromUid === dmPeer.uid)
+    );
+    const isFriend = relation?.status === 'accepted';
+    const isPending = relation?.status === 'pending';
+    const isIncomingPending = isPending && relation?.toUid === selfUid;
+    const mutualServers = computeMutualServers(servers, selfUid, dmPeer.uid);
+
+    const peerVoiceSrv = dmPeer.activeVoiceServerId
+      ? servers.find((s) => s.id === dmPeer.activeVoiceServerId)
+      : null;
+    const peerVoiceCh = peerVoiceSrv?.voiceChannels.find(
+      (v) => v.id === dmPeer.activeVoiceChannelId
+    );
+
+    const handleCopyId = async () => {
+      try {
+        await navigator.clipboard.writeText(dmPeer.uid);
+        setCopiedId(true);
+        setTimeout(() => setCopiedId(false), 1800);
+      } catch {
+        setCopiedId(false);
+      }
+    };
+
+    const handleNoteChange = (val: string) => {
+      setNote(val);
+      try {
+        window.localStorage.setItem(`cadence_note_${dmPeer.uid}`, val);
+      } catch {
+        // Ignore storage errors
+      }
+    };
+
+    return (
+      <aside
+        aria-label={`${dmPeer.displayName} profile sidebar`}
+        className="flex h-full w-72 shrink-0 flex-col border-l-2 border-[#11131C] bg-[#D5DAFF]"
+      >
+        {/* Scrollable Banner + Profile Details (so -mt-10 avatar never clips!) */}
+        <div className="flex-1 overflow-y-auto">
+          {/* Top Banner matching Discord DM Sidebar */}
+          <div className="relative h-24 border-b-2 border-[#11131C] bg-[#A5AEFF]">
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 opacity-25"
+            style={{
+              backgroundImage:
+                'radial-gradient(#4B55F6 1.5px, transparent 1.5px)',
+              backgroundSize: '12px 12px',
+            }}
+          />
+
+          <div className="relative flex items-center justify-end gap-1.5 p-2.5">
+            {isFriend ? (
+              <span
+                title="Friends"
+                className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C]"
+              >
+                <UserCheck className="h-4 w-4" />
+              </span>
+            ) : isIncomingPending && relation && onAcceptFriend ? (
+              <button
+                type="button"
+                onClick={() => onAcceptFriend(relation.id)}
+                aria-label="Accept friend request"
+                title="Accept Friend Request"
+                className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C]"
+              >
+                <Check className="h-4 w-4" />
+              </button>
+            ) : isPending ? (
+              <span
+                title="Friend Request Pending"
+                className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-white text-[#4B5270]"
+              >
+                <Clock className="h-4 w-4" />
+              </span>
+            ) : (
+              onSendFriendRequest && (
+                <button
+                  type="button"
+                  onClick={() => void onSendFriendRequest(dmPeer.uid)}
+                  aria-label={`Add ${dmPeer.displayName} as friend`}
+                  title="Add Friend"
+                  className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#11131C]/80 text-white shadow-[1.5px_1.5px_0px_#11131C] hover:bg-[#4B55F6]"
+                >
+                  <UserPlus className="h-4 w-4" />
+                </button>
+              )
+            )}
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMoreOpen((v) => !v)}
+                aria-label="More user actions"
+                className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#11131C]/80 text-white hover:bg-[#11131C]"
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+
+              {moreOpen && (
+                <div className="absolute right-0 top-9 z-20 w-44 overflow-hidden rounded-xl border-2 border-[#11131C] bg-white p-1 shadow-[3px_3px_0px_#11131C]">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyId()}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-[#11131C] hover:bg-[#ECEEFF]"
+                  >
+                    {copiedId ? (
+                      <Check className="h-3.5 w-3.5 text-[#15803D]" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span>{copiedId ? 'Copied ID!' : 'Copy User ID'}</span>
+                  </button>
+                  {relation && onRemoveRelation && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onRemoveRelation(relation.id);
+                        setMoreOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-[#E11D48] hover:bg-[#FFE4E8]"
+                    >
+                      <UserX className="h-3.5 w-3.5" />
+                      <span>
+                        {isFriend ? 'Remove Friend' : 'Cancel Request'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="Close profile sidebar"
+              className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-white text-[#11131C] lg:hidden"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+          {/* Profile Details */}
+          <div className="space-y-3 px-4 pb-4">
+            <div className="relative z-10 flex items-end gap-2.5">
+              <div className="relative -mt-10 h-[76px] w-[76px] shrink-0">
+              <img
+                src={dmPeer.avatar}
+                alt={dmPeer.displayName}
+                className="h-full w-full rounded-full border-[3px] border-[#11131C] bg-white object-cover shadow-[2px_2px_0px_#11131C]"
+              />
+              <span
+                title={STATUS_LABEL[dmPeer.status]}
+                className={`absolute bottom-0.5 right-0.5 h-5 w-5 rounded-full border-[3px] border-[#11131C] ${
+                  STATUS_DOT[dmPeer.status]
+                }`}
+              />
+            </div>
+
+            {dmPeer.customStatus && (
+              <div className="-mt-3 min-w-0 flex-1 rounded-xl border-2 border-[#11131C] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#11131C] shadow-[2px_2px_0px_#11131C]">
+                <p className="line-clamp-2 break-words">{dmPeer.customStatus}</p>
+              </div>
+            )}
+          </div>
+
+          <div>
+            <h2 className="truncate font-display text-lg font-extrabold text-[#11131C]">
+              {dmPeer.displayName}
+            </h2>
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-xs font-bold text-[#3B4260]">
+                @{dmPeer.username}
+              </span>
+              {isFriend && (
+                <span className="rounded border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#11131C]">
+                  FRIEND
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Mutual Servers Card */}
+          <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C]">
+            <button
+              type="button"
+              onClick={() => setShowMutualList((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 text-left"
+            >
+              <div className="flex items-center gap-2">
+                <div className="flex -space-x-1.5">
+                  {mutualServers.slice(0, 3).map((srv) => (
+                    <span
+                      key={srv.id}
+                      className="flex h-6 w-6 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#4B55F6] font-mono text-[9px] font-extrabold text-white"
+                    >
+                      {srv.shortCode}
+                    </span>
+                  ))}
+                </div>
+                <span className="text-xs font-extrabold text-[#11131C]">
+                  {mutualServers.length} Mutual{' '}
+                  {mutualServers.length === 1 ? 'Server' : 'Servers'}
+                </span>
+              </div>
+              {mutualServers.length > 0 && (
+                <span className="font-mono text-[10px] font-bold text-[#4B55F6]">
+                  {showMutualList ? 'Hide' : 'View'}
+                </span>
+              )}
+            </button>
+
+            {showMutualList && mutualServers.length > 0 && (
+              <div className="mt-2.5 space-y-1.5 border-t border-[#11131C]/15 pt-2">
+                {mutualServers.map((srv) => (
+                  <button
+                    key={srv.id}
+                    type="button"
+                    onClick={() => onSelectServer?.(srv.id)}
+                    className="flex w-full items-center gap-2 rounded-lg border border-[#11131C]/20 bg-white px-2 py-1.5 text-left text-xs font-bold text-[#11131C] hover:bg-[#DCE0FF]"
+                  >
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[#11131C] bg-[#4B55F6] font-mono text-[9px] font-extrabold text-white">
+                      {srv.shortCode}
+                    </span>
+                    <span className="truncate">{srv.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Status & Voice Presence Card */}
+          <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C]">
+            <p className="font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase">
+              Status
+            </p>
+            <div className="mt-1 flex items-center gap-2">
+              <span
+                className={`h-2.5 w-2.5 rounded-full border border-[#11131C] ${
+                  STATUS_DOT[dmPeer.status]
+                }`}
+              />
+              <span className="text-xs font-bold text-[#11131C]">
+                {STATUS_LABEL[dmPeer.status]}
+              </span>
+            </div>
+
+            {peerVoiceSrv && peerVoiceCh && (
+              <button
+                type="button"
+                onClick={() => onJoinVoice(peerVoiceSrv.id, peerVoiceCh.id)}
+                className="mt-2.5 flex w-full items-center justify-between rounded-lg border-[1.5px] border-[#11131C] bg-[#A5AEFF] px-2.5 py-1.5 text-left text-xs font-bold text-[#11131C] hover:bg-[#48E58B]"
+              >
+                <span className="flex items-center gap-1.5 truncate">
+                  <Volume2 className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                    {peerVoiceSrv.name} · {peerVoiceCh.name}
+                  </span>
+                </span>
+                <span className="font-mono text-[10px] font-extrabold uppercase">
+                  Join
+                </span>
+              </button>
+            )}
+          </div>
+
+          {/* Personal Note Card */}
+          <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C]">
+            <label
+              htmlFor={`dm-note-${dmPeer.uid}`}
+              className="block font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase"
+            >
+              Note
+            </label>
+            <textarea
+              id={`dm-note-${dmPeer.uid}`}
+              rows={2}
+              maxLength={200}
+              value={note}
+              onChange={(e) => handleNoteChange(e.target.value)}
+              placeholder="Click to add a private note..."
+              className="mt-1.5 w-full resize-none rounded-lg border border-[#11131C]/20 bg-white px-2 py-1.5 text-xs font-medium text-[#11131C] placeholder:text-[#64748B] focus:border-[#4B55F6] focus:outline-none"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Sticky Footer CTA matching Discord "View Full Profile" */}
+        <div className="shrink-0 border-t-2 border-[#11131C]/15 p-3">
+          <button
+            type="button"
+            onClick={() => onInspectMember(dmPeer)}
+            className="ink-btn w-full rounded-xl bg-[#ECEEFF] py-2.5 text-xs font-extrabold text-[#11131C] hover:bg-[#A5AEFF]"
+          >
+            View Full Profile
+          </button>
+        </div>
+      </aside>
+    );
+  }
+
+  if (mode === 'friends') {
+    const activeInVoice = members.filter(
+      (m) => m.uid !== selfUid && m.activeVoiceChannelId !== ''
+    );
+
+    return (
+      <aside
+        aria-label="Active Now"
+        className="flex h-full w-72 shrink-0 flex-col border-l-2 border-[#11131C] bg-[#D5DAFF] p-4"
+      >
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="font-display text-base font-extrabold text-[#11131C]">
+            Active Now
+          </h2>
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Close panel"
+            className="flex h-7 w-7 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#ECEEFF] lg:hidden"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {activeInVoice.length === 0 ? (
+          <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-5 text-center shadow-[2px_2px_0px_#11131C]">
+            <p className="font-display text-sm font-extrabold text-[#11131C]">
+              It&apos;s quiet for now...
+            </p>
+            <p className="mt-1.5 text-xs font-medium text-[#3B4260]">
+              When a member hops into a server voice channel, you&apos;ll see
+              their live room card here.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3 overflow-y-auto">
+            {activeInVoice.map((member) => {
+              const srv = servers.find((s) => s.id === member.activeVoiceServerId);
+              const ch = srv?.voiceChannels.find(
+                (v) => v.id === member.activeVoiceChannelId
+              );
+              return (
+                <div
+                  key={member.uid}
+                  className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3.5 shadow-[2px_2px_0px_#11131C]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onInspectMember(member)}
+                    className="flex w-full items-center gap-2.5 text-left"
+                  >
+                    <img
+                      src={member.avatar}
+                      alt={member.displayName}
+                      className="h-9 w-9 rounded-full border-2 border-[#11131C] object-cover"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-extrabold text-[#11131C]">
+                        {member.displayName}
+                      </p>
+                      <p className="text-[11px] font-medium text-[#3B4260]">
+                        In a Voice Channel
+                      </p>
+                    </div>
+                  </button>
+
+                  {srv && ch && (
+                    <button
+                      type="button"
+                      onClick={() => onJoinVoice(srv.id, ch.id)}
+                      className="mt-3 flex w-full items-center justify-between rounded-lg border-[1.5px] border-[#11131C] bg-[#A5AEFF] px-3 py-2 text-left text-xs font-bold text-[#11131C] hover:bg-[#48E58B]"
+                    >
+                      <span className="flex items-center gap-1.5 truncate">
+                        <Volume2 className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">
+                          {srv.name} · {ch.name}
+                        </span>
+                      </span>
+                      <span className="font-mono text-[10px] font-extrabold uppercase">
+                        Join
+                      </span>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </aside>
+    );
+  }
+
+  const onlineMembers = members.filter((m) => m.status !== 'offline');
+  const offlineMembers = members.filter((m) => m.status === 'offline');
+
+  return (
+    <aside
+      aria-label="Members"
+      className="flex h-full w-64 shrink-0 flex-col border-l-2 border-[#11131C] bg-[#D5DAFF] p-4"
+    >
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="font-display text-sm font-extrabold text-[#11131C]">
+          Members
+        </h2>
+        <button
+          type="button"
+          onClick={onCloseMobile}
+          aria-label="Close members"
+          className="flex h-7 w-7 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#ECEEFF] lg:hidden"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      <div className="flex-1 space-y-5 overflow-y-auto">
+        <div>
+          <p className="mb-2 font-mono text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase tabular-nums">
+            Online — {onlineMembers.length}
+          </p>
+          <ul className="space-y-1.5">
+            {onlineMembers.map((member) => (
+              <li key={member.uid}>
+                <button
+                  type="button"
+                  onClick={() => onInspectMember(member)}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF]"
+                >
+                  <span className="relative h-8 w-8 shrink-0">
+                    <img
+                      src={member.avatar}
+                      alt={member.displayName}
+                      className="h-full w-full rounded-full border-[1.5px] border-[#11131C] object-cover"
+                    />
+                    <span
+                      className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] ${
+                        STATUS_DOT[member.status]
+                      }`}
+                    />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-xs font-extrabold text-[#11131C]">
+                      {member.displayName}
+                      {member.uid === selfUid ? ' (You)' : ''}
+                    </span>
+                    {member.customStatus && (
+                      <span className="block truncate text-[10px] font-medium text-[#4B5270]">
+                        {member.customStatus}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {offlineMembers.length > 0 && (
+          <div>
+            <p className="mb-2 font-mono text-[11px] font-extrabold tracking-wider text-[#4B5270] uppercase tabular-nums">
+              Offline — {offlineMembers.length}
+            </p>
+            <ul className="space-y-1 opacity-75">
+              {offlineMembers.map((member) => (
+                <li key={member.uid}>
+                  <button
+                    type="button"
+                    onClick={() => onInspectMember(member)}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF]"
+                  >
+                    <img
+                      src={member.avatar}
+                      alt={member.displayName}
+                      className="h-8 w-8 rounded-full border-[1.5px] border-[#11131C] object-cover"
+                    />
+                    <span className="truncate text-xs font-bold text-[#3B4260]">
+                      {member.displayName}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+};

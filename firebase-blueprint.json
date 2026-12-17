@@ -1,0 +1,156 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated Discord user account and profile preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-z0-9_]+$" },
+        "avatar": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "status": { "type": "string", "enum": ["online", "idle", "dnd", "offline"] },
+        "customStatus": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "onboardingCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "username", "avatar", "status", "customStatus", "onboardingCompleted", "createdAt", "updatedAt"]
+    },
+    "MemberDirectory": {
+      "title": "MemberDirectory",
+      "description": "Public non-PII Discord member presence, status, and active voice channel state.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-z0-9_]+$" },
+        "avatar": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "status": { "type": "string", "enum": ["online", "idle", "dnd", "offline"] },
+        "customStatus": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "isDirectoryListed": { "type": "boolean" },
+        "activeVoiceServerId": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "activeVoiceChannelId": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "isMuted": { "type": "boolean" },
+        "isDeafened": { "type": "boolean" },
+        "isSharingScreen": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "username", "avatar", "status", "customStatus", "isDirectoryListed", "activeVoiceServerId", "activeVoiceChannelId", "isMuted", "isDeafened", "isSharingScreen", "updatedAt"]
+    },
+    "DiscordServer": {
+      "title": "DiscordServer",
+      "description": "Private or invite-only Discord server with text and voice channels.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "shortCode": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "isPublic": { "type": "boolean" },
+        "inviteCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberIds": { "type": "array" },
+        "textChannels": { "type": "array" },
+        "voiceChannels": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "shortCode", "isPublic", "inviteCode", "memberIds", "textChannels", "voiceChannels", "createdAt", "updatedAt"]
+    },
+    "ServerInvite": {
+      "title": "ServerInvite",
+      "description": "Lookup record mapping an invite code to a private Discord server.",
+      "type": "object",
+      "properties": {
+        "inviteCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serverName": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "shortCode": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inviteCode", "serverId", "serverName", "shortCode", "ownerId", "createdAt"]
+    },
+    "ServerMessage": {
+      "title": "ServerMessage",
+      "description": "Real-time text message inside a Discord server channel.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "authorUsername": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "authorAvatar": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "timestampLabel": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "reactions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "serverId", "channelId", "authorId", "authorName", "authorUsername", "authorAvatar", "content", "timestampLabel", "reactions", "createdAt"]
+    },
+    "FriendRelation": {
+      "title": "FriendRelation",
+      "description": "Friend request, accepted friendship, or block relation between two users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "blocked"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fromUid", "toUid", "status", "createdAt", "updatedAt"]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Direct message between two Discord users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dmKey": { "type": "string", "minLength": 3, "maxLength": 260 },
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "authorAvatar": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "timestampLabel": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "dmKey", "fromUid", "toUid", "authorName", "authorAvatar", "content", "timestampLabel", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner-only account profile containing email."
+    },
+    "/members/{userId}": {
+      "schema": { "$ref": "#/entities/MemberDirectory" },
+      "description": "Public non-PII member directory and live voice presence."
+    },
+    "/servers/{serverId}": {
+      "schema": { "$ref": "#/entities/DiscordServer" },
+      "description": "Private or invite-only Discord servers and their channels."
+    },
+    "/serverInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/ServerInvite" },
+      "description": "Invite link lookup records for joining private Discord servers."
+    },
+    "/servers/{serverId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ServerMessage" },
+      "description": "Real-time server channel chat messages."
+    },
+    "/friendRequests/{relationId}": {
+      "schema": { "$ref": "#/entities/FriendRelation" },
+      "description": "Friend requests, accepted friendships, and blocks."
+    },
+    "/dmMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/DirectMessage" },
+      "description": "Direct messages between authenticated users."
+    }
+  }
+}

@@ -1,0 +1,412 @@
+import React, { useState } from 'react';
+import {
+  Ban,
+  Check,
+  Menu,
+  MessageCircle,
+  PanelRight,
+  Search,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  FriendRelation,
+  FriendsTab,
+  MemberPresence,
+} from '../types/voice';
+import { filterMembersList } from '../utils/onboardingValidation';
+
+interface FriendsViewProps {
+  selfUid: string;
+  members: MemberPresence[];
+  relations: FriendRelation[];
+  onOpenDm: (peerUid: string) => void;
+  onInspectMember?: (member: MemberPresence) => void;
+  onAcceptFriend: (relationId: string) => void;
+  onRemoveRelation: (relationId: string) => void;
+  onOpenAddFriend: () => void;
+  onOpenMobileSidebar: () => void;
+  isRightPanelOpen: boolean;
+  onToggleRightPanel: () => void;
+}
+
+const STATUS_LABEL: Record<MemberPresence['status'], string> = {
+  online: 'Online',
+  idle: 'Idle',
+  dnd: 'Do Not Disturb',
+  offline: 'Offline',
+};
+
+const STATUS_DOT: Record<MemberPresence['status'], string> = {
+  online: 'bg-[#22C55E]',
+  idle: 'bg-[#F59E0B]',
+  dnd: 'bg-[#F43F5E]',
+  offline: 'bg-[#94A3B8]',
+};
+
+export const FriendsView: React.FC<FriendsViewProps> = ({
+  selfUid,
+  members,
+  relations,
+  onOpenDm,
+  onInspectMember,
+  onAcceptFriend,
+  onRemoveRelation,
+  onOpenAddFriend,
+  onOpenMobileSidebar,
+  isRightPanelOpen,
+  onToggleRightPanel,
+}) => {
+  const [activeTab, setActiveTab] = useState<FriendsTab>('online');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const memberMap = new Map(members.map((m) => [m.uid, m]));
+
+  const acceptedFriends = relations
+    .filter((r) => r.status === 'accepted')
+    .map((r) => {
+      const peerUid = r.fromUid === selfUid ? r.toUid : r.fromUid;
+      const peer = memberMap.get(peerUid);
+      return peer ? { relation: r, peer } : null;
+    })
+    .filter((item): item is { relation: FriendRelation; peer: MemberPresence } => Boolean(item));
+
+  const onlineFriends = acceptedFriends.filter(
+    (item) => item.peer.status !== 'offline'
+  );
+
+  const pendingRelations = relations
+    .filter((r) => r.status === 'pending')
+    .map((r) => {
+      const isIncoming = r.toUid === selfUid;
+      const peerUid = isIncoming ? r.fromUid : r.toUid;
+      const peer = memberMap.get(peerUid);
+      return peer ? { relation: r, peer, isIncoming } : null;
+    })
+    .filter(
+      (
+        item
+      ): item is {
+        relation: FriendRelation;
+        peer: MemberPresence;
+        isIncoming: boolean;
+      } => Boolean(item)
+    );
+
+  const blockedRelations = relations
+    .filter((r) => r.status === 'blocked' && r.fromUid === selfUid)
+    .map((r) => {
+      const peer = memberMap.get(r.toUid);
+      return peer ? { relation: r, peer } : null;
+    })
+    .filter((item): item is { relation: FriendRelation; peer: MemberPresence } => Boolean(item));
+
+  const visibleFriends =
+    activeTab === 'online'
+      ? onlineFriends
+      : activeTab === 'all'
+        ? acceptedFriends
+        : [];
+
+  const filteredFriendRows = visibleFriends.filter((item) =>
+    filterMembersList([item.peer], searchQuery).length > 0
+  );
+
+  return (
+    <div className="flex h-full min-w-0 flex-1 flex-col bg-[#E2E6FF]">
+      {/* Top Friends Header matching Discord screenshot */}
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b-2 border-[#11131C] bg-[#D8DCFF] px-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2 overflow-x-auto">
+          <button
+            type="button"
+            onClick={onOpenMobileSidebar}
+            aria-label="Open navigation"
+            className="ink-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#ECEEFF] text-[#11131C] md:hidden"
+          >
+            <Menu className="h-4 w-4" />
+          </button>
+
+          <div className="flex shrink-0 items-center gap-2 font-display text-sm font-extrabold text-[#11131C]">
+            <Users className="h-4 w-4 text-[#11131C]" />
+            <span>Friends</span>
+          </div>
+
+          <div className="mx-1 h-4 w-[1.5px] shrink-0 bg-[#11131C]/25" />
+
+          <div className="flex shrink-0 items-center gap-1" role="tablist">
+            {(
+              [
+                { id: 'online', label: 'Online' },
+                { id: 'all', label: 'All' },
+                { id: 'pending', label: 'Pending' },
+                { id: 'blocked', label: 'Blocked' },
+              ] as const
+            ).map((tab) => {
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors ${
+                    selected
+                      ? 'border-[1.5px] border-[#11131C] bg-[#A5AEFF] text-[#11131C]'
+                      : 'text-[#3B4260] hover:bg-[#ECEEFF] hover:text-[#11131C]'
+                  }`}
+                >
+                  {tab.label}
+                  {tab.id === 'pending' && pendingRelations.length > 0 && (
+                    <span className="ml-1.5 rounded-full bg-[#F43F5E] px-1.5 py-0.2 font-mono text-[10px] text-white">
+                      {pendingRelations.length}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenAddFriend}
+            className="ml-1 shrink-0 rounded-md border-2 border-[#11131C] bg-[#48E58B] px-2.5 py-1 text-xs font-extrabold whitespace-nowrap text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5"
+          >
+            Add Friend
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={onToggleRightPanel}
+          aria-label="Toggle Active Now"
+          aria-pressed={isRightPanelOpen}
+          className={`ink-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+            isRightPanelOpen
+              ? 'bg-[#4B55F6] text-white'
+              : 'bg-[#ECEEFF] text-[#11131C]'
+          }`}
+        >
+          <PanelRight className="h-4 w-4" />
+        </button>
+      </header>
+
+      {/* Search & Friends Body */}
+      <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+        <div className="relative mb-5">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search"
+            aria-label="Search friends"
+            className="h-10 w-full rounded-lg border-2 border-[#11131C] bg-[#ECEEFF] pl-3.5 pr-10 text-sm font-medium text-[#11131C] shadow-[2px_2px_0px_#11131C] placeholder:text-[#4B5270] focus:bg-white focus:outline-none"
+          />
+          <Search className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#11131C]" />
+        </div>
+
+        {(activeTab === 'online' || activeTab === 'all') && (
+          <>
+            <p className="mb-3 font-mono text-xs font-extrabold tracking-wider text-[#2A304A] uppercase tabular-nums">
+              {activeTab === 'online' ? 'Online' : 'All Friends'} —{' '}
+              {filteredFriendRows.length}
+            </p>
+
+            {filteredFriendRows.length === 0 ? (
+              <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-8 text-center shadow-[3px_3px_0px_#11131C]">
+                <p className="font-display text-base font-extrabold text-[#11131C]">
+                  {activeTab === 'online'
+                    ? 'No friends online right now'
+                    : 'Your friends list is empty'}
+                </p>
+                <p className="mt-1.5 text-xs font-medium text-[#3B4260]">
+                  Add real registered members by their @username to start
+                  messaging or hopping into voice together.
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenAddFriend}
+                  className="mt-4 inline-flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-4 py-2 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C]"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>Add Friend</span>
+                </button>
+              </div>
+            ) : (
+              <ul className="divide-y divide-[#11131C]/15 border-t border-[#11131C]/15">
+                {filteredFriendRows.map(({ relation, peer }) => (
+                  <li
+                    key={relation.id}
+                    className="flex items-center justify-between gap-3 px-2 py-3 hover:rounded-xl hover:bg-[#ECEEFF]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onInspectMember?.(peer)}
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    >
+                      <div className="relative h-10 w-10 shrink-0">
+                        <img
+                          src={peer.avatar}
+                          alt={peer.displayName}
+                          className="h-full w-full rounded-full border-2 border-[#11131C] object-cover"
+                        />
+                        <span
+                          className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#11131C] ${
+                            STATUS_DOT[peer.status]
+                          }`}
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate font-display text-sm font-extrabold text-[#11131C]">
+                            {peer.displayName}
+                          </span>
+                          <span className="truncate font-mono text-xs font-semibold text-[#4B5270]">
+                            @{peer.username}
+                          </span>
+                        </div>
+                        <p className="truncate text-xs font-medium text-[#3B4260]">
+                          {peer.customStatus || STATUS_LABEL[peer.status]}
+                        </p>
+                      </div>
+                    </button>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpenDm(peer.uid)}
+                        aria-label={`Message ${peer.displayName}`}
+                        title="Message"
+                        className="ink-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#4B55F6] text-white"
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveRelation(relation.id)}
+                        aria-label={`Remove ${peer.displayName}`}
+                        title="Remove friend"
+                        className="ink-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#ECEEFF] text-[#11131C] hover:bg-[#FFE4E8] hover:text-[#E11D48]"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+
+        {activeTab === 'pending' && (
+          <>
+            <p className="mb-3 font-mono text-xs font-extrabold tracking-wider text-[#2A304A] uppercase tabular-nums">
+              Pending — {pendingRelations.length}
+            </p>
+            {pendingRelations.length === 0 ? (
+              <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-8 text-center shadow-[3px_3px_0px_#11131C]">
+                <p className="font-display text-sm font-extrabold text-[#11131C]">
+                  No pending friend requests
+                </p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-[#11131C]/15 border-t border-[#11131C]/15">
+                {pendingRelations.map(({ relation, peer, isIncoming }) => (
+                  <li
+                    key={relation.id}
+                    className="flex items-center justify-between gap-3 px-2 py-3"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <img
+                        src={peer.avatar}
+                        alt={peer.displayName}
+                        className="h-10 w-10 shrink-0 rounded-full border-2 border-[#11131C] object-cover"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate font-display text-sm font-extrabold text-[#11131C]">
+                          {peer.displayName}{' '}
+                          <span className="font-mono text-xs font-semibold text-[#4B5270]">
+                            @{peer.username}
+                          </span>
+                        </p>
+                        <p className="text-xs font-medium text-[#3B4260]">
+                          {isIncoming
+                            ? 'Incoming Friend Request'
+                            : 'Outgoing Friend Request'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {isIncoming && (
+                        <button
+                          type="button"
+                          onClick={() => onAcceptFriend(relation.id)}
+                          aria-label={`Accept ${peer.displayName}`}
+                          className="ink-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#48E58B] text-[#11131C]"
+                        >
+                          <Check className="h-4 w-4" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onRemoveRelation(relation.id)}
+                        aria-label={`Cancel request with ${peer.displayName}`}
+                        className="ink-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#ECEEFF] text-[#11131C] hover:bg-[#FFE4E8]"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+
+        {activeTab === 'blocked' && (
+          <>
+            <p className="mb-3 font-mono text-xs font-extrabold tracking-wider text-[#2A304A] uppercase tabular-nums">
+              Blocked — {blockedRelations.length}
+            </p>
+            {blockedRelations.length === 0 ? (
+              <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-8 text-center shadow-[3px_3px_0px_#11131C]">
+                <Ban className="mx-auto h-6 w-6 text-[#4B5270]" />
+                <p className="mt-2 font-display text-sm font-extrabold text-[#11131C]">
+                  You haven&apos;t blocked anyone
+                </p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-[#11131C]/15 border-t border-[#11131C]/15">
+                {blockedRelations.map(({ relation, peer }) => (
+                  <li
+                    key={relation.id}
+                    className="flex items-center justify-between gap-3 px-2 py-3"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <img
+                        src={peer.avatar}
+                        alt={peer.displayName}
+                        className="h-10 w-10 shrink-0 rounded-full border-2 border-[#11131C] object-cover"
+                      />
+                      <span className="truncate font-display text-sm font-extrabold text-[#11131C]">
+                        {peer.displayName}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveRelation(relation.id)}
+                      className="ink-btn rounded-lg bg-[#ECEEFF] px-3 py-1.5 text-xs font-bold text-[#11131C]"
+                    >
+                      Unblock
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};

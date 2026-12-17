@@ -1,0 +1,334 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  ChevronRight,
+  Copy,
+  Edit3,
+  MoreHorizontal,
+  Plus,
+  UserCheck,
+  X,
+} from 'lucide-react';
+import { MemberPresence, PresenceStatus } from '../types/voice';
+import { ACCOUNT_LIMITS } from '../utils/onboardingValidation';
+
+interface UserProfilePopoverProps {
+  selfMember: MemberPresence;
+  onEditProfile: () => void;
+  onChangeStatus: (status: PresenceStatus) => void;
+  onChangeCustomStatus: (customStatus: string) => void;
+  onSignOut: () => void;
+  onClose: () => void;
+}
+
+const STATUS_META: Record<
+  PresenceStatus,
+  { label: string; dotClass: string; desc?: string }
+> = {
+  online: { label: 'Online', dotClass: 'bg-[#22C55E]' },
+  idle: { label: 'Idle', dotClass: 'bg-[#F59E0B]' },
+  dnd: {
+    label: 'Do Not Disturb',
+    dotClass: 'bg-[#F43F5E]',
+    desc: 'You will not receive desktop notifications',
+  },
+  offline: {
+    label: 'Invisible',
+    dotClass: 'bg-[#94A3B8]',
+    desc: 'You will appear offline to others',
+  },
+};
+
+export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
+  selfMember,
+  onEditProfile,
+  onChangeStatus,
+  onChangeCustomStatus,
+  onSignOut,
+  onClose,
+}) => {
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+  const [editingCustomStatus, setEditingCustomStatus] = useState(false);
+  const [customStatusDraft, setCustomStatusDraft] = useState(
+    selfMember.customStatus
+  );
+  const [copiedId, setCopiedId] = useState(false);
+
+  useEffect(() => {
+    setCustomStatusDraft(selfMember.customStatus);
+  }, [selfMember.customStatus]);
+
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (
+        popoverRef.current &&
+        !popoverRef.current.contains(target) &&
+        !target.closest('[data-user-dock-trigger="true"]')
+      ) {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKey);
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      document.removeEventListener('keydown', handleKey);
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [onClose]);
+
+  const handleSaveCustomStatus = (e: React.FormEvent) => {
+    e.preventDefault();
+    onChangeCustomStatus(
+      customStatusDraft.trim().slice(0, ACCOUNT_LIMITS.CUSTOM_STATUS_MAX)
+    );
+    setEditingCustomStatus(false);
+  };
+
+  const handleCopyId = async () => {
+    try {
+      await navigator.clipboard.writeText(selfMember.uid);
+      setCopiedId(true);
+      setTimeout(() => setCopiedId(false), 1800);
+    } catch {
+      setCopiedId(false);
+    }
+  };
+
+  const activeStatus = STATUS_META[selfMember.status];
+
+  return (
+    <div
+      ref={popoverRef}
+      role="dialog"
+      aria-label="User profile menu"
+      className="absolute bottom-full left-2 z-50 mb-2.5 w-[292px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[4px_4px_0px_#11131C] sm:w-[304px]"
+    >
+      {/* Top Banner matching Discord profile card */}
+      <div className="relative h-20 border-b-2 border-[#11131C] bg-[#4B55F6]">
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 opacity-20"
+          style={{
+            backgroundImage:
+              'radial-gradient(#FFFFFF 1.5px, transparent 1.5px)',
+            backgroundSize: '12px 12px',
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onEditProfile();
+          }}
+          aria-label="More profile options"
+          title="Edit Profile"
+          className="absolute right-2.5 top-2.5 flex h-7 w-7 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#11131C]/75 text-white hover:bg-[#11131C]"
+        >
+          <MoreHorizontal className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Avatar + Speech-Bubble Status Row */}
+      <div className="relative px-3.5 pb-3.5">
+        <div className="flex items-end gap-2.5">
+          <div className="relative -mt-9 h-[72px] w-[72px] shrink-0">
+            <img
+              src={selfMember.avatar}
+              alt={selfMember.displayName}
+              className="h-full w-full rounded-full border-[3px] border-[#11131C] bg-white object-cover shadow-[2px_2px_0px_#11131C]"
+            />
+            <span
+              aria-label={`Status: ${activeStatus.label}`}
+              className={`absolute bottom-0.5 right-0.5 h-5 w-5 rounded-full border-[3px] border-[#11131C] ${activeStatus.dotClass}`}
+            />
+          </div>
+
+          {/* Speech Bubble Custom Status */}
+          <div className="-mt-3 min-w-0 flex-1">
+            {editingCustomStatus ? (
+              <form
+                onSubmit={handleSaveCustomStatus}
+                className="flex items-center gap-1 rounded-xl border-2 border-[#11131C] bg-white px-2 py-1 shadow-[2px_2px_0px_#11131C]"
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  maxLength={ACCOUNT_LIMITS.CUSTOM_STATUS_MAX}
+                  value={customStatusDraft}
+                  onChange={(e) => setCustomStatusDraft(e.target.value)}
+                  placeholder="What are you up to?"
+                  className="min-w-0 flex-1 bg-transparent text-xs font-semibold text-[#11131C] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  aria-label="Save custom status"
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-[#48E58B] text-[#11131C]"
+                >
+                  <Check className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomStatusDraft(selfMember.customStatus);
+                    setEditingCustomStatus(false);
+                  }}
+                  aria-label="Cancel custom status"
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[#4B5270] hover:text-[#11131C]"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setEditingCustomStatus(true)}
+                className="flex w-full items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-2.5 py-1.5 text-left text-xs font-semibold text-[#3B4260] shadow-[2px_2px_0px_#11131C] hover:bg-[#F5F6FF]"
+              >
+                <Plus className="h-3.5 w-3.5 shrink-0 text-[#4B55F6]" />
+                <span className="truncate">
+                  {selfMember.customStatus || 'Set a custom status'}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Display Name & @username */}
+        <div className="mt-2.5">
+          <h3 className="truncate font-display text-lg font-extrabold leading-tight text-[#11131C]">
+            {selfMember.displayName}
+          </h3>
+          <p className="truncate font-mono text-xs font-bold text-[#3B4260]">
+            @{selfMember.username}
+          </p>
+        </div>
+
+        {/* Full-width Edit Profile Button */}
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onEditProfile();
+          }}
+          className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#4B55F6] py-2 text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5"
+        >
+          <Edit3 className="h-3.5 w-3.5" />
+          <span>Edit Profile</span>
+        </button>
+
+        {/* Grouped Action Cards */}
+        <div className="mt-3 space-y-2">
+          {/* Status Card */}
+          <div className="overflow-hidden rounded-xl border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C]">
+            <button
+              type="button"
+              onClick={() => setStatusMenuOpen((v) => !v)}
+              aria-expanded={statusMenuOpen}
+              className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs font-extrabold text-[#11131C] hover:bg-[#F4F5FF]"
+            >
+              <span className="flex items-center gap-2.5">
+                <span
+                  className={`h-3 w-3 rounded-full border-[1.5px] border-[#11131C] ${activeStatus.dotClass}`}
+                />
+                <span>{activeStatus.label}</span>
+              </span>
+              <ChevronRight
+                className={`h-4 w-4 text-[#4B5270] transition-transform ${
+                  statusMenuOpen ? 'rotate-90' : ''
+                }`}
+              />
+            </button>
+
+            {statusMenuOpen && (
+              <div className="border-t-[1.5px] border-[#11131C]/15 bg-[#F7F8FF] p-1.5">
+                {(Object.keys(STATUS_META) as PresenceStatus[]).map((key) => {
+                  const meta = STATUS_META[key];
+                  const selected = selfMember.status === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        onChangeStatus(key);
+                        setStatusMenuOpen(false);
+                      }}
+                      className={`flex w-full items-start justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
+                        selected
+                          ? 'bg-[#4B55F6] text-white'
+                          : 'text-[#11131C] hover:bg-[#DCE0FF]'
+                      }`}
+                    >
+                      <span className="flex items-start gap-2">
+                        <span
+                          className={`mt-0.5 h-2.5 w-2.5 shrink-0 rounded-full border border-[#11131C] ${meta.dotClass}`}
+                        />
+                        <span>
+                          <span className="block font-extrabold">
+                            {meta.label}
+                          </span>
+                          {meta.desc && (
+                            <span
+                              className={`block text-[10px] font-medium ${
+                                selected ? 'text-white/80' : 'text-[#4B5270]'
+                              }`}
+                            >
+                              {meta.desc}
+                            </span>
+                          )}
+                        </span>
+                      </span>
+                      {selected && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Account & Copy ID Card */}
+          <div className="overflow-hidden rounded-xl border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C]">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onSignOut();
+              }}
+              className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs font-extrabold text-[#11131C] hover:bg-[#F4F5FF]"
+            >
+              <span className="flex items-center gap-2.5">
+                <UserCheck className="h-4 w-4 text-[#4B55F6]" />
+                <span>Switch Accounts / Log Out</span>
+              </span>
+              <ChevronRight className="h-4 w-4 text-[#4B5270]" />
+            </button>
+
+            <div className="border-t-[1.5px] border-[#11131C]/15">
+              <button
+                type="button"
+                onClick={() => void handleCopyId()}
+                className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs font-extrabold text-[#11131C] hover:bg-[#F4F5FF]"
+              >
+                <span className="flex items-center gap-2.5">
+                  <span className="flex h-4 w-4 items-center justify-center rounded border border-[#11131C] bg-[#D0D6FF] font-mono text-[8px] font-extrabold text-[#11131C]">
+                    ID
+                  </span>
+                  <span>{copiedId ? 'Copied User ID!' : 'Copy User ID'}</span>
+                </span>
+                {copiedId ? (
+                  <Check className="h-3.5 w-3.5 text-[#15803D]" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 text-[#4B5270]" />
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

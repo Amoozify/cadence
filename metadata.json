@@ -1,0 +1,6 @@
+{
+  "name": "Cadence",
+  "description": "Real-time voice channels, servers, friends, and direct messages in a cartoon Discord-style workspace.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,359 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Check,
+  Clock,
+  Copy,
+  Edit3,
+  MessageCircle,
+  MoreHorizontal,
+  SendHorizontal,
+  UserCheck,
+  UserPlus,
+  UserX,
+  X,
+} from 'lucide-react';
+import {
+  DiscordServer,
+  FriendRelation,
+  MemberPresence,
+} from '../types/voice';
+import { computeMutualServers } from '../utils/onboardingValidation';
+
+interface MemberProfileCardProps {
+  member: MemberPresence;
+  selfUid: string;
+  servers: DiscordServer[];
+  relations: FriendRelation[];
+  onSendFriendRequest: (targetUid: string) => Promise<void>;
+  onAcceptFriend: (relationId: string) => void;
+  onRemoveRelation: (relationId: string) => void;
+  onSendQuickDm: (peerUid: string, content: string) => void;
+  onOpenDm: (peerUid: string) => void;
+  onOpenEditProfile: () => void;
+  onClose: () => void;
+}
+
+const STATUS_DOT: Record<MemberPresence['status'], string> = {
+  online: 'bg-[#22C55E]',
+  idle: 'bg-[#F59E0B]',
+  dnd: 'bg-[#F43F5E]',
+  offline: 'bg-[#94A3B8]',
+};
+
+const STATUS_LABEL: Record<MemberPresence['status'], string> = {
+  online: 'Online',
+  idle: 'Idle',
+  dnd: 'Do Not Disturb',
+  offline: 'Offline',
+};
+
+export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
+  member,
+  selfUid,
+  servers,
+  relations,
+  onSendFriendRequest,
+  onAcceptFriend,
+  onRemoveRelation,
+  onSendQuickDm,
+  onOpenDm,
+  onOpenEditProfile,
+  onClose,
+}) => {
+  const [dmDraft, setDmDraft] = useState('');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
+
+  const isSelf = member.uid === selfUid;
+  const relation = relations.find(
+    (r) =>
+      (r.fromUid === selfUid && r.toUid === member.uid) ||
+      (r.toUid === selfUid && r.fromUid === member.uid)
+  );
+  const isFriend = relation?.status === 'accepted';
+  const isPending = relation?.status === 'pending';
+  const isIncomingPending = isPending && relation?.toUid === selfUid;
+
+  const mutualServers = computeMutualServers(servers, selfUid, member.uid);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const handleSubmitDm = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = dmDraft.trim();
+    if (!clean) return;
+    onSendQuickDm(member.uid, clean);
+    setDmDraft('');
+    onClose();
+  };
+
+  const handleCopyId = async () => {
+    try {
+      await navigator.clipboard.writeText(member.uid);
+      setCopiedId(true);
+      setTimeout(() => setCopiedId(false), 1800);
+    } catch {
+      setCopiedId(false);
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${member.displayName} profile`}
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/45 p-4 backdrop-blur-[1px] lg:justify-end lg:pr-[272px]"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-[320px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[5px_5px_0px_#11131C]"
+      >
+        {/* Top Banner with Quick Action Icons */}
+        <div className="relative h-24 border-b-2 border-[#11131C] bg-[#A5AEFF]">
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 opacity-25"
+            style={{
+              backgroundImage:
+                'radial-gradient(#4B55F6 1.5px, transparent 1.5px)',
+              backgroundSize: '12px 12px',
+            }}
+          />
+
+          <div className="relative flex items-center justify-end gap-1.5 p-2.5">
+            {!isSelf && (
+              <>
+                {isFriend ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenDm(member.uid);
+                    }}
+                    aria-label={`Message ${member.displayName}`}
+                    title="Message"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5"
+                  >
+                    <UserCheck className="h-4 w-4" />
+                  </button>
+                ) : isIncomingPending && relation ? (
+                  <button
+                    type="button"
+                    onClick={() => onAcceptFriend(relation.id)}
+                    aria-label="Accept friend request"
+                    title="Accept Friend Request"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5"
+                  >
+                    <Check className="h-4 w-4" />
+                  </button>
+                ) : isPending ? (
+                  <button
+                    type="button"
+                    disabled
+                    aria-label="Friend request pending"
+                    title="Friend Request Pending"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-white text-[#4B5270] opacity-85"
+                  >
+                    <Clock className="h-4 w-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void onSendFriendRequest(member.uid)}
+                    aria-label={`Add ${member.displayName} as friend`}
+                    title="Add Friend"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#11131C]/80 text-white shadow-[1.5px_1.5px_0px_#11131C] hover:bg-[#4B55F6]"
+                  >
+                    <UserPlus className="h-4 w-4" />
+                  </button>
+                )}
+              </>
+            )}
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMoreOpen((v) => !v)}
+                aria-label="More user actions"
+                title="More"
+                className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#11131C]/80 text-white hover:bg-[#11131C]"
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+
+              {moreOpen && (
+                <div className="absolute right-0 top-9 z-20 w-44 overflow-hidden rounded-xl border-2 border-[#11131C] bg-white p-1 shadow-[3px_3px_0px_#11131C]">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyId()}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-[#11131C] hover:bg-[#ECEEFF]"
+                  >
+                    {copiedId ? (
+                      <Check className="h-3.5 w-3.5 text-[#15803D]" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span>{copiedId ? 'Copied ID!' : 'Copy User ID'}</span>
+                  </button>
+                  {!isSelf && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenDm(member.uid);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-[#11131C] hover:bg-[#ECEEFF]"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      <span>Open Direct Message</span>
+                    </button>
+                  )}
+                  {!isSelf && relation && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onRemoveRelation(relation.id);
+                        setMoreOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-[#E11D48] hover:bg-[#FFE4E8]"
+                    >
+                      <UserX className="h-3.5 w-3.5" />
+                      <span>
+                        {isFriend ? 'Remove Friend' : 'Cancel Request'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close user profile"
+              className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Avatar & Speech Bubble Status */}
+        <div className="px-4 pb-4">
+          <div className="flex items-end gap-3">
+            <div className="relative -mt-10 h-[76px] w-[76px] shrink-0">
+              <img
+                src={member.avatar}
+                alt={member.displayName}
+                className="h-full w-full rounded-full border-[3px] border-[#11131C] bg-white object-cover shadow-[2px_2px_0px_#11131C]"
+              />
+              <span
+                title={STATUS_LABEL[member.status]}
+                className={`absolute bottom-0.5 right-0.5 h-5 w-5 rounded-full border-[3px] border-[#11131C] ${
+                  STATUS_DOT[member.status]
+                }`}
+              />
+            </div>
+
+            {member.customStatus ? (
+              <div className="-mt-3 min-w-0 flex-1 rounded-xl border-2 border-[#11131C] bg-white px-3 py-1.5 text-xs font-semibold text-[#11131C] shadow-[2px_2px_0px_#11131C]">
+                <p className="line-clamp-2 break-words">{member.customStatus}</p>
+              </div>
+            ) : (
+              <div className="-mt-3 inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-2.5 py-1 text-[11px] font-bold text-[#3B4260] shadow-[2px_2px_0px_#11131C]">
+                <span
+                  className={`h-2 w-2 rounded-full ${STATUS_DOT[member.status]}`}
+                />
+                <span>{STATUS_LABEL[member.status]}</span>
+              </div>
+            )}
+          </div>
+
+          {/* Display Name & @username + Mutual Tag */}
+          <div className="mt-3">
+            <div className="flex items-center gap-2">
+              <h2 className="truncate font-display text-xl font-extrabold text-[#11131C]">
+                {member.displayName}
+              </h2>
+              {isSelf && (
+                <span className="rounded border border-[#11131C] bg-[#A5AEFF] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C]">
+                  YOU
+                </span>
+              )}
+              {isFriend && (
+                <span className="rounded border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C]">
+                  FRIEND
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 font-mono text-xs font-bold text-[#3B4260]">
+              @{member.username}
+            </p>
+          </div>
+
+          {/* Mutual Servers Bar */}
+          <div className="mt-3 flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C]">
+            <div className="flex -space-x-1.5">
+              {mutualServers.slice(0, 3).map((srv) => (
+                <span
+                  key={srv.id}
+                  title={srv.name}
+                  className="flex h-6 w-6 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#4B55F6] font-mono text-[9px] font-extrabold text-white"
+                >
+                  {srv.shortCode}
+                </span>
+              ))}
+            </div>
+            <span className="text-xs font-bold text-[#2A304A]">
+              {mutualServers.length} Mutual{' '}
+              {mutualServers.length === 1 ? 'Server' : 'Servers'}
+            </span>
+          </div>
+
+          {/* Quick Message Box or Edit Profile */}
+          {isSelf ? (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenEditProfile();
+              }}
+              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#4B55F6] py-2.5 text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5"
+            >
+              <Edit3 className="h-3.5 w-3.5" />
+              <span>Edit Profile</span>
+            </button>
+          ) : (
+            <form onSubmit={handleSubmitDm} className="mt-3">
+              <div className="flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white p-1.5 shadow-[2px_2px_0px_#11131C]">
+                <input
+                  type="text"
+                  value={dmDraft}
+                  onChange={(e) => setDmDraft(e.target.value)}
+                  placeholder={`Message @${member.username}`}
+                  aria-label={`Message @${member.username}`}
+                  className="min-w-0 flex-1 bg-transparent px-2 text-xs font-semibold text-[#11131C] placeholder:text-[#64748B] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!dmDraft.trim()}
+                  aria-label={`Send message to @${member.username}`}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] disabled:opacity-40"
+                >
+                  <SendHorizontal className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

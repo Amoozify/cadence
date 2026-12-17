@@ -1,0 +1,379 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShortId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidStatus(status) {
+      return status is string && status in ['online', 'idle', 'dnd', 'offline'];
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'uid', 'email', 'displayName', 'username', 'avatar',
+        'status', 'customStatus', 'onboardingCompleted', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'email', 'displayName', 'username', 'avatar',
+        'status', 'customStatus', 'onboardingCompleted', 'createdAt', 'updatedAt'
+      ])
+      && data.uid == request.auth.uid
+      && isValidId(data.uid)
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+      && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 32
+      && data.username is string && data.username.size() >= 3 && data.username.size() <= 20 && data.username.matches('^[a-z0-9_]+$')
+      && data.avatar is string && data.avatar.size() >= 1 && data.avatar.size() <= 300
+      && isValidStatus(data.status)
+      && data.customStatus is string && data.customStatus.size() <= 80
+      && data.onboardingCompleted is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'username', 'avatar', 'status', 'customStatus',
+        'isDirectoryListed', 'activeVoiceServerId', 'activeVoiceChannelId',
+        'isMuted', 'isDeafened', 'isSharingScreen', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'displayName', 'username', 'avatar', 'status', 'customStatus',
+        'isDirectoryListed', 'activeVoiceServerId', 'activeVoiceChannelId',
+        'isMuted', 'isDeafened', 'isSharingScreen', 'updatedAt'
+      ])
+      && data.uid == request.auth.uid
+      && isValidId(data.uid)
+      && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 32
+      && data.username is string && data.username.size() >= 3 && data.username.size() <= 20 && data.username.matches('^[a-z0-9_]+$')
+      && data.avatar is string && data.avatar.size() >= 1 && data.avatar.size() <= 300
+      && isValidStatus(data.status)
+      && data.customStatus is string && data.customStatus.size() <= 80
+      && data.isDirectoryListed is bool
+      && data.activeVoiceServerId is string && data.activeVoiceServerId.size() <= 64
+      && data.activeVoiceChannelId is string && data.activeVoiceChannelId.size() <= 64
+      && data.isMuted is bool
+      && data.isDeafened is bool
+      && data.isSharingScreen is bool
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidServer(data) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'name', 'shortCode', 'isPublic',
+        'textChannels', 'voiceChannels', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'ownerId', 'name', 'shortCode', 'isPublic',
+        'inviteCode', 'memberIds',
+        'textChannels', 'voiceChannels', 'createdAt', 'updatedAt'
+      ])
+      && isValidShortId(data.id)
+      && isValidId(data.ownerId)
+      && data.name is string && data.name.size() >= 2 && data.name.size() <= 40
+      && data.shortCode is string && data.shortCode.size() >= 1 && data.shortCode.size() <= 4
+      && data.isPublic is bool
+      && (!('inviteCode' in data) || (data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 24 && data.inviteCode.matches('^[a-zA-Z0-9_\\-]+$')))
+      && (!('memberIds' in data) || (data.memberIds is list && data.memberIds.size() <= 200 && (data.memberIds.size() == 0 || data.memberIds[0] is string)))
+      && data.textChannels is list && data.textChannels.size() <= 25
+      && (data.textChannels.size() == 0 || data.textChannels[0] is map)
+      && data.voiceChannels is list && data.voiceChannels.size() <= 25
+      && (data.voiceChannels.size() == 0 || data.voiceChannels[0] is map)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidServerInvite(data) {
+      return data.keys().hasAll([
+        'inviteCode', 'serverId', 'serverName', 'shortCode', 'ownerId', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'inviteCode', 'serverId', 'serverName', 'shortCode', 'ownerId', 'createdAt'
+      ])
+      && data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 24 && data.inviteCode.matches('^[a-zA-Z0-9_\\-]+$')
+      && isValidShortId(data.serverId)
+      && data.serverName is string && data.serverName.size() >= 2 && data.serverName.size() <= 40
+      && data.shortCode is string && data.shortCode.size() >= 1 && data.shortCode.size() <= 4
+      && isValidId(data.ownerId)
+      && data.createdAt is timestamp;
+    }
+
+    function isValidServerMessage(data) {
+      return data.keys().hasAll([
+        'id', 'serverId', 'channelId', 'authorId', 'authorName',
+        'authorUsername', 'authorAvatar', 'content', 'timestampLabel', 'reactions', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'serverId', 'channelId', 'authorId', 'authorName',
+        'authorUsername', 'authorAvatar', 'content', 'timestampLabel', 'reactions', 'createdAt'
+      ])
+      && data.id is string && data.id.size() >= 1 && data.id.size() <= 80 && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+      && isValidShortId(data.serverId)
+      && isValidShortId(data.channelId)
+      && isValidId(data.authorId)
+      && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 32
+      && data.authorUsername is string && data.authorUsername.size() >= 1 && data.authorUsername.size() <= 20
+      && data.authorAvatar is string && data.authorAvatar.size() >= 1 && data.authorAvatar.size() <= 300
+      && data.content is string && data.content.size() >= 1 && data.content.size() <= 2000
+      && data.timestampLabel is string && data.timestampLabel.size() >= 1 && data.timestampLabel.size() <= 20
+      && data.reactions is list && data.reactions.size() <= 15
+      && (data.reactions.size() == 0 || data.reactions[0] is map)
+      && data.createdAt is timestamp;
+    }
+
+    function isValidFriendRelation(data) {
+      return data.keys().hasAll([
+        'id', 'fromUid', 'toUid', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'fromUid', 'toUid', 'status', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.fromUid)
+      && isValidId(data.toUid)
+      && data.fromUid != data.toUid
+      && data.status is string && data.status in ['pending', 'accepted', 'blocked']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidDmMessage(data) {
+      return data.keys().hasAll([
+        'id', 'dmKey', 'fromUid', 'toUid', 'authorName', 'authorAvatar', 'content', 'timestampLabel', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'dmKey', 'fromUid', 'toUid', 'authorName', 'authorAvatar', 'content', 'timestampLabel', 'createdAt'
+      ])
+      && data.id is string && data.id.size() >= 1 && data.id.size() <= 80 && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+      && data.dmKey is string && data.dmKey.size() >= 3 && data.dmKey.size() <= 260
+      && isValidId(data.fromUid)
+      && isValidId(data.toUid)
+      && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 32
+      && data.authorAvatar is string && data.authorAvatar.size() >= 1 && data.authorAvatar.size() <= 300
+      && data.content is string && data.content.size() >= 1 && data.content.size() <= 2000
+      && data.timestampLabel is string && data.timestampLabel.size() >= 1 && data.timestampLabel.size() <= 20
+      && data.createdAt is timestamp;
+    }
+
+    function isServerMember(srv) {
+      return srv.isPublic == true
+        || srv.ownerId == request.auth.uid
+        || ('memberIds' in srv && request.auth.uid in srv.memberIds);
+    }
+
+    function isServerAccessible(serverId) {
+      return exists(/databases/$(database)/documents/servers/$(serverId))
+        && isServerMember(get(/databases/$(database)/documents/servers/$(serverId)).data);
+    }
+
+    // Private user profiles (owner-only, PII isolated)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().uid == existing().uid
+            && incoming().email == existing().email
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'username', 'avatar', 'status', 'customStatus', 'onboardingCompleted', 'updatedAt'
+            ])
+          )
+          || !('username' in existing())
+        );
+      allow delete: if false;
+    }
+
+    // Public non-PII Discord member directory & live presence
+    match /members/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (resource == null || isOwner(userId) || existing().isDirectoryListed == true);
+      allow list: if isSignedIn() && existing().isDirectoryListed == true;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidMember(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidMember(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().uid == existing().uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'username', 'avatar', 'status', 'customStatus',
+              'isDirectoryListed', 'activeVoiceServerId', 'activeVoiceChannelId',
+              'isMuted', 'isDeafened', 'isSharingScreen', 'updatedAt'
+            ])
+          )
+          || !('username' in existing())
+          || !('isDirectoryListed' in existing())
+        );
+      allow delete: if false;
+    }
+
+    // Discord servers (private invite-only by default; shared community server uses isPublic: true)
+    match /servers/{serverId} {
+      allow get: if isSignedIn() && isValidShortId(serverId) && (resource == null || isServerMember(existing()));
+      allow list: if isSignedIn() && isServerMember(existing());
+      allow create: if isVerifiedUser()
+        && isValidShortId(serverId)
+        && isValidServer(incoming())
+        && 'inviteCode' in incoming()
+        && 'memberIds' in incoming()
+        && request.auth.uid in incoming().memberIds
+        && incoming().id == serverId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidShortId(serverId)
+        && isValidServer(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'shortCode', 'isPublic', 'inviteCode', 'memberIds', 'textChannels', 'voiceChannels', 'updatedAt'
+            ])
+          )
+          || (
+            'memberIds' in existing()
+            && !(request.auth.uid in existing().memberIds)
+            && (request.auth.uid in incoming().memberIds)
+            && incoming().memberIds.size() == existing().memberIds.size() + 1
+            && incoming().memberIds.hasAll(existing().memberIds)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidShortId(serverId) && existing().ownerId == request.auth.uid;
+
+      // Real-time messages inside a server
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidShortId(serverId) && isValidId(messageId) && isServerAccessible(serverId);
+        allow list: if isSignedIn() && isValidShortId(serverId) && isServerAccessible(serverId);
+        allow create: if isVerifiedUser()
+          && isValidShortId(serverId)
+          && isValidId(messageId)
+          && isServerAccessible(serverId)
+          && isValidServerMessage(incoming())
+          && incoming().id == messageId
+          && incoming().serverId == serverId
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidShortId(serverId)
+          && isValidId(messageId)
+          && isServerAccessible(serverId)
+          && isValidServerMessage(incoming())
+          && incoming().id == existing().id
+          && incoming().serverId == existing().serverId
+          && incoming().channelId == existing().channelId
+          && incoming().authorId == existing().authorId
+          && incoming().content == existing().content
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['reactions']);
+        allow delete: if isVerifiedUser() && isValidShortId(serverId) && isValidId(messageId) && existing().authorId == request.auth.uid;
+      }
+    }
+
+    // Invite lookup codes for joining private servers
+    match /serverInvites/{inviteCode} {
+      allow get: if isSignedIn() && isValidShortId(inviteCode);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidShortId(inviteCode)
+        && isValidServerInvite(incoming())
+        && incoming().inviteCode == inviteCode
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidShortId(inviteCode) && existing().ownerId == request.auth.uid;
+    }
+
+    // Friend requests & accepted friends
+    match /friendRequests/{relationId} {
+      allow get: if isSignedIn() && isValidId(relationId) && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+      allow list: if isSignedIn() && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(relationId)
+        && isValidFriendRelation(incoming())
+        && incoming().id == relationId
+        && incoming().fromUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(relationId)
+        && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid)
+        && isValidFriendRelation(incoming())
+        && incoming().id == existing().id
+        && incoming().fromUid == existing().fromUid
+        && incoming().toUid == existing().toUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(relationId) && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+    }
+
+    // Direct messages between friends/users
+    match /dmMessages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+      allow list: if isSignedIn() && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(messageId)
+        && isValidDmMessage(incoming())
+        && incoming().id == messageId
+        && incoming().fromUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(messageId) && existing().fromUid == request.auth.uid;
+    }
+  }
+}

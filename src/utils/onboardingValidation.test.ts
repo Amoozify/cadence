@@ -1,0 +1,221 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildUserProfilePayload,
+  CARTOON_AVATAR_PRESETS,
+  computeMutualServers,
+  DEFAULT_COMMUNITY_SERVER,
+  encodeReplyMessage,
+  extractInviteCode,
+  extractInviteCodesFromText,
+  filterMembersList,
+  filterServerMembers,
+  makeDmKey,
+  parseReplyMessage,
+  resolvePendingTimestampMs,
+  sanitizeUsername,
+  shouldGroupWithPrevious,
+  suggestUsernameFromName,
+  toggleMessageReaction,
+  validateProfileDraft,
+} from './onboardingValidation';
+
+test('validateProfileDraft rejects invalid display names and usernames', () => {
+  const invalid = validateProfileDraft({
+    displayName: 'A',
+    username: 'Bad User!',
+    avatar: '',
+  });
+  assert.ok(invalid.displayName);
+  assert.ok(invalid.username);
+  assert.ok(invalid.avatar);
+});
+
+test('validateProfileDraft accepts clean Discord profile inputs', () => {
+  const valid = validateProfileDraft({
+    displayName: 'Maya',
+    username: 'maya_99',
+    avatar: CARTOON_AVATAR_PRESETS[0].image,
+  });
+  assert.deepEqual(valid, {});
+});
+
+test('sanitizeUsername and suggestUsernameFromName normalize inputs', () => {
+  assert.equal(sanitizeUsername('@Alex.Dev!'), 'alex_dev_');
+  assert.equal(suggestUsernameFromName('Al', 'al@example.com'), 'al_dc');
+});
+
+test('buildUserProfilePayload produces bounded UserProfile', () => {
+  const payload = buildUserProfilePayload('uid_1', 'maya@example.com', {
+    displayName: '  Maya  ',
+    username: 'Maya_99',
+    avatar: CARTOON_AVATAR_PRESETS[1].image,
+    status: 'online',
+    customStatus: '  Playing Valorant  ',
+  });
+  assert.equal(payload.displayName, 'Maya');
+  assert.equal(payload.username, 'maya_99');
+  assert.equal(payload.customStatus, 'Playing Valorant');
+  assert.equal(payload.onboardingCompleted, true);
+});
+
+test('makeDmKey produces deterministic sorted key regardless of order', () => {
+  assert.equal(makeDmKey('user_b', 'user_a'), 'user_a__user_b');
+  assert.equal(makeDmKey('user_a', 'user_b'), 'user_a__user_b');
+});
+
+test('filterMembersList and toggleMessageReaction behave deterministically', () => {
+  const members = [
+    {
+      uid: 'u1',
+      displayName: 'Samir',
+      username: 'samir_gg',
+      avatar: 'a.jpg',
+      status: 'online' as const,
+      customStatus: 'In lobby',
+      isDirectoryListed: true,
+      activeVoiceServerId: '',
+      activeVoiceChannelId: '',
+      isMuted: false,
+      isDeafened: false,
+      isSharingScreen: false,
+    },
+  ];
+  assert.equal(filterMembersList(members, 'samir').length, 1);
+  assert.equal(filterMembersList(members, 'nobody').length, 0);
+
+  const added = toggleMessageReaction([], '🔥', 'u1');
+  assert.deepEqual(added, [{ emoji: '🔥', userIds: ['u1'] }]);
+  const removed = toggleMessageReaction(added, '🔥', 'u1');
+  assert.deepEqual(removed, []);
+});
+
+test('extractInviteCode handles raw codes and full invite URLs', () => {
+  assert.equal(extractInviteCode('k7m2x9p4'), 'k7m2x9p4');
+  assert.equal(
+    extractInviteCode('https://cadence.app/?invite=k7m2x9p4'),
+    'k7m2x9p4'
+  );
+  assert.equal(extractInviteCode('/?invite=abc_123'), 'abc_123');
+});
+
+test('filterServerMembers scopes private servers and computeMutualServers finds shared servers', () => {
+  const privateSrv = {
+    ...DEFAULT_COMMUNITY_SERVER,
+    id: 'srv-1',
+    name: 'Private Squad',
+    shortCode: 'PS',
+    isPublic: false,
+    ownerId: 'u1',
+    inviteCode: 'sq123456',
+    memberIds: ['u1', 'u2'],
+  };
+  const allMembers = [
+    {
+      uid: 'u1',
+      displayName: 'One',
+      username: 'one',
+      avatar: 'a.jpg',
+      status: 'online' as const,
+      customStatus: '',
+      isDirectoryListed: true,
+      activeVoiceServerId: '',
+      activeVoiceChannelId: '',
+      isMuted: false,
+      isDeafened: false,
+      isSharingScreen: false,
+    },
+    {
+      uid: 'u2',
+      displayName: 'Two',
+      username: 'two',
+      avatar: 'b.jpg',
+      status: 'online' as const,
+      customStatus: '',
+      isDirectoryListed: true,
+      activeVoiceServerId: '',
+      activeVoiceChannelId: '',
+      isMuted: false,
+      isDeafened: false,
+      isSharingScreen: false,
+    },
+    {
+      uid: 'u3',
+      displayName: 'Outsider',
+      username: 'outsider',
+      avatar: 'c.jpg',
+      status: 'online' as const,
+      customStatus: '',
+      isDirectoryListed: true,
+      activeVoiceServerId: '',
+      activeVoiceChannelId: '',
+      isMuted: false,
+      isDeafened: false,
+      isSharingScreen: false,
+    },
+  ];
+  assert.deepEqual(
+    filterServerMembers(allMembers, privateSrv).map((m) => m.uid),
+    ['u1', 'u2']
+  );
+  assert.deepEqual(
+    computeMutualServers([DEFAULT_COMMUNITY_SERVER, privateSrv], 'u1', 'u2').map(
+      (s) => s.id
+    ),
+    ['cadence-community', 'srv-1']
+  );
+  assert.deepEqual(
+    computeMutualServers([DEFAULT_COMMUNITY_SERVER, privateSrv], 'u1', 'u3').map(
+      (s) => s.id
+    ),
+    ['cadence-community']
+  );
+});
+
+test('encodeReplyMessage, parseReplyMessage, and shouldGroupWithPrevious handle replies & grouping', () => {
+  const encoded = encodeReplyMessage(
+    { authorName: 'Ada', content: 'Russia\nU?' },
+    'im 21'
+  );
+  const parsed = parseReplyMessage(encoded);
+  assert.deepEqual(parsed.replyTo, { authorName: 'Ada', snippet: 'Russia U?' });
+  assert.equal(parsed.body, 'im 21');
+
+  const plain = parseReplyMessage('Oo cool');
+  assert.equal(plain.replyTo, null);
+  assert.equal(plain.body, 'Oo cool');
+
+  assert.equal(
+    shouldGroupWithPrevious({ authorUid: 'u1' }, { authorUid: 'u1', content: 'second line' }),
+    true
+  );
+  assert.equal(
+    shouldGroupWithPrevious({ authorUid: 'u1' }, { authorUid: 'u1', content: encoded }),
+    false
+  );
+  assert.equal(
+    shouldGroupWithPrevious({ authorUid: 'u1' }, { authorUid: 'u2', content: 'hey' }),
+    false
+  );
+});
+
+test('resolvePendingTimestampMs keeps optimistic messages at the bottom and extractInviteCodesFromText parses invite URLs', () => {
+  assert.equal(
+    resolvePendingTimestampMs('dm-1797490000123', null, 999),
+    1797490000123
+  );
+  assert.equal(
+    resolvePendingTimestampMs('msg-custom', { toMillis: () => 55555 }, 999),
+    55555
+  );
+  assert.equal(resolvePendingTimestampMs('legacy-id', null, 88888), 88888);
+
+  assert.deepEqual(
+    extractInviteCodesFromText(
+      'Join my server: https://cadence.app/?invite=k7m2x9p4 right now'
+    ),
+    ['k7m2x9p4']
+  );
+});
+
+
