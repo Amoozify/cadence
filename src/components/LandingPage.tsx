@@ -2,10 +2,12 @@ import React from 'react';
 import {
   ArrowRight,
   Download,
+  Gift,
   Hash,
   MessageSquare,
   MonitorUp,
   Moon,
+  Radio,
   Snowflake,
   Sun,
   Users,
@@ -18,6 +20,8 @@ import {
   SantaHatSvg,
   SnowfallOverlay,
 } from './ChristmasThemeOverlay';
+import { LandingShowcaseSections } from './LandingShowcaseSections';
+import { VcoinLogoIcon } from './QuestsView';
 
 interface LandingPageProps {
   isAuthenticated: boolean;
@@ -91,8 +95,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           <nav
             aria-label="Primary navigation"
-            className="hidden items-center gap-8 md:flex"
+            className="hidden items-center gap-7 md:flex"
           >
+            <a
+              href="#studio"
+              className="shrink-0 whitespace-nowrap text-sm font-bold text-[#2A304A] transition-colors hover:text-[#4B55F6] dark:text-[#B8C1E6] dark:hover:text-[#8B95FF]"
+            >
+              Live Studio
+            </a>
             <a
               href="#features"
               className="shrink-0 whitespace-nowrap text-sm font-bold text-[#2A304A] transition-colors hover:text-[#4B55F6] dark:text-[#B8C1E6] dark:hover:text-[#8B95FF]"
@@ -100,16 +110,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               Features
             </a>
             <a
-              href="#servers"
+              href="#avatar-shop"
               className="shrink-0 whitespace-nowrap text-sm font-bold text-[#2A304A] transition-colors hover:text-[#4B55F6] dark:text-[#B8C1E6] dark:hover:text-[#8B95FF]"
             >
-              Servers & Voice
+              Avatar Shop
             </a>
             <a
-              href="#friends"
+              href="#faq"
               className="shrink-0 whitespace-nowrap text-sm font-bold text-[#2A304A] transition-colors hover:text-[#4B55F6] dark:text-[#B8C1E6] dark:hover:text-[#8B95FF]"
             >
-              Friends & DMs
+              FAQ
             </a>
           </nav>
 
@@ -185,7 +195,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
             <div className="lg:col-span-6">
               <p className="text-xs font-extrabold tracking-widest text-[#4B55F6] uppercase dark:text-[#8B95FF]">
-                Servers · Voice Channels · Direct Messages
+                Servers · Voice Channels · 24/7 Music Bots · Avatar Shop
               </p>
 
               <h1
@@ -200,8 +210,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
               <p className="mt-5 max-w-xl text-base leading-relaxed font-medium text-[#2A304A] dark:text-[#B8C1E6] sm:text-lg">
                 Create servers for your friends, hop into live voice channels,
-                share your screen, add friends by username, and send real-time
-                direct messages inside a crisp comic-ink workspace.
+                spin up 24/7 radio music bots, earn Vcoin quests for animated
+                avatar frames, and share your screen inside a crisp comic-ink
+                workspace.
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-3.5">
@@ -225,6 +236,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </span>
                 </div>
               </div>
+
+              <p className="mt-5 font-mono text-xs font-bold text-[#3B4260] dark:text-[#A5AEFF]">
+                Sub-100ms live voice sync · 5 built-in radio bots · 12 animated
+                avatar frames
+              </p>
             </div>
 
             <div className="lg:col-span-6 flex items-center justify-center py-4">
@@ -247,107 +263,157 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </section>
 
-        {/* Features Bento */}
-        <section
-          id="features"
-          className="border-t-2 border-[#11131C] bg-[#D0D6FF] py-16 dark:border-[#323958] dark:bg-[#171B2A]"
+        {/* Interactive Studio + Features Bento + Avatar Try-On + Themes + FAQ */}
+        <LandingShowcaseSections
+          themeMode={themeMode}
+          onToggleTheme={onToggleTheme}
+          christmasMode={christmasMode}
+          onToggleChristmas={onToggleChristmas}
+          onPrimaryAction={onPrimaryAction}
         >
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="max-w-2xl">
-              <p className="text-xs font-extrabold tracking-widest text-[#4B55F6] uppercase dark:text-[#8B95FF]">
-                Everything Discord Does, Styled Your Way
-              </p>
-              <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
-                Built for real servers, real friends, and live calls
-              </h2>
+          {/* Features Bento */}
+          <section
+            id="features"
+            className="border-t-2 border-[#11131C] bg-[#D0D6FF] py-16 dark:border-[#323958] dark:bg-[#171B2A]"
+          >
+            <div className="mx-auto max-w-6xl px-4 sm:px-6">
+              <div className="max-w-2xl">
+                <p className="text-xs font-extrabold tracking-widest text-[#4B55F6] uppercase dark:text-[#8B95FF]">
+                  Everything Discord Does, Styled Your Way
+                </p>
+                <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
+                  Built for real servers, real friends, and live calls
+                </h2>
+              </div>
+
+              <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-3">
+                <article
+                  id="servers"
+                  className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C] md:col-span-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs font-extrabold text-[#4B55F6] dark:text-[#8B95FF]">
+                      01. SERVERS & CHANNELS
+                    </span>
+                    <Hash className="h-5 w-5 text-[#11131C] dark:text-[#F1F4FF]" />
+                  </div>
+                  <h3 className="mt-3 font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                    Organize your community into text and voice channels
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed font-medium text-[#3B4260] dark:text-[#B8C1E6]">
+                    Create your own servers, add text channels like #general or
+                    voice rooms like General and Gaming, and preview active
+                    voice callers & live streams just by hovering a server icon.
+                  </p>
+                </article>
+
+                <article className="rounded-2xl border-2 border-[#11131C] bg-[#A5AEFF] p-6 shadow-[3px_3px_0px_#11131C] dark:border-[#3F4875] dark:bg-[#2C3561] dark:shadow-[3px_3px_0px_#06070C]">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs font-extrabold text-[#11131C] dark:text-[#A5AEFF]">
+                      02. VOICE & SCREEN SHARE
+                    </span>
+                    <MonitorUp className="h-5 w-5 text-[#11131C] dark:text-[#F1F4FF]" />
+                  </div>
+                  <h3 className="mt-3 font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                    Drop into voice in under 100ms
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed font-medium text-[#1C2033] dark:text-[#CBD3F2]">
+                    Join any voice channel, mute or deafen from the bottom user
+                    dock, and broadcast your screen live with instant room sync.
+                  </p>
+                </article>
+
+                <article
+                  id="friends"
+                  className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs font-extrabold text-[#4B55F6] dark:text-[#8B95FF]">
+                      03. FRIENDS & REQUESTS
+                    </span>
+                    <Users className="h-5 w-5 text-[#11131C] dark:text-[#F1F4FF]" />
+                  </div>
+                  <h3 className="mt-3 font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                    Find people by @username
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed font-medium text-[#3B4260] dark:text-[#B8C1E6]">
+                    Send friend requests, accept incoming invites, browse
+                    Online, All, Pending, and Blocked tabs, and start direct
+                    messages with GIFs and stickers.
+                  </p>
+                </article>
+
+                <article className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C] md:col-span-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs font-extrabold text-[#4B55F6] dark:text-[#8B95FF]">
+                      04. REAL ACCOUNTS & CARTOON AVATARS
+                    </span>
+                    <MessageSquare className="h-5 w-5 text-[#11131C] dark:text-[#F1F4FF]" />
+                  </div>
+                  <h3 className="mt-3 font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                    Sign in once and keep your servers and DMs synced
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed font-medium text-[#3B4260] dark:text-[#B8C1E6]">
+                    Sign in with Google, pick your display name, @username, and
+                    cartoon avatar during onboarding, and message real people
+                    with reply threads and protected message deletes.
+                  </p>
+                  <div className="mt-4 flex items-center gap-2">
+                    {CARTOON_AVATAR_PRESETS.map((preset, idx) => (
+                      <img
+                        key={preset.id}
+                        src={preset.image}
+                        alt={preset.label}
+                        className="anim-float h-9 w-9 rounded-full border-2 border-[#11131C] object-cover transition-transform hover:scale-110 dark:border-[#07090E]"
+                        style={{ animationDelay: `${idx * -0.55}s` }}
+                      />
+                    ))}
+                  </div>
+                </article>
+
+                <article className="rounded-2xl border-2 border-[#11131C] bg-[#DCFCE7] p-6 shadow-[3px_3px_0px_#11131C] dark:border-[#166534] dark:bg-[#142A21] dark:shadow-[3px_3px_0px_#06070C] md:col-span-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs font-extrabold text-[#15803D] dark:text-[#48E58B]">
+                      05. 24/7 MUSIC BOTS & /PLAY COMMANDS
+                    </span>
+                    <Radio className="h-5 w-5 text-[#11131C] dark:text-[#48E58B]" />
+                  </div>
+                  <h3 className="mt-3 font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                    Five live radio stations & inline slash command pills
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed font-medium text-[#1C2033] dark:text-[#CBD3F2]">
+                    Tune into Lofi, Hip-Hop, Rock, Pop, or Metal 24/7 channels—or
+                    type <code className="font-mono font-extrabold">/play</code>,{' '}
+                    <code className="font-mono font-extrabold">/join</code>, or{' '}
+                    <code className="font-mono font-extrabold">/leave</code>{' '}
+                    directly in chat with interactive parameter pills.
+                  </p>
+                </article>
+
+                <article className="rounded-2xl border-2 border-[#11131C] bg-[#FEF3C7] p-6 shadow-[3px_3px_0px_#11131C] dark:border-[#B45309] dark:bg-[#2A2212] dark:shadow-[3px_3px_0px_#06070C]">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs font-extrabold text-[#B45309] dark:text-[#FDE047]">
+                      06. VCOIN SHOP & GIFTS
+                    </span>
+                    <Gift className="h-5 w-5 text-[#B45309] dark:text-[#FDE047]" />
+                  </div>
+                  <h3 className="mt-3 font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                    Quests, gift boxes & receipts
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed font-medium text-[#3B4260] dark:text-[#FEF3C7]/85">
+                    Earn Vcoin from daily check-ins & voice hours, gift coins to
+                    friends, unlock animated avatar frames, and view every
+                    purchase invoice in Settings.
+                  </p>
+                  <div className="mt-4 flex items-center gap-2 font-mono text-xs font-extrabold tabular-nums text-[#B45309] dark:text-[#FDE047]">
+                    <VcoinLogoIcon className="h-5 w-5" />
+                    <span>+200 Daily · +100 Voice Hour</span>
+                  </div>
+                </article>
+              </div>
             </div>
-
-            <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-3">
-              <article
-                id="servers"
-                className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C] md:col-span-2"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-extrabold text-[#4B55F6] dark:text-[#8B95FF]">
-                    01. SERVERS & CHANNELS
-                  </span>
-                  <Hash className="h-5 w-5 text-[#11131C] dark:text-[#F1F4FF]" />
-                </div>
-                <h3 className="mt-3 font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                  Organize your community into text and voice channels
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed font-medium text-[#3B4260] dark:text-[#B8C1E6]">
-                  Create your own servers, add text channels like #general or
-                  voice rooms like General and Gaming, and see who is currently
-                  connected in real time.
-                </p>
-              </article>
-
-              <article className="rounded-2xl border-2 border-[#11131C] bg-[#A5AEFF] p-6 shadow-[3px_3px_0px_#11131C] dark:border-[#3F4875] dark:bg-[#2C3561] dark:shadow-[3px_3px_0px_#06070C]">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-extrabold text-[#11131C] dark:text-[#A5AEFF]">
-                    02. VOICE & SCREEN SHARE
-                  </span>
-                  <MonitorUp className="h-5 w-5 text-[#11131C] dark:text-[#F1F4FF]" />
-                </div>
-                <h3 className="mt-3 font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                  Drop into voice with one click
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed font-medium text-[#1C2033] dark:text-[#CBD3F2]">
-                  Join any voice channel, mute or deafen from the bottom user
-                  dock, and share your screen live with the room.
-                </p>
-              </article>
-
-              <article
-                id="friends"
-                className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-extrabold text-[#4B55F6] dark:text-[#8B95FF]">
-                    03. FRIENDS & REQUESTS
-                  </span>
-                  <Users className="h-5 w-5 text-[#11131C] dark:text-[#F1F4FF]" />
-                </div>
-                <h3 className="mt-3 font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                  Find people by @username
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed font-medium text-[#3B4260] dark:text-[#B8C1E6]">
-                  Send friend requests, accept incoming invites, see Online,
-                  All, Pending, and Blocked tabs, and start direct messages.
-                </p>
-              </article>
-
-              <article className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C] md:col-span-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-extrabold text-[#4B55F6] dark:text-[#8B95FF]">
-                    04. REAL ACCOUNTS & CARTOON AVATARS
-                  </span>
-                  <MessageSquare className="h-5 w-5 text-[#11131C] dark:text-[#F1F4FF]" />
-                </div>
-                <h3 className="mt-3 font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                  Sign in once and keep your servers and DMs synced
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed font-medium text-[#3B4260] dark:text-[#B8C1E6]">
-                  Every user signs in with their Google account, picks their
-                  display name, @username, and cartoon avatar during onboarding,
-                  and connects with real people—never bots.
-                </p>
-                <div className="mt-4 flex items-center gap-2">
-                  {CARTOON_AVATAR_PRESETS.map((preset, idx) => (
-                    <img
-                      key={preset.id}
-                      src={preset.image}
-                      alt={preset.label}
-                      className="anim-float h-9 w-9 rounded-full border-2 border-[#11131C] object-cover transition-transform hover:scale-110 dark:border-[#07090E]"
-                      style={{ animationDelay: `${idx * -0.55}s` }}
-                    />
-                  ))}
-                </div>
-              </article>
-            </div>
-          </div>
-        </section>
+          </section>
+        </LandingShowcaseSections>
 
         {/* Bottom CTA */}
         <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
@@ -357,8 +423,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 Ready to open Voskchat?
               </h2>
               <p className="mt-2 text-sm font-medium text-white/85">
-                Log in with Google, pick your username and avatar, and join the
-                conversation.
+                Log in with Google, pick your username and avatar, claim your
+                daily Vcoin, and join the conversation.
               </p>
             </div>
 
@@ -383,14 +449,32 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               className="h-6 w-6 rounded-lg border border-[#11131C] bg-white object-contain dark:border-[#353D5E] dark:bg-[#242A42]"
             />
             <span className="font-display text-sm font-extrabold">Voskchat</span>
-            <span>· Voice & Community Chat</span>
+            <span>· Voice, Radio Bots & Community Chat</span>
           </div>
-          <div className="flex items-center gap-6">
-            <a href="#features" className="hover:text-[#11131C] dark:hover:text-[#F1F4FF]">
+          <div className="flex flex-wrap items-center gap-6">
+            <a
+              href="#studio"
+              className="hover:text-[#11131C] dark:hover:text-[#F1F4FF]"
+            >
+              Live Studio
+            </a>
+            <a
+              href="#features"
+              className="hover:text-[#11131C] dark:hover:text-[#F1F4FF]"
+            >
               Features
             </a>
-            <a href="#servers" className="hover:text-[#11131C] dark:hover:text-[#F1F4FF]">
-              Servers
+            <a
+              href="#avatar-shop"
+              className="hover:text-[#11131C] dark:hover:text-[#F1F4FF]"
+            >
+              Avatar Shop
+            </a>
+            <a
+              href="#faq"
+              className="hover:text-[#11131C] dark:hover:text-[#F1F4FF]"
+            >
+              FAQ
             </a>
             <button
               type="button"
@@ -405,4 +489,5 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     </div>
   );
 };
+
 
