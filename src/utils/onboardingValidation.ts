@@ -190,11 +190,11 @@ export function buildUserProfilePayload(
       .toLowerCase()
       .replace(/^@+/, '')
       .slice(0, ACCOUNT_LIMITS.USERNAME_MAX),
-    avatar: draft.avatar.trim().slice(0, 500000),
+    avatar: draft.avatar.trim().slice(0, 5500000),
     status: draft.status,
     customStatus: draft.customStatus.trim().slice(0, ACCOUNT_LIMITS.CUSTOM_STATUS_MAX),
     onboardingCompleted: true,
-    banner: draft.banner?.trim().slice(0, 500000),
+    banner: draft.banner?.trim().slice(0, 5500000),
     aboutMe: draft.aboutMe?.trim().slice(0, 200),
     accentColor: draft.accentColor || '#4B55F6',
     profileEffect: draft.profileEffect || 'none',

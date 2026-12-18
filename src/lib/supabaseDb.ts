@@ -186,6 +186,7 @@ function mapMemberRow(raw: Record<string, unknown>): MemberPresence {
     displayName: String(raw.display_name ?? 'Member'),
     username: String(raw.username ?? 'member'),
     avatar: String(raw.avatar ?? CARTOON_AVATAR_PRESETS[0].image),
+    banner: typeof raw.banner === 'string' ? raw.banner : '',
     status: (raw.status ?? 'online') as PresenceStatus,
     customStatus: String(raw.custom_status ?? ''),
     isDirectoryListed: Boolean(raw.is_directory_listed ?? true),
@@ -490,25 +491,37 @@ export const supabaseDb = {
   },
 
   async upsertMember(member: MemberPresence): Promise<void> {
-    await restRequest<unknown>('members?on_conflict=uid', {
-      method: 'POST',
-      prefer: 'resolution=merge-duplicates,return=minimal',
-      body: {
-        uid: member.uid,
-        display_name: member.displayName,
-        username: member.username,
-        avatar: member.avatar,
-        status: member.status,
-        custom_status: member.customStatus,
-        is_directory_listed: member.isDirectoryListed,
-        active_voice_server_id: member.activeVoiceServerId,
-        active_voice_channel_id: member.activeVoiceChannelId,
-        is_muted: member.isMuted,
-        is_deafened: member.isDeafened,
-        is_sharing_screen: member.isSharingScreen,
-        updated_at: new Date().toISOString(),
-      },
-    });
+    const baseBody = {
+      uid: member.uid,
+      display_name: member.displayName,
+      username: member.username,
+      avatar: member.avatar,
+      status: member.status,
+      custom_status: member.customStatus,
+      is_directory_listed: member.isDirectoryListed,
+      active_voice_server_id: member.activeVoiceServerId,
+      active_voice_channel_id: member.activeVoiceChannelId,
+      is_muted: member.isMuted,
+      is_deafened: member.isDeafened,
+      is_sharing_screen: member.isSharingScreen,
+      updated_at: new Date().toISOString(),
+    };
+    try {
+      await restRequest<unknown>('members?on_conflict=uid', {
+        method: 'POST',
+        prefer: 'resolution=merge-duplicates,return=minimal',
+        body: {
+          ...baseBody,
+          banner: member.banner ?? '',
+        },
+      });
+    } catch {
+      await restRequest<unknown>('members?on_conflict=uid', {
+        method: 'POST',
+        prefer: 'resolution=merge-duplicates,return=minimal',
+        body: baseBody,
+      });
+    }
   },
 
   async updateMemberPresence(

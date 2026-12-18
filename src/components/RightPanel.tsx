@@ -124,16 +124,25 @@ export const RightPanel: React.FC<RightPanelProps> = ({
         {/* Scrollable Banner + Profile Details (so -mt-10 avatar never clips!) */}
         <div className="flex-1 overflow-y-auto">
           {/* Top Banner matching Discord DM Sidebar */}
-          <div className="relative h-24 border-b-2 border-[#11131C] bg-[#A5AEFF] dark:border-[#323958] dark:bg-[#2F379E]">
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 opacity-25"
-              style={{
-                backgroundImage:
-                  'radial-gradient(#4B55F6 1.5px, transparent 1.5px)',
-                backgroundSize: '12px 12px',
-              }}
-            />
+          <div
+            className="relative h-24 border-b-2 border-[#11131C] bg-[#A5AEFF] bg-cover bg-center dark:border-[#323958] dark:bg-[#2F379E]"
+            style={
+              dmPeer.banner
+                ? { backgroundImage: `url(${dmPeer.banner})` }
+                : undefined
+            }
+          >
+            {!dmPeer.banner && (
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 opacity-25"
+                style={{
+                  backgroundImage:
+                    'radial-gradient(#4B55F6 1.5px, transparent 1.5px)',
+                  backgroundSize: '12px 12px',
+                }}
+              />
+            )}
 
             <div className="relative flex items-center justify-end gap-1.5 p-2.5">
               {isFriend ? (

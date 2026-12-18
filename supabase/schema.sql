@@ -57,6 +57,7 @@ create table if not exists public.members (
   display_name text not null,
   username text not null,
   avatar text not null,
+  banner text not null default '',
   status text not null default 'online',
   custom_status text not null default '',
   is_directory_listed boolean not null default true,
@@ -67,6 +68,8 @@ create table if not exists public.members (
   is_sharing_screen boolean not null default false,
   updated_at timestamptz not null default now()
 );
+
+alter table public.members add column if not exists banner text not null default '';
 
 create table if not exists public.servers (
   id text primary key,

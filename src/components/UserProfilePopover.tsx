@@ -15,6 +15,7 @@ import { HubRoleBadge } from './OwnerBadge';
 
 interface UserProfilePopoverProps {
   selfMember: MemberPresence;
+  banner?: string;
   onEditProfile: () => void;
   onChangeStatus: (status: PresenceStatus) => void;
   onChangeCustomStatus: (customStatus: string) => void;
@@ -42,12 +43,14 @@ const STATUS_META: Record<
 
 export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
   selfMember,
+  banner,
   onEditProfile,
   onChangeStatus,
   onChangeCustomStatus,
   onSignOut,
   onClose,
 }) => {
+  const effectiveBanner = banner ?? selfMember.banner ?? '';
   const popoverRef = useRef<HTMLDivElement>(null);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [editingCustomStatus, setEditingCustomStatus] = useState(false);
@@ -110,16 +113,25 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
       className="absolute bottom-full left-2 z-50 mb-2.5 w-[292px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#1E2336] dark:text-[#F1F4FF] dark:shadow-[4px_4px_0px_#06070C] sm:w-[304px]"
     >
       {/* Top Banner matching Discord profile card */}
-      <div className="relative h-20 border-b-2 border-[#11131C] bg-[#4B55F6] dark:border-[#323958]">
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 opacity-20"
-          style={{
-            backgroundImage:
-              'radial-gradient(#FFFFFF 1.5px, transparent 1.5px)',
-            backgroundSize: '12px 12px',
-          }}
-        />
+      <div
+        className="relative h-20 border-b-2 border-[#11131C] bg-[#4B55F6] bg-cover bg-center dark:border-[#323958]"
+        style={
+          effectiveBanner
+            ? { backgroundImage: `url(${effectiveBanner})` }
+            : undefined
+        }
+      >
+        {!effectiveBanner && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 opacity-20"
+            style={{
+              backgroundImage:
+                'radial-gradient(#FFFFFF 1.5px, transparent 1.5px)',
+              backgroundSize: '12px 12px',
+            }}
+          />
+        )}
         <button
           type="button"
           onClick={() => {

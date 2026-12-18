@@ -2,8 +2,9 @@ export interface LofiStation {
   id: string;
   name: string;
   subtitle: string;
-  sourceType: 'youtube';
+  sourceType: 'audio';
   streamUrl: string;
+  fallbackStreamUrl?: string;
   bitrateLabel?: string;
   externalUrl?: string;
 }
@@ -14,38 +15,73 @@ export interface LofiPlayerState {
   isConnecting: boolean;
   trackTitle: string;
   station: LofiStation;
+  stations: LofiStation[];
   volume: number;
 }
 
-export const DEFAULT_LOFI_YOUTUBE_ID = 'VAlMDl00mYY';
-export const DEFAULT_LOFI_YOUTUBE_URL =
-  'https://www.youtube.com/watch?v=VAlMDl00mYY';
+const FALLBACK_RADIO_STREAM_URL = 'https://stream.zeno.fm/0r0xa792kwzuv';
 
-export const VOSK_LOFI_BOT_STATION: LofiStation = {
-  id: `yt-${DEFAULT_LOFI_YOUTUBE_ID}`,
-  name: 'Vosk Lofi Bot',
-  subtitle: 'Sleep Lofi Radio · 24/7 Live Stream',
-  sourceType: 'youtube',
-  streamUrl: DEFAULT_LOFI_YOUTUBE_ID,
-  bitrateLabel: '24/7 BOT',
-  externalUrl: DEFAULT_LOFI_YOUTUBE_URL,
-};
+const LOFI_GENRE_DEFS: Array<{ id: string; name: string; subtitle: string }> = [
+  { id: 'lofi-hip-hop', name: 'Lofi Hip Hop', subtitle: 'Classic 24/7 Chill Beats' },
+  { id: 'chillhop', name: 'Chillhop', subtitle: 'Warm Groove & Jazzy Drums' },
+  { id: 'jazzhop', name: 'Jazzhop', subtitle: 'Smooth Brass & Dusty Vinyl' },
+  { id: 'bossa-lofi', name: 'Bossa Lofi', subtitle: 'Acoustic Bossa Nova Chill' },
+  { id: 'study-beats', name: 'Study Beats', subtitle: 'Steady Rhythm for Studying' },
+  { id: 'reading-lofi', name: 'Reading Lofi', subtitle: 'Quiet & Gentle Ambience' },
+  { id: 'sleep-lofi', name: 'Sleep Lofi', subtitle: 'Soft Slow-Tempo Night Beats' },
+  { id: 'relax-lofi', name: 'Relax Lofi', subtitle: 'Unwind & Decompress Radio' },
+  { id: 'piano-lofi', name: 'Piano Lofi', subtitle: 'Mellow Felt Piano & Vinyl' },
+  { id: 'rainy-lofi', name: 'Rainy Lofi', subtitle: 'Raindrops & Cozy Chords' },
+  { id: 'night-lofi', name: 'Night Lofi', subtitle: 'Late Night City Drive Vibes' },
+  { id: 'cozy-lofi', name: 'Cozy Lofi', subtitle: 'Warm Fireplace Chillhop' },
+  { id: 'sad-lofi', name: 'Sad Lofi', subtitle: 'Melancholic & Emotional Beats' },
+  { id: 'morning-lofi', name: 'Morning Lofi', subtitle: 'Fresh Sunrise Acoustic Beats' },
+  { id: 'meditation-lofi', name: 'Meditation Lofi', subtitle: 'Mindful Ambient Soundscapes' },
+  { id: 'focus-lofi', name: 'Focus Lofi', subtitle: 'Deep Work Instrumental Flow' },
+  { id: 'anime-lofi', name: 'Anime Lofi', subtitle: 'Nostalgic Anime Chill Edits' },
+  { id: 'japanese-lofi', name: 'Japanese Lofi', subtitle: 'Tokyo Night & Shamisen Chill' },
+  { id: 'oldschool-lofi', name: 'Oldschool Lofi', subtitle: '90s Boom Bap Cassette Vibes' },
+  { id: 'vaporwave-lofi', name: 'Vaporwave Lofi', subtitle: 'Dreamy Retro Tape Echoes' },
+  { id: 'coffee-lofi', name: 'Coffee Lofi', subtitle: 'Cafe Espresso & Rainy Glass' },
+  { id: 'work-lofi', name: 'Work Lofi', subtitle: 'Productive Background Mix' },
+  { id: 'dream-lofi', name: 'Dream Lofi', subtitle: 'Ethereal Floating Synths' },
+  { id: 'gaming-lofi', name: 'Gaming Lofi', subtitle: 'Retro Console Chill Mix' },
+  { id: 'synthwave', name: 'Synthwave', subtitle: 'Outrun Neon & Analog Bass' },
+  { id: 'winter-lofi', name: 'Winter Lofi', subtitle: 'Snowy Cabin Chill Beats' },
+  { id: 'newyear-lofi', name: 'New Year Lofi', subtitle: 'Midnight Celebration Chill' },
+  { id: 'christmas-lofi', name: 'Christmas Lofi', subtitle: 'Festive Fireplace Lofi Mix' },
+];
+
+export const LOFI_STATIONS: LofiStation[] = LOFI_GENRE_DEFS.map((g) => ({
+  id: g.id,
+  name: g.name,
+  subtitle: g.subtitle,
+  sourceType: 'audio',
+  streamUrl: `https://lofiradio24.com/static/audio/${g.id}.mp3`,
+  fallbackStreamUrl: FALLBACK_RADIO_STREAM_URL,
+  bitrateLabel: '24/7 RADIO',
+  externalUrl: `https://lofiradio24.com/radio/${g.id}`,
+}));
+
+export const VOSK_LOFI_BOT_STATION: LofiStation = LOFI_STATIONS[0];
 
 const LOFI_VOLUME_STORAGE_KEY = 'voskchat_lofi_volume';
+const LOFI_STATION_STORAGE_KEY = 'voskchat_lofi_station_id';
 
 class LofiMusicEngine {
-  private iframeEl: HTMLIFrameElement | null = null;
+  private audioEl: HTMLAudioElement | null = null;
   private active = false;
   private blocked = false;
   private connecting = false;
   private playingConfirmed = false;
   private muted = false;
   private volume = 0.6;
-  private trackTitle = VOSK_LOFI_BOT_STATION.subtitle;
+  private station: LofiStation = VOSK_LOFI_BOT_STATION;
+  private trackTitle = `${VOSK_LOFI_BOT_STATION.name} · ${VOSK_LOFI_BOT_STATION.subtitle}`;
+  private usedFallbackForCurrentTrack = false;
+  private stallWatchdogTimer: number | null = null;
 
-  private blockedCheckTimer: number | null = null;
   private listeners = new Set<(state: LofiPlayerState) => void>();
-  private messageListenerBound = false;
   private gestureUnlockBound = false;
 
   constructor() {
@@ -56,6 +92,16 @@ class LofiMusicEngine {
           const parsed = Number(savedVol);
           if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 1) {
             this.volume = parsed;
+          }
+        }
+        const savedStationId = window.localStorage.getItem(
+          LOFI_STATION_STORAGE_KEY
+        );
+        if (savedStationId) {
+          const found = LOFI_STATIONS.find((s) => s.id === savedStationId);
+          if (found) {
+            this.station = found;
+            this.trackTitle = `${found.name} · ${found.subtitle}`;
           }
         }
       } catch {
@@ -75,7 +121,8 @@ class LofiMusicEngine {
       isBlocked: this.active && this.blocked,
       isConnecting: this.active && this.connecting,
       trackTitle: this.trackTitle,
-      station: VOSK_LOFI_BOT_STATION,
+      station: this.station,
+      stations: LOFI_STATIONS,
       volume: this.volume,
     };
   }
@@ -88,100 +135,38 @@ class LofiMusicEngine {
     };
   }
 
-  private postYouTubeRaw(payload: Record<string, unknown>) {
-    try {
-      this.iframeEl?.contentWindow?.postMessage(JSON.stringify(payload), '*');
-    } catch {
-      // Ignore postMessage failures before iframe init
+  private clearStallWatchdog() {
+    if (this.stallWatchdogTimer !== null) {
+      window.clearTimeout(this.stallWatchdogTimer);
+      this.stallWatchdogTimer = null;
     }
   }
 
-  private postYouTubeCommand(func: string, args: unknown[] = []) {
-    this.postYouTubeRaw({
-      event: 'command',
-      func,
-      args,
-    });
+  private armStallWatchdog() {
+    if (typeof window === 'undefined') return;
+    this.clearStallWatchdog();
+    this.stallWatchdogTimer = window.setTimeout(() => {
+      if (!this.active || this.playingConfirmed || this.blocked) return;
+      this.switchToFallbackStream();
+    }, 5500);
   }
 
-  private applyYouTubeAudioSettings() {
-    const pct = Math.round(this.volume * 100);
-    this.postYouTubeCommand('setVolume', [pct]);
-    this.postYouTubeCommand(this.muted ? 'mute' : 'unMute');
-  }
-
-  private handleYouTubeMessage = (event: MessageEvent) => {
+  private switchToFallbackStream() {
     if (!this.active) return;
+    const audio = this.audioEl;
     if (
-      typeof event.origin !== 'string' ||
-      (!event.origin.includes('youtube.com') &&
-        !event.origin.includes('youtube-nocookie.com'))
+      !audio ||
+      this.usedFallbackForCurrentTrack ||
+      !this.station.fallbackStreamUrl ||
+      audio.src === this.station.fallbackStreamUrl
     ) {
       return;
     }
-
-    let data: unknown = event.data;
-    if (typeof data === 'string') {
-      try {
-        data = JSON.parse(data);
-      } catch {
-        return;
-      }
-    }
-    if (!data || typeof data !== 'object') return;
-
-    const msg = data as {
-      event?: string;
-      info?: {
-        playerState?: number;
-        videoData?: { title?: string };
-      };
-    };
-
-    const title = msg.info?.videoData?.title?.trim();
-    if (title && title !== this.trackTitle) {
-      this.trackTitle = title;
-    }
-
-    if (
-      msg.event === 'initialDelivery' ||
-      msg.event === 'infoDelivery' ||
-      msg.event === 'onStateChange'
-    ) {
-      const stateCode = msg.info?.playerState;
-      if (stateCode === 1) {
-        // Playing
-        this.clearBlockedCheckTimer();
-        this.unbindGestureUnlock();
-        this.playingConfirmed = true;
-        this.connecting = false;
-        this.blocked = false;
-        this.applyYouTubeAudioSettings();
-        this.emit();
-      } else if (stateCode === 3) {
-        // Buffering
-        this.connecting = true;
-        this.blocked = false;
-        this.emit();
-      } else if (stateCode === 2 || stateCode === 5 || stateCode === -1) {
-        // Paused / Cued / Unstarted
-        if (this.playingConfirmed && stateCode === 2) {
-          this.postYouTubeCommand('playVideo');
-        }
-      }
-    }
-  };
-
-  private bindMessageListener() {
-    if (typeof window === 'undefined' || this.messageListenerBound) return;
-    window.addEventListener('message', this.handleYouTubeMessage);
-    this.messageListenerBound = true;
-  }
-
-  private unbindMessageListener() {
-    if (typeof window === 'undefined' || !this.messageListenerBound) return;
-    window.removeEventListener('message', this.handleYouTubeMessage);
-    this.messageListenerBound = false;
+    this.usedFallbackForCurrentTrack = true;
+    this.clearStallWatchdog();
+    audio.src = this.station.fallbackStreamUrl;
+    audio.load();
+    void this.attemptPlay();
   }
 
   private handleGestureUnlock = () => {
@@ -213,131 +198,185 @@ class LofiMusicEngine {
     this.gestureUnlockBound = false;
   }
 
-  private clearBlockedCheckTimer() {
-    if (this.blockedCheckTimer !== null) {
-      window.clearTimeout(this.blockedCheckTimer);
-      this.blockedCheckTimer = null;
-    }
+  private applyAudioSettings() {
+    if (!this.audioEl) return;
+    this.audioEl.volume = this.volume;
+    this.audioEl.muted = this.muted;
   }
 
-  private buildEmbedUrl(): string {
-    const origin =
-      typeof window !== 'undefined' ? window.location.origin : '';
-    const params = new URLSearchParams({
-      autoplay: '1',
-      mute: this.muted ? '1' : '0',
-      controls: '0',
-      disablekb: '1',
-      fs: '0',
-      modestbranding: '1',
-      rel: '0',
-      playsinline: '1',
-      enablejsapi: '1',
-    });
-    if (origin) {
-      params.set('origin', origin);
+  private ensureAudioElement(): HTMLAudioElement | null {
+    if (typeof Audio === 'undefined') return null;
+    if (this.audioEl) return this.audioEl;
+
+    const audio = new Audio();
+    audio.preload = 'auto';
+    audio.loop = true;
+    try {
+      audio.setAttribute('referrerpolicy', 'no-referrer');
+    } catch {
+      // Ignore unsupported attribute
     }
-    return `https://www.youtube.com/embed/${DEFAULT_LOFI_YOUTUBE_ID}?${params.toString()}`;
-  }
 
-  private mountHiddenIframe() {
-    if (typeof document === 'undefined') return;
-    this.destroyIframe();
-
-    const iframe = document.createElement('iframe');
-    iframe.src = this.buildEmbedUrl();
-    iframe.title = 'Vosk Lofi Bot Audio';
-    iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
-    iframe.tabIndex = -1;
-    iframe.setAttribute('aria-hidden', 'true');
-    iframe.style.position = 'fixed';
-    iframe.style.left = '-9999px';
-    iframe.style.top = '0px';
-    iframe.style.width = '320px';
-    iframe.style.height = '180px';
-    iframe.style.opacity = '0.001';
-    iframe.style.pointerEvents = 'none';
-    iframe.style.border = '0';
-
-    iframe.onload = () => {
+    audio.addEventListener('playing', () => {
       if (!this.active) return;
-      this.postYouTubeRaw({
-        event: 'listening',
-        id: 'vosk-lofi-bot',
-        channel: 'widget',
-      });
-      this.postYouTubeCommand('playVideo');
-      this.applyYouTubeAudioSettings();
+      this.clearStallWatchdog();
+      this.playingConfirmed = true;
+      this.connecting = false;
+      this.blocked = false;
+      this.unbindGestureUnlock();
+      this.emit();
+    });
 
-      this.clearBlockedCheckTimer();
-      this.blockedCheckTimer = window.setTimeout(() => {
-        if (this.active && !this.playingConfirmed) {
-          // Retry command once before marking blocked
-          this.postYouTubeCommand('playVideo');
-          this.applyYouTubeAudioSettings();
-          this.blocked = true;
-          this.connecting = false;
-          this.bindGestureUnlock();
-          this.emit();
-        }
-      }, 1800);
-    };
+    audio.addEventListener('waiting', () => {
+      if (!this.active) return;
+      this.connecting = true;
+      this.emit();
+    });
 
-    document.body.appendChild(iframe);
-    this.iframeEl = iframe;
+    audio.addEventListener('canplay', () => {
+      if (!this.active) return;
+      if (!audio.paused) {
+        this.clearStallWatchdog();
+        this.playingConfirmed = true;
+        this.connecting = false;
+        this.blocked = false;
+        this.emit();
+      }
+    });
+
+    audio.addEventListener('error', () => {
+      if (!this.active) return;
+      if (
+        !this.usedFallbackForCurrentTrack &&
+        this.station.fallbackStreamUrl &&
+        audio.src !== this.station.fallbackStreamUrl
+      ) {
+        this.switchToFallbackStream();
+        return;
+      }
+      this.clearStallWatchdog();
+      this.connecting = false;
+      this.playingConfirmed = false;
+      this.blocked = true;
+      this.emit();
+    });
+
+    this.audioEl = audio;
+    return audio;
   }
 
-  private destroyIframe() {
-    this.clearBlockedCheckTimer();
-    if (this.iframeEl) {
-      try {
-        this.iframeEl.src = 'about:blank';
-        this.iframeEl.remove();
-      } catch {
-        // Ignore DOM removal errors
+  private async attemptPlay() {
+    const audio = this.audioEl;
+    if (!audio || !this.active) return;
+    this.applyAudioSettings();
+    try {
+      await audio.play();
+      if (!this.active) return;
+      this.clearStallWatchdog();
+      this.playingConfirmed = true;
+      this.connecting = false;
+      this.blocked = false;
+      this.unbindGestureUnlock();
+      this.emit();
+    } catch (err) {
+      if (!this.active) return;
+      const errName = err instanceof Error ? err.name : '';
+      if (errName === 'NotAllowedError') {
+        this.clearStallWatchdog();
+        this.playingConfirmed = false;
+        this.connecting = false;
+        this.blocked = true;
+        this.bindGestureUnlock();
+        this.emit();
+        return;
       }
-      this.iframeEl = null;
+      if (!this.usedFallbackForCurrentTrack && this.station.fallbackStreamUrl) {
+        this.switchToFallbackStream();
+        return;
+      }
+      this.clearStallWatchdog();
+      this.playingConfirmed = false;
+      this.connecting = false;
+      this.blocked = true;
+      this.bindGestureUnlock();
+      this.emit();
     }
+  }
+
+  private loadStationStream(station: LofiStation) {
+    const audio = this.ensureAudioElement();
+    if (!audio) return;
+    this.usedFallbackForCurrentTrack = false;
+    this.playingConfirmed = false;
+    this.connecting = true;
+    this.blocked = false;
+    this.trackTitle = `${station.name} · ${station.subtitle}`;
+
+    if (audio.src !== station.streamUrl) {
+      audio.src = station.streamUrl;
+      audio.load();
+    }
+    this.armStallWatchdog();
+    this.emit();
+    void this.attemptPlay();
+  }
+
+  private destroyAudioElement() {
+    this.clearStallWatchdog();
+    if (!this.audioEl) return;
+    try {
+      this.audioEl.pause();
+      this.audioEl.removeAttribute('src');
+      this.audioEl.load();
+    } catch {
+      // Ignore cleanup errors
+    }
+    this.audioEl = null;
+  }
+
+  selectStation(stationId: string) {
+    const found = LOFI_STATIONS.find((s) => s.id === stationId);
+    if (!found) return;
+    this.station = found;
+    this.trackTitle = `${found.name} · ${found.subtitle}`;
+    try {
+      window.localStorage.setItem(LOFI_STATION_STORAGE_KEY, found.id);
+    } catch {
+      // Ignore storage errors
+    }
+    if (this.active) {
+      this.loadStationStream(found);
+    } else {
+      this.emit();
+    }
+  }
+
+  stepStation(delta: 1 | -1) {
+    const idx = LOFI_STATIONS.findIndex((s) => s.id === this.station.id);
+    const currentIdx = idx >= 0 ? idx : 0;
+    const nextIdx =
+      (currentIdx + delta + LOFI_STATIONS.length) % LOFI_STATIONS.length;
+    this.selectStation(LOFI_STATIONS[nextIdx].id);
   }
 
   start() {
     if (this.active) return;
     this.active = true;
-    this.blocked = false;
-    this.connecting = true;
-    this.playingConfirmed = false;
-    this.trackTitle = VOSK_LOFI_BOT_STATION.subtitle;
-
-    this.bindMessageListener();
-    this.mountHiddenIframe();
-    this.emit();
+    this.loadStationStream(this.station);
   }
 
   resume() {
     if (!this.active) return;
-    this.connecting = true;
-    this.blocked = false;
-    if (!this.iframeEl) {
-      this.mountHiddenIframe();
-      this.emit();
+    const audio = this.ensureAudioElement();
+    if (!audio || !audio.src) {
+      this.loadStationStream(this.station);
       return;
     }
-    this.postYouTubeRaw({
-      event: 'listening',
-      id: 'vosk-lofi-bot',
-      channel: 'widget',
-    });
-    this.postYouTubeCommand('playVideo');
-    this.applyYouTubeAudioSettings();
-    this.clearBlockedCheckTimer();
-    this.blockedCheckTimer = window.setTimeout(() => {
-      if (this.active && !this.playingConfirmed) {
-        this.blocked = true;
-        this.connecting = false;
-        this.emit();
-      }
-    }, 1200);
+    this.connecting = true;
+    this.blocked = false;
+    this.armStallWatchdog();
     this.emit();
+    void this.attemptPlay();
   }
 
   stop() {
@@ -345,20 +384,16 @@ class LofiMusicEngine {
     this.blocked = false;
     this.connecting = false;
     this.playingConfirmed = false;
-    this.trackTitle = VOSK_LOFI_BOT_STATION.subtitle;
+    this.trackTitle = `${this.station.name} · ${this.station.subtitle}`;
     this.unbindGestureUnlock();
-    this.unbindMessageListener();
-    this.destroyIframe();
+    this.destroyAudioElement();
     this.emit();
   }
 
   setMuted(nextMuted: boolean) {
     this.muted = nextMuted;
     if (this.active) {
-      this.postYouTubeCommand(nextMuted ? 'mute' : 'unMute');
-      if (!nextMuted) {
-        this.postYouTubeCommand('setVolume', [Math.round(this.volume * 100)]);
-      }
+      this.applyAudioSettings();
     }
     this.emit();
   }
@@ -372,7 +407,7 @@ class LofiMusicEngine {
       // Ignore storage errors
     }
     if (this.active) {
-      this.postYouTubeCommand('setVolume', [Math.round(clamped * 100)]);
+      this.applyAudioSettings();
     }
     this.emit();
   }

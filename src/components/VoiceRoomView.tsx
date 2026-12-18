@@ -20,11 +20,13 @@ import {
   PanelRight,
   PhoneOff,
   Radio,
+  SkipBack,
+  SkipForward,
   Users,
   Volume2,
 } from 'lucide-react';
 import { MemberPresence } from '../types/voice';
-import { LofiPlayerState } from '../utils/lofiPlayer';
+import { LOFI_STATIONS, LofiPlayerState } from '../utils/lofiPlayer';
 import { HubRoleBadge } from './OwnerBadge';
 
 export interface RemoteScreenShareItem {
@@ -68,6 +70,8 @@ interface VoiceRoomViewProps {
   lofiState?: LofiPlayerState;
   onResumeLofi?: () => void;
   onChangeLofiVolume?: (volume: number) => void;
+  onSelectLofiStation?: (stationId: string) => void;
+  onStepLofiStation?: (delta: 1 | -1) => void;
 }
 
 const ScreenShareVideoCard: React.FC<{
@@ -209,6 +213,8 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   lofiState,
   onResumeLofi,
   onChangeLofiVolume,
+  onSelectLofiStation,
+  onStepLofiStation,
 }) => {
   const [showMemberTilesWhileSharing, setShowMemberTilesWhileSharing] =
     useState(false);
@@ -354,71 +360,138 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
         )}
 
         {isChillingChannel && (
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 border-[#11131C] bg-gradient-to-r from-[#EEF0FF] via-[#E5FBF0] to-[#ECEEFF] p-4 shadow-[3px_3px_0px_#11131C] dark:border-[#353D5E] dark:from-[#1B2238] dark:via-[#16292B] dark:to-[#1F243C] dark:shadow-[3px_3px_0px_#06070C]">
-            <div className="flex min-w-0 items-center gap-3.5">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#07090E]">
-                <Disc3
-                  className={`h-6 w-6 ${
-                    lofiState?.isPlaying && !isDeafened ? 'animate-spin' : ''
-                  }`}
-                  style={{ animationDuration: '6s' }}
-                />
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 rounded border border-[#11131C] bg-[#4B55F6] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white dark:border-[#07090E]">
-                    <Radio className="h-2.5 w-2.5" />
-                    {lofiState?.isConnecting
-                      ? 'CONNECTING BOT...'
-                      : '24/7 LOFI BOT'}
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded border border-[#11131C]/25 bg-white/80 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#E11D48] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#FB7185]">
-                    <MicOff className="h-2.5 w-2.5" />
-                    Auto-Muted
-                  </span>
+          <div className="rounded-2xl border-2 border-[#11131C] bg-gradient-to-r from-[#EEF0FF] via-[#E5FBF0] to-[#ECEEFF] p-4 shadow-[3px_3px_0px_#11131C] dark:border-[#353D5E] dark:from-[#1B2238] dark:via-[#16292B] dark:to-[#1F243C] dark:shadow-[3px_3px_0px_#06070C]">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex min-w-0 items-center gap-3.5">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#07090E]">
+                  <Disc3
+                    className={`h-6 w-6 ${
+                      lofiState?.isPlaying && !isDeafened ? 'animate-spin' : ''
+                    }`}
+                    style={{ animationDuration: '6s' }}
+                  />
                 </div>
-                <p className="mt-1 truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                  Vosk Lofi Bot
-                </p>
-                <p className="truncate text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
-                  {isDeafened
-                    ? 'You are deafened — undeafen to hear Vosk Lofi Bot.'
-                    : lofiState?.trackTitle ??
-                      'Sleep Lofi Radio · 24/7 Live Stream'}
-                </p>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 rounded border border-[#11131C] bg-[#4B55F6] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white dark:border-[#07090E]">
+                      <Radio className="h-2.5 w-2.5" />
+                      {lofiState?.isConnecting
+                        ? 'CONNECTING RADIO...'
+                        : lofiState?.station.bitrateLabel ?? '24/7 RADIO'}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded border border-[#11131C]/25 bg-white/80 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#E11D48] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#FB7185]">
+                      <MicOff className="h-2.5 w-2.5" />
+                      Auto-Muted
+                    </span>
+                  </div>
+                  <p className="mt-1 truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                    Vosk Lofi Bot · {lofiState?.station.name ?? 'Lofi Hip Hop'}
+                  </p>
+                  <p className="truncate text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
+                    {isDeafened
+                      ? 'You are deafened — undeafen to hear Vosk Lofi Bot.'
+                      : lofiState?.trackTitle ??
+                        'Lofi Hip Hop · Classic 24/7 Chill Beats'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                {lofiState?.isBlocked && onResumeLofi && (
+                  <button
+                    type="button"
+                    onClick={onResumeLofi}
+                    className="ink-btn rounded-xl bg-[#48E58B] px-3.5 py-2 text-xs font-extrabold text-[#11131C]"
+                  >
+                    Start Bot Audio
+                  </button>
+                )}
+
+                {onSelectLofiStation && (
+                  <div className="flex items-center gap-1 rounded-xl border-2 border-[#11131C] bg-white p-1 dark:border-[#353D5E] dark:bg-[#171B2A]">
+                    {onStepLofiStation && (
+                      <button
+                        type="button"
+                        onClick={() => onStepLofiStation(-1)}
+                        aria-label="Previous lofi genre"
+                        title="Previous genre"
+                        className="flex h-7 w-7 items-center justify-center rounded-lg text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#F1F4FF] dark:hover:bg-[#242A42]"
+                      >
+                        <SkipBack className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    <select
+                      aria-label="Select lofi radio genre"
+                      value={lofiState?.station.id ?? LOFI_STATIONS[0].id}
+                      onChange={(e) => onSelectLofiStation(e.target.value)}
+                      className="max-w-[165px] cursor-pointer bg-transparent px-1.5 py-1 text-xs font-extrabold text-[#11131C] focus:outline-none dark:bg-[#171B2A] dark:text-[#F1F4FF]"
+                    >
+                      {(lofiState?.stations ?? LOFI_STATIONS).map((st, idx) => (
+                        <option key={st.id} value={st.id}>
+                          {idx + 1}. {st.name}
+                        </option>
+                      ))}
+                    </select>
+                    {onStepLofiStation && (
+                      <button
+                        type="button"
+                        onClick={() => onStepLofiStation(1)}
+                        aria-label="Next lofi genre"
+                        title="Next genre"
+                        className="flex h-7 w-7 items-center justify-center rounded-lg text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#F1F4FF] dark:hover:bg-[#242A42]"
+                      >
+                        <SkipForward className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {onChangeLofiVolume && (
+                  <label className="flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-white px-3 py-1.5 text-xs font-bold text-[#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF]">
+                    <Volume2 className="h-3.5 w-3.5 text-[#4B55F6] dark:text-[#48E58B]" />
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={Math.round((lofiState?.volume ?? 0.6) * 100)}
+                      onChange={(e) =>
+                        onChangeLofiVolume(Number(e.target.value) / 100)
+                      }
+                      aria-label="Lofi bot volume"
+                      className="h-1.5 w-24 cursor-pointer accent-[#4B55F6]"
+                    />
+                    <span className="w-8 text-right font-mono text-[10px] tabular-nums">
+                      {Math.round((lofiState?.volume ?? 0.6) * 100)}%
+                    </span>
+                  </label>
+                )}
               </div>
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              {lofiState?.isBlocked && onResumeLofi && (
-                <button
-                  type="button"
-                  onClick={onResumeLofi}
-                  className="ink-btn rounded-xl bg-[#48E58B] px-3.5 py-2 text-xs font-extrabold text-[#11131C]"
-                >
-                  Start Bot Audio
-                </button>
-              )}
-              {onChangeLofiVolume && (
-                <label className="flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-white px-3 py-1.5 text-xs font-bold text-[#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF]">
-                  <Volume2 className="h-3.5 w-3.5 text-[#4B55F6] dark:text-[#48E58B]" />
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={Math.round((lofiState?.volume ?? 0.6) * 100)}
-                    onChange={(e) =>
-                      onChangeLofiVolume(Number(e.target.value) / 100)
-                    }
-                    aria-label="Lofi bot volume"
-                    className="h-1.5 w-24 cursor-pointer accent-[#4B55F6]"
-                  />
-                  <span className="w-8 text-right font-mono text-[10px] tabular-nums">
-                    {Math.round((lofiState?.volume ?? 0.6) * 100)}%
-                  </span>
-                </label>
-              )}
-            </div>
+            {onSelectLofiStation && (
+              <div
+                aria-label="Lofi radio genres"
+                className="mt-3 flex items-center gap-1.5 overflow-x-auto border-t-[1.5px] border-[#11131C]/15 pt-2.5 pb-0.5 dark:border-[#323958]"
+              >
+                {(lofiState?.stations ?? LOFI_STATIONS).map((st) => {
+                  const selected = st.id === lofiState?.station.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => onSelectLofiStation(st.id)}
+                      className={`shrink-0 rounded-lg border-[1.5px] px-2.5 py-1 text-[11px] font-extrabold transition-colors ${
+                        selected
+                          ? 'border-[#11131C] bg-[#4B55F6] text-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E]'
+                          : 'border-[#11131C]/20 bg-white/80 text-[#11131C] hover:bg-white dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'
+                      }`}
+                    >
+                      {st.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 

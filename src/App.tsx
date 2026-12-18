@@ -358,8 +358,8 @@ export default function App() {
   }, [isActiveVoiceChilling]);
 
   useEffect(() => {
-    lofiPlayer.setMuted(isDeafened || userProfile?.soundEnabled === false);
-  }, [isDeafened, userProfile?.soundEnabled]);
+    lofiPlayer.setMuted(isDeafened);
+  }, [isDeafened]);
 
   useEffect(() => () => lofiPlayer.stop(), []);
 
@@ -473,6 +473,7 @@ export default function App() {
             displayName: profile.displayName,
             username: profile.username,
             avatar: profile.avatar,
+            banner: profile.banner ?? '',
             status: profile.status,
             customStatus: profile.customStatus,
             isDirectoryListed: true,
@@ -1321,6 +1322,7 @@ export default function App() {
       if (m.uid === selfUid) {
         return {
           ...m,
+          banner: userProfile?.banner ?? m.banner,
           status: userProfile?.status ?? m.status,
           customStatus: userProfile?.customStatus ?? m.customStatus,
           activeVoiceServerId: activeVoice?.serverId ?? '',
@@ -1379,6 +1381,7 @@ export default function App() {
     presenceSynced,
     selfUid,
     authUser?.email,
+    userProfile?.banner,
     userProfile?.status,
     userProfile?.customStatus,
     userProfile?.hubRole,
@@ -1559,6 +1562,7 @@ export default function App() {
           authUser?.email
         ),
       avatar: userProfile?.avatar ?? CARTOON_AVATAR_PRESETS[0].image,
+      banner: userProfile?.banner,
       status: userProfile?.status ?? 'online',
       customStatus: userProfile?.customStatus ?? '',
       isDirectoryListed: true,
@@ -1852,6 +1856,7 @@ export default function App() {
             displayName: payload.displayName,
             username: payload.username,
             avatar: payload.avatar,
+            banner: payload.banner ?? '',
             status: payload.status,
             customStatus: payload.customStatus,
             isDirectoryListed: true,
@@ -1881,6 +1886,7 @@ export default function App() {
                 displayName: payload.displayName,
                 username: payload.username,
                 avatar: payload.avatar,
+                banner: payload.banner ?? '',
                 status: payload.status,
                 customStatus: payload.customStatus,
               }
@@ -1943,7 +1949,7 @@ export default function App() {
       nextMuted = true;
       setIsMuted(true);
       lofiPlayer.start();
-      lofiPlayer.setMuted(isDeafened || userProfile?.soundEnabled === false);
+      lofiPlayer.setMuted(isDeafened);
     } else if (wasAutoMutedByChillingRef.current) {
       wasAutoMutedByChillingRef.current = false;
       nextMuted = isDeafened;
@@ -3233,6 +3239,8 @@ export default function App() {
             lofiState={lofiState}
             onResumeLofi={() => lofiPlayer.resume()}
             onChangeLofiVolume={(vol) => lofiPlayer.setVolume(vol)}
+            onSelectLofiStation={(stationId) => lofiPlayer.selectStation(stationId)}
+            onStepLofiStation={(delta) => lofiPlayer.stepStation(delta)}
           />
           {isVoiceChatOpen && (
             <div className="hidden h-full w-80 shrink-0 border-l-2 border-[#11131C] dark:border-[#323958] md:flex md:flex-col">
@@ -3614,7 +3622,9 @@ export default function App() {
         <MemberProfileCard
           member={inspectedMember}
           banner={
-            inspectedMember.uid === selfUid ? userProfile?.banner : undefined
+            inspectedMember.uid === selfUid
+              ? userProfile?.banner || inspectedMember.banner
+              : inspectedMember.banner
           }
           selfUid={selfUid}
           servers={servers}

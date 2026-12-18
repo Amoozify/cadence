@@ -1187,8 +1187,9 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
 
           <form
             onSubmit={handleSubmit}
-            className="flex-1 space-y-6 overflow-y-auto p-6"
+            className="flex flex-1 flex-col overflow-hidden"
           >
+            <div className="flex-1 space-y-6 overflow-y-auto p-6">
             {tab === 'profile' ? (
               <div className="space-y-6">
                 {/* Banner Customization */}
@@ -2173,25 +2174,28 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
               </div>
             )}
 
-            {error && (
-              <p className="text-xs font-bold text-[#F43F5E]">{error}</p>
-            )}
+            </div>
 
-            <div className="flex justify-end gap-3 border-t border-white/10 pt-4">
-              <button
-                type="button"
-                onClick={onClose}
-                className="ink-btn rounded-xl bg-[#171A29] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#252B43]"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="ink-btn rounded-xl bg-[#48E58B] px-5 py-2.5 text-xs font-extrabold text-[#11131C] disabled:opacity-60"
-              >
-                {saving ? 'Saving Changes...' : 'Save Changes'}
-              </button>
+            <div className="shrink-0 border-t border-white/10 bg-[#1B1F32] px-6 py-4">
+              {error && (
+                <p className="mb-2 text-xs font-bold text-[#F43F5E]">{error}</p>
+              )}
+              <div className="flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="ink-btn rounded-xl bg-[#171A29] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#252B43]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="ink-btn rounded-xl bg-[#48E58B] px-5 py-2.5 text-xs font-extrabold text-[#11131C] disabled:opacity-60"
+                >
+                  {saving ? 'Saving Changes...' : 'Save Changes'}
+                </button>
+              </div>
             </div>
           </form>
         </div>

@@ -41,6 +41,7 @@ export interface MemberPresence {
   displayName: string;
   username: string;
   avatar: string;
+  banner?: string;
   status: PresenceStatus;
   customStatus: string;
   isDirectoryListed: boolean;
