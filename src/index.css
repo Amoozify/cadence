@@ -749,6 +749,29 @@ html.christmas.dark #root {
   animation: vosk-confetti-pop 1.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes vosk-typing-dot {
+  0%, 60%, 100% {
+    transform: translateY(0px) scale(0.85);
+    opacity: 0.42;
+  }
+  30% {
+    transform: translateY(-4px) scale(1.1);
+    opacity: 1;
+  }
+}
+
+.vosk-typing-dot-1 {
+  animation: vosk-typing-dot 1.15s ease-in-out 0ms infinite;
+}
+
+.vosk-typing-dot-2 {
+  animation: vosk-typing-dot 1.15s ease-in-out 160ms infinite;
+}
+
+.vosk-typing-dot-3 {
+  animation: vosk-typing-dot 1.15s ease-in-out 320ms infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

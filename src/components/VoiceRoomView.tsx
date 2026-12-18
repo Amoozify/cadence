@@ -640,6 +640,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                     alt={member.displayName}
                     decorationId={member.isBot ? null : member.avatarDecoration}
                     sizeClass="h-4 w-4"
+                    isSpeaking={speaking}
                     imgClassName="border border-[#11131C] dark:border-[#07090E]"
                   />
                   <span className="max-w-[120px] truncate">
@@ -799,6 +800,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                       alt={member.displayName}
                       decorationId={member.avatarDecoration}
                       sizeClass="h-20 w-20"
+                      isSpeaking={speaking}
                       imgClassName={`border-2 border-[#11131C] bg-white dark:border-[#07090E] ${
                         speaking ? 'ring-4 ring-[#48E58B]' : ''
                       }`}

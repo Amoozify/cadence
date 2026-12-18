@@ -540,6 +540,17 @@ function sortChannelMsgsChronologically(
   );
 }
 
+function compareMembersStable(a: MemberPresence, b: MemberPresence): number {
+  const aBot = a.isBot ? 0 : 1;
+  const bBot = b.isBot ? 0 : 1;
+  if (aBot !== bBot) return aBot - bBot;
+  const aName = (a.displayName || a.username || a.uid).trim().toLowerCase();
+  const bName = (b.displayName || b.username || b.uid).trim().toLowerCase();
+  const nameCmp = aName.localeCompare(bName, 'en', { sensitivity: 'base' });
+  if (nameCmp !== 0) return nameCmp;
+  return a.uid.localeCompare(b.uid);
+}
+
 function loadCachedServerMessages(serverId: string): ChannelMessage[] {
   if (typeof window === 'undefined' || !serverId) return [];
   try {
@@ -836,6 +847,18 @@ export default function App() {
   const [summonedBotByVoiceKey, setSummonedBotByVoiceKey] = useState<
     Record<string, MusicChannelKind>
   >({});
+  const [botDismissedAtByKey, setBotDismissedAtByKey] = useState<
+    Record<string, number>
+  >({});
+  const [typingByKey, setTypingByKey] = useState<
+    Record<
+      string,
+      Record<string, { uid: string; displayName: string; expiresAt: number }>
+    >
+  >({});
+  const lastTypingSentRef = useRef<
+    Record<string, { typing: boolean; sentAt: number }>
+  >({});
   const effectiveSummonedBotByVoiceKey = useMemo(() => {
     const merged: Record<string, MusicChannelKind> = {
       ...summonedBotByVoiceKey,
@@ -847,11 +870,17 @@ export default function App() {
         live.activeVoiceServerId === bot.serverId &&
         live.activeVoiceChannelId === bot.channelId
       ) {
-        merged[`${bot.serverId}::${bot.channelId}`] = bot.botKind;
+        const key = `${bot.serverId}::${bot.channelId}`;
+        const dismissedAt = botDismissedAtByKey[key] ?? 0;
+        const receivedAt = live.receivedAt ?? 0;
+        if (dismissedAt > 0 && receivedAt <= dismissedAt + 5_000) {
+          return;
+        }
+        merged[key] = bot.botKind;
       }
     });
     return merged;
-  }, [summonedBotByVoiceKey, livePresenceMap]);
+  }, [summonedBotByVoiceKey, botDismissedAtByKey, livePresenceMap]);
   const [peerAudioPrefs, setPeerAudioPrefs] = useState<
     Record<string, { muted: boolean; volume: number }>
   >({});
@@ -1617,6 +1646,38 @@ export default function App() {
         // Phase B: Non-blocking stubs & heavy cosmetic metadata (skip when DB is experiencing transient errors)
         if (!cancelled && !hadTransientError) {
           const secondaryTasks: Array<Promise<unknown>> = [
+            supabaseDb
+              .getReadCursors(uid)
+              .then((remote) => {
+                if (cancelled) return;
+                lastRemoteCursorSnapshotRef.current = JSON.stringify(remote);
+                setReadCursors((prev) => {
+                  if (prev.uid !== uid) return prev;
+                  const mergedChannels = mergeCursorMaps(
+                    prev.channels,
+                    remote.channels
+                  );
+                  const mergedDms = mergeCursorMaps(prev.dms, remote.dms);
+                  if (
+                    JSON.stringify(mergedChannels) ===
+                      JSON.stringify(prev.channels) &&
+                    JSON.stringify(mergedDms) === JSON.stringify(prev.dms)
+                  ) {
+                    return prev;
+                  }
+                  const nextState = {
+                    uid,
+                    channels: mergedChannels,
+                    dms: mergedDms,
+                  };
+                  lastBroadcastCursorSnapshotRef.current = JSON.stringify({
+                    channels: mergedChannels,
+                    dms: mergedDms,
+                  });
+                  return nextState;
+                });
+              })
+              .catch(() => undefined),
             (async () => {
               try {
                 if (!initialStubsDone || stubMaxMs === 0) {
@@ -2020,10 +2081,58 @@ export default function App() {
               schedule('global', 250, () => refreshGlobalFnRef.current?.(false));
               return;
             }
-            if (
-              dmKey === '__vosk_read_cursors__' ||
-              rowId.startsWith('__')
-            ) {
+            if (dmKey === '__vosk_read_cursors__') {
+              if (
+                fromUid === uid &&
+                eventType !== 'DELETE' &&
+                typeof row.content === 'string'
+              ) {
+                try {
+                  const parsed = JSON.parse(row.content) as {
+                    channels?: Record<string, number>;
+                    dms?: Record<string, number>;
+                  };
+                  const remoteChannels =
+                    parsed.channels && typeof parsed.channels === 'object'
+                      ? parsed.channels
+                      : {};
+                  const remoteDms =
+                    parsed.dms && typeof parsed.dms === 'object'
+                      ? parsed.dms
+                      : {};
+                  setReadCursors((prev) => {
+                    if (prev.uid !== uid) return prev;
+                    const mergedChannels = mergeCursorMaps(
+                      prev.channels,
+                      remoteChannels
+                    );
+                    const mergedDms = mergeCursorMaps(prev.dms, remoteDms);
+                    if (
+                      JSON.stringify(mergedChannels) ===
+                        JSON.stringify(prev.channels) &&
+                      JSON.stringify(mergedDms) === JSON.stringify(prev.dms)
+                    ) {
+                      return prev;
+                    }
+                    const serialized = JSON.stringify({
+                      channels: mergedChannels,
+                      dms: mergedDms,
+                    });
+                    lastRemoteCursorSnapshotRef.current = serialized;
+                    lastBroadcastCursorSnapshotRef.current = serialized;
+                    return {
+                      uid,
+                      channels: mergedChannels,
+                      dms: mergedDms,
+                    };
+                  });
+                } catch {
+                  // Ignore malformed read cursor payload
+                }
+              }
+              return;
+            }
+            if (rowId.startsWith('__')) {
               return;
             }
             if (eventType === 'DELETE' && rowId) {
@@ -2552,8 +2661,10 @@ export default function App() {
       voiceRtcRef.current?.setLocalAudioStream(null);
       micStreamRef.current?.getTracks().forEach((t) => t.stop());
       micStreamRef.current = null;
-      if (micRafRef.current) cancelAnimationFrame(micRafRef.current);
-      micRafRef.current = null;
+      if (micRafRef.current !== null) {
+        window.clearInterval(micRafRef.current);
+        micRafRef.current = null;
+      }
       if (audioCtx) {
         void audioCtx.close().catch(() => undefined);
         audioCtx = null;
@@ -2576,6 +2687,7 @@ export default function App() {
     void navigator.mediaDevices
       .getUserMedia({
         audio: {
+          channelCount: 1,
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
@@ -2598,23 +2710,45 @@ export default function App() {
           (window as unknown as { webkitAudioContext: typeof AudioContext })
             .webkitAudioContext;
         audioCtx = new AudioCtx();
+        if (audioCtx.state === 'suspended') {
+          void audioCtx.resume().catch(() => undefined);
+        }
         const source = audioCtx.createMediaStreamSource(stream);
         const analyser = audioCtx.createAnalyser();
         analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.45;
         source.connect(analyser);
         const buf = new Uint8Array(analyser.frequencyBinCount);
+        const speechBins = Math.min(buf.length, 48);
+        let lastSpokeAt = 0;
+        let currentSpeaking = false;
 
         const tick = () => {
           if (isMutedOrDeafenedRef.current) {
-            setSelfSpeaking(false);
-          } else {
-            analyser.getByteFrequencyData(buf);
-            const avg = buf.reduce((a, b) => a + b, 0) / buf.length;
-            setSelfSpeaking(avg > 12);
+            if (currentSpeaking) {
+              currentSpeaking = false;
+              setSelfSpeaking(false);
+            }
+            return;
           }
-          micRafRef.current = requestAnimationFrame(tick);
+          analyser.getByteFrequencyData(buf);
+          let sum = 0;
+          for (let i = 1; i < speechBins; i++) {
+            sum += buf[i];
+          }
+          const avg = sum / Math.max(1, speechBins - 1);
+          const now = Date.now();
+          if (avg > 11) {
+            lastSpokeAt = now;
+          }
+          const nextSpeaking = avg > 11 || now - lastSpokeAt < 260;
+          if (nextSpeaking !== currentSpeaking) {
+            currentSpeaking = nextSpeaking;
+            setSelfSpeaking(nextSpeaking);
+          }
         };
-        tick();
+
+        micRafRef.current = window.setInterval(tick, 75);
       })
       .catch(() => {
         if (!cancelled) {
@@ -2951,10 +3085,15 @@ export default function App() {
     string | null
   >(null);
   const lastRemoteCursorSnapshotRef = useRef<string>('');
+  const lastBroadcastCursorSnapshotRef = useRef<string>('');
 
   useEffect(() => {
     const local = loadReadCursors(selfUid);
     setReadCursors(local);
+    lastBroadcastCursorSnapshotRef.current = JSON.stringify({
+      channels: local.channels,
+      dms: local.dms,
+    });
 
     if (!authReady || !authUser) {
       setReadCursorsHydratedUid(null);
@@ -2976,6 +3115,10 @@ export default function App() {
             const base = prev.uid === uid ? prev : loadReadCursors(uid);
             const mergedChannels = mergeCursorMaps(base.channels, remote.channels);
             const mergedDms = mergeCursorMaps(base.dms, remote.dms);
+            lastBroadcastCursorSnapshotRef.current = JSON.stringify({
+              channels: mergedChannels,
+              dms: mergedDms,
+            });
             return {
               uid,
               channels: mergedChannels,
@@ -2995,8 +3138,60 @@ export default function App() {
 
     loadCursors(0);
 
+    const storageKey = `cadence_read_cursors_${uid}`;
+    const handleStorageSync = (e: StorageEvent) => {
+      if (e.key !== storageKey || !e.newValue) return;
+      try {
+        const parsed = JSON.parse(e.newValue) as {
+          channels?: Record<string, number>;
+          dms?: Record<string, number>;
+        };
+        const nextChannels =
+          parsed.channels && typeof parsed.channels === 'object'
+            ? parsed.channels
+            : {};
+        const nextDms =
+          parsed.dms && typeof parsed.dms === 'object' ? parsed.dms : {};
+        setReadCursors((prev) => {
+          if (prev.uid !== uid) return prev;
+          const mergedChannels = mergeCursorMaps(prev.channels, nextChannels);
+          const mergedDms = mergeCursorMaps(prev.dms, nextDms);
+          if (
+            JSON.stringify(mergedChannels) === JSON.stringify(prev.channels) &&
+            JSON.stringify(mergedDms) === JSON.stringify(prev.dms)
+          ) {
+            return prev;
+          }
+          const serialized = JSON.stringify({
+            channels: mergedChannels,
+            dms: mergedDms,
+          });
+          lastBroadcastCursorSnapshotRef.current = serialized;
+          lastRemoteCursorSnapshotRef.current = serialized;
+          return {
+            uid,
+            channels: mergedChannels,
+            dms: mergedDms,
+          };
+        });
+      } catch {
+        // Ignore malformed storage payload
+      }
+    };
+
+    const handleFocusRefreshCursors = () => {
+      if (!document.hidden) {
+        loadCursors(0);
+      }
+    };
+
+    window.addEventListener('storage', handleStorageSync);
+    window.addEventListener('focus', handleFocusRefreshCursors);
+
     return () => {
       cancelled = true;
+      window.removeEventListener('storage', handleStorageSync);
+      window.removeEventListener('focus', handleFocusRefreshCursors);
       if (retryTimer !== null) {
         window.clearTimeout(retryTimer);
       }
@@ -3005,23 +3200,28 @@ export default function App() {
 
   useEffect(() => {
     if (typeof window === 'undefined' || readCursors.uid !== selfUid) return;
+    const serialized = JSON.stringify({
+      channels: readCursors.channels,
+      dms: readCursors.dms,
+    });
     try {
-      window.localStorage.setItem(
-        `cadence_read_cursors_${selfUid}`,
-        JSON.stringify({
-          channels: readCursors.channels,
-          dms: readCursors.dms,
-        })
-      );
+      window.localStorage.setItem(`cadence_read_cursors_${selfUid}`, serialized);
     } catch {
       // Ignore storage quota errors
     }
 
     if (!authUser || readCursorsHydratedUid !== authUser.uid) return;
-    const serialized = JSON.stringify({
-      channels: readCursors.channels,
-      dms: readCursors.dms,
-    });
+
+    if (serialized !== lastBroadcastCursorSnapshotRef.current) {
+      lastBroadcastCursorSnapshotRef.current = serialized;
+      presenceRef.current?.sendChatSignal({
+        kind: 'read_cursor_update',
+        uid: authUser.uid,
+        channels: readCursors.channels,
+        dms: readCursors.dms,
+      });
+    }
+
     if (serialized === lastRemoteCursorSnapshotRef.current) return;
 
     const timer = window.setTimeout(() => {
@@ -3320,7 +3520,7 @@ export default function App() {
       });
     });
 
-    return mapped;
+    return mapped.sort(compareMembersStable);
   }, [
     members,
     servers,
@@ -3720,8 +3920,10 @@ export default function App() {
   ]);
 
   const allMembersWithSelf = useMemo(() => {
-    if (effectiveMembers.some((m) => m.uid === selfUid)) return effectiveMembers;
-    return [selfMember, ...effectiveMembers];
+    if (effectiveMembers.some((m) => m.uid === selfUid)) {
+      return effectiveMembers;
+    }
+    return [selfMember, ...effectiveMembers].sort(compareMembersStable);
   }, [effectiveMembers, selfMember, selfUid]);
 
   const memberHubRoleMap = useMemo(() => {
@@ -4503,6 +4705,19 @@ export default function App() {
     botKind: MusicChannelKind | null
   ) => {
     const voiceKey = `${serverId}::${channelId}`;
+    if (botKind) {
+      setBotDismissedAtByKey((prev) => {
+        if (!(voiceKey in prev)) return prev;
+        const next = { ...prev };
+        delete next[voiceKey];
+        return next;
+      });
+    } else {
+      setBotDismissedAtByKey((prev) => ({
+        ...prev,
+        [voiceKey]: Date.now(),
+      }));
+    }
     setSummonedBotByVoiceKey((prev) => {
       const next = { ...prev };
       if (botKind) {
@@ -4513,6 +4728,7 @@ export default function App() {
       return next;
     });
     if (!botKind) {
+      presenceRef.current?.clearSummonedBotInCache(serverId, channelId);
       setLivePresenceMap((prev) => {
         let changed = false;
         const next: typeof prev = {};
@@ -4544,7 +4760,7 @@ export default function App() {
         lofiPlayer.stop();
       }
       if (authUser) {
-        presenceRef.current?.updateTrack({
+        const nextPayload: LivePresenceState = {
           uid: authUser.uid,
           activeVoiceServerId: activeVoice.serverId,
           activeVoiceChannelId: activeVoice.channelId,
@@ -4564,7 +4780,9 @@ export default function App() {
                 botKind,
               }
             : null,
-        });
+        };
+        lastTrackedEffectKeyRef.current = JSON.stringify(nextPayload);
+        presenceRef.current?.updateTrack(nextPayload);
       }
     }
 
@@ -4633,10 +4851,93 @@ export default function App() {
     return null;
   };
 
+  useEffect(() => {
+    if (Object.keys(typingByKey).length === 0) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setTypingByKey((prev) => {
+        let changed = false;
+        const next: typeof prev = {};
+        for (const [scopeKey, users] of Object.entries(prev)) {
+          const filtered: typeof users = {};
+          let keptCount = 0;
+          for (const [uid, entry] of Object.entries(users)) {
+            if (entry.expiresAt > now) {
+              filtered[uid] = entry;
+              keptCount += 1;
+            } else {
+              changed = true;
+            }
+          }
+          if (keptCount > 0) {
+            next[scopeKey] = filtered;
+          } else if (Object.keys(users).length > 0) {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 900);
+    return () => window.clearInterval(timer);
+  }, [Object.keys(typingByKey).length > 0]);
+
+  const sendTypingIndicator = (
+    params: {
+      scope: 'channel' | 'dm';
+      serverId?: string;
+      channelId?: string;
+      toUid?: string;
+    },
+    isTyping: boolean
+  ) => {
+    if (!authUser || !presenceRef.current) return;
+    if (params.scope === 'dm' && params.toUid && blockedUidSet.has(params.toUid)) {
+      return;
+    }
+    const key =
+      params.scope === 'dm'
+        ? `dm:${makeDmKey(selfUid, params.toUid ?? '')}`
+        : `ch:${params.serverId ?? ''}::${params.channelId ?? ''}`;
+    const now = Date.now();
+    const prev = lastTypingSentRef.current[key];
+    if (isTyping) {
+      if (prev && prev.typing && now - prev.sentAt < 2200) {
+        return;
+      }
+    } else if (!prev || !prev.typing) {
+      return;
+    }
+    lastTypingSentRef.current[key] = { typing: isTyping, sentAt: now };
+    presenceRef.current.sendChatSignal({
+      kind: 'typing_indicator',
+      scope: params.scope,
+      serverId: params.serverId,
+      channelId: params.channelId,
+      toUid: params.toUid,
+      fromUid: selfUid,
+      fromName: selfMember.displayName,
+      typing: isTyping,
+    });
+  };
+
   // Realtime chat signal receiver for instant messages & notifications
   handleIncomingChatSignalRef.current = (signal: ChatRealtimeSignal) => {
     if (signal.kind === 'channel_message') {
       const m = signal.message;
+      const typingScopeKey = `ch:${m.serverId}::${m.channelId}`;
+      setTypingByKey((prev) => {
+        const curScope = prev[typingScopeKey];
+        if (!curScope || !(m.authorId in curScope)) return prev;
+        const nextScope = { ...curScope };
+        delete nextScope[m.authorId];
+        const next = { ...prev };
+        if (Object.keys(nextScope).length === 0) {
+          delete next[typingScopeKey];
+        } else {
+          next[typingScopeKey] = nextScope;
+        }
+        return next;
+      });
       if (m.serverId === activeMsgServerId) {
         setChannelMessages((prev) => {
           if (prev.some((x) => x.id === m.id)) return prev;
@@ -4693,6 +4994,20 @@ export default function App() {
     } else if (signal.kind === 'dm_message') {
       const dm = signal.dm;
       if (dm.toUid !== selfUid && dm.fromUid !== selfUid) return;
+      const typingScopeKey = `dm:${dm.dmKey}`;
+      setTypingByKey((prev) => {
+        const curScope = prev[typingScopeKey];
+        if (!curScope || !(dm.fromUid in curScope)) return prev;
+        const nextScope = { ...curScope };
+        delete nextScope[dm.fromUid];
+        const next = { ...prev };
+        if (Object.keys(nextScope).length === 0) {
+          delete next[typingScopeKey];
+        } else {
+          next[typingScopeKey] = nextScope;
+        }
+        return next;
+      });
       setDmMessages((prev) => {
         if (prev.some((x) => x.id === dm.id)) return prev;
         const next = sortDmsChronologically([...prev, dm]);
@@ -4938,8 +5253,91 @@ export default function App() {
       );
       setIsGiftModalOpen(true);
       playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+    } else if (signal.kind === 'typing_indicator') {
+      if (!signal.fromUid || signal.fromUid === selfUid) return;
+      if (signal.scope === 'dm') {
+        if (signal.toUid !== selfUid || blockedUidSet.has(signal.fromUid)) {
+          return;
+        }
+      } else if (!signal.serverId || !signal.channelId) {
+        return;
+      }
+      const typingScopeKey =
+        signal.scope === 'dm'
+          ? `dm:${makeDmKey(selfUid, signal.fromUid)}`
+          : `ch:${signal.serverId}::${signal.channelId}`;
+      const displayName =
+        allMembersWithSelf.find((m) => m.uid === signal.fromUid)?.displayName ||
+        signal.fromName ||
+        'Someone';
+      setTypingByKey((prev) => {
+        const curScope = prev[typingScopeKey] ?? {};
+        if (!signal.typing) {
+          if (!(signal.fromUid in curScope)) return prev;
+          const nextScope = { ...curScope };
+          delete nextScope[signal.fromUid];
+          const next = { ...prev };
+          if (Object.keys(nextScope).length === 0) {
+            delete next[typingScopeKey];
+          } else {
+            next[typingScopeKey] = nextScope;
+          }
+          return next;
+        }
+        return {
+          ...prev,
+          [typingScopeKey]: {
+            ...curScope,
+            [signal.fromUid]: {
+              uid: signal.fromUid,
+              displayName,
+              expiresAt: Date.now() + 4500,
+            },
+          },
+        };
+      });
+    } else if (signal.kind === 'read_cursor_update') {
+      if (!signal.uid || signal.uid !== selfUid) return;
+      setReadCursors((prev) => {
+        if (prev.uid !== selfUid) return prev;
+        const mergedChannels = mergeCursorMaps(
+          prev.channels,
+          signal.channels ?? {}
+        );
+        const mergedDms = mergeCursorMaps(prev.dms, signal.dms ?? {});
+        if (
+          JSON.stringify(mergedChannels) === JSON.stringify(prev.channels) &&
+          JSON.stringify(mergedDms) === JSON.stringify(prev.dms)
+        ) {
+          return prev;
+        }
+        const serialized = JSON.stringify({
+          channels: mergedChannels,
+          dms: mergedDms,
+        });
+        lastBroadcastCursorSnapshotRef.current = serialized;
+        lastRemoteCursorSnapshotRef.current = serialized;
+        return {
+          uid: selfUid,
+          channels: mergedChannels,
+          dms: mergedDms,
+        };
+      });
     } else if (signal.kind === 'voice_bot_summon') {
       const key = `${signal.serverId}::${signal.channelId}`;
+      if (signal.botKind) {
+        setBotDismissedAtByKey((prev) => {
+          if (!(key in prev)) return prev;
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+      } else {
+        setBotDismissedAtByKey((prev) => ({
+          ...prev,
+          [key]: Date.now(),
+        }));
+      }
       setSummonedBotByVoiceKey((prev) => {
         const next = { ...prev };
         if (signal.botKind) {
@@ -4950,6 +5348,10 @@ export default function App() {
         return next;
       });
       if (!signal.botKind) {
+        presenceRef.current?.clearSummonedBotInCache(
+          signal.serverId,
+          signal.channelId
+        );
         setLivePresenceMap((prev) => {
           let changed = false;
           const next: typeof prev = {};
@@ -4967,6 +5369,14 @@ export default function App() {
           }
           return changed ? next : prev;
         });
+        if (
+          activeVoice &&
+          activeVoice.serverId === signal.serverId &&
+          activeVoice.channelId === signal.channelId
+        ) {
+          lofiPlayer.stop();
+          pushSelfLiveTrack({ summonedBot: null });
+        }
       }
     } else if (signal.kind === 'avatar_decoration_update') {
       setMemberDecorationsMap((prev) => {
@@ -6665,6 +7075,7 @@ export default function App() {
       saveCachedServerMessages(serverId, next);
       return next;
     });
+    sendTypingIndicator({ scope: 'channel', serverId, channelId }, false);
     presenceRef.current?.sendChatSignal({
       kind: 'channel_message',
       message: msg,
@@ -7182,6 +7593,7 @@ export default function App() {
       saveCachedDmMessages(selfUid, next);
       return next;
     });
+    sendTypingIndicator({ scope: 'dm', toUid: peerUid }, false);
     presenceRef.current?.sendChatSignal({
       kind: 'dm_message',
       dm,
@@ -8038,6 +8450,13 @@ export default function App() {
               : null
           }
           onContextMenuMember={handleOpenMemberContextMenu}
+          typingUsers={Object.values(typingByKey[`dm:${key}`] ?? {})}
+          onTypingChange={(isTyping) =>
+            sendTypingIndicator(
+              { scope: 'dm', toUid: destination.peerUid },
+              isTyping
+            )
+          }
         />
       );
     }
@@ -8190,6 +8609,7 @@ export default function App() {
               <ChatPanel
                 mode="channel"
                 title={vc?.name ?? 'voice-chat'}
+                conversationKey={`${destination.serverId}_${destination.channelId}`}
                 messages={voiceChatMsgs}
                 selfUid={selfUid}
                 selfUsername={selfMember.username}
@@ -8237,6 +8657,21 @@ export default function App() {
                   )
                 }
                 onContextMenuMember={handleOpenMemberContextMenu}
+                typingUsers={Object.values(
+                  typingByKey[
+                    `ch:${destination.serverId}::${destination.channelId}`
+                  ] ?? {}
+                )}
+                onTypingChange={(isTyping) =>
+                  sendTypingIndicator(
+                    {
+                      scope: 'channel',
+                      serverId: destination.serverId,
+                      channelId: destination.channelId,
+                    },
+                    isTyping
+                  )
+                }
               />
             </div>
           )}
@@ -8318,6 +8753,21 @@ export default function App() {
           )
         }
         onContextMenuMember={handleOpenMemberContextMenu}
+        typingUsers={Object.values(
+          typingByKey[
+            `ch:${destination.serverId}::${destination.channelId}`
+          ] ?? {}
+        )}
+        onTypingChange={(isTyping) =>
+          sendTypingIndicator(
+            {
+              scope: 'channel',
+              serverId: destination.serverId,
+              channelId: destination.channelId,
+            },
+            isTyping
+          )
+        }
       />
     );
   };
@@ -8454,6 +8904,8 @@ export default function App() {
           onToggleChristmas={handleToggleChristmas}
           onInspectMember={(member) => setInspectedMemberUid(member.uid)}
           onContextMenuMember={handleOpenMemberContextMenu}
+          selfSpeaking={selfSpeaking}
+          speakingUids={remoteSpeakingMap}
         />
       </div>
 
@@ -8609,6 +9061,8 @@ export default function App() {
                 setIsMobileSidebarOpen(false);
                 handleOpenMemberContextMenu(member, e);
               }}
+              selfSpeaking={selfSpeaking}
+              speakingUids={remoteSpeakingMap}
             />
           </div>
         </div>

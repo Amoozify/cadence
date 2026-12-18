@@ -475,10 +475,12 @@ export function computeMutualServers(
 
 export interface ParsedMessageReply {
   authorName: string;
+  messageId?: string;
   snippet: string;
 }
 
-const REPLY_PREFIX_REGEX = /^\[\[reply:@([^|\]]+)\|([^\]]*)\]\]\n([\s\S]*)$/;
+const REPLY_PREFIX_REGEX =
+  /^\[\[reply:@([^|\]]+?)(?:\|id=([^|\]]+))?\|([^\]]*)\]\]\n([\s\S]*)$/;
 
 export function parseReplyMessage(rawContent: string): {
   replyTo: ParsedMessageReply | null;
@@ -488,17 +490,19 @@ export function parseReplyMessage(rawContent: string): {
   if (!match) {
     return { replyTo: null, body: rawContent };
   }
+  const messageId = match[2]?.trim();
   return {
     replyTo: {
       authorName: match[1].trim(),
-      snippet: match[2].trim(),
+      ...(messageId ? { messageId } : {}),
+      snippet: match[3].trim(),
     },
-    body: match[3],
+    body: match[4],
   };
 }
 
 export function encodeReplyMessage(
-  replyTo: { authorName: string; content: string } | null,
+  replyTo: { id?: string; authorName: string; content: string } | null,
   body: string
 ): string {
   const cleanBody = body.trim();
@@ -506,13 +510,17 @@ export function encodeReplyMessage(
   if (!replyTo) return cleanBody.slice(0, ACCOUNT_LIMITS.MESSAGE_MAX);
 
   const parsedTarget = parseReplyMessage(replyTo.content);
-  const cleanAuthor = replyTo.authorName.replace(/[|\]]/g, '').trim().slice(0, 32) || 'Member';
+  const cleanAuthor =
+    replyTo.authorName.replace(/[|\]]/g, '').trim().slice(0, 32) || 'Member';
+  const cleanId = replyTo.id
+    ? replyTo.id.replace(/[|\]]/g, '').trim().slice(0, 80)
+    : '';
   const cleanSnippet = parsedTarget.body
     .replace(/\s+/g, ' ')
     .replace(/[|\]]/g, '')
     .trim()
     .slice(0, 72);
-  return `[[reply:@${cleanAuthor}|${cleanSnippet}]]\n${cleanBody}`.slice(
+  return `[[reply:@${cleanAuthor}${cleanId ? `|id=${cleanId}` : ''}|${cleanSnippet}]]\n${cleanBody}`.slice(
     0,
     ACCOUNT_LIMITS.MESSAGE_MAX
   );

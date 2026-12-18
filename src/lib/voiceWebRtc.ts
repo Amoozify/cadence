@@ -18,6 +18,7 @@ export type VoiceSignalPayload =
       kind: 'audio-pcm';
       fromUid: string;
       sr: number;
+      seq?: number;
       data: string;
     }
   | {
@@ -37,10 +38,295 @@ const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun3.l.google.com:19302' },
+  { urls: 'stun:stun4.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
-const RELAY_TARGET_SAMPLE_RATE = 16000;
+const RELAY_TARGET_SAMPLE_RATE = 24000;
+const RELAY_FRAME_SAMPLES = 1200; // 50ms @ 24kHz (20 packets/sec when speaking)
+
+const RELAY_CAPTURE_WORKLET_CODE = `
+class CadenceRelayCaptureProcessor extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    const opts = (options && options.processorOptions) || {};
+    this.targetRate = opts.targetRate || 24000;
+    this.frameSize = opts.frameSize || 1200;
+    this.ratio = sampleRate / this.targetRate;
+    this.lpAlpha = Math.min(1, (2 * Math.PI * 10500) / Math.max(8000, sampleRate));
+    this.lpState = 0;
+    this.srcCursor = 0;
+    this.prevSrc = 0;
+    this.hasPrevSrc = false;
+    this.frame = new Float32Array(this.frameSize);
+    this.framePos = 0;
+    this.prevFrame = new Float32Array(this.frameSize);
+    this.hasPrevFrame = false;
+    this.hangover = 0;
+    this.maxHangover = 8; // 8 * 50ms = 400ms hangover
+  }
+
+  emitFrame(buf, fadeIn, fadeOut) {
+    const out = new Float32Array(buf.length);
+    out.set(buf);
+    const fadeLen = Math.min(out.length, Math.floor(this.targetRate * 0.012));
+    if (fadeIn && fadeLen > 0) {
+      for (let i = 0; i < fadeLen; i++) {
+        out[i] *= i / fadeLen;
+      }
+    }
+    if (fadeOut && fadeLen > 0) {
+      const start = out.length - fadeLen;
+      for (let i = 0; i < fadeLen; i++) {
+        out[start + i] *= 1 - i / fadeLen;
+      }
+    }
+    this.port.postMessage(out.buffer, [out.buffer]);
+  }
+
+  processFrame() {
+    let energy = 0;
+    for (let i = 0; i < this.frameSize; i++) {
+      const s = this.frame[i];
+      energy += s * s;
+    }
+    const rms = Math.sqrt(energy / this.frameSize);
+    const isOpen = this.hangover > 0 ? rms >= 0.0028 : rms >= 0.004;
+
+    if (this.hangover === 0) {
+      if (isOpen) {
+        if (this.hasPrevFrame) {
+          this.emitFrame(this.prevFrame, true, false);
+        }
+        this.emitFrame(this.frame, !this.hasPrevFrame, false);
+        this.hangover = this.maxHangover;
+        this.hasPrevFrame = false;
+      } else {
+        this.prevFrame.set(this.frame);
+        this.hasPrevFrame = true;
+      }
+    } else {
+      if (isOpen) {
+        this.hangover = this.maxHangover;
+        this.emitFrame(this.frame, false, false);
+      } else {
+        this.hangover -= 1;
+        this.emitFrame(this.frame, false, this.hangover === 0);
+      }
+    }
+  }
+
+  process(inputs) {
+    const input = inputs[0];
+    if (!input || input.length === 0) return true;
+    const ch0 = input[0];
+    const ch1 = input.length > 1 ? input[1] : null;
+    if (!ch0 || ch0.length === 0) return true;
+
+    const len = ch0.length;
+    for (let i = 0; i < len; i++) {
+      const raw = ch1 ? 0.5 * (ch0[i] + ch1[i]) : ch0[i];
+      this.lpState += this.lpAlpha * (raw - this.lpState);
+      const filtered = this.lpState;
+      if (!this.hasPrevSrc) {
+        this.prevSrc = filtered;
+        this.hasPrevSrc = true;
+      }
+
+      while (this.srcCursor < 1) {
+        const interp = this.prevSrc + (filtered - this.prevSrc) * this.srcCursor;
+        this.frame[this.framePos++] = interp;
+        if (this.framePos >= this.frameSize) {
+          this.processFrame();
+          this.framePos = 0;
+        }
+        this.srcCursor += this.ratio;
+      }
+      this.srcCursor -= 1;
+      this.prevSrc = filtered;
+    }
+    return true;
+  }
+}
+registerProcessor('cadence-relay-capture', CadenceRelayCaptureProcessor);
+`;
+
+const RELAY_PLAYBACK_WORKLET_CODE = `
+class CadenceRelayPlaybackProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.cap = Math.max(24000, Math.ceil(sampleRate * 1.6));
+    this.ring = new Float32Array(this.cap);
+    this.writePtr = 0;
+    this.readPtr = 0;
+    this.available = 0;
+    this.playing = false;
+    this.lastSample = 0;
+    this.fadeInRemaining = 0;
+    this.fadeInTotal = Math.max(1, Math.round(sampleRate * 0.008));
+    this.primeTarget = Math.round(sampleRate * 0.085); // 85ms adaptive jitter lead
+    this.softMax = Math.round(sampleRate * 0.21);      // 210ms smooth speed-up threshold
+    this.hardMax = Math.round(sampleRate * 0.36);      // 360ms hard catch-up cap
+    this.keepOnTrim = Math.round(sampleRate * 0.10);   // 100ms kept after trim
+    this.frac = 0;
+
+    this.port.onmessage = (evt) => {
+      const msg = evt.data;
+      if (!msg) return;
+      if (msg.type === 'flush') {
+        this.writePtr = 0;
+        this.readPtr = 0;
+        this.available = 0;
+        this.playing = false;
+        this.lastSample = 0;
+        this.frac = 0;
+        return;
+      }
+      if (msg.type === 'push' && msg.samples) {
+        const samples = new Float32Array(msg.samples);
+        const n = samples.length;
+        if (n === 0) return;
+        if (this.available + n > this.cap) {
+          const drop = this.available + n - this.cap;
+          this.readPtr = (this.readPtr + drop) % this.cap;
+          this.available -= drop;
+          this.frac = 0;
+        }
+        for (let i = 0; i < n; i++) {
+          this.ring[this.writePtr] = samples[i];
+          this.writePtr = (this.writePtr + 1) % this.cap;
+        }
+        this.available += n;
+      }
+    };
+  }
+
+  process(_inputs, outputs) {
+    const out = outputs[0] && outputs[0][0];
+    if (!out) return true;
+    const len = out.length;
+
+    if (!this.playing) {
+      if (this.available >= this.primeTarget) {
+        this.playing = true;
+        this.fadeInRemaining = this.fadeInTotal;
+        this.frac = 0;
+      } else {
+        for (let i = 0; i < len; i++) {
+          this.lastSample *= 0.90;
+          out[i] = Math.abs(this.lastSample) > 1e-5 ? this.lastSample : 0;
+        }
+        return true;
+      }
+    }
+
+    if (this.available > this.hardMax) {
+      const drop = this.available - this.keepOnTrim;
+      this.readPtr = (this.readPtr + drop) % this.cap;
+      this.available -= drop;
+      this.frac = 0;
+      this.fadeInRemaining = this.fadeInTotal;
+    }
+
+    const step = this.available > this.softMax ? 1.045 : 1.0;
+
+    for (let i = 0; i < len; i++) {
+      if (this.available <= 1) {
+        this.playing = false;
+        this.frac = 0;
+        this.lastSample *= 0.90;
+        out[i] = Math.abs(this.lastSample) > 1e-5 ? this.lastSample : 0;
+        continue;
+      }
+
+      let sample;
+      if (step === 1.0 && this.frac === 0) {
+        sample = this.ring[this.readPtr];
+        this.readPtr = (this.readPtr + 1) % this.cap;
+        this.available -= 1;
+      } else {
+        const s0 = this.ring[this.readPtr];
+        const nextPtr = (this.readPtr + 1) % this.cap;
+        const s1 = this.ring[nextPtr];
+        sample = s0 + (s1 - s0) * this.frac;
+        this.frac += step;
+        const adv = Math.floor(this.frac);
+        if (adv > 0) {
+          const actualAdv = Math.min(adv, this.available);
+          this.readPtr = (this.readPtr + actualAdv) % this.cap;
+          this.available -= actualAdv;
+          this.frac -= adv;
+        }
+      }
+
+      if (this.fadeInRemaining > 0) {
+        const t = 1 - this.fadeInRemaining / this.fadeInTotal;
+        sample = this.lastSample + (sample - this.lastSample) * t;
+        this.fadeInRemaining -= 1;
+      }
+      this.lastSample = sample;
+      out[i] = sample;
+    }
+    return true;
+  }
+}
+registerProcessor('cadence-relay-playback', CadenceRelayPlaybackProcessor);
+`;
+
+function tuneOpusSdp(sdp: string): string {
+  if (!sdp || !sdp.includes('opus/48000')) return sdp;
+  const lines = sdp.split('\r\n');
+  let opusPt: string | null = null;
+  for (const line of lines) {
+    const match = line.match(/^a=rtpmap:(\d+)\s+opus\/48000/i);
+    if (match) {
+      opusPt = match[1];
+      break;
+    }
+  }
+  if (!opusPt) return sdp;
+
+  const fmtpPrefix = `a=fmtp:${opusPt} `;
+  let foundFmtp = false;
+  const updated = lines.map((line) => {
+    if (!line.startsWith(fmtpPrefix)) return line;
+    foundFmtp = true;
+    const params = line.slice(fmtpPrefix.length);
+    const kv = new Map<string, string>();
+    params.split(';').forEach((part) => {
+      const trimmed = part.trim();
+      if (!trimmed) return;
+      const eq = trimmed.indexOf('=');
+      if (eq > 0) {
+        kv.set(trimmed.slice(0, eq).trim(), trimmed.slice(eq + 1).trim());
+      }
+    });
+    kv.set('useinbandfec', '1');
+    kv.set('usedtx', '0');
+    if (!kv.has('maxaveragebitrate')) {
+      kv.set('maxaveragebitrate', '48000');
+    }
+    const serialized = Array.from(kv.entries())
+      .map(([k, v]) => `${k}=${v}`)
+      .join(';');
+    return `${fmtpPrefix}${serialized}`;
+  });
+
+  if (!foundFmtp) {
+    const rtpmapIdx = updated.findIndex((l) =>
+      l.startsWith(`a=rtpmap:${opusPt} `)
+    );
+    if (rtpmapIdx >= 0) {
+      updated.splice(
+        rtpmapIdx + 1,
+        0,
+        `${fmtpPrefix}minptime=10;useinbandfec=1;usedtx=0;maxaveragebitrate=48000`
+      );
+    }
+  }
+  return updated.join('\r\n');
+}
 
 interface PeerEntry {
   uid: string;
@@ -65,12 +351,15 @@ interface PeerEntry {
   relayVideoStream: MediaStream | null;
   relayFrameImg: HTMLImageElement | null;
   analyserTimer: number | null;
-  audioCtx: AudioContext | null;
+  analyserSource: MediaStreamAudioSourceNode | null;
+  p2pSpeaking: boolean;
   p2pConnected: boolean;
   relayFallbackActive: boolean;
   relayTimer: number | null;
   relayNextPlayTime: number;
   relaySpeakTimeout: number | null;
+  relayWorkletNode: AudioWorkletNode | null;
+  relayGainNode: GainNode | null;
 }
 
 export interface VoiceWebRtcOptions {
@@ -164,9 +453,13 @@ function decodeMuLawSample(uVal: number): number {
   return (sign !== 0 ? -sample : sample) / 32768;
 }
 
-function downsampleTo16k(input: Float32Array, inputRate: number): Float32Array {
-  if (inputRate === RELAY_TARGET_SAMPLE_RATE) return input;
-  const ratio = inputRate / RELAY_TARGET_SAMPLE_RATE;
+function resampleLinear(
+  input: Float32Array,
+  inputRate: number,
+  targetRate: number
+): Float32Array {
+  if (inputRate === targetRate || input.length === 0) return input;
+  const ratio = inputRate / targetRate;
   const outputLen = Math.max(1, Math.floor(input.length / ratio));
   const out = new Float32Array(outputLen);
   for (let i = 0; i < outputLen; i++) {
@@ -241,10 +534,18 @@ export class VoiceWebRtcManager {
   private relayCaptureCtx: AudioContext | null = null;
   private relayCaptureSource: MediaStreamAudioSourceNode | null = null;
   private relayScreenAudioSource: MediaStreamAudioSourceNode | null = null;
+  private relayCaptureWorklet: AudioWorkletNode | null = null;
   private relayCaptureProcessor: ScriptProcessorNode | null = null;
   private relayCaptureSink: GainNode | null = null;
+  private relayCaptureStarting = false;
   private relaySampleQueue: number[] = [];
+  private relayPrevFrame: Float32Array | null = null;
+  private relayHangoverFrames = 0;
+  private relayLpState = 0;
+  private relayAudioSeq = 0;
   private relayPlaybackCtx: AudioContext | null = null;
+  private relayPlaybackWorkletState: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
+  private p2pAnalyserCtx: AudioContext | null = null;
 
   // Fallback WebSocket screen-share frame capture
   private screenRelayTimer: number | null = null;
@@ -612,6 +913,10 @@ export class VoiceWebRtcManager {
     this.isDeafened = deafened;
     this.peers.forEach((entry) => {
       this.applyPeerAudioSettings(entry);
+      if (deafened && entry.p2pSpeaking) {
+        entry.p2pSpeaking = false;
+        this.onRemoteSpeakingChange(entry.uid, false);
+      }
     });
   }
 
@@ -666,15 +971,26 @@ export class VoiceWebRtcManager {
 
   private applyPeerAudioSettings(entry: PeerEntry): void {
     const pref = this.getPeerPref(entry.uid);
+    const effectiveMuted = this.isDeafened || pref.muted || pref.volume <= 0;
     if (entry.audioEl) {
-      entry.audioEl.muted =
-        this.isDeafened || pref.muted || pref.volume <= 0;
+      entry.audioEl.muted = effectiveMuted;
       entry.audioEl.volume = Math.min(1, Math.max(0, pref.volume / 100));
     }
     if (entry.screenAudioEl) {
-      entry.screenAudioEl.muted =
-        this.isDeafened || pref.muted || pref.volume <= 0;
+      entry.screenAudioEl.muted = effectiveMuted;
       entry.screenAudioEl.volume = Math.min(1, Math.max(0, pref.volume / 100));
+    }
+    if (entry.relayGainNode) {
+      entry.relayGainNode.gain.value = effectiveMuted
+        ? 0
+        : Math.max(0, Math.min(2, pref.volume / 100));
+    }
+    if (effectiveMuted && entry.relayWorkletNode) {
+      try {
+        entry.relayWorkletNode.port.postMessage({ type: 'flush' });
+      } catch {
+        // Ignore worklet port errors
+      }
     }
   }
 
@@ -696,21 +1012,24 @@ export class VoiceWebRtcManager {
           void entry.screenAudioEl.play().catch(() => undefined);
         }
       }
-      if (entry.audioCtx && entry.audioCtx.state === 'suspended') {
-        void entry.audioCtx.resume().catch(() => undefined);
-      }
     });
 
+    if (this.p2pAnalyserCtx && this.p2pAnalyserCtx.state === 'suspended') {
+      void this.p2pAnalyserCtx.resume().catch(() => undefined);
+    }
+
+    if (this.relayCaptureCtx && this.relayCaptureCtx.state === 'suspended') {
+      void this.relayCaptureCtx.resume().catch(() => undefined);
+    }
+
     try {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext })
-          .webkitAudioContext;
-      if (AudioCtx && !this.relayPlaybackCtx) {
-        this.relayPlaybackCtx = new AudioCtx();
-      }
-      if (this.relayPlaybackCtx && this.relayPlaybackCtx.state === 'suspended') {
-        void this.relayPlaybackCtx.resume().catch(() => undefined);
+      const ctx = this.relayPlaybackCtx
+        ? this.relayPlaybackCtx
+        : this.anyPeerNeedsRelay()
+        ? this.ensureRelayPlaybackContext()
+        : null;
+      if (ctx && ctx.state === 'suspended') {
+        void ctx.resume().catch(() => undefined);
       }
     } catch {
       // Ignore AudioContext init errors
@@ -797,6 +1116,10 @@ export class VoiceWebRtcManager {
     }
     const now = Date.now();
     if (!force && now - this.screenRelayLastSentAt < 220) {
+      return;
+    }
+    // Never let large screen-share JPEGs saturate the WebSocket and delay live voice packets
+    if (this.ws && this.ws.bufferedAmount > 48_000) {
       return;
     }
     if (typeof document === 'undefined') return;
@@ -998,6 +1321,78 @@ export class VoiceWebRtcManager {
     img.src = dataUrl;
   }
 
+  private ensureRelayPlaybackContext(): AudioContext | null {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return null;
+
+    if (!this.relayPlaybackCtx) {
+      this.relayPlaybackCtx = new AudioCtx({ latencyHint: 'interactive' });
+      this.relayPlaybackWorkletState = 'idle';
+    }
+    const ctx = this.relayPlaybackCtx;
+
+    if (
+      this.relayPlaybackWorkletState === 'idle' &&
+      ctx.audioWorklet &&
+      typeof ctx.audioWorklet.addModule === 'function'
+    ) {
+      this.relayPlaybackWorkletState = 'loading';
+      try {
+        const blob = new Blob([RELAY_PLAYBACK_WORKLET_CODE], {
+          type: 'application/javascript',
+        });
+        const url = URL.createObjectURL(blob);
+        void ctx.audioWorklet
+          .addModule(url)
+          .then(() => {
+            if (this.destroyed || this.relayPlaybackCtx !== ctx) return;
+            this.relayPlaybackWorkletState = 'ready';
+          })
+          .catch(() => {
+            if (this.relayPlaybackCtx === ctx) {
+              this.relayPlaybackWorkletState = 'failed';
+            }
+          })
+          .finally(() => {
+            URL.revokeObjectURL(url);
+          });
+      } catch {
+        this.relayPlaybackWorkletState = 'failed';
+      }
+    }
+
+    return ctx;
+  }
+
+  private sendRelayAudioFrame(samples: Float32Array): void {
+    if (this.destroyed || !this.joined || this.isDeafened) return;
+    const mTrack = this.localAudioStream?.getAudioTracks()[0];
+    const sTrack = this.localScreenStream?.getAudioTracks()[0];
+    const micActive = Boolean(mTrack && mTrack.enabled);
+    const screenAudioActive = Boolean(
+      sTrack && sTrack.readyState === 'live' && sTrack.enabled
+    );
+    if ((!micActive && !screenAudioActive) || !this.anyPeerNeedsRelay()) {
+      return;
+    }
+
+    const encoded = new Uint8Array(samples.length);
+    for (let i = 0; i < samples.length; i++) {
+      encoded[i] = encodeMuLawSample(samples[i]);
+    }
+    this.relayAudioSeq += 1;
+    this.sendSignal({
+      kind: 'audio-pcm',
+      fromUid: this.selfUid,
+      sr: RELAY_TARGET_SAMPLE_RATE,
+      seq: this.relayAudioSeq,
+      data: uint8ToBase64(encoded),
+    });
+  }
+
   private refreshRelayCaptureState(): void {
     const micTrack = this.localAudioStream?.getAudioTracks()[0] ?? null;
     const screenAudioTrack =
@@ -1010,105 +1405,232 @@ export class VoiceWebRtcManager {
       return;
     }
 
-    if (this.relayCaptureProcessor) {
+    if (
+      this.relayCaptureWorklet ||
+      this.relayCaptureProcessor ||
+      this.relayCaptureStarting
+    ) {
       return;
     }
 
-    try {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext })
-          .webkitAudioContext;
-      if (!AudioCtx) return;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
 
-      const ctx = new AudioCtx();
-      if (ctx.state === 'suspended') {
-        void ctx.resume().catch(() => undefined);
-      }
-      const processor = ctx.createScriptProcessor(2048, 1, 1);
-      const silentGain = ctx.createGain();
-      silentGain.gain.value = 0;
+    this.relayCaptureStarting = true;
+    void (async () => {
+      try {
+        const ctx = new AudioCtx({ latencyHint: 'interactive' });
+        if (ctx.state === 'suspended') {
+          void ctx.resume().catch(() => undefined);
+        }
 
-      let source: MediaStreamAudioSourceNode | null = null;
-      if (micTrack && this.localAudioStream) {
-        source = ctx.createMediaStreamSource(
-          new MediaStream([micTrack])
-        );
-        source.connect(processor);
-      }
-
-      let screenSource: MediaStreamAudioSourceNode | null = null;
-      if (screenAudioTrack) {
-        screenSource = ctx.createMediaStreamSource(
-          new MediaStream([screenAudioTrack])
-        );
-        screenSource.connect(processor);
-      }
-
-      if (!source && !screenSource) {
-        void ctx.close().catch(() => undefined);
-        return;
-      }
-
-      this.relaySampleQueue = [];
-      processor.onaudioprocess = (evt) => {
-        if (this.destroyed || !this.joined || this.isDeafened) return;
-        const mTrack = this.localAudioStream?.getAudioTracks()[0];
-        const sTrack = this.localScreenStream?.getAudioTracks()[0];
-        const micActive = Boolean(mTrack && mTrack.enabled);
-        const screenAudioActive = Boolean(
-          sTrack && sTrack.readyState === 'live' && sTrack.enabled
-        );
-        if ((!micActive && !screenAudioActive) || !this.anyPeerNeedsRelay()) {
+        const freshMicTrack = this.localAudioStream?.getAudioTracks()[0] ?? null;
+        const freshScreenAudioTrack =
+          this.localScreenStream?.getAudioTracks()[0] ?? null;
+        if (
+          this.destroyed ||
+          !this.anyPeerNeedsRelay() ||
+          (!freshMicTrack && !freshScreenAudioTrack)
+        ) {
+          void ctx.close().catch(() => undefined);
           return;
         }
 
-        const input = evt.inputBuffer.getChannelData(0);
-        const downsampled = downsampleTo16k(input, ctx.sampleRate);
-        for (let i = 0; i < downsampled.length; i++) {
-          this.relaySampleQueue.push(downsampled[i]);
+        const silentGain = ctx.createGain();
+        silentGain.gain.value = 0;
+
+        let source: MediaStreamAudioSourceNode | null = null;
+        if (freshMicTrack) {
+          source = ctx.createMediaStreamSource(new MediaStream([freshMicTrack]));
         }
 
-        const CHUNK_SIZE = 2048; // ~128ms @ 16kHz
-        while (this.relaySampleQueue.length >= CHUNK_SIZE) {
-          const slice = this.relaySampleQueue.splice(0, CHUNK_SIZE);
-          let energy = 0;
-          for (let i = 0; i < slice.length; i++) {
-            energy += slice[i] * slice[i];
-          }
-          const rms = Math.sqrt(energy / slice.length);
-          if (rms < 0.006) {
-            continue; // Voice Activity Detection gate: skip pure silence
-          }
-
-          const encoded = new Uint8Array(slice.length);
-          for (let i = 0; i < slice.length; i++) {
-            encoded[i] = encodeMuLawSample(slice[i]);
-          }
-          this.sendSignal({
-            kind: 'audio-pcm',
-            fromUid: this.selfUid,
-            sr: RELAY_TARGET_SAMPLE_RATE,
-            data: uint8ToBase64(encoded),
-          });
+        let screenSource: MediaStreamAudioSourceNode | null = null;
+        if (freshScreenAudioTrack) {
+          screenSource = ctx.createMediaStreamSource(
+            new MediaStream([freshScreenAudioTrack])
+          );
         }
-      };
 
-      processor.connect(silentGain);
-      silentGain.connect(ctx.destination);
+        if (!source && !screenSource) {
+          void ctx.close().catch(() => undefined);
+          return;
+        }
 
-      this.relayCaptureCtx = ctx;
-      this.relayCaptureSource = source;
-      this.relayScreenAudioSource = screenSource;
-      this.relayCaptureProcessor = processor;
-      this.relayCaptureSink = silentGain;
-    } catch {
-      this.stopRelayCapture();
-    }
+        // Prefer off-main-thread AudioWorklet capture so UI updates never stutter microphone audio
+        if (
+          ctx.audioWorklet &&
+          typeof ctx.audioWorklet.addModule === 'function' &&
+          typeof AudioWorkletNode !== 'undefined'
+        ) {
+          let blobUrl = '';
+          try {
+            const blob = new Blob([RELAY_CAPTURE_WORKLET_CODE], {
+              type: 'application/javascript',
+            });
+            blobUrl = URL.createObjectURL(blob);
+            await ctx.audioWorklet.addModule(blobUrl);
+            URL.revokeObjectURL(blobUrl);
+            blobUrl = '';
+
+            if (this.destroyed || !this.anyPeerNeedsRelay()) {
+              void ctx.close().catch(() => undefined);
+              return;
+            }
+
+            const workletNode = new AudioWorkletNode(
+              ctx,
+              'cadence-relay-capture',
+              {
+                numberOfInputs: 1,
+                numberOfOutputs: 1,
+                outputChannelCount: [1],
+                processorOptions: {
+                  targetRate: RELAY_TARGET_SAMPLE_RATE,
+                  frameSize: RELAY_FRAME_SAMPLES,
+                },
+              }
+            );
+            workletNode.port.onmessage = (evt) => {
+              if (this.destroyed || !evt.data) return;
+              const samples = new Float32Array(evt.data as ArrayBuffer);
+              this.sendRelayAudioFrame(samples);
+            };
+            source?.connect(workletNode);
+            screenSource?.connect(workletNode);
+            workletNode.connect(silentGain);
+            silentGain.connect(ctx.destination);
+
+            this.relayCaptureCtx = ctx;
+            this.relayCaptureSource = source;
+            this.relayScreenAudioSource = screenSource;
+            this.relayCaptureWorklet = workletNode;
+            this.relayCaptureSink = silentGain;
+            return;
+          } catch {
+            if (blobUrl) URL.revokeObjectURL(blobUrl);
+            // Fall through to ScriptProcessorNode fallback
+          }
+        }
+
+        const processor = ctx.createScriptProcessor(1024, 1, 1);
+        this.relaySampleQueue = [];
+        this.relayPrevFrame = null;
+        this.relayHangoverFrames = 0;
+        this.relayLpState = 0;
+        const lpAlpha = Math.min(
+          1,
+          (2 * Math.PI * 10500) / Math.max(8000, ctx.sampleRate)
+        );
+
+        processor.onaudioprocess = (evt) => {
+          if (this.destroyed || !this.joined || this.isDeafened) return;
+          const mTrack = this.localAudioStream?.getAudioTracks()[0];
+          const sTrack = this.localScreenStream?.getAudioTracks()[0];
+          const micActive = Boolean(mTrack && mTrack.enabled);
+          const screenAudioActive = Boolean(
+            sTrack && sTrack.readyState === 'live' && sTrack.enabled
+          );
+          if ((!micActive && !screenAudioActive) || !this.anyPeerNeedsRelay()) {
+            return;
+          }
+
+          const rawInput = evt.inputBuffer.getChannelData(0);
+          const filtered = new Float32Array(rawInput.length);
+          let lp = this.relayLpState;
+          for (let i = 0; i < rawInput.length; i++) {
+            lp += lpAlpha * (rawInput[i] - lp);
+            filtered[i] = lp;
+          }
+          this.relayLpState = lp;
+
+          const downsampled = resampleLinear(
+            filtered,
+            ctx.sampleRate,
+            RELAY_TARGET_SAMPLE_RATE
+          );
+          for (let i = 0; i < downsampled.length; i++) {
+            this.relaySampleQueue.push(downsampled[i]);
+          }
+
+          while (this.relaySampleQueue.length >= RELAY_FRAME_SAMPLES) {
+            const frame = new Float32Array(
+              this.relaySampleQueue.splice(0, RELAY_FRAME_SAMPLES)
+            );
+            let energy = 0;
+            for (let i = 0; i < frame.length; i++) {
+              energy += frame[i] * frame[i];
+            }
+            const rms = Math.sqrt(energy / frame.length);
+            const isOpen =
+              this.relayHangoverFrames > 0 ? rms >= 0.0028 : rms >= 0.004;
+
+            if (this.relayHangoverFrames === 0) {
+              if (isOpen) {
+                if (this.relayPrevFrame) {
+                  this.sendRelayAudioFrame(this.relayPrevFrame);
+                  this.relayPrevFrame = null;
+                }
+                this.sendRelayAudioFrame(frame);
+                this.relayHangoverFrames = 8;
+              } else {
+                this.relayPrevFrame = frame;
+              }
+            } else if (isOpen) {
+              this.relayHangoverFrames = 8;
+              this.sendRelayAudioFrame(frame);
+            } else {
+              this.relayHangoverFrames -= 1;
+              if (this.relayHangoverFrames === 0) {
+                const fadeLen = Math.min(
+                  frame.length,
+                  Math.floor(RELAY_TARGET_SAMPLE_RATE * 0.012)
+                );
+                const start = frame.length - fadeLen;
+                for (let i = 0; i < fadeLen; i++) {
+                  frame[start + i] *= 1 - i / fadeLen;
+                }
+              }
+              this.sendRelayAudioFrame(frame);
+            }
+          }
+        };
+
+        source?.connect(processor);
+        screenSource?.connect(processor);
+        processor.connect(silentGain);
+        silentGain.connect(ctx.destination);
+
+        this.relayCaptureCtx = ctx;
+        this.relayCaptureSource = source;
+        this.relayScreenAudioSource = screenSource;
+        this.relayCaptureProcessor = processor;
+        this.relayCaptureSink = silentGain;
+      } catch {
+        this.stopRelayCapture();
+      } finally {
+        this.relayCaptureStarting = false;
+      }
+    })();
   }
 
   private stopRelayCapture(): void {
+    this.relayCaptureStarting = false;
     this.relaySampleQueue = [];
+    this.relayPrevFrame = null;
+    this.relayHangoverFrames = 0;
+    this.relayLpState = 0;
+    if (this.relayCaptureWorklet) {
+      try {
+        this.relayCaptureWorklet.port.onmessage = null;
+        this.relayCaptureWorklet.disconnect();
+      } catch {
+        // Ignore disconnect error
+      }
+      this.relayCaptureWorklet = null;
+    }
     if (this.relayCaptureProcessor) {
       try {
         this.relayCaptureProcessor.disconnect();
@@ -1161,16 +1683,8 @@ export class VoiceWebRtcManager {
     }
 
     try {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext })
-          .webkitAudioContext;
-      if (!AudioCtx) return;
-
-      if (!this.relayPlaybackCtx) {
-        this.relayPlaybackCtx = new AudioCtx();
-      }
-      const ctx = this.relayPlaybackCtx;
+      const ctx = this.ensureRelayPlaybackContext();
+      if (!ctx) return;
       if (ctx.state === 'suspended') {
         void ctx
           .resume()
@@ -1184,25 +1698,66 @@ export class VoiceWebRtcManager {
       const bytes = base64ToUint8(b64);
       if (bytes.length === 0) return;
 
-      const buffer = ctx.createBuffer(1, bytes.length, sr || RELAY_TARGET_SAMPLE_RATE);
-      const ch = buffer.getChannelData(0);
+      const srcRate = sr || RELAY_TARGET_SAMPLE_RATE;
+      const decoded = new Float32Array(bytes.length);
       for (let i = 0; i < bytes.length; i++) {
-        ch[i] = decodeMuLawSample(bytes[i]);
+        decoded[i] = decodeMuLawSample(bytes[i]);
       }
 
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      const gainNode = ctx.createGain();
-      gainNode.gain.value = Math.max(0, Math.min(2, pref.volume / 100));
-      source.connect(gainNode);
-      gainNode.connect(ctx.destination);
+      if (
+        this.relayPlaybackWorkletState === 'ready' &&
+        typeof AudioWorkletNode !== 'undefined'
+      ) {
+        if (!entry.relayWorkletNode || !entry.relayGainNode) {
+          const workletNode = new AudioWorkletNode(
+            ctx,
+            'cadence-relay-playback',
+            {
+              numberOfInputs: 0,
+              numberOfOutputs: 1,
+              outputChannelCount: [1],
+            }
+          );
+          const gainNode = ctx.createGain();
+          gainNode.gain.value = Math.max(0, Math.min(2, pref.volume / 100));
+          workletNode.connect(gainNode);
+          gainNode.connect(ctx.destination);
+          entry.relayWorkletNode = workletNode;
+          entry.relayGainNode = gainNode;
+        }
 
-      const now = ctx.currentTime;
-      if (entry.relayNextPlayTime < now || entry.relayNextPlayTime > now + 0.6) {
-        entry.relayNextPlayTime = now + 0.04;
+        const resampled = resampleLinear(decoded, srcRate, ctx.sampleRate);
+        const transferable =
+          resampled.buffer.byteLength === resampled.byteLength
+            ? resampled
+            : resampled.slice();
+        entry.relayWorkletNode.port.postMessage(
+          { type: 'push', samples: transferable.buffer },
+          [transferable.buffer]
+        );
+      } else {
+        // Smooth fallback scheduler while worklet warms up or if AudioWorklet is unavailable
+        const now = ctx.currentTime;
+        const gapReset =
+          entry.relayNextPlayTime < now || entry.relayNextPlayTime > now + 0.28;
+        if (gapReset) {
+          entry.relayNextPlayTime = now + 0.085;
+          const fadeSamples = Math.min(decoded.length, Math.round(srcRate * 0.005));
+          for (let i = 0; i < fadeSamples; i++) {
+            decoded[i] *= i / fadeSamples;
+          }
+        }
+        const buffer = ctx.createBuffer(1, decoded.length, srcRate);
+        buffer.getChannelData(0).set(decoded);
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        const gainNode = ctx.createGain();
+        gainNode.gain.value = Math.max(0, Math.min(2, pref.volume / 100));
+        source.connect(gainNode);
+        gainNode.connect(ctx.destination);
+        source.start(entry.relayNextPlayTime);
+        entry.relayNextPlayTime += buffer.duration;
       }
-      source.start(entry.relayNextPlayTime);
-      entry.relayNextPlayTime += buffer.duration;
 
       this.onRemoteSpeakingChange(entry.uid, true);
       if (entry.relaySpeakTimeout !== null) {
@@ -1212,7 +1767,7 @@ export class VoiceWebRtcManager {
         if (!entry.p2pConnected) {
           this.onRemoteSpeakingChange(entry.uid, false);
         }
-      }, 280);
+      }, 320);
     } catch {
       // Ignore malformed audio frame
     }
@@ -1249,7 +1804,14 @@ export class VoiceWebRtcManager {
         entry.needsNegotiation = true;
         return;
       }
-      await pc.setLocalDescription(offer);
+      const tunedSdp = offer.sdp ? tuneOpusSdp(offer.sdp) : undefined;
+      try {
+        await pc.setLocalDescription(
+          tunedSdp ? { type: offer.type, sdp: tunedSdp } : offer
+        );
+      } catch {
+        await pc.setLocalDescription(offer);
+      }
       if (pc.localDescription) {
         this.sendSignal({
           kind: 'sdp',
@@ -1272,7 +1834,12 @@ export class VoiceWebRtcManager {
     const existing = this.peers.get(peerUid);
     if (existing) return existing;
 
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const pc = new RTCPeerConnection({
+      iceServers: ICE_SERVERS,
+      iceCandidatePoolSize: 4,
+      bundlePolicy: 'max-bundle',
+      rtcpMuxPolicy: 'require',
+    });
     const entry: PeerEntry = {
       uid: peerUid,
       pc,
@@ -1296,12 +1863,15 @@ export class VoiceWebRtcManager {
       relayVideoStream: null,
       relayFrameImg: null,
       analyserTimer: null,
-      audioCtx: null,
+      analyserSource: null,
+      p2pSpeaking: false,
       p2pConnected: false,
       relayFallbackActive: false,
       relayTimer: null,
       relayNextPlayTime: 0,
       relaySpeakTimeout: null,
+      relayWorkletNode: null,
+      relayGainNode: null,
     };
     this.peers.set(peerUid, entry);
     this.onPeerModeChange?.(peerUid, 'connecting');
@@ -1404,6 +1974,13 @@ export class VoiceWebRtcManager {
       if (connected && !entry.p2pConnected) {
         entry.p2pConnected = true;
         entry.relayFallbackActive = false;
+        if (entry.relayWorkletNode) {
+          try {
+            entry.relayWorkletNode.port.postMessage({ type: 'flush' });
+          } catch {
+            // Ignore flush errors
+          }
+        }
         this.onPeerModeChange?.(peerUid, 'p2p');
         this.refreshRelayCaptureState();
         this.refreshScreenRelayState();
@@ -1477,9 +2054,13 @@ export class VoiceWebRtcManager {
       window.clearInterval(entry.analyserTimer);
       entry.analyserTimer = null;
     }
-    if (entry.audioCtx) {
-      void entry.audioCtx.close().catch(() => undefined);
-      entry.audioCtx = null;
+    if (entry.analyserSource) {
+      try {
+        entry.analyserSource.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
+      entry.analyserSource = null;
     }
 
     let audio = entry.audioEl;
@@ -1509,25 +2090,47 @@ export class VoiceWebRtcManager {
         (window as unknown as { webkitAudioContext: typeof AudioContext })
           .webkitAudioContext;
       if (AudioCtx) {
-        const ctx = new AudioCtx();
+        if (!this.p2pAnalyserCtx) {
+          this.p2pAnalyserCtx = new AudioCtx();
+        }
+        const ctx = this.p2pAnalyserCtx;
         if (ctx.state === 'suspended') {
           void ctx.resume().catch(() => undefined);
         }
         const src = ctx.createMediaStreamSource(stream);
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.45;
         src.connect(analyser);
+        entry.analyserSource = src;
         const buf = new Uint8Array(analyser.frequencyBinCount);
-        entry.audioCtx = ctx;
+        const speechBins = Math.min(buf.length, 48);
+        let lastSpokeAt = 0;
 
         entry.analyserTimer = window.setInterval(() => {
           if (this.isDeafened || !entry.p2pConnected) {
+            if (entry.p2pSpeaking) {
+              entry.p2pSpeaking = false;
+              this.onRemoteSpeakingChange(entry.uid, false);
+            }
             return;
           }
           analyser.getByteFrequencyData(buf);
-          const avg = buf.reduce((sum, v) => sum + v, 0) / buf.length;
-          this.onRemoteSpeakingChange(entry.uid, avg > 8);
-        }, 120);
+          let sum = 0;
+          for (let i = 1; i < speechBins; i++) {
+            sum += buf[i];
+          }
+          const avg = sum / Math.max(1, speechBins - 1);
+          const now = Date.now();
+          if (avg > 8) {
+            lastSpokeAt = now;
+          }
+          const speaking = avg > 8 || now - lastSpokeAt < 260;
+          if (speaking !== entry.p2pSpeaking) {
+            entry.p2pSpeaking = speaking;
+            this.onRemoteSpeakingChange(entry.uid, speaking);
+          }
+        }, 85);
       }
     } catch {
       // AudioContext unavailable
@@ -1720,7 +2323,16 @@ export class VoiceWebRtcManager {
           }
 
           const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
+          const tunedAnswerSdp = answer.sdp ? tuneOpusSdp(answer.sdp) : undefined;
+          try {
+            await pc.setLocalDescription(
+              tunedAnswerSdp
+                ? { type: answer.type, sdp: tunedAnswerSdp }
+                : answer
+            );
+          } catch {
+            await pc.setLocalDescription(answer);
+          }
           if (pc.localDescription) {
             this.sendSignal({
               kind: 'sdp',
@@ -1828,8 +2440,29 @@ export class VoiceWebRtcManager {
     if (entry.analyserTimer !== null) {
       window.clearInterval(entry.analyserTimer);
     }
-    if (entry.audioCtx) {
-      void entry.audioCtx.close().catch(() => undefined);
+    if (entry.analyserSource) {
+      try {
+        entry.analyserSource.disconnect();
+      } catch {
+        // Ignore disconnect error
+      }
+    }
+    if (entry.relayWorkletNode) {
+      try {
+        entry.relayWorkletNode.port.postMessage({ type: 'flush' });
+        entry.relayWorkletNode.disconnect();
+      } catch {
+        // Ignore worklet cleanup error
+      }
+      entry.relayWorkletNode = null;
+    }
+    if (entry.relayGainNode) {
+      try {
+        entry.relayGainNode.disconnect();
+      } catch {
+        // Ignore gain cleanup error
+      }
+      entry.relayGainNode = null;
     }
     if (entry.audioEl) {
       entry.audioEl.srcObject = null;
@@ -1862,6 +2495,10 @@ export class VoiceWebRtcManager {
 
     for (const uid of Array.from(this.peers.keys())) {
       this.closePeer(uid);
+    }
+    if (this.p2pAnalyserCtx) {
+      void this.p2pAnalyserCtx.close().catch(() => undefined);
+      this.p2pAnalyserCtx = null;
     }
     if (this.relayPlaybackCtx) {
       void this.relayPlaybackCtx.close().catch(() => undefined);

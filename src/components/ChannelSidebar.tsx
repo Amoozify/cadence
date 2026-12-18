@@ -53,9 +53,11 @@ import {
   isChillingChannel,
 } from '../utils/onboardingValidation';
 import {
+  canUserSpeakInVoiceChannel,
   formatAllowedRolesSummary,
   isChannelRoleRestricted,
 } from '../utils/channelPermissions';
+import { isHubPrivilegedRole } from '../utils/adminPermissions';
 import {
   CHILLING_SECTION_ID,
   TEXT_SECTION_ID,
@@ -124,6 +126,8 @@ interface ChannelSidebarProps {
   onToggleChristmas?: () => void;
   onInspectMember?: (member: MemberPresence) => void;
   onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
+  selfSpeaking?: boolean;
+  speakingUids?: Record<string, boolean>;
 }
 
 const STATUS_DOT: Record<MemberPresence['status'], string> = {
@@ -249,6 +253,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   onToggleChristmas,
   onInspectMember,
   onContextMenuMember,
+  selfSpeaking = false,
+  speakingUids = {},
 }) => {
   type SidebarDragItem =
     | { kind: 'section'; sectionId: string }
@@ -833,12 +839,26 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               const speakSummary = isSpeakRestricted
                 ? formatAllowedRolesSummary(vc.allowedSpeakRoles)
                 : '';
-              const humanMembers = members.filter(
-                (m) =>
-                  m.activeVoiceServerId === server.id &&
-                  m.activeVoiceChannelId === vc.id &&
-                  !m.isBot
-              );
+              const humanMembers = members
+                .filter(
+                  (m) =>
+                    m.activeVoiceServerId === server.id &&
+                    m.activeVoiceChannelId === vc.id &&
+                    !m.isBot
+                )
+                .slice()
+                .sort((a, b) => {
+                  const aName = (a.displayName || a.username || a.uid)
+                    .trim()
+                    .toLowerCase();
+                  const bName = (b.displayName || b.username || b.uid)
+                    .trim()
+                    .toLowerCase();
+                  return (
+                    aName.localeCompare(bName, 'en', { sensitivity: 'base' }) ||
+                    a.uid.localeCompare(b.uid)
+                  );
+                });
               const summonedKind = !isChill
                 ? summonedBotByVoiceKey[`${server.id}::${vc.id}`]
                 : undefined;
@@ -1057,6 +1077,25 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   {connectedMembers.length > 0 && (
                     <ul className="space-y-1 pl-4 pt-0.5">
                       {connectedMembers.map((member) => {
+                        const isSelf = member.uid === selfMember.uid;
+                        const canSpeakHere =
+                          isConnectedVoice &&
+                          !member.isBot &&
+                          !isChill &&
+                          canUserSpeakInVoiceChannel(
+                            server,
+                            vc,
+                            member.uid,
+                            Boolean(member.isOwner) ||
+                              isHubPrivilegedRole(member.hubRole)
+                          );
+                        const isSpeaking =
+                          canSpeakHere &&
+                          !member.isMuted &&
+                          !member.isDeafened &&
+                          (isSelf
+                            ? selfSpeaking
+                            : Boolean(speakingUids[member.uid]));
                         const isLiveSharing =
                           !member.isBot &&
                           Boolean(
@@ -1098,6 +1137,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               alt={member.displayName}
                               decorationId={member.isBot ? null : member.avatarDecoration}
                               sizeClass="h-6 w-6"
+                              isSpeaking={isSpeaking}
                               imgClassName={`border-[1.5px] ${
                                 member.isBot
                                   ? member.uid === HIPHOP_BOT_UID
@@ -1109,6 +1149,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                                     : member.uid === METAL_BOT_UID
                                     ? 'border-[#F59E0B] bg-white ring-2 ring-[#F59E0B]/45 dark:bg-[#242A42]'
                                     : 'border-[#48E58B] bg-white ring-2 ring-[#48E58B]/40 dark:bg-[#242A42]'
+                                  : isSpeaking
+                                  ? 'border-[#22C55E]'
                                   : 'border-[#11131C] dark:border-[#07090E]'
                               }`}
                             />

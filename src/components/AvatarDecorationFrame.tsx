@@ -513,6 +513,7 @@ interface DecoratedAvatarProps {
   sizeClass?: string;
   wrapperClassName?: string;
   imgClassName?: string;
+  isSpeaking?: boolean;
   statusDotClass?: string;
   statusDotSizeClass?: string;
   statusTitle?: string;
@@ -526,6 +527,7 @@ export const DecoratedAvatar: React.FC<DecoratedAvatarProps> = ({
   sizeClass = 'h-9 w-9',
   wrapperClassName = '',
   imgClassName = 'border-2 border-[#11131C] bg-white dark:border-[#07090E]',
+  isSpeaking = false,
   statusDotClass,
   statusDotSizeClass = 'h-2.5 w-2.5 border-[1.5px]',
   statusTitle,
@@ -536,9 +538,17 @@ export const DecoratedAvatar: React.FC<DecoratedAvatarProps> = ({
       <img
         src={src}
         alt={alt}
-        className={`h-full w-full rounded-full object-cover ${imgClassName}`}
+        className={`h-full w-full rounded-full object-cover ${imgClassName} ${
+          isSpeaking ? '!border-[#22C55E]' : ''
+        }`}
       />
       <AvatarDecorationOverlay decorationId={decorationId} />
+      {isSpeaking && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-[2px] z-[15] rounded-full ring-[2.5px] ring-[#22C55E] shadow-[0_0_8px_rgba(34,197,94,0.85)] transition-all"
+        />
+      )}
       {statusDotClass && (
         <span
           title={statusTitle}

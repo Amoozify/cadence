@@ -30,7 +30,7 @@ export interface VcoinGiftReceiptPayload {
 }
 
 export interface ParsedRichMessage {
-  replyTo: { authorName: string; snippet: string } | null;
+  replyTo: { authorName: string; messageId?: string; snippet: string } | null;
   attachments: ChatAttachment[];
   giftReceipt: VcoinGiftReceiptPayload | null;
   body: string;
@@ -276,7 +276,7 @@ export function parseRichMessage(rawContent: string): ParsedRichMessage {
 }
 
 export function encodeRichMessage(options: {
-  replyTo: { authorName: string; content: string } | null;
+  replyTo: { id?: string; authorName: string; content: string } | null;
   attachments?: ChatAttachment[];
   giftReceipt?: VcoinGiftReceiptPayload | null;
   body: string;
@@ -304,12 +304,17 @@ export function encodeRichMessage(options: {
     const cleanAuthor =
       options.replyTo.authorName.replace(/[|\]]/g, '').trim().slice(0, 32) ||
       'Member';
+    const cleanId = options.replyTo.id
+      ? options.replyTo.id.replace(/[|\]]/g, '').trim().slice(0, 80)
+      : '';
     const cleanSnippet = targetSnippetBase
       .replace(/\s+/g, ' ')
       .replace(/[|\]]/g, '')
       .trim()
       .slice(0, 72);
-    segments.push(`[[reply:@${cleanAuthor}|${cleanSnippet}]]`);
+    segments.push(
+      `[[reply:@${cleanAuthor}${cleanId ? `|id=${cleanId}` : ''}|${cleanSnippet}]]`
+    );
   }
 
   if (options.edited) {
@@ -338,7 +343,11 @@ export function rebuildEditedMessageContent(
   const parsed = parseRichMessage(rawContent);
   return encodeRichMessage({
     replyTo: parsed.replyTo
-      ? { authorName: parsed.replyTo.authorName, content: parsed.replyTo.snippet }
+      ? {
+          id: parsed.replyTo.messageId,
+          authorName: parsed.replyTo.authorName,
+          content: parsed.replyTo.snippet,
+        }
       : null,
     attachments: parsed.attachments,
     giftReceipt: parsed.giftReceipt,

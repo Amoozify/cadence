@@ -67,6 +67,22 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
   const memberMap = new Map(members.map((m) => [m.uid, m]));
 
+  const comparePeerRows = (
+    a: { peer: MemberPresence },
+    b: { peer: MemberPresence }
+  ) => {
+    const aName = (a.peer.displayName || a.peer.username || a.peer.uid)
+      .trim()
+      .toLowerCase();
+    const bName = (b.peer.displayName || b.peer.username || b.peer.uid)
+      .trim()
+      .toLowerCase();
+    return (
+      aName.localeCompare(bName, 'en', { sensitivity: 'base' }) ||
+      a.peer.uid.localeCompare(b.peer.uid)
+    );
+  };
+
   const acceptedFriends = relations
     .filter((r) => r.status === 'accepted')
     .map((r) => {
@@ -74,7 +90,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
       const peer = memberMap.get(peerUid);
       return peer ? { relation: r, peer } : null;
     })
-    .filter((item): item is { relation: FriendRelation; peer: MemberPresence } => Boolean(item));
+    .filter((item): item is { relation: FriendRelation; peer: MemberPresence } => Boolean(item))
+    .sort(comparePeerRows);
 
   const onlineFriends = acceptedFriends.filter(
     (item) => item.peer.status !== 'offline'
@@ -96,7 +113,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
         peer: MemberPresence;
         isIncoming: boolean;
       } => Boolean(item)
-    );
+    )
+    .sort(comparePeerRows);
 
   const blockedRelations = relations
     .filter((r) => r.status === 'blocked' && r.fromUid === selfUid)
@@ -104,7 +122,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
       const peer = memberMap.get(r.toUid);
       return peer ? { relation: r, peer } : null;
     })
-    .filter((item): item is { relation: FriendRelation; peer: MemberPresence } => Boolean(item));
+    .filter((item): item is { relation: FriendRelation; peer: MemberPresence } => Boolean(item))
+    .sort(comparePeerRows);
 
   const visibleFriends =
     activeTab === 'online'

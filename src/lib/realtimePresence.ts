@@ -158,6 +158,22 @@ export type ChatRealtimeSignal =
       fromAvatar?: string;
       fromDecoration?: string | null;
       video: boolean;
+    }
+  | {
+      kind: 'typing_indicator';
+      scope: 'channel' | 'dm';
+      serverId?: string;
+      channelId?: string;
+      toUid?: string;
+      fromUid: string;
+      fromName: string;
+      typing: boolean;
+    }
+  | {
+      kind: 'read_cursor_update';
+      uid: string;
+      channels: Record<string, number>;
+      dms: Record<string, number>;
     };
 
 type PresenceBroadcastPayload =
@@ -1644,7 +1660,7 @@ export class RealtimePresenceClient {
       this.ws.readyState !== WebSocket.OPEN ||
       !this.joined
     ) {
-      if (!this.destroyed) {
+      if (!this.destroyed && signal.kind !== 'typing_indicator') {
         this.pendingChatSignals.push(signal);
         if (this.pendingChatSignals.length > 50) {
           this.pendingChatSignals.shift();
@@ -1664,6 +1680,45 @@ export class RealtimePresenceClient {
         ref: this.nextRef(),
       })
     );
+  }
+
+  public clearSummonedBotInCache(serverId: string, channelId: string): void {
+    let changed = false;
+    this.metasByUid.forEach((refMap) => {
+      refMap.forEach((state, key) => {
+        if (
+          state.summonedBot &&
+          state.summonedBot.serverId === serverId &&
+          state.summonedBot.channelId === channelId
+        ) {
+          changed = true;
+          refMap.set(key, { ...state, summonedBot: null });
+        }
+      });
+    });
+    this.broadcastBySession.forEach((entry, key) => {
+      if (
+        entry.state.summonedBot &&
+        entry.state.summonedBot.serverId === serverId &&
+        entry.state.summonedBot.channelId === channelId
+      ) {
+        changed = true;
+        this.broadcastBySession.set(key, {
+          ...entry,
+          state: { ...entry.state, summonedBot: null },
+        });
+      }
+    });
+    if (
+      this.currentTrack.summonedBot &&
+      this.currentTrack.summonedBot.serverId === serverId &&
+      this.currentTrack.summonedBot.channelId === channelId
+    ) {
+      this.currentTrack = { ...this.currentTrack, summonedBot: null };
+    }
+    if (changed) {
+      this.emitSnapshot();
+    }
   }
 
   public destroy(): void {

@@ -869,12 +869,12 @@ export const supabaseDb = {
     let rows: Record<string, unknown>[];
     try {
       rows = await restRequest<Record<string, unknown>[]>(
-        'members?is_directory_listed=eq.true&select=uid,display_name,username,avatar,status,custom_status,is_directory_listed,active_voice_server_id,active_voice_channel_id,is_muted,is_deafened,is_sharing_screen,updated_at&limit=250'
+        'members?is_directory_listed=eq.true&select=uid,display_name,username,avatar,status,custom_status,is_directory_listed,active_voice_server_id,active_voice_channel_id,is_muted,is_deafened,is_sharing_screen,updated_at&order=uid.asc&limit=250'
       );
     } catch (err) {
       if (!isMissingColumnError(err)) throw err;
       rows = await restRequest<Record<string, unknown>[]>(
-        'members?is_directory_listed=eq.true&select=*&limit=250'
+        'members?is_directory_listed=eq.true&select=*&order=uid.asc&limit=250'
       );
     }
     return rows.map(mapMemberRow);

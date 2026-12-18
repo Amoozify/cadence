@@ -543,9 +543,23 @@ export const RightPanel: React.FC<RightPanelProps> = ({
     );
   }
 
+  const compareMemberNames = (a: MemberPresence, b: MemberPresence) => {
+    const aName = (a.displayName || a.username || a.uid).trim().toLowerCase();
+    const bName = (b.displayName || b.username || b.uid).trim().toLowerCase();
+    return (
+      aName.localeCompare(bName, 'en', { sensitivity: 'base' }) ||
+      a.uid.localeCompare(b.uid)
+    );
+  };
   const botMembers = members.filter((m) => Boolean(m.isBot));
-  const onlineMembers = members.filter((m) => !m.isBot && m.status !== 'offline');
-  const offlineMembers = members.filter((m) => !m.isBot && m.status === 'offline');
+  const onlineMembers = members
+    .filter((m) => !m.isBot && m.status !== 'offline')
+    .slice()
+    .sort(compareMemberNames);
+  const offlineMembers = members
+    .filter((m) => !m.isBot && m.status === 'offline')
+    .slice()
+    .sort(compareMemberNames);
   const activeTab =
     botMembers.length > 0 && memberFilterTab === 'bots' ? 'bots' : 'all';
 

@@ -130,6 +130,8 @@ interface ChatPanelProps {
     query?: string
   ) => string | null;
   onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
+  typingUsers?: Array<{ uid: string; displayName: string }>;
+  onTypingChange?: (isTyping: boolean) => void;
 }
 
 const SLASH_MUSIC_BOTS: Array<{
@@ -478,6 +480,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   activeVoiceSummonedBot = null,
   onExecuteSlashBotCommand,
   onContextMenuMember,
+  typingUsers = [],
+  onTypingChange,
 }) => {
   const [draft, setDraft] = useState('');
   const [caretPos, setCaretPos] = useState<number>(0);
@@ -519,6 +523,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+  const [clickedDeletedReplyMsgId, setClickedDeletedReplyMsgId] = useState<
+    string | null
+  >(null);
   const [joiningInviteCode, setJoiningInviteCode] = useState<string | null>(
     null
   );
@@ -532,10 +540,49 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const messageRowRefs = useRef<Record<string, HTMLElement | null>>({});
+  const onTypingChangeRef = useRef(onTypingChange);
+  onTypingChangeRef.current = onTypingChange;
+  const isCurrentlyTypingRef = useRef(false);
+  const typingIdleTimerRef = useRef<number | null>(null);
   const dragDepthRef = useRef(0);
   const lastConvKeyRef = useRef<string | null>(null);
   const lastMsgCountRef = useRef<number>(0);
   const pendingInstantScrollRef = useRef<boolean>(true);
+
+  const emitTypingState = (nextTyping: boolean) => {
+    if (typingIdleTimerRef.current !== null) {
+      window.clearTimeout(typingIdleTimerRef.current);
+      typingIdleTimerRef.current = null;
+    }
+    if (nextTyping) {
+      isCurrentlyTypingRef.current = true;
+      onTypingChangeRef.current?.(true);
+      typingIdleTimerRef.current = window.setTimeout(() => {
+        typingIdleTimerRef.current = null;
+        if (isCurrentlyTypingRef.current) {
+          isCurrentlyTypingRef.current = false;
+          onTypingChangeRef.current?.(false);
+        }
+      }, 3200);
+    } else if (isCurrentlyTypingRef.current) {
+      isCurrentlyTypingRef.current = false;
+      onTypingChangeRef.current?.(false);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (typingIdleTimerRef.current !== null) {
+        window.clearTimeout(typingIdleTimerRef.current);
+        typingIdleTimerRef.current = null;
+      }
+      if (isCurrentlyTypingRef.current) {
+        isCurrentlyTypingRef.current = false;
+        onTypingChangeRef.current?.(false);
+      }
+    };
+  }, []);
 
   const activeConvId = `${mode}_${conversationKey ?? peer?.uid ?? title}`;
   const pinStorageKey = `cadence_pins_${conversationKey ?? `${mode}_${title}`}`;
@@ -551,6 +598,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   });
 
   useEffect(() => {
+    if (typingIdleTimerRef.current !== null) {
+      window.clearTimeout(typingIdleTimerRef.current);
+      typingIdleTimerRef.current = null;
+    }
+    if (isCurrentlyTypingRef.current) {
+      isCurrentlyTypingRef.current = false;
+      onTypingChangeRef.current?.(false);
+    }
     setReplyingTo(null);
     setSearchQuery('');
     setShowPinnedOnly(false);
@@ -570,6 +625,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     setConfirmDeleteMsg(null);
     setEditingMsgId(null);
     setEditDraft('');
+    setHighlightedMsgId(null);
+    setClickedDeletedReplyMsgId(null);
     try {
       const raw = window.localStorage.getItem(pinStorageKey);
       const parsed = raw ? JSON.parse(raw) : [];
@@ -578,6 +635,30 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       setPinnedIds([]);
     }
   }, [pinStorageKey]);
+
+  useEffect(() => {
+    if (disableInputReason) {
+      emitTypingState(false);
+    }
+  }, [disableInputReason]);
+
+  useEffect(() => {
+    if (!highlightedMsgId) return;
+    const timer = window.setTimeout(() => {
+      setHighlightedMsgId((cur) => (cur === highlightedMsgId ? null : cur));
+    }, 1700);
+    return () => window.clearTimeout(timer);
+  }, [highlightedMsgId]);
+
+  useEffect(() => {
+    if (!clickedDeletedReplyMsgId) return;
+    const timer = window.setTimeout(() => {
+      setClickedDeletedReplyMsgId((cur) =>
+        cur === clickedDeletedReplyMsgId ? null : cur
+      );
+    }, 3800);
+    return () => window.clearTimeout(timer);
+  }, [clickedDeletedReplyMsgId]);
 
   useEffect(() => {
     if (!confirmDeleteMsg) return;
@@ -700,13 +781,18 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const insertEmojiAtCursor = (emoji: string) => {
     const input = inputRef.current;
     if (!input) {
-      setDraft((prev) => `${prev}${emoji}`);
+      setDraft((prev) => {
+        const next = `${prev}${emoji}`;
+        emitTypingState(next.trim().length > 0 && !next.startsWith('/'));
+        return next;
+      });
       return;
     }
     const start = input.selectionStart ?? draft.length;
     const end = input.selectionEnd ?? draft.length;
     const next = `${draft.slice(0, start)}${emoji}${draft.slice(end)}`;
     setDraft(next);
+    emitTypingState(next.trim().length > 0 && !next.startsWith('/'));
     window.requestAnimationFrame(() => {
       input.focus();
       const pos = start + emoji.length;
@@ -725,12 +811,17 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     };
     const payload = encodeRichMessage({
       replyTo: replyingTo
-        ? { authorName: replyingTo.authorName, content: replyingTo.content }
+        ? {
+            id: replyingTo.id,
+            authorName: replyingTo.authorName,
+            content: replyingTo.content,
+          }
         : null,
       attachments: [att],
       body: '',
     });
     if (!payload) return;
+    emitTypingState(false);
     onSendMessage(payload);
     setReplyingTo(null);
   };
@@ -746,12 +837,17 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     };
     const payload = encodeRichMessage({
       replyTo: replyingTo
-        ? { authorName: replyingTo.authorName, content: replyingTo.content }
+        ? {
+            id: replyingTo.id,
+            authorName: replyingTo.authorName,
+            content: replyingTo.content,
+          }
         : null,
       attachments: [att],
       body: '',
     });
     if (!payload) return;
+    emitTypingState(false);
     onSendMessage(payload);
     setReplyingTo(null);
   };
@@ -916,6 +1012,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     setDraft(next);
     setCaretPos(nextCursor);
     setMentionDismissedToken(null);
+    emitTypingState(next.trim().length > 0 && !next.startsWith('/'));
     window.requestAnimationFrame(() => {
       if (inputRef.current) {
         inputRef.current.focus();
@@ -1193,6 +1290,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           ? `${botMeta.name} joined ${activeVoiceChannelName ?? 'your voice channel'}!`
           : 'Music bot left the voice channel.',
     });
+    emitTypingState(false);
     setDraft('');
     setCaretPos(0);
     setSelectedSlashBot(null);
@@ -1375,12 +1473,17 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
     const payload = encodeRichMessage({
       replyTo: replyingTo
-        ? { authorName: replyingTo.authorName, content: replyingTo.content }
+        ? {
+            id: replyingTo.id,
+            authorName: replyingTo.authorName,
+            content: replyingTo.content,
+          }
         : null,
       attachments: pendingAttachments,
       body: draft,
     });
     if (!payload) return;
+    emitTypingState(false);
     onSendMessage(payload);
     setDraft('');
     setCaretPos(0);
@@ -1392,6 +1495,101 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     setReplyingTo(null);
     setComposerPickerTab(null);
   };
+
+  const { messageById, messageIndexById } = useMemo(() => {
+    const byId = new Map<string, DisplayMessage>();
+    const idxById = new Map<string, number>();
+    messages.forEach((m, index) => {
+      byId.set(m.id, m);
+      idxById.set(m.id, index);
+    });
+    return { messageById: byId, messageIndexById: idxById };
+  }, [messages]);
+
+  const resolveReplyTarget = (
+    replyTo: { authorName: string; messageId?: string; snippet: string },
+    msgId: string
+  ): { targetMsg: DisplayMessage | null; isDeleted: boolean } => {
+    if (replyTo.messageId) {
+      const target = messageById.get(replyTo.messageId) ?? null;
+      return { targetMsg: target, isDeleted: target === null };
+    }
+
+    const currentIdx = messageIndexById.get(msgId) ?? messages.length;
+    const normalizedSnippet = replyTo.snippet.replace(/\s+/g, ' ').trim();
+    const targetAuthorLower = replyTo.authorName.trim().toLowerCase();
+
+    for (let i = currentIdx - 1; i >= 0; i -= 1) {
+      const candidate = messages[i];
+      if (candidate.authorName.trim().toLowerCase() !== targetAuthorLower) {
+        continue;
+      }
+      const parsedCand = parseRichMessage(candidate.content);
+      const candBase =
+        parsedCand.body.trim() ||
+        (parsedCand.giftReceipt
+          ? parsedCand.giftReceipt.giftKind === 'decoration' &&
+            parsedCand.giftReceipt.decorationName
+            ? `Avatar Gift (${parsedCand.giftReceipt.decorationName})`
+            : `Vcoin Gift (+${parsedCand.giftReceipt.amount})`
+          : parsedCand.attachments.length > 0
+          ? `[${parsedCand.attachments[0].name}]`
+          : 'Attachment');
+      const normalizedCand = candBase
+        .replace(/\s+/g, ' ')
+        .replace(/[|\]]/g, '')
+        .trim()
+        .slice(0, 72);
+      if (
+        normalizedCand === normalizedSnippet ||
+        (normalizedSnippet.length >= 4 &&
+          normalizedCand.startsWith(normalizedSnippet))
+      ) {
+        return { targetMsg: candidate, isDeleted: false };
+      }
+    }
+
+    return {
+      targetMsg: null,
+      isDeleted: messages.length < 180,
+    };
+  };
+
+  const handleClickReplyReference = (
+    replyMsgId: string,
+    targetMsg: DisplayMessage | null
+  ) => {
+    if (!targetMsg) {
+      setClickedDeletedReplyMsgId((cur) =>
+        cur === replyMsgId ? null : replyMsgId
+      );
+      return;
+    }
+
+    const scrollToTarget = () => {
+      const node = messageRowRefs.current[targetMsg.id];
+      if (node) {
+        node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      setHighlightedMsgId(targetMsg.id);
+    };
+
+    const isFilteredOut = showPinnedOnly || Boolean(searchQuery.trim());
+    if (isFilteredOut && !messageRowRefs.current[targetMsg.id]) {
+      setShowPinnedOnly(false);
+      setSearchQuery('');
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(scrollToTarget);
+      });
+      return;
+    }
+    scrollToTarget();
+  };
+
+  const activeTypingUsers = useMemo(
+    () => typingUsers.filter((u) => u.uid && u.uid !== selfUid),
+    [typingUsers, selfUid]
+  );
 
   const visibleMessages = useMemo(() => {
     let list = messages;
@@ -1806,13 +2004,22 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               return (
                 <article
                   key={msg.id}
+                  ref={(el) => {
+                    if (el) {
+                      messageRowRefs.current[msg.id] = el;
+                    } else {
+                      delete messageRowRefs.current[msg.id];
+                    }
+                  }}
                   onMouseLeave={() => {
                     if (pickerForId === msg.id) {
                       setPickerForId(null);
                     }
                   }}
                   className={`group relative rounded-xl border-[1.5px] px-2.5 transition-colors hover:border-[#11131C]/20 hover:bg-[#ECEEFF] dark:hover:border-[#353D5E] dark:hover:bg-[#242A42] ${
-                    isMentionedSelf
+                    highlightedMsgId === msg.id
+                      ? 'border-[#4B55F6] bg-[#DDE2FF] ring-2 ring-[#4B55F6] dark:border-[#8B95FF] dark:bg-[#2A3150] dark:ring-[#8B95FF]'
+                      : isMentionedSelf
                       ? 'border-[#FACC15]/70 border-l-4 border-l-[#FACC15] bg-[#FEF9C3]/85 hover:bg-[#FEF08A]/70 dark:border-[#FDE047]/45 dark:border-l-[#FDE047] dark:bg-[#422006]/45 dark:hover:bg-[#422006]/65'
                       : isPinned
                       ? 'border-[#4B55F6]/35 bg-[#ECEEFF]/75 dark:border-[#8B95FF]/40 dark:bg-[#242A42]/80'
@@ -1820,23 +2027,71 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   } ${isGrouped ? 'py-0.5' : 'mt-2.5 pt-1.5 pb-1'}`}
                 >
                   {/* Reply Reference Line */}
-                  {parsed.replyTo && (
-                    <div className="mb-1 flex items-center gap-1.5 pl-[18px] text-xs text-[#3B4260] dark:text-[#B8C1E6]">
-                      <span
-                        aria-hidden="true"
-                        className="h-2.5 w-4 rounded-tl-md border-l-2 border-t-2 border-[#4B55F6] dark:border-[#8B95FF]"
-                      />
-                      <span className="font-extrabold text-[#4B55F6] dark:text-[#8B95FF]">
-                        @{parsed.replyTo.authorName}
-                      </span>
-                      <span
-                        dir="auto"
-                        className="truncate text-[11px] font-medium text-[#3B4260] dark:text-[#B8C1E6]"
-                      >
-                        {parsed.replyTo.snippet}
-                      </span>
-                    </div>
-                  )}
+                  {parsed.replyTo && (() => {
+                    const replyTarget = resolveReplyTarget(parsed.replyTo, msg.id);
+                    const isDeleted =
+                      replyTarget.isDeleted || replyTarget.targetMsg === null;
+                    const showDeletedNotice = clickedDeletedReplyMsgId === msg.id;
+
+                    return (
+                      <div className="mb-1 flex flex-wrap items-center gap-1.5 pl-[18px] text-xs text-[#3B4260] dark:text-[#B8C1E6]">
+                        <span
+                          aria-hidden="true"
+                          className={`h-2.5 w-4 shrink-0 rounded-tl-md border-l-2 border-t-2 ${
+                            replyTarget.isDeleted
+                              ? 'border-[#94A3B8] dark:border-[#64748B]'
+                              : 'border-[#4B55F6] dark:border-[#8B95FF]'
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleClickReplyReference(msg.id, replyTarget.targetMsg)
+                          }
+                          title={
+                            isDeleted
+                              ? 'Original message was deleted by user'
+                              : `Jump to @${parsed.replyTo.authorName}'s message`
+                          }
+                          className={`group/reply inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left transition-colors ${
+                            replyTarget.isDeleted
+                              ? 'bg-[#11131C]/5 text-[#64748B] hover:bg-[#FFE4E8]/80 hover:text-[#9F1239] dark:bg-white/5 dark:text-[#94A3B8] dark:hover:bg-[#3A1924]/70 dark:hover:text-[#FDA4AF]'
+                              : 'hover:bg-[#DCE0FF] dark:hover:bg-[#2C3352]'
+                          }`}
+                        >
+                          {replyTarget.isDeleted ? (
+                            <>
+                              <Trash2 className="h-3 w-3 shrink-0 opacity-80" />
+                              <span className="truncate text-[11px] font-semibold italic">
+                                Original message was deleted
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="shrink-0 font-extrabold text-[#4B55F6] group-hover/reply:underline dark:text-[#8B95FF]">
+                                @{parsed.replyTo.authorName}
+                              </span>
+                              <span
+                                dir="auto"
+                                className="truncate text-[11px] font-medium text-[#3B4260] dark:text-[#B8C1E6]"
+                              >
+                                {parsed.replyTo.snippet}
+                              </span>
+                            </>
+                          )}
+                        </button>
+                        {showDeletedNotice && (
+                          <span
+                            role="status"
+                            className="inline-flex items-center gap-1 rounded-md border border-[#E11D48]/50 bg-[#FFE4E8] px-2 py-0.5 text-[10px] font-extrabold text-[#9F1239] shadow-[1px_1px_0px_#11131C]/25 dark:border-[#FB7185]/45 dark:bg-[#3A1924] dark:text-[#FDA4AF]"
+                          >
+                            <Trash2 className="h-2.5 w-2.5 shrink-0" />
+                            <span>Message deleted by user</span>
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   <div className="flex items-start gap-3">
                     {isGrouped ? (
@@ -2369,7 +2624,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       {/* Message Composer */}
       <form
         onSubmit={handleSubmit}
-        className="relative shrink-0 border-t-2 border-[#11131C]/15 bg-[#D8DCFF] p-3 dark:border-[#323958] dark:bg-[#1A1F30]"
+        className="relative shrink-0 border-t-2 border-[#11131C]/15 bg-[#D8DCFF] px-3 pt-3 pb-1.5 dark:border-[#323958] dark:bg-[#1A1F30]"
       >
         {/* Floating / Slash Bot & Command Popup */}
         {isSlashTriggerOpen && slashOptions.length > 0 && (
@@ -2933,10 +3188,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             disabled={Boolean(disableInputReason)}
             value={draft}
             onChange={(e) => {
-              setDraft(e.target.value);
-              setCaretPos(e.target.selectionStart ?? e.target.value.length);
+              const nextVal = e.target.value;
+              setDraft(nextVal);
+              setCaretPos(e.target.selectionStart ?? nextVal.length);
               setMentionDismissedToken(null);
               setSlashDismissed(false);
+              emitTypingState(
+                nextVal.trim().length > 0 && !nextVal.startsWith('/')
+              );
             }}
             onClick={(e) => {
               setCaretPos(
@@ -3111,6 +3370,63 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </button>
         </div>
         )}
+
+        {/* Live Typing Indicator Strip */}
+        <div
+          aria-live="polite"
+          className="mt-1 flex min-h-[18px] items-center gap-2 px-1"
+        >
+          {activeTypingUsers.length > 0 && (
+            <div className="flex min-w-0 items-center gap-2 text-[11px] font-medium text-[#3B4260] dark:text-[#B8C1E6]">
+              <span
+                aria-hidden="true"
+                className="inline-flex shrink-0 items-center gap-[3px] rounded-full border border-[#11131C]/20 bg-white/85 px-1.5 py-1 dark:border-[#353D5E] dark:bg-[#151928]"
+              >
+                <span className="vosk-typing-dot-1 h-1.5 w-1.5 rounded-full bg-[#4B55F6] dark:bg-[#48E58B]" />
+                <span className="vosk-typing-dot-2 h-1.5 w-1.5 rounded-full bg-[#4B55F6] dark:bg-[#48E58B]" />
+                <span className="vosk-typing-dot-3 h-1.5 w-1.5 rounded-full bg-[#4B55F6] dark:bg-[#48E58B]" />
+              </span>
+              <p className="truncate leading-tight">
+                {activeTypingUsers.length === 1 ? (
+                  <>
+                    <span className="font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                      {activeTypingUsers[0].displayName}
+                    </span>{' '}
+                    is typing...
+                  </>
+                ) : activeTypingUsers.length === 2 ? (
+                  <>
+                    <span className="font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                      {activeTypingUsers[0].displayName}
+                    </span>{' '}
+                    and{' '}
+                    <span className="font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                      {activeTypingUsers[1].displayName}
+                    </span>{' '}
+                    are typing...
+                  </>
+                ) : activeTypingUsers.length === 3 ? (
+                  <>
+                    <span className="font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                      {activeTypingUsers[0].displayName}
+                    </span>
+                    ,{' '}
+                    <span className="font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                      {activeTypingUsers[1].displayName}
+                    </span>
+                    , and{' '}
+                    <span className="font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                      {activeTypingUsers[2].displayName}
+                    </span>{' '}
+                    are typing...
+                  </>
+                ) : (
+                  <span className="font-bold">Several people are typing...</span>
+                )}
+              </p>
+            </div>
+          )}
+        </div>
       </form>
 
       {/* Delete Message Confirmation Modal */}
