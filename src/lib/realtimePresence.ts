@@ -244,15 +244,19 @@ export class RealtimePresenceClient {
   private lastSentAccessToken: string | null = null;
   private reconnectAttempts = 0;
   private lastTrackSentAt = 0;
+  private lastServerMessageAt = 0;
   private refCounter = 1;
   private localSeq = 0;
   private heartbeatTimer: number | null = null;
+  private heartbeatAckTimer: number | null = null;
+  private wakeProbeTimer: number | null = null;
   private keepaliveSyncTimer: number | null = null;
   private joinResyncTimer: number | null = null;
   private syncFallbackTimer: number | null = null;
   private reconnectTimer: number | null = null;
   private dbRejoinTimer: number | null = null;
   private syncResendTimer: number | null = null;
+  private syncResendLateTimer: number | null = null;
   private postStateReconcileTimer: number | null = null;
   private disconnectCleanupTimer: number | null = null;
   private lifecycleBound = false;
@@ -260,9 +264,10 @@ export class RealtimePresenceClient {
 
   private currentTrack: LivePresenceState;
   private metasByUid = new Map<string, Map<string, LivePresenceState>>();
-  private broadcastByUid = new Map<
+  private broadcastBySession = new Map<
     string,
     {
+      uid: string;
       sessionId: string;
       seq: number;
       lastSeenAt: number;
@@ -341,9 +346,39 @@ export class RealtimePresenceClient {
       return;
     }
     this.onWakeUp?.();
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
       this.connect();
       return;
+    }
+    if (Date.now() - this.lastServerMessageAt > 8000) {
+      try {
+        ws.send(
+          JSON.stringify({
+            topic: 'phoenix',
+            event: 'heartbeat',
+            payload: {},
+            ref: this.nextRef(),
+          })
+        );
+        if (this.wakeProbeTimer !== null) {
+          window.clearTimeout(this.wakeProbeTimer);
+        }
+        this.wakeProbeTimer = window.setTimeout(() => {
+          this.wakeProbeTimer = null;
+          if (this.destroyed || this.ws !== ws) return;
+          if (Date.now() - this.lastServerMessageAt > 8000) {
+            try {
+              ws.close();
+            } catch {
+              // Ignore close error
+            }
+          }
+        }, 2500);
+      } catch {
+        this.connect();
+        return;
+      }
     }
     if (this.joined) {
       this.sendTrackAndBroadcast();
@@ -411,15 +446,15 @@ export class RealtimePresenceClient {
   private pushUpdatedAccessToken(accessToken?: string): void {
     if (
       !accessToken ||
-      accessToken === this.lastSentAccessToken ||
       this.destroyed ||
       !this.ws ||
       this.ws.readyState !== WebSocket.OPEN
     ) {
       return;
     }
+    const tokenChanged = accessToken !== this.lastSentAccessToken;
     this.lastSentAccessToken = accessToken;
-    if (this.joined && !this.authJoinFailed) {
+    if (tokenChanged && this.joined && !this.authJoinFailed) {
       this.ws.send(
         JSON.stringify({
           topic: this.topic,
@@ -429,7 +464,9 @@ export class RealtimePresenceClient {
         })
       );
     }
-    if (this.dbJoined) {
+    if (!this.dbJoined && this.dbJoinRef === null) {
+      this.sendDbJoinFrame(this.ws, accessToken);
+    } else if (tokenChanged && this.dbJoined) {
       this.ws.send(
         JSON.stringify({
           topic: this.dbTopic,
@@ -494,6 +531,7 @@ export class RealtimePresenceClient {
       if (this.destroyed || this.ws !== ws || ws.readyState !== WebSocket.OPEN) {
         return;
       }
+      this.lastServerMessageAt = Date.now();
 
       if (this.authJoinFailed) {
         // Previous join rejected the JWT; join presence anonymously so live voice/online sync never stalls
@@ -533,7 +571,19 @@ export class RealtimePresenceClient {
       }
 
       this.heartbeatTimer = window.setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) {
+        if (this.destroyed || this.ws !== ws || ws.readyState !== WebSocket.OPEN) {
+          return;
+        }
+        if (Date.now() - this.lastServerMessageAt > 30000) {
+          try {
+            ws.close();
+          } catch {
+            // Ignore dead socket close
+          }
+          return;
+        }
+        const hbSentAt = Date.now();
+        try {
           ws.send(
             JSON.stringify({
               topic: 'phoenix',
@@ -542,8 +592,28 @@ export class RealtimePresenceClient {
               ref: this.nextRef(),
             })
           );
+          if (this.heartbeatAckTimer !== null) {
+            window.clearTimeout(this.heartbeatAckTimer);
+          }
+          this.heartbeatAckTimer = window.setTimeout(() => {
+            this.heartbeatAckTimer = null;
+            if (this.destroyed || this.ws !== ws) return;
+            if (this.lastServerMessageAt < hbSentAt) {
+              try {
+                ws.close();
+              } catch {
+                // Force reconnect on half-open silent socket
+              }
+            }
+          }, 5000);
+        } catch {
+          try {
+            ws.close();
+          } catch {
+            // Ignore close error
+          }
         }
-      }, 20000);
+      }, 12000);
 
       this.keepaliveSyncTimer = window.setInterval(() => {
         if (
@@ -564,6 +634,15 @@ export class RealtimePresenceClient {
 
     ws.onmessage = (evt) => {
       if (this.destroyed || this.ws !== ws) return;
+      this.lastServerMessageAt = Date.now();
+      if (this.heartbeatAckTimer !== null) {
+        window.clearTimeout(this.heartbeatAckTimer);
+        this.heartbeatAckTimer = null;
+      }
+      if (this.wakeProbeTimer !== null) {
+        window.clearTimeout(this.wakeProbeTimer);
+        this.wakeProbeTimer = null;
+      }
       try {
         const msg = JSON.parse(String(evt.data)) as {
           topic?: string;
@@ -678,7 +757,7 @@ export class RealtimePresenceClient {
                 if (this.destroyed || !this.joined || this.hasSynced) return;
                 this.hasSynced = true;
                 this.emitSnapshot();
-              }, 2200);
+              }, 1000);
             }
           } else {
             // Token may be expired or invalid; force-refresh and fall back cleanly on next join
@@ -717,17 +796,17 @@ export class RealtimePresenceClient {
             if (this.destroyed || !this.joined) return;
             const now = Date.now();
             let pruned = false;
-            this.broadcastByUid.forEach((entry, uid) => {
-              if (uid === this.selfUid) return;
-              if (!this.metasByUid.has(uid) && now - entry.lastSeenAt > 1600) {
-                this.broadcastByUid.delete(uid);
+            this.broadcastBySession.forEach((entry, sKey) => {
+              if (entry.uid === this.selfUid) return;
+              if (!this.metasByUid.has(entry.uid) && now - entry.lastSeenAt > 30000) {
+                this.broadcastBySession.delete(sKey);
                 pruned = true;
               }
             });
             if (pruned) {
               this.emitSnapshot();
             }
-          }, 1800);
+          }, 5000);
           return;
         }
 
@@ -769,9 +848,9 @@ export class RealtimePresenceClient {
                   changed = true;
                 }
               });
-              this.broadcastByUid.forEach((_val, uid) => {
-                if (uid !== this.selfUid) {
-                  this.broadcastByUid.delete(uid);
+              this.broadcastBySession.forEach((entry, sKey) => {
+                if (entry.uid !== this.selfUid) {
+                  this.broadcastBySession.delete(sKey);
                   changed = true;
                 }
               });
@@ -823,23 +902,22 @@ export class RealtimePresenceClient {
     }
 
     if (inner.kind === 'presence_sync' && inner.state) {
-      const existing = this.broadcastByUid.get(inner.fromUid);
+      const incomingSessionId =
+        typeof inner.sessionId === 'string' && inner.sessionId
+          ? inner.sessionId
+          : 'default';
+      const sKey = `${inner.fromUid}::${incomingSessionId}`;
+      const existing = this.broadcastBySession.get(sKey);
       const incomingSeq = Number(inner.seq ?? 0);
       const incomingUpdatedAt = Number(
         inner.updatedAt ?? inner.state.updatedAt ?? 0
       );
-      const incomingSessionId =
-        typeof inner.sessionId === 'string' ? inner.sessionId : '';
       const existingUpdatedAt = existing?.state.updatedAt ?? 0;
 
       const shouldAccept =
         !existing ||
-        incomingUpdatedAt > existingUpdatedAt ||
-        (incomingSessionId !== '' &&
-          existing.sessionId !== incomingSessionId &&
-          incomingUpdatedAt >= existingUpdatedAt - 500) ||
-        (incomingSessionId === existing.sessionId &&
-          incomingSeq >= existing.seq);
+        incomingSeq >= existing.seq ||
+        incomingUpdatedAt > existingUpdatedAt;
 
       if (shouldAccept) {
         const normalized = this.normalizeMeta(inner.fromUid, {
@@ -847,8 +925,9 @@ export class RealtimePresenceClient {
           updatedAt: incomingUpdatedAt || Date.now(),
         });
         normalized.receivedAt = Date.now();
-        this.broadcastByUid.set(inner.fromUid, {
-          sessionId: incomingSessionId || existing?.sessionId || '',
+        this.broadcastBySession.set(sKey, {
+          uid: inner.fromUid,
+          sessionId: incomingSessionId,
           seq: incomingSeq,
           lastSeenAt: Date.now(),
           state: normalized,
@@ -860,20 +939,26 @@ export class RealtimePresenceClient {
     }
 
     if (inner.kind === 'presence_leave') {
-      const existing = this.broadcastByUid.get(inner.fromUid);
       const incomingSessionId =
         typeof inner.sessionId === 'string' ? inner.sessionId : '';
-      if (
-        !existing ||
-        !incomingSessionId ||
-        !existing.sessionId ||
-        existing.sessionId === incomingSessionId
-      ) {
-        this.broadcastByUid.delete(inner.fromUid);
+      if (incomingSessionId) {
+        this.broadcastBySession.delete(`${inner.fromUid}::${incomingSessionId}`);
+        const remainingForUid = Array.from(this.broadcastBySession.values()).some(
+          (e) => e.uid === inner.fromUid
+        );
+        if (!remainingForUid) {
+          this.metasByUid.delete(inner.fromUid);
+        }
+      } else {
+        this.broadcastBySession.forEach((entry, sKey) => {
+          if (entry.uid === inner.fromUid) {
+            this.broadcastBySession.delete(sKey);
+          }
+        });
         this.metasByUid.delete(inner.fromUid);
-        this.hasSynced = true;
-        this.emitSnapshot();
       }
+      this.hasSynced = true;
+      this.emitSnapshot();
       return;
     }
 
@@ -886,6 +971,14 @@ export class RealtimePresenceClient {
     if (this.heartbeatTimer !== null) {
       window.clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
+    }
+    if (this.heartbeatAckTimer !== null) {
+      window.clearTimeout(this.heartbeatAckTimer);
+      this.heartbeatAckTimer = null;
+    }
+    if (this.wakeProbeTimer !== null) {
+      window.clearTimeout(this.wakeProbeTimer);
+      this.wakeProbeTimer = null;
     }
     if (this.keepaliveSyncTimer !== null) {
       window.clearInterval(this.keepaliveSyncTimer);
@@ -911,6 +1004,10 @@ export class RealtimePresenceClient {
       window.clearTimeout(this.syncResendTimer);
       this.syncResendTimer = null;
     }
+    if (this.syncResendLateTimer !== null) {
+      window.clearTimeout(this.syncResendLateTimer);
+      this.syncResendLateTimer = null;
+    }
     if (this.postStateReconcileTimer !== null) {
       window.clearTimeout(this.postStateReconcileTimer);
       this.postStateReconcileTimer = null;
@@ -920,12 +1017,12 @@ export class RealtimePresenceClient {
   private pruneStaleBroadcasts(): void {
     const now = Date.now();
     let changed = false;
-    this.broadcastByUid.forEach((entry, uid) => {
-      if (uid === this.selfUid) return;
-      if (this.metasByUid.has(uid)) return;
+    this.broadcastBySession.forEach((entry, sKey) => {
+      if (entry.uid === this.selfUid) return;
+      if (this.metasByUid.has(entry.uid) && now - entry.lastSeenAt < 45000) return;
       // Background browser tabs throttle timers to ~60s; allow 95s before pruning
       if (now - entry.lastSeenAt > 95000) {
-        this.broadcastByUid.delete(uid);
+        this.broadcastBySession.delete(sKey);
         changed = true;
       }
     });
@@ -1090,46 +1187,39 @@ export class RealtimePresenceClient {
       const metas = bucket.metas ?? [];
       if (metas.length === 0) return;
       const refMap = new Map<string, LivePresenceState>();
-      let newestMeta: LivePresenceState | null = null;
-      let newestSessionId = '';
-      let newestSeq = 0;
 
       metas.forEach((m, idx) => {
         const refKey = m.phx_ref ?? `meta-${idx}`;
         const normalized = this.normalizeMeta(uid, m);
         refMap.set(refKey, normalized);
-        if (
-          !newestMeta ||
-          (normalized.updatedAt ?? 0) >= (newestMeta.updatedAt ?? 0)
-        ) {
-          newestMeta = normalized;
-          newestSessionId = typeof m.sessionId === 'string' ? m.sessionId : '';
-          newestSeq = Number(m.seq ?? 0);
+
+        const sId =
+          typeof m.sessionId === 'string' && m.sessionId
+            ? m.sessionId
+            : `meta-${refKey}`;
+        const sKey = `${uid}::${sId}`;
+        const existingBroadcast = this.broadcastBySession.get(sKey);
+        const metaUpdatedAt = normalized.updatedAt ?? 0;
+        const broadcastUpdatedAt = existingBroadcast?.state.updatedAt ?? 0;
+        const incomingSeq = Number(m.seq ?? 0);
+        if (!existingBroadcast || metaUpdatedAt >= broadcastUpdatedAt) {
+          this.broadcastBySession.set(sKey, {
+            uid,
+            sessionId: sId,
+            seq: incomingSeq,
+            lastSeenAt: now,
+            state: normalized,
+          });
         }
       });
       this.metasByUid.set(uid, refMap);
-
-      // Reconcile broadcast cache with authoritative presence_state
-      if (newestMeta) {
-        const existingBroadcast = this.broadcastByUid.get(uid);
-        const metaUpdatedAt = (newestMeta as LivePresenceState).updatedAt ?? 0;
-        const broadcastUpdatedAt = existingBroadcast?.state.updatedAt ?? 0;
-        if (!existingBroadcast || metaUpdatedAt >= broadcastUpdatedAt) {
-          this.broadcastByUid.set(uid, {
-            sessionId: newestSessionId || existingBroadcast?.sessionId || '',
-            seq: newestSeq,
-            lastSeenAt: now,
-            state: newestMeta,
-          });
-        }
-      }
     });
 
-    // Prune stale broadcast entries that are no longer in presence_state
-    this.broadcastByUid.forEach((entry, uid) => {
-      if (uid === this.selfUid) return;
-      if (!this.metasByUid.has(uid) && now - entry.lastSeenAt > 2000) {
-        this.broadcastByUid.delete(uid);
+    // Prune stale broadcast entries whose uid is no longer in presence_state and hasn't heartbeated recently
+    this.broadcastBySession.forEach((entry, sKey) => {
+      if (entry.uid === this.selfUid) return;
+      if (!this.metasByUid.has(entry.uid) && now - entry.lastSeenAt > 20000) {
+        this.broadcastBySession.delete(sKey);
       }
     });
   }
@@ -1148,26 +1238,23 @@ export class RealtimePresenceClient {
         });
         if (refMap.size === 0) {
           this.metasByUid.delete(uid);
-          if (!joins[uid]?.metas?.length) {
-            const existingBroadcast = this.broadcastByUid.get(uid);
-            const leavingSessionIds = (bucket.metas ?? [])
-              .map((m) => (typeof m.sessionId === 'string' ? m.sessionId : ''))
-              .filter(Boolean);
-            const matchesLeavingSession =
-              Boolean(existingBroadcast?.sessionId) &&
-              leavingSessionIds.includes(existingBroadcast!.sessionId);
-            const isBroadcastOld =
-              Boolean(existingBroadcast) &&
-              Date.now() - existingBroadcast!.lastSeenAt > 1200;
-            if (
-              !existingBroadcast ||
-              matchesLeavingSession ||
-              leavingSessionIds.length === 0 ||
-              isBroadcastOld
-            ) {
-              this.broadcastByUid.delete(uid);
+        }
+      }
+      if (!joins[uid]?.metas?.length) {
+        const leavingSessionIds = (bucket.metas ?? [])
+          .map((m) => (typeof m.sessionId === 'string' ? m.sessionId : ''))
+          .filter(Boolean);
+        if (leavingSessionIds.length > 0) {
+          leavingSessionIds.forEach((sid) => {
+            this.broadcastBySession.delete(`${uid}::${sid}`);
+          });
+        } else if (!refMap || refMap.size === 0) {
+          const now = Date.now();
+          this.broadcastBySession.forEach((entry, sKey) => {
+            if (entry.uid === uid && now - entry.lastSeenAt > 2500) {
+              this.broadcastBySession.delete(sKey);
             }
-          }
+          });
         }
       }
     });
@@ -1188,21 +1275,21 @@ export class RealtimePresenceClient {
         const incomingSeq = Number(m.seq ?? 0);
         const incomingUpdatedAt = normalized.updatedAt ?? 0;
         const incomingSessionId =
-          typeof m.sessionId === 'string' ? m.sessionId : '';
-        const existingBroadcast = this.broadcastByUid.get(uid);
+          typeof m.sessionId === 'string' && m.sessionId
+            ? m.sessionId
+            : `meta-${refKey}`;
+        const sKey = `${uid}::${incomingSessionId}`;
+        const existingBroadcast = this.broadcastBySession.get(sKey);
         const existingUpdatedAt = existingBroadcast?.state.updatedAt ?? 0;
 
         if (
           !existingBroadcast ||
-          incomingUpdatedAt > existingUpdatedAt ||
-          (incomingSessionId !== '' &&
-            existingBroadcast.sessionId !== incomingSessionId &&
-            incomingUpdatedAt >= existingUpdatedAt - 500) ||
-          (incomingSessionId === existingBroadcast.sessionId &&
-            incomingSeq >= existingBroadcast.seq)
+          incomingSeq >= existingBroadcast.seq ||
+          incomingUpdatedAt > existingUpdatedAt
         ) {
-          this.broadcastByUid.set(uid, {
-            sessionId: incomingSessionId || existingBroadcast?.sessionId || '',
+          this.broadcastBySession.set(sKey, {
+            uid,
+            sessionId: incomingSessionId,
             seq: incomingSeq,
             lastSeenAt: Date.now(),
             state: normalized,
@@ -1212,29 +1299,45 @@ export class RealtimePresenceClient {
     });
   }
 
+  private pickBestPresenceState(
+    candidates: LivePresenceState[]
+  ): LivePresenceState | null {
+    if (candidates.length === 0) return null;
+    // Always prioritize any open session that is actively connected to a voice channel
+    // so an idle second tab never wipes a user's voice presence for other members.
+    const voiceCandidates = candidates.filter(
+      (s) => Boolean(s.activeVoiceServerId && s.activeVoiceChannelId)
+    );
+    const pool = voiceCandidates.length > 0 ? voiceCandidates : candidates;
+    let best = pool[pool.length - 1];
+    for (const val of pool) {
+      if ((val.updatedAt ?? 0) >= (best.updatedAt ?? 0)) {
+        best = val;
+      }
+    }
+    return best;
+  }
+
   private emitSnapshot(): void {
-    const snapshot: Record<string, LivePresenceState> = {};
+    const candidatesByUid = new Map<string, LivePresenceState[]>();
 
     this.metasByUid.forEach((refMap, uid) => {
-      const values = Array.from(refMap.values());
-      if (values.length === 0) return;
-      let newest = values[values.length - 1];
-      for (const val of values) {
-        if ((val.updatedAt ?? 0) >= (newest.updatedAt ?? 0)) {
-          newest = val;
-        }
-      }
-      snapshot[uid] = newest;
+      const list = candidatesByUid.get(uid) ?? [];
+      refMap.forEach((val) => list.push(val));
+      candidatesByUid.set(uid, list);
     });
 
-    this.broadcastByUid.forEach((entry, uid) => {
-      const metaEntry = snapshot[uid];
-      if (!metaEntry) {
-        snapshot[uid] = entry.state;
-        return;
-      }
-      if ((entry.state.updatedAt ?? 0) >= (metaEntry.updatedAt ?? 0)) {
-        snapshot[uid] = entry.state;
+    this.broadcastBySession.forEach((entry) => {
+      const list = candidatesByUid.get(entry.uid) ?? [];
+      list.push(entry.state);
+      candidatesByUid.set(entry.uid, list);
+    });
+
+    const snapshot: Record<string, LivePresenceState> = {};
+    candidatesByUid.forEach((candidates, uid) => {
+      const best = this.pickBestPresenceState(candidates);
+      if (best) {
+        snapshot[uid] = best;
       }
     });
 
@@ -1253,6 +1356,9 @@ export class RealtimePresenceClient {
     if (this.syncResendTimer !== null) {
       window.clearTimeout(this.syncResendTimer);
     }
+    if (this.syncResendLateTimer !== null) {
+      window.clearTimeout(this.syncResendLateTimer);
+    }
     this.syncResendTimer = window.setTimeout(() => {
       this.syncResendTimer = null;
       if (!this.destroyed && this.joined) {
@@ -1266,6 +1372,20 @@ export class RealtimePresenceClient {
         });
       }
     }, 90);
+    this.syncResendLateTimer = window.setTimeout(() => {
+      this.syncResendLateTimer = null;
+      if (!this.destroyed && this.joined) {
+        this.sendTrack();
+        this.sendBroadcast({
+          kind: 'presence_sync',
+          fromUid: this.selfUid,
+          sessionId: this.sessionId,
+          seq: this.localSeq,
+          updatedAt: this.currentTrack.updatedAt ?? Date.now(),
+          state: this.currentTrack,
+        });
+      }
+    }, 450);
   }
 
   public sendChatSignal(signal: ChatRealtimeSignal): void {

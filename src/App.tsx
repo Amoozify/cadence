@@ -776,6 +776,10 @@ export default function App() {
   const forceMembersRefreshRef = useRef<boolean>(false);
   const forceFriendsRefreshRef = useRef<boolean>(false);
   const checkedUnknownUidsRef = useRef<Map<string, number>>(new Map());
+  const dbMemberChangeAtRef = useRef<Record<string, number>>({});
+  const tabInstanceIdRef = useRef<string>(
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  );
   const membersRef = useRef<MemberPresence[]>(members);
   membersRef.current = members;
   const dbSyncDebounceTimersRef = useRef<{
@@ -1740,9 +1744,11 @@ export default function App() {
         const rowUid = typeof raw.uid === 'string' ? raw.uid : '';
         if (!rowUid || rowUid === uid) return;
         if (eventType === 'DELETE') {
+          delete dbMemberChangeAtRef.current[rowUid];
           setMembers((prev) => prev.filter((m) => m.uid !== rowUid));
           return;
         }
+        dbMemberChangeAtRef.current[rowUid] = Date.now();
         const rawStatus = raw.status;
         const parsedStatus: PresenceStatus =
           rawStatus === 'online' ||
@@ -1931,18 +1937,47 @@ export default function App() {
         }
 
         if (table === 'friend_relations') {
+          const rowId = typeof row.id === 'string' ? row.id : '';
           const toUid = typeof row.to_uid === 'string' ? row.to_uid : '';
           const fromUid = typeof row.from_uid === 'string' ? row.from_uid : '';
+          const relStatus =
+            row.status === 'pending' ||
+            row.status === 'accepted' ||
+            row.status === 'blocked'
+              ? row.status
+              : null;
+          if (rowId && (toUid === uid || fromUid === uid)) {
+            if (eventType === 'DELETE') {
+              setFriendRelations((prev) => prev.filter((r) => r.id !== rowId));
+            } else if (relStatus && fromUid && toUid) {
+              const nextRel: FriendRelation = {
+                id: rowId,
+                fromUid,
+                toUid,
+                status: relStatus,
+              };
+              setFriendRelations((prev) => {
+                const exists = prev.some((r) => r.id === rowId);
+                return exists
+                  ? prev.map((r) => (r.id === rowId ? nextRel : r))
+                  : [...prev, nextRel];
+              });
+            }
+          }
           if (toUid === uid || fromUid === uid || (!toUid && !fromUid)) {
             forceFriendsRefreshRef.current = true;
-            schedule('global', 200, () => refreshGlobalFnRef.current?.(false));
+            schedule('global', 50, () => refreshGlobalFnRef.current?.(false));
           }
           return;
         }
 
         if (table === 'servers') {
+          const rowId = typeof row.id === 'string' ? row.id : '';
+          if (eventType === 'DELETE' && rowId) {
+            setServers((prev) => prev.filter((s) => s.id !== rowId));
+          }
           forceServersRefreshRef.current = true;
-          schedule('global', 250, () => refreshGlobalFnRef.current?.(false));
+          schedule('global', 50, () => refreshGlobalFnRef.current?.(false));
         }
       },
       onWakeUp: () => {
@@ -1955,6 +1990,27 @@ export default function App() {
 
     const handleUnload = () => {
       client.destroy();
+      let otherTabHoldsVoice = false;
+      const lockKey = `voskchat_active_voice_tab_${uid}`;
+      try {
+        const rawLock = window.localStorage.getItem(lockKey);
+        if (rawLock) {
+          const parsed = JSON.parse(rawLock) as { tabId?: string; at?: number };
+          if (parsed.tabId === tabInstanceIdRef.current) {
+            window.localStorage.removeItem(lockKey);
+          } else if (
+            typeof parsed.tabId === 'string' &&
+            typeof parsed.at === 'number' &&
+            Date.now() - parsed.at < 90_000
+          ) {
+            otherTabHoldsVoice = true;
+          }
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      if (otherTabHoldsVoice) return;
+
       const session = supabaseAuth.getSession();
       if (session?.access_token) {
         try {
@@ -2061,12 +2117,57 @@ export default function App() {
     adminServers,
   ]);
 
-  // Periodic Postgres heartbeat so DB presence stays fresh without excessive REST traffic
+  // Periodic Postgres heartbeat & cross-tab voice lock so a second idle tab never wipes an active voice tab's state
   useEffect(() => {
     if (!authReady || !authUser || !userProfile?.onboardingCompleted) return;
     const uid = authUser.uid;
+    const lockKey = `voskchat_active_voice_tab_${uid}`;
+    const myTabId = tabInstanceIdRef.current;
+
+    const updateVoiceTabLock = () => {
+      try {
+        if (activeVoice?.serverId && activeVoice?.channelId) {
+          window.localStorage.setItem(
+            lockKey,
+            JSON.stringify({ tabId: myTabId, at: Date.now() })
+          );
+        } else {
+          const raw = window.localStorage.getItem(lockKey);
+          if (raw) {
+            const parsed = JSON.parse(raw) as { tabId?: string };
+            if (parsed.tabId === myTabId) {
+              window.localStorage.removeItem(lockKey);
+            }
+          }
+        }
+      } catch {
+        // Ignore storage quota/access errors
+      }
+    };
+
+    const isOtherTabHoldingVoice = (): boolean => {
+      if (activeVoice?.serverId && activeVoice?.channelId) return false;
+      try {
+        const raw = window.localStorage.getItem(lockKey);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw) as { tabId?: string; at?: number };
+        return (
+          typeof parsed.tabId === 'string' &&
+          parsed.tabId !== myTabId &&
+          typeof parsed.at === 'number' &&
+          Date.now() - parsed.at < 90_000
+        );
+      } catch {
+        return false;
+      }
+    };
+
+    updateVoiceTabLock();
+
     const pushDbHeartbeat = () => {
+      updateVoiceTabLock();
       if (document.visibilityState !== 'visible' && !activeVoice) return;
+      if (isOtherTabHoldingVoice()) return;
       void supabaseDb
         .updateMemberPresence(uid, {
           status: userProfile.status,
@@ -2078,8 +2179,10 @@ export default function App() {
         })
         .catch(() => undefined);
     };
+    const lockKeepAliveTimer = window.setInterval(updateVoiceTabLock, 15_000);
     const timer = window.setInterval(pushDbHeartbeat, 30_000);
     return () => {
+      window.clearInterval(lockKeepAliveTimer);
       window.clearInterval(timer);
     };
   }, [
@@ -2938,24 +3041,33 @@ export default function App() {
           m.avatarDecoration
       );
       const resolvedBanner = memberBannersMap[m.uid] ?? m.banner ?? '';
-      if (!presenceSynced) {
-        return {
-          ...m,
-          banner: resolvedBanner,
-          avatarDecoration: resolvedDecoration,
-          isOwner: ownerAccount,
-          hubRole: memberRole,
-          email: adminRec?.email,
-          createdAt: adminRec?.createdAt,
-        };
-      }
-      if (!live) {
-        // Fallback to Postgres member row if its heartbeat is fresh (< 95s), so peers still see online/voice if WS presence blips
-        const updatedMs = m.updatedAt ? Date.parse(m.updatedAt) : NaN;
-        const isDbFresh =
-          Number.isFinite(updatedMs) &&
-          Date.now() - updatedMs < 95_000 &&
-          (m.status !== 'offline' || m.activeVoiceChannelId !== '');
+      const updatedMs = m.updatedAt ? Date.parse(m.updatedAt) : NaN;
+      const isDbFresh =
+        Number.isFinite(updatedMs) &&
+        getServerNowMs() - updatedMs < 95_000 &&
+        (m.status !== 'offline' || m.activeVoiceChannelId !== '');
+      const dbChangedAt = dbMemberChangeAtRef.current[m.uid] ?? 0;
+      const liveReceivedAt = live?.receivedAt ?? 0;
+      const useDbChangeOverLive =
+        Boolean(live) &&
+        dbChangedAt > 0 &&
+        dbChangedAt > liveReceivedAt + 1_200 &&
+        Number.isFinite(updatedMs) &&
+        getServerNowMs() - updatedMs < 95_000;
+
+      if (!live || useDbChangeOverLive) {
+        if (!presenceSynced && !useDbChangeOverLive) {
+          return {
+            ...m,
+            banner: resolvedBanner,
+            avatarDecoration: resolvedDecoration,
+            isOwner: ownerAccount,
+            hubRole: memberRole,
+            email: adminRec?.email,
+            createdAt: adminRec?.createdAt,
+          };
+        }
+        // Fallback or newer Postgres change when heartbeat is fresh (< 95s server time)
         if (isDbFresh) {
           const dbVoiceSrv = m.activeVoiceServerId
             ? servers.find((s) => s.id === m.activeVoiceServerId)
@@ -4199,6 +4311,7 @@ export default function App() {
       ]);
     }
 
+    pushSelfLiveTrack({ avatarDecoration: normalized });
     presenceRef.current?.sendChatSignal({
       kind: 'avatar_decoration_update',
       uid: selfUid,
