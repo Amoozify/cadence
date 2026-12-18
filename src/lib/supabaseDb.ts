@@ -236,6 +236,7 @@ interface PackedServerMeta {
   topic: string;
   iconUrl?: string;
   categories?: ServerCategory[];
+  sectionOrder?: string[];
   bannedIds?: string[];
   timeouts?: Record<string, number>;
   memberRoles?: Record<string, ServerRole>;
@@ -252,6 +253,7 @@ function packTextChannelsWithMeta(srv: DiscordServer): Array<TextChannel | Packe
   const hasMeta =
     Boolean(srv.iconUrl) ||
     Boolean(srv.categories?.length) ||
+    Boolean(srv.sectionOrder?.length) ||
     Boolean(srv.bannedIds?.length) ||
     Boolean(srv.timeouts && Object.keys(srv.timeouts).length > 0) ||
     Boolean(srv.memberRoles && Object.keys(srv.memberRoles).length > 0) ||
@@ -267,6 +269,7 @@ function packTextChannelsWithMeta(srv: DiscordServer): Array<TextChannel | Packe
     topic: '',
     iconUrl: srv.iconUrl || undefined,
     categories: srv.categories?.slice(0, 15),
+    sectionOrder: srv.sectionOrder?.slice(0, 25),
     bannedIds: srv.bannedIds?.slice(0, 200),
     timeouts: srv.timeouts,
     memberRoles: srv.memberRoles,
@@ -342,6 +345,9 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
   const categories = Array.isArray(metaRaw?.categories)
     ? (metaRaw.categories as ServerCategory[])
     : undefined;
+  const sectionOrder = Array.isArray(metaRaw?.sectionOrder)
+    ? (metaRaw.sectionOrder as unknown[]).map((x) => String(x)).filter(Boolean)
+    : undefined;
   const bannedIds = Array.isArray(metaRaw?.bannedIds)
     ? (metaRaw.bannedIds as unknown[]).map((x) => String(x))
     : undefined;
@@ -388,6 +394,7 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
     textChannels,
     voiceChannels: rawVoice,
     categories,
+    sectionOrder,
     bannedIds,
     timeouts,
     memberRoles,

@@ -390,6 +390,31 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   }, [pinStorageKey]);
 
   useEffect(() => {
+    if (!pickerForId) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest('[data-quick-reaction-bar="true"]') ||
+        target?.closest('[data-quick-reaction-trigger="true"]')
+      ) {
+        return;
+      }
+      setPickerForId(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPickerForId(null);
+      }
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [pickerForId]);
+
+  useEffect(() => {
     if (videoRef.current) {
       videoRef.current.srcObject = dmVideoStream ?? null;
     }
@@ -941,6 +966,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               return (
                 <article
                   key={msg.id}
+                  onMouseLeave={() => {
+                    if (pickerForId === msg.id) {
+                      setPickerForId(null);
+                    }
+                  }}
                   className={`group relative rounded-xl border-[1.5px] px-2.5 transition-colors hover:border-[#11131C]/20 hover:bg-[#ECEEFF] dark:hover:border-[#353D5E] dark:hover:bg-[#242A42] ${
                     isPinned
                       ? 'border-[#4B55F6]/35 bg-[#ECEEFF]/75 dark:border-[#8B95FF]/40 dark:bg-[#242A42]/80'
@@ -1141,6 +1171,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       {onToggleReaction && (
                         <button
                           type="button"
+                          data-quick-reaction-trigger="true"
                           onClick={() => {
                             setFullReactForId(null);
                             setPickerForId((cur) =>
@@ -1171,7 +1202,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     </div>
 
                     {pickerForId === msg.id && onToggleReaction && (
-                      <div className="absolute right-3 top-6 z-20 flex items-center gap-0.5 rounded-lg border-2 border-[#11131C] bg-white p-1 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1A1F30] dark:shadow-[2px_2px_0px_#06070C]">
+                      <div
+                        data-quick-reaction-bar="true"
+                        className="absolute right-3 top-6 z-20 flex items-center gap-0.5 rounded-lg border-2 border-[#11131C] bg-white p-1 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1A1F30] dark:shadow-[2px_2px_0px_#06070C]"
+                      >
                         {QUICK_EMOJIS.map((emoji) => (
                           <button
                             key={emoji}

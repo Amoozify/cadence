@@ -19,54 +19,21 @@ export interface LofiPlayerState {
   volume: number;
 }
 
-const FALLBACK_RADIO_STREAM_URL = 'https://stream.zeno.fm/0r0xa792kwzuv';
+const LIVE_RADIO_STREAM_URL = 'https://stream.zeno.fm/0r0xa792kwzuv';
 
-const LOFI_GENRE_DEFS: Array<{ id: string; name: string; subtitle: string }> = [
-  { id: 'lofi-hip-hop', name: 'Lofi Hip Hop', subtitle: 'Classic 24/7 Chill Beats' },
-  { id: 'chillhop', name: 'Chillhop', subtitle: 'Warm Groove & Jazzy Drums' },
-  { id: 'jazzhop', name: 'Jazzhop', subtitle: 'Smooth Brass & Dusty Vinyl' },
-  { id: 'bossa-lofi', name: 'Bossa Lofi', subtitle: 'Acoustic Bossa Nova Chill' },
-  { id: 'study-beats', name: 'Study Beats', subtitle: 'Steady Rhythm for Studying' },
-  { id: 'reading-lofi', name: 'Reading Lofi', subtitle: 'Quiet & Gentle Ambience' },
-  { id: 'sleep-lofi', name: 'Sleep Lofi', subtitle: 'Soft Slow-Tempo Night Beats' },
-  { id: 'relax-lofi', name: 'Relax Lofi', subtitle: 'Unwind & Decompress Radio' },
-  { id: 'piano-lofi', name: 'Piano Lofi', subtitle: 'Mellow Felt Piano & Vinyl' },
-  { id: 'rainy-lofi', name: 'Rainy Lofi', subtitle: 'Raindrops & Cozy Chords' },
-  { id: 'night-lofi', name: 'Night Lofi', subtitle: 'Late Night City Drive Vibes' },
-  { id: 'cozy-lofi', name: 'Cozy Lofi', subtitle: 'Warm Fireplace Chillhop' },
-  { id: 'sad-lofi', name: 'Sad Lofi', subtitle: 'Melancholic & Emotional Beats' },
-  { id: 'morning-lofi', name: 'Morning Lofi', subtitle: 'Fresh Sunrise Acoustic Beats' },
-  { id: 'meditation-lofi', name: 'Meditation Lofi', subtitle: 'Mindful Ambient Soundscapes' },
-  { id: 'focus-lofi', name: 'Focus Lofi', subtitle: 'Deep Work Instrumental Flow' },
-  { id: 'anime-lofi', name: 'Anime Lofi', subtitle: 'Nostalgic Anime Chill Edits' },
-  { id: 'japanese-lofi', name: 'Japanese Lofi', subtitle: 'Tokyo Night & Shamisen Chill' },
-  { id: 'oldschool-lofi', name: 'Oldschool Lofi', subtitle: '90s Boom Bap Cassette Vibes' },
-  { id: 'vaporwave-lofi', name: 'Vaporwave Lofi', subtitle: 'Dreamy Retro Tape Echoes' },
-  { id: 'coffee-lofi', name: 'Coffee Lofi', subtitle: 'Cafe Espresso & Rainy Glass' },
-  { id: 'work-lofi', name: 'Work Lofi', subtitle: 'Productive Background Mix' },
-  { id: 'dream-lofi', name: 'Dream Lofi', subtitle: 'Ethereal Floating Synths' },
-  { id: 'gaming-lofi', name: 'Gaming Lofi', subtitle: 'Retro Console Chill Mix' },
-  { id: 'synthwave', name: 'Synthwave', subtitle: 'Outrun Neon & Analog Bass' },
-  { id: 'winter-lofi', name: 'Winter Lofi', subtitle: 'Snowy Cabin Chill Beats' },
-  { id: 'newyear-lofi', name: 'New Year Lofi', subtitle: 'Midnight Celebration Chill' },
-  { id: 'christmas-lofi', name: 'Christmas Lofi', subtitle: 'Festive Fireplace Lofi Mix' },
-];
-
-export const LOFI_STATIONS: LofiStation[] = LOFI_GENRE_DEFS.map((g) => ({
-  id: g.id,
-  name: g.name,
-  subtitle: g.subtitle,
+export const VOSK_LOFI_BOT_STATION: LofiStation = {
+  id: 'live-lofi-radio',
+  name: 'Play live radio',
+  subtitle: 'lofiradio24.com · 24/7 Live Stream',
   sourceType: 'audio',
-  streamUrl: `https://lofiradio24.com/static/audio/${g.id}.mp3`,
-  fallbackStreamUrl: FALLBACK_RADIO_STREAM_URL,
-  bitrateLabel: '24/7 RADIO',
-  externalUrl: `https://lofiradio24.com/radio/${g.id}`,
-}));
+  streamUrl: LIVE_RADIO_STREAM_URL,
+  bitrateLabel: '24/7 LIVE',
+  externalUrl: 'https://lofiradio24.com/',
+};
 
-export const VOSK_LOFI_BOT_STATION: LofiStation = LOFI_STATIONS[0];
+export const LOFI_STATIONS: LofiStation[] = [VOSK_LOFI_BOT_STATION];
 
 const LOFI_VOLUME_STORAGE_KEY = 'voskchat_lofi_volume';
-const LOFI_STATION_STORAGE_KEY = 'voskchat_lofi_station_id';
 
 class LofiMusicEngine {
   private audioEl: HTMLAudioElement | null = null;
@@ -78,8 +45,6 @@ class LofiMusicEngine {
   private volume = 0.6;
   private station: LofiStation = VOSK_LOFI_BOT_STATION;
   private trackTitle = `${VOSK_LOFI_BOT_STATION.name} · ${VOSK_LOFI_BOT_STATION.subtitle}`;
-  private usedFallbackForCurrentTrack = false;
-  private stallWatchdogTimer: number | null = null;
 
   private listeners = new Set<(state: LofiPlayerState) => void>();
   private gestureUnlockBound = false;
@@ -92,16 +57,6 @@ class LofiMusicEngine {
           const parsed = Number(savedVol);
           if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 1) {
             this.volume = parsed;
-          }
-        }
-        const savedStationId = window.localStorage.getItem(
-          LOFI_STATION_STORAGE_KEY
-        );
-        if (savedStationId) {
-          const found = LOFI_STATIONS.find((s) => s.id === savedStationId);
-          if (found) {
-            this.station = found;
-            this.trackTitle = `${found.name} · ${found.subtitle}`;
           }
         }
       } catch {
@@ -133,40 +88,6 @@ class LofiMusicEngine {
     return () => {
       this.listeners.delete(cb);
     };
-  }
-
-  private clearStallWatchdog() {
-    if (this.stallWatchdogTimer !== null) {
-      window.clearTimeout(this.stallWatchdogTimer);
-      this.stallWatchdogTimer = null;
-    }
-  }
-
-  private armStallWatchdog() {
-    if (typeof window === 'undefined') return;
-    this.clearStallWatchdog();
-    this.stallWatchdogTimer = window.setTimeout(() => {
-      if (!this.active || this.playingConfirmed || this.blocked) return;
-      this.switchToFallbackStream();
-    }, 5500);
-  }
-
-  private switchToFallbackStream() {
-    if (!this.active) return;
-    const audio = this.audioEl;
-    if (
-      !audio ||
-      this.usedFallbackForCurrentTrack ||
-      !this.station.fallbackStreamUrl ||
-      audio.src === this.station.fallbackStreamUrl
-    ) {
-      return;
-    }
-    this.usedFallbackForCurrentTrack = true;
-    this.clearStallWatchdog();
-    audio.src = this.station.fallbackStreamUrl;
-    audio.load();
-    void this.attemptPlay();
   }
 
   private handleGestureUnlock = () => {
@@ -209,8 +130,7 @@ class LofiMusicEngine {
     if (this.audioEl) return this.audioEl;
 
     const audio = new Audio();
-    audio.preload = 'auto';
-    audio.loop = true;
+    audio.preload = 'none';
     try {
       audio.setAttribute('referrerpolicy', 'no-referrer');
     } catch {
@@ -219,7 +139,6 @@ class LofiMusicEngine {
 
     audio.addEventListener('playing', () => {
       if (!this.active) return;
-      this.clearStallWatchdog();
       this.playingConfirmed = true;
       this.connecting = false;
       this.blocked = false;
@@ -236,7 +155,6 @@ class LofiMusicEngine {
     audio.addEventListener('canplay', () => {
       if (!this.active) return;
       if (!audio.paused) {
-        this.clearStallWatchdog();
         this.playingConfirmed = true;
         this.connecting = false;
         this.blocked = false;
@@ -246,18 +164,10 @@ class LofiMusicEngine {
 
     audio.addEventListener('error', () => {
       if (!this.active) return;
-      if (
-        !this.usedFallbackForCurrentTrack &&
-        this.station.fallbackStreamUrl &&
-        audio.src !== this.station.fallbackStreamUrl
-      ) {
-        this.switchToFallbackStream();
-        return;
-      }
-      this.clearStallWatchdog();
       this.connecting = false;
       this.playingConfirmed = false;
       this.blocked = true;
+      this.bindGestureUnlock();
       this.emit();
     });
 
@@ -272,29 +182,13 @@ class LofiMusicEngine {
     try {
       await audio.play();
       if (!this.active) return;
-      this.clearStallWatchdog();
       this.playingConfirmed = true;
       this.connecting = false;
       this.blocked = false;
       this.unbindGestureUnlock();
       this.emit();
-    } catch (err) {
+    } catch {
       if (!this.active) return;
-      const errName = err instanceof Error ? err.name : '';
-      if (errName === 'NotAllowedError') {
-        this.clearStallWatchdog();
-        this.playingConfirmed = false;
-        this.connecting = false;
-        this.blocked = true;
-        this.bindGestureUnlock();
-        this.emit();
-        return;
-      }
-      if (!this.usedFallbackForCurrentTrack && this.station.fallbackStreamUrl) {
-        this.switchToFallbackStream();
-        return;
-      }
-      this.clearStallWatchdog();
       this.playingConfirmed = false;
       this.connecting = false;
       this.blocked = true;
@@ -306,7 +200,6 @@ class LofiMusicEngine {
   private loadStationStream(station: LofiStation) {
     const audio = this.ensureAudioElement();
     if (!audio) return;
-    this.usedFallbackForCurrentTrack = false;
     this.playingConfirmed = false;
     this.connecting = true;
     this.blocked = false;
@@ -314,15 +207,12 @@ class LofiMusicEngine {
 
     if (audio.src !== station.streamUrl) {
       audio.src = station.streamUrl;
-      audio.load();
     }
-    this.armStallWatchdog();
     this.emit();
     void this.attemptPlay();
   }
 
   private destroyAudioElement() {
-    this.clearStallWatchdog();
     if (!this.audioEl) return;
     try {
       this.audioEl.pause();
@@ -334,29 +224,14 @@ class LofiMusicEngine {
     this.audioEl = null;
   }
 
-  selectStation(stationId: string) {
-    const found = LOFI_STATIONS.find((s) => s.id === stationId);
-    if (!found) return;
-    this.station = found;
-    this.trackTitle = `${found.name} · ${found.subtitle}`;
-    try {
-      window.localStorage.setItem(LOFI_STATION_STORAGE_KEY, found.id);
-    } catch {
-      // Ignore storage errors
-    }
-    if (this.active) {
-      this.loadStationStream(found);
-    } else {
-      this.emit();
-    }
+  selectStation(_stationId: string) {
+    this.station = VOSK_LOFI_BOT_STATION;
+    this.emit();
   }
 
-  stepStation(delta: 1 | -1) {
-    const idx = LOFI_STATIONS.findIndex((s) => s.id === this.station.id);
-    const currentIdx = idx >= 0 ? idx : 0;
-    const nextIdx =
-      (currentIdx + delta + LOFI_STATIONS.length) % LOFI_STATIONS.length;
-    this.selectStation(LOFI_STATIONS[nextIdx].id);
+  stepStation(_delta: 1 | -1) {
+    this.station = VOSK_LOFI_BOT_STATION;
+    this.emit();
   }
 
   start() {
@@ -374,7 +249,6 @@ class LofiMusicEngine {
     }
     this.connecting = true;
     this.blocked = false;
-    this.armStallWatchdog();
     this.emit();
     void this.attemptPlay();
   }

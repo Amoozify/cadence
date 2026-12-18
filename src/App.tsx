@@ -2592,8 +2592,27 @@ export default function App() {
 
     if (channelModalKind === 'text') {
       setDestination({ kind: 'text', serverId: srv.id, channelId: id });
-    } else {
-      handleJoinVoice(srv.id, id);
+    }
+  };
+
+  const handleUpdateServerLayout = (nextSrv: DiscordServer) => {
+    if (!canUserManageServer(nextSrv)) return;
+    serverMutationEpochRef.current += 1;
+    setServers((prev) =>
+      prev.map((s) => (s.id === nextSrv.id ? nextSrv : s))
+    );
+    if (authUser) {
+      void supabaseDb
+        .updateServerChannels(
+          nextSrv.id,
+          nextSrv.textChannels,
+          nextSrv.voiceChannels,
+          nextSrv
+        )
+        .catch((err) => {
+          if (err instanceof MissingSchemaError) setSchemaMissing(true);
+          else console.error('Failed to persist server layout:', err);
+        });
     }
   };
 
@@ -3408,6 +3427,7 @@ export default function App() {
           onEditChannel={(serverId, channelId, kind) =>
             setEditingChannelTarget({ serverId, channelId, kind })
           }
+          onUpdateServerLayout={handleUpdateServerLayout}
           onSignOut={() => void handleSignOut()}
           isOwner={isSelfPrivileged}
           onOpenAdminPanel={() => {
@@ -3525,6 +3545,7 @@ export default function App() {
                 setIsMobileSidebarOpen(false);
                 setEditingChannelTarget({ serverId, channelId, kind });
               }}
+              onUpdateServerLayout={handleUpdateServerLayout}
               onSignOut={() => {
                 setIsMobileSidebarOpen(false);
                 void handleSignOut();

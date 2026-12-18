@@ -91,6 +91,7 @@ export interface DiscordServer {
   textChannels: TextChannel[];
   voiceChannels: VoiceChannel[];
   categories?: ServerCategory[];
+  sectionOrder?: string[];
   bannedIds?: string[];
   timeouts?: Record<string, number>;
   memberRoles?: Record<string, ServerRole>;

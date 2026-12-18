@@ -33,6 +33,15 @@ import {
   DEFAULT_VOICE_KEYBIND_SETTINGS,
   formatKeyCodeLabel,
 } from './voiceKeybinds';
+import {
+  CHILLING_SECTION_ID,
+  TEXT_SECTION_ID,
+  VOICE_SECTION_ID,
+  moveTextChannel,
+  moveVoiceChannel,
+  reorderServerSections,
+  resolveOrderedSections,
+} from './sidebarReorder';
 
 test('validateProfileDraft rejects invalid display names and usernames', () => {
   const invalid = validateProfileDraft({
@@ -302,6 +311,74 @@ test('voiceKeybinds formats keyboard codes into readable labels', () => {
   assert.equal(formatKeyCodeLabel('Digit4'), '4');
 });
 
+test('sidebarReorder reorders categories with children and moves individual channels', () => {
+  const baseServer = {
+    ...DEFAULT_COMMUNITY_SERVER,
+    categories: [
+      { id: 'cat-ann', name: 'Announcement' },
+      { id: 'cat-dev', name: 'Dev' },
+    ],
+    textChannels: [
+      { id: 'tc-1', name: 'general', topic: '' },
+      { id: 'tc-2', name: 'memes', topic: '' },
+      { id: 'tc-3', name: 'news', topic: '', categoryId: 'cat-ann' },
+    ],
+    voiceChannels: [
+      { id: 'vc-1', name: 'General', kind: 'voice' as const },
+      { id: 'vc-2', name: 'Lounge', kind: 'voice' as const },
+      { id: 'vc-chilling', name: 'Chilling 24/7', kind: 'chilling' as const },
+    ],
+  };
 
+  assert.deepEqual(resolveOrderedSections(baseServer), [
+    TEXT_SECTION_ID,
+    VOICE_SECTION_ID,
+    CHILLING_SECTION_ID,
+    'cat-ann',
+    'cat-dev',
+  ]);
 
+  // Moving a category moves it in sectionOrder while preserving its channels' categoryIds
+  const afterSectionMove = reorderServerSections(
+    baseServer,
+    'cat-ann',
+    TEXT_SECTION_ID,
+    'before'
+  );
+  assert.deepEqual(resolveOrderedSections(afterSectionMove), [
+    'cat-ann',
+    TEXT_SECTION_ID,
+    VOICE_SECTION_ID,
+    CHILLING_SECTION_ID,
+    'cat-dev',
+  ]);
+  assert.equal(
+    afterSectionMove.textChannels.find((c) => c.id === 'tc-3')?.categoryId,
+    'cat-ann'
+  );
 
+  // Moving an individual text channel into a custom category updates only that channel
+  const afterTextMove = moveTextChannel(afterSectionMove, 'tc-2', {
+    kind: 'section',
+    sectionId: 'cat-ann',
+  });
+  assert.equal(
+    afterTextMove.textChannels.find((c) => c.id === 'tc-2')?.categoryId,
+    'cat-ann'
+  );
+  assert.equal(
+    afterTextMove.textChannels.find((c) => c.id === 'tc-1')?.categoryId,
+    undefined
+  );
+
+  // Reordering individual voice channels swaps only that channel's position
+  const afterVoiceMove = moveVoiceChannel(afterTextMove, 'vc-2', {
+    kind: 'voice',
+    channelId: 'vc-1',
+    position: 'before',
+  });
+  assert.deepEqual(
+    afterVoiceMove.voiceChannels.map((v) => v.id),
+    ['vc-2', 'vc-1', 'vc-chilling']
+  );
+});

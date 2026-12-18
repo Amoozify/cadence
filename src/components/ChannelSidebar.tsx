@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Bot,
   ChevronDown,
   ChevronRight,
+  GripVertical,
   Hash,
   Headphones,
   HeadphoneOff,
@@ -28,6 +29,8 @@ import {
   DiscordServer,
   MemberPresence,
   PresenceStatus,
+  TextChannel,
+  VoiceChannel,
 } from '../types/voice';
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from '../lib/supabase';
 import {
@@ -35,6 +38,17 @@ import {
   createLofiBotPresence,
   isChillingChannel,
 } from '../utils/onboardingValidation';
+import {
+  CHILLING_SECTION_ID,
+  TEXT_SECTION_ID,
+  VOICE_SECTION_ID,
+  canDropChannelOnChannel,
+  canDropChannelOnSection,
+  moveTextChannel,
+  moveVoiceChannel,
+  reorderServerSections,
+  resolveOrderedSections,
+} from '../utils/sidebarReorder';
 import { ThemeMode } from '../utils/theme';
 import { HubRoleBadge } from './OwnerBadge';
 import { UserProfilePopover } from './UserProfilePopover';
@@ -71,6 +85,7 @@ interface ChannelSidebarProps {
     channelId: string,
     kind: 'text' | 'voice'
   ) => void;
+  onUpdateServerLayout?: (nextServer: DiscordServer) => void;
   onSignOut: () => void;
   isOwner?: boolean;
   onOpenAdminPanel?: () => void;
@@ -182,6 +197,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   onOpenInvite,
   onOpenServerSettings,
   onEditChannel,
+  onUpdateServerLayout,
   onSignOut,
   isOwner = false,
   onOpenAdminPanel,
@@ -189,10 +205,36 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   themeMode = 'light',
   onToggleTheme,
 }) => {
+  type SidebarDragItem =
+    | { kind: 'section'; sectionId: string }
+    | { kind: 'text'; channelId: string }
+    | { kind: 'voice'; channelId: string };
+
+  type SidebarDropTarget =
+    | { kind: 'section'; sectionId: string; position: 'before' | 'after' }
+    | { kind: 'section-into'; sectionId: string }
+    | {
+        kind: 'channel';
+        channelKind: 'text' | 'voice';
+        channelId: string;
+        position: 'before' | 'after';
+      };
+
   const [isProfilePopoverOpen, setIsProfilePopoverOpen] = useState(false);
   const [collapsedCategories, setCollapsedCategories] = useState<
     Record<string, boolean>
   >({});
+  const [dragItem, setDragItem] = useState<SidebarDragItem | null>(null);
+  const [dropTarget, setDropTarget] = useState<SidebarDropTarget | null>(null);
+  const dragItemRef = useRef<SidebarDragItem | null>(null);
+
+  const canDragReorder = Boolean(canManageServer && onUpdateServerLayout && server);
+
+  const clearDragState = () => {
+    dragItemRef.current = null;
+    setDragItem(null);
+    setDropTarget(null);
+  };
 
   const toggleCategoryCollapse = (catId: string) => {
     setCollapsedCategories((prev) => ({ ...prev, [catId]: !prev[catId] }));
@@ -402,550 +444,749 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
             </section>
           </>
         ) : (
-          server && (
-            <>
-              {/* Text Channels */}
-              <section aria-labelledby="text-channels-heading">
-                <div className="mb-2 flex items-center justify-between px-1">
-                  <div className="flex items-center gap-1 text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase dark:text-[#8E98C2]">
-                    <ChevronDown className="h-3.5 w-3.5 text-[#11131C] dark:text-[#8E98C2]" />
-                    <h3 id="text-channels-heading">Text Channels</h3>
+          server && (() => {
+            const catIds = new Set((server.categories ?? []).map((c) => c.id));
+            const orderedSections = resolveOrderedSections(server);
+
+            const renderTextChannelRow = (tc: TextChannel) => {
+              const isViewed =
+                destination.kind === 'text' &&
+                destination.serverId === server.id &&
+                destination.channelId === tc.id;
+              const chKey = `${server.id}::${tc.id}`;
+              const unreadCount = isViewed ? 0 : unreadByChannel[chKey] ?? 0;
+              const isBeingDragged =
+                dragItem?.kind === 'text' && dragItem.channelId === tc.id;
+              const dropPos =
+                dropTarget?.kind === 'channel' &&
+                dropTarget.channelKind === 'text' &&
+                dropTarget.channelId === tc.id
+                  ? dropTarget.position
+                  : null;
+
+              return (
+                <div
+                  key={tc.id}
+                  draggable={canDragReorder}
+                  onDragStart={(e) => {
+                    if (!canDragReorder) return;
+                    e.stopPropagation();
+                    const item: SidebarDragItem = {
+                      kind: 'text',
+                      channelId: tc.id,
+                    };
+                    dragItemRef.current = item;
+                    setDragItem(item);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', `text:${tc.id}`);
+                  }}
+                  onDragEnd={clearDragState}
+                  onDragOver={(e) => {
+                    const activeDrag = dragItemRef.current;
+                    if (!activeDrag || activeDrag.kind !== 'text') return;
+                    if (
+                      !canDropChannelOnChannel(
+                        server,
+                        'text',
+                        activeDrag.channelId,
+                        'text',
+                        tc.id
+                      )
+                    ) {
+                      return;
+                    }
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.dataTransfer.dropEffect = 'move';
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const pos: 'before' | 'after' =
+                      e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+                    setDropTarget((prev) =>
+                      prev?.kind === 'channel' &&
+                      prev.channelKind === 'text' &&
+                      prev.channelId === tc.id &&
+                      prev.position === pos
+                        ? prev
+                        : {
+                            kind: 'channel',
+                            channelKind: 'text',
+                            channelId: tc.id,
+                            position: pos,
+                          }
+                    );
+                  }}
+                  onDrop={(e) => {
+                    const activeDrag = dragItemRef.current;
+                    if (!activeDrag || activeDrag.kind !== 'text') return;
+                    if (
+                      !canDropChannelOnChannel(
+                        server,
+                        'text',
+                        activeDrag.channelId,
+                        'text',
+                        tc.id
+                      )
+                    ) {
+                      return;
+                    }
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const pos: 'before' | 'after' =
+                      e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+                    const nextSrv = moveTextChannel(
+                      server,
+                      activeDrag.channelId,
+                      { kind: 'text', channelId: tc.id, position: pos }
+                    );
+                    clearDragState();
+                    if (nextSrv !== server) {
+                      onUpdateServerLayout?.(nextSrv);
+                    }
+                  }}
+                  className={`group relative flex w-full items-center gap-1 rounded-lg transition-colors ${
+                    canDragReorder ? 'select-none' : ''
+                  } ${isBeingDragged ? 'opacity-45' : ''} ${
+                    isViewed
+                      ? 'border-2 border-[#11131C] bg-[#4B55F6] font-bold text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
+                      : unreadCount > 0
+                      ? 'border-2 border-[#F43F5E]/40 bg-[#FFE4E8]/55 font-extrabold text-[#11131C] hover:bg-[#FFE4E8] dark:border-[#F43F5E]/50 dark:bg-[#3A1924]/70 dark:text-[#F1F4FF] dark:hover:bg-[#491F2E]'
+                      : 'border-2 border-transparent font-semibold text-[#2B314C] hover:bg-[#BFC7FF] hover:text-[#11131C] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
+                  }`}
+                >
+                  {dropPos === 'before' && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-1 left-1 right-1 z-20 h-0.5 rounded-full bg-[#48E58B] shadow-[0_0_6px_#48E58B]"
+                    />
+                  )}
+                  {dropPos === 'after' && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -bottom-1 left-1 right-1 z-20 h-0.5 rounded-full bg-[#48E58B] shadow-[0_0_6px_#48E58B]"
+                    />
+                  )}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => onSelectTextChannel(server.id, tc.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectTextChannel(server.id, tc.id);
+                      }
+                    }}
+                    className={`flex min-w-0 flex-1 items-center justify-between gap-2 px-2.5 py-1.5 text-left text-sm ${
+                      canDragReorder
+                        ? 'cursor-grab active:cursor-grabbing'
+                        : 'cursor-pointer'
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Hash
+                        className={`h-4 w-4 shrink-0 ${
+                          isViewed
+                            ? 'text-white/90'
+                            : unreadCount > 0
+                            ? 'text-[#F43F5E]'
+                            : 'text-[#4B5270] dark:text-[#8E98C2]'
+                        }`}
+                      />
+                      <span className="truncate">{tc.name}</span>
+                    </span>
+                    {unreadCount > 0 && (
+                      <span className="shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E]">
+                        +{unreadCount > 99 ? '99' : unreadCount}
+                      </span>
+                    )}
                   </div>
-                  {canManageServer && (
+                  {canManageServer && onEditChannel && (
                     <button
                       type="button"
-                      onClick={() => onCreateChannel('text')}
-                      aria-label="Create text channel"
-                      className="flex h-6 w-6 items-center justify-center rounded-md text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onEditChannel(server.id, tc.id, 'text');
+                      }}
+                      aria-label={`Edit #${tc.name}`}
+                      title={`Edit #${tc.name}`}
+                      className={`pointer-events-none mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 ${
+                        isViewed
+                          ? 'text-white/90 hover:bg-white/20'
+                          : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
+                      }`}
                     >
-                      <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                      <Settings className="h-3.5 w-3.5" />
                     </button>
                   )}
                 </div>
+              );
+            };
 
-                <div className="space-y-1">
-                  {server.textChannels
-                    .filter((tc) => !tc.categoryId || !server.categories?.some((c) => c.id === tc.categoryId))
-                    .map((tc) => {
-                      const isViewed =
-                        destination.kind === 'text' &&
-                        destination.serverId === server.id &&
-                        destination.channelId === tc.id;
-                      const chKey = `${server.id}::${tc.id}`;
-                      const unreadCount = isViewed ? 0 : unreadByChannel[chKey] ?? 0;
+            const renderVoiceChannelRow = (vc: VoiceChannel) => {
+              const isViewed =
+                destination.kind === 'voice' &&
+                destination.serverId === server.id &&
+                destination.channelId === vc.id;
+              const isChill =
+                server.id === DEFAULT_COMMUNITY_SERVER.id &&
+                isChillingChannel(vc);
+              const humanMembers = members.filter(
+                (m) =>
+                  m.activeVoiceServerId === server.id &&
+                  m.activeVoiceChannelId === vc.id &&
+                  !m.isBot
+              );
+              const connectedMembers = isChill
+                ? [createLofiBotPresence(server.id, vc.id), ...humanMembers]
+                : humanMembers;
+              const isBeingDragged =
+                dragItem?.kind === 'voice' && dragItem.channelId === vc.id;
+              const dropPos =
+                dropTarget?.kind === 'channel' &&
+                dropTarget.channelKind === 'voice' &&
+                dropTarget.channelId === vc.id
+                  ? dropTarget.position
+                  : null;
 
-                      return (
-                        <div
-                          key={tc.id}
-                          className={`group flex w-full items-center gap-1 rounded-lg transition-colors ${
+              return (
+                <div
+                  key={vc.id}
+                  draggable={canDragReorder}
+                  onDragStart={(e) => {
+                    if (!canDragReorder) return;
+                    e.stopPropagation();
+                    const item: SidebarDragItem = {
+                      kind: 'voice',
+                      channelId: vc.id,
+                    };
+                    dragItemRef.current = item;
+                    setDragItem(item);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', `voice:${vc.id}`);
+                  }}
+                  onDragEnd={clearDragState}
+                  onDragOver={(e) => {
+                    const activeDrag = dragItemRef.current;
+                    if (!activeDrag || activeDrag.kind !== 'voice') return;
+                    if (
+                      !canDropChannelOnChannel(
+                        server,
+                        'voice',
+                        activeDrag.channelId,
+                        'voice',
+                        vc.id
+                      )
+                    ) {
+                      return;
+                    }
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.dataTransfer.dropEffect = 'move';
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const pos: 'before' | 'after' =
+                      e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+                    setDropTarget((prev) =>
+                      prev?.kind === 'channel' &&
+                      prev.channelKind === 'voice' &&
+                      prev.channelId === vc.id &&
+                      prev.position === pos
+                        ? prev
+                        : {
+                            kind: 'channel',
+                            channelKind: 'voice',
+                            channelId: vc.id,
+                            position: pos,
+                          }
+                    );
+                  }}
+                  onDrop={(e) => {
+                    const activeDrag = dragItemRef.current;
+                    if (!activeDrag || activeDrag.kind !== 'voice') return;
+                    if (
+                      !canDropChannelOnChannel(
+                        server,
+                        'voice',
+                        activeDrag.channelId,
+                        'voice',
+                        vc.id
+                      )
+                    ) {
+                      return;
+                    }
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const pos: 'before' | 'after' =
+                      e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+                    const nextSrv = moveVoiceChannel(
+                      server,
+                      activeDrag.channelId,
+                      { kind: 'voice', channelId: vc.id, position: pos }
+                    );
+                    clearDragState();
+                    if (nextSrv !== server) {
+                      onUpdateServerLayout?.(nextSrv);
+                    }
+                  }}
+                  className={`relative space-y-1 ${
+                    canDragReorder ? 'select-none' : ''
+                  } ${isBeingDragged ? 'opacity-45' : ''}`}
+                >
+                  {dropPos === 'before' && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-1 left-1 right-1 z-20 h-0.5 rounded-full bg-[#48E58B] shadow-[0_0_6px_#48E58B]"
+                    />
+                  )}
+                  {dropPos === 'after' && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -bottom-1 left-1 right-1 z-20 h-0.5 rounded-full bg-[#48E58B] shadow-[0_0_6px_#48E58B]"
+                    />
+                  )}
+                  <div
+                    className={`group flex w-full items-center gap-1 rounded-lg font-semibold transition-all ${
+                      isViewed
+                        ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
+                        : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
+                    }`}
+                  >
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => onJoinVoiceChannel(server.id, vc.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onJoinVoiceChannel(server.id, vc.id);
+                        }
+                      }}
+                      className={`flex min-w-0 flex-1 items-center justify-between px-2.5 py-2 text-left text-sm ${
+                        canDragReorder
+                          ? 'cursor-grab active:cursor-grabbing'
+                          : 'cursor-pointer'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        {isChill ? (
+                          <Headphones
+                            className={`h-4 w-4 shrink-0 ${
+                              isViewed
+                                ? 'text-[#48E58B]'
+                                : 'text-[#4B55F6] dark:text-[#48E58B]'
+                            }`}
+                          />
+                        ) : (
+                          <Volume2
+                            className={`h-4 w-4 shrink-0 ${
+                              isViewed
+                                ? 'text-[#48E58B]'
+                                : 'text-[#394163] dark:text-[#8E98C2]'
+                            }`}
+                          />
+                        )}
+                        <span className="truncate">{vc.name}</span>
+                      </span>
+                      {connectedMembers.length > 0 && (
+                        <span
+                          className={`shrink-0 font-mono text-[11px] font-bold tabular-nums ${
                             isViewed
-                              ? 'border-2 border-[#11131C] bg-[#4B55F6] font-bold text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
-                              : unreadCount > 0
-                              ? 'border-2 border-[#F43F5E]/40 bg-[#FFE4E8]/55 font-extrabold text-[#11131C] hover:bg-[#FFE4E8] dark:border-[#F43F5E]/50 dark:bg-[#3A1924]/70 dark:text-[#F1F4FF] dark:hover:bg-[#491F2E]'
-                              : 'border-2 border-transparent font-semibold text-[#2B314C] hover:bg-[#BFC7FF] hover:text-[#11131C] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
+                              ? isChill
+                                ? 'text-[#48E58B]'
+                                : 'text-white/90'
+                              : 'text-[#4B5270] dark:text-[#8E98C2]'
                           }`}
                         >
-                          <button
-                            type="button"
-                            onClick={() => onSelectTextChannel(server.id, tc.id)}
-                            className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2.5 py-1.5 text-left text-sm"
-                          >
-                            <span className="flex min-w-0 items-center gap-2">
-                              <Hash
-                                className={`h-4 w-4 shrink-0 ${
-                                  isViewed
-                                    ? 'text-white/90'
-                                    : unreadCount > 0
-                                    ? 'text-[#F43F5E]'
-                                    : 'text-[#4B5270] dark:text-[#8E98C2]'
-                                }`}
-                              />
-                              <span className="truncate">{tc.name}</span>
-                            </span>
-                            {unreadCount > 0 && (
-                              <span className="shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E]">
-                                +{unreadCount > 99 ? '99' : unreadCount}
-                              </span>
-                            )}
-                          </button>
-                          {canManageServer && onEditChannel && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onEditChannel(server.id, tc.id, 'text')
-                              }
-                              aria-label={`Edit #${tc.name}`}
-                              title={`Edit #${tc.name}`}
-                              className={`pointer-events-none mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 ${
-                                isViewed
-                                  ? 'text-white/90 hover:bg-white/20'
-                                  : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
-                              }`}
-                            >
-                              <Settings className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                </div>
-              </section>
-
-              {/* Voice Channels */}
-              <section aria-labelledby="voice-channels-heading">
-                <div className="mb-2 flex items-center justify-between px-1">
-                  <div className="flex items-center gap-1 text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase dark:text-[#8E98C2]">
-                    <ChevronDown className="h-3.5 w-3.5 text-[#11131C] dark:text-[#8E98C2]" />
-                    <h3 id="voice-channels-heading">Voice Channels</h3>
-                  </div>
-                  {canManageServer && (
-                    <button
-                      type="button"
-                      onClick={() => onCreateChannel('voice')}
-                      aria-label="Create voice channel"
-                      className="flex h-6 w-6 items-center justify-center rounded-md text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]"
-                    >
-                      <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                    </button>
-                  )}
-                </div>
-
-                <div className="space-y-1.5">
-                  {server.voiceChannels
-                    .filter(
-                      (vc) =>
-                        (server.id !== DEFAULT_COMMUNITY_SERVER.id ||
-                          !isChillingChannel(vc)) &&
-                        (!vc.categoryId ||
-                          !server.categories?.some((c) => c.id === vc.categoryId))
-                    )
-                    .map((vc) => {
-                      const isViewed =
-                        destination.kind === 'voice' &&
-                        destination.serverId === server.id &&
-                        destination.channelId === vc.id;
-                      const connectedMembers = members.filter(
-                        (m) =>
-                          m.activeVoiceServerId === server.id &&
-                          m.activeVoiceChannelId === vc.id
-                      );
-
-                      return (
-                        <div key={vc.id} className="space-y-1">
-                          <div
-                            className={`group flex w-full items-center gap-1 rounded-lg font-semibold transition-all ${
-                              isViewed
-                                ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
-                                : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => onJoinVoiceChannel(server.id, vc.id)}
-                              className="flex min-w-0 flex-1 items-center justify-between px-2.5 py-2 text-left text-sm"
-                            >
-                              <span className="flex min-w-0 items-center gap-2">
-                                <Volume2
-                                  className={`h-4 w-4 shrink-0 ${
-                                    isViewed
-                                      ? 'text-[#48E58B]'
-                                      : 'text-[#394163] dark:text-[#8E98C2]'
-                                  }`}
-                                />
-                                <span className="truncate">{vc.name}</span>
-                              </span>
-                              {connectedMembers.length > 0 && (
-                                <span
-                                  className={`shrink-0 font-mono text-[11px] font-bold tabular-nums ${
-                                    isViewed
-                                      ? 'text-white/90'
-                                      : 'text-[#4B5270] dark:text-[#8E98C2]'
-                                  }`}
-                                >
-                                  {connectedMembers.length}
-                                </span>
-                              )}
-                            </button>
-                            {canManageServer && onEditChannel && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  onEditChannel(server.id, vc.id, 'voice')
-                                }
-                                aria-label={`Edit ${vc.name}`}
-                                title={`Edit ${vc.name}`}
-                                className={`pointer-events-none mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 ${
-                                  isViewed
-                                    ? 'text-white/90 hover:bg-white/20'
-                                    : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
-                                }`}
-                              >
-                                <Settings className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-
-                          {connectedMembers.length > 0 && (
-                            <ul className="space-y-1 pl-5 pr-1">
-                              {connectedMembers.map((member) => (
-                                <li
-                                  key={member.uid}
-                                  className="flex items-center justify-between rounded-md px-2 py-1 text-xs"
-                                >
-                                  <div className="flex min-w-0 items-center gap-2">
-                                    <img
-                                      src={member.avatar}
-                                      alt={member.displayName}
-                                      className="h-5 w-5 shrink-0 rounded-full border-[1.5px] border-[#11131C] object-cover dark:border-[#07090E]"
-                                    />
-                                    <span className="truncate font-semibold text-[#11131C] dark:text-[#F1F4FF]">
-                                      {member.displayName}
-                                    </span>
-                                    <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
-                                  </div>
-                                  <div className="flex shrink-0 items-center gap-1">
-                                    {member.isSharingScreen && (
-                                      <span className="rounded border border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[9px] font-bold text-white dark:border-[#07090E]">
-                                        LIVE
-                                      </span>
-                                    )}
-                                    {member.isMuted && (
-                                      <MicOff className="h-3 w-3 text-[#E11D48] dark:text-[#FB7185]" />
-                                    )}
-                                    {member.isDeafened && (
-                                      <HeadphoneOff className="h-3 w-3 text-[#E11D48] dark:text-[#FB7185]" />
-                                    )}
-                                  </div>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      );
-                    })}
-                </div>
-              </section>
-
-              {/* Dedicated Chilling Section (24/7 Lofi Bot & Auto-Mute Zone — Voskchat Lounge only) */}
-              {server.id === DEFAULT_COMMUNITY_SERVER.id &&
-                server.voiceChannels.some(
-                  (vc) =>
-                    isChillingChannel(vc) &&
-                    (!vc.categoryId ||
-                      !server.categories?.some((c) => c.id === vc.categoryId))
-                ) && (
-                <section aria-labelledby="chilling-channels-heading">
-                  <div className="mb-2 flex items-center justify-between px-1">
-                    <div className="flex items-center gap-1.5 text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase dark:text-[#8E98C2]">
-                      <Music className="h-3.5 w-3.5 text-[#4B55F6] dark:text-[#48E58B]" />
-                      <h3 id="chilling-channels-heading">Chilling</h3>
+                          {connectedMembers.length}
+                        </span>
+                      )}
                     </div>
-                    <span className="rounded border border-[#11131C]/20 bg-[#48E58B]/25 px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#11131C] dark:border-[#48E58B]/40 dark:bg-[#48E58B]/15 dark:text-[#48E58B]">
-                      24/7 LOFI
-                    </span>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    {server.voiceChannels
-                      .filter(
-                        (vc) =>
-                          isChillingChannel(vc) &&
-                          (!vc.categoryId ||
-                            !server.categories?.some((c) => c.id === vc.categoryId))
-                      )
-                      .map((vc) => {
-                        const isViewed =
-                          destination.kind === 'voice' &&
-                          destination.serverId === server.id &&
-                          destination.channelId === vc.id;
-                        const lofiBot = createLofiBotPresence(server.id, vc.id);
-                        const humanMembers = members.filter(
-                          (m) =>
-                            m.activeVoiceServerId === server.id &&
-                            m.activeVoiceChannelId === vc.id &&
-                            !m.isBot
-                        );
-                        const connectedMembers = [lofiBot, ...humanMembers];
-
-                        return (
-                          <div key={vc.id} className="space-y-1">
-                            <div
-                              className={`group flex w-full items-center gap-1 rounded-lg font-semibold transition-all ${
-                                isViewed
-                                  ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
-                                  : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
-                              }`}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => onJoinVoiceChannel(server.id, vc.id)}
-                                className="flex min-w-0 flex-1 items-center justify-between px-2.5 py-2 text-left text-sm"
-                              >
-                                <span className="flex min-w-0 items-center gap-2">
-                                  <Headphones
-                                    className={`h-4 w-4 shrink-0 ${
-                                      isViewed
-                                        ? 'text-[#48E58B]'
-                                        : 'text-[#4B55F6] dark:text-[#48E58B]'
-                                    }`}
-                                  />
-                                  <span className="truncate">{vc.name}</span>
-                                </span>
-                                <span
-                                  className={`shrink-0 font-mono text-[11px] font-bold tabular-nums ${
-                                    isViewed
-                                      ? 'text-[#48E58B]'
-                                      : 'text-[#4B5270] dark:text-[#8E98C2]'
-                                  }`}
-                                >
-                                  {connectedMembers.length}
-                                </span>
-                              </button>
-                              {canManageServer && onEditChannel && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    onEditChannel(server.id, vc.id, 'voice')
-                                  }
-                                  aria-label={`Edit ${vc.name}`}
-                                  title={`Edit ${vc.name}`}
-                                  className={`pointer-events-none mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 ${
-                                    isViewed
-                                      ? 'text-white/90 hover:bg-white/20'
-                                      : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
-                                  }`}
-                                >
-                                  <Settings className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </div>
-
-                            <ul className="space-y-1 pl-5 pr-1">
-                              {connectedMembers.map((member) => (
-                                <li
-                                  key={member.uid}
-                                  className="flex items-center justify-between rounded-md px-2 py-1 text-xs"
-                                >
-                                  <div className="flex min-w-0 items-center gap-2">
-                                    <img
-                                      src={member.avatar}
-                                      alt={member.displayName}
-                                      className={`h-5 w-5 shrink-0 rounded-full border-[1.5px] object-cover ${
-                                        member.isBot
-                                          ? 'border-[#48E58B] bg-white ring-2 ring-[#48E58B]/40 dark:bg-[#242A42]'
-                                          : 'border-[#11131C] dark:border-[#07090E]'
-                                      }`}
-                                    />
-                                    <span className="truncate font-semibold text-[#11131C] dark:text-[#F1F4FF]">
-                                      {member.displayName}
-                                    </span>
-                                    {member.isBot && (
-                                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[#11131C] bg-[#4B55F6] px-1 py-0.5 font-mono text-[8px] font-extrabold text-white dark:border-[#07090E]">
-                                        <Bot className="h-2.5 w-2.5" />
-                                        BOT
-                                      </span>
-                                    )}
-                                    <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
-                                  </div>
-                                  <div className="flex shrink-0 items-center gap-1">
-                                    {member.isBot ? (
-                                      <span className="inline-flex items-center gap-1 rounded border border-[#11131C] bg-[#48E58B] px-1 py-0.5 font-mono text-[8px] font-extrabold text-[#11131C] dark:border-[#07090E]">
-                                        LOFI
-                                      </span>
-                                    ) : (
-                                      <>
-                                        {(member.isMuted || isChillingChannel(vc)) && (
-                                          <MicOff className="h-3 w-3 text-[#E11D48] dark:text-[#FB7185]" />
-                                        )}
-                                        {member.isDeafened && (
-                                          <HeadphoneOff className="h-3 w-3 text-[#E11D48] dark:text-[#FB7185]" />
-                                        )}
-                                      </>
-                                    )}
-                                  </div>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        );
-                      })}
-                  </div>
-                </section>
-              )}
-
-              {/* Custom Server Categories */}
-              {server.categories?.map((cat) => {
-                const catText = server.textChannels.filter(
-                  (tc) => tc.categoryId === cat.id
-                );
-                const catVoice = server.voiceChannels.filter(
-                  (vc) => vc.categoryId === cat.id
-                );
-                const isCollapsed = Boolean(collapsedCategories[cat.id]);
-
-                return (
-                  <section key={cat.id} aria-label={cat.name}>
-                    <div className="mb-1.5 flex items-center justify-between px-1">
+                    {canManageServer && onEditChannel && (
                       <button
                         type="button"
-                        onClick={() => toggleCategoryCollapse(cat.id)}
-                        className="flex min-w-0 items-center gap-1 text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:text-[#F1F4FF]"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onEditChannel(server.id, vc.id, 'voice');
+                        }}
+                        aria-label={`Edit ${vc.name}`}
+                        title={`Edit ${vc.name}`}
+                        className={`pointer-events-none mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 ${
+                          isViewed
+                            ? 'text-white/90 hover:bg-white/20'
+                            : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
+                        }`}
                       >
-                        {isCollapsed ? (
-                          <ChevronRight className="h-3.5 w-3.5 shrink-0" />
-                        ) : (
-                          <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-                        )}
-                        <span className="truncate">{cat.name}</span>
+                        <Settings className="h-3.5 w-3.5" />
                       </button>
-                      {canManageServer && onOpenServerSettings && (
-                        <button
-                          type="button"
-                          onClick={onOpenServerSettings}
-                          aria-label={`Manage ${cat.name}`}
-                          title="Manage Category & Channels"
-                          className="flex h-5 w-5 items-center justify-center rounded text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]"
+                    )}
+                  </div>
+
+                  {connectedMembers.length > 0 && (
+                    <ul className="space-y-1 pl-5 pr-1">
+                      {connectedMembers.map((member) => (
+                        <li
+                          key={member.uid}
+                          className="flex items-center justify-between rounded-md px-2 py-1 text-xs"
                         >
-                          <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                        </button>
+                          <div className="flex min-w-0 items-center gap-2">
+                            <img
+                              src={member.avatar}
+                              alt={member.displayName}
+                              className={`h-5 w-5 shrink-0 rounded-full border-[1.5px] object-cover ${
+                                member.isBot
+                                  ? 'border-[#48E58B] bg-white ring-2 ring-[#48E58B]/40 dark:bg-[#242A42]'
+                                  : 'border-[#11131C] dark:border-[#07090E]'
+                              }`}
+                            />
+                            <span className="truncate font-semibold text-[#11131C] dark:text-[#F1F4FF]">
+                              {member.displayName}
+                            </span>
+                            {member.isBot && (
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[#11131C] bg-[#4B55F6] px-1 py-0.5 font-mono text-[8px] font-extrabold text-white dark:border-[#07090E]">
+                                <Bot className="h-2.5 w-2.5" />
+                                BOT
+                              </span>
+                            )}
+                            <HubRoleBadge
+                              role={member.hubRole}
+                              isOwner={member.isOwner}
+                              size="xs"
+                            />
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {member.isBot ? (
+                              <span className="inline-flex items-center gap-1 rounded border border-[#11131C] bg-[#48E58B] px-1 py-0.5 font-mono text-[8px] font-extrabold text-[#11131C] dark:border-[#07090E]">
+                                LOFI
+                              </span>
+                            ) : (
+                              <>
+                                {(member.isMuted || isChill) && (
+                                  <MicOff className="h-3 w-3 text-[#E11D48] dark:text-[#FB7185]" />
+                                )}
+                                {member.isDeafened && (
+                                  <HeadphoneOff className="h-3 w-3 text-[#E11D48] dark:text-[#FB7185]" />
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            };
+
+            return orderedSections.map((sectionId) => {
+              const isTextBuiltin = sectionId === TEXT_SECTION_ID;
+              const isVoiceBuiltin = sectionId === VOICE_SECTION_ID;
+              const isChillingBuiltin = sectionId === CHILLING_SECTION_ID;
+              const customCat =
+                !isTextBuiltin && !isVoiceBuiltin && !isChillingBuiltin
+                  ? server.categories?.find((c) => c.id === sectionId)
+                  : undefined;
+
+              if (
+                !isTextBuiltin &&
+                !isVoiceBuiltin &&
+                !isChillingBuiltin &&
+                !customCat
+              ) {
+                return null;
+              }
+
+              const sectionTitle = isTextBuiltin
+                ? 'Text Channels'
+                : isVoiceBuiltin
+                ? 'Voice Channels'
+                : isChillingBuiltin
+                ? 'Chilling'
+                : customCat!.name;
+
+              const headingId = isTextBuiltin
+                ? 'text-channels-heading'
+                : isVoiceBuiltin
+                ? 'voice-channels-heading'
+                : isChillingBuiltin
+                ? 'chilling-channels-heading'
+                : undefined;
+
+              const sectionTextChannels = isTextBuiltin
+                ? server.textChannels.filter(
+                    (tc) => !tc.categoryId || !catIds.has(tc.categoryId)
+                  )
+                : customCat
+                ? server.textChannels.filter((tc) => tc.categoryId === customCat.id)
+                : [];
+
+              const sectionVoiceChannels = isVoiceBuiltin
+                ? server.voiceChannels.filter(
+                    (vc) =>
+                      (server.id !== DEFAULT_COMMUNITY_SERVER.id ||
+                        !isChillingChannel(vc)) &&
+                      (!vc.categoryId || !catIds.has(vc.categoryId))
+                  )
+                : isChillingBuiltin
+                ? server.voiceChannels.filter(
+                    (vc) =>
+                      isChillingChannel(vc) &&
+                      (!vc.categoryId || !catIds.has(vc.categoryId))
+                  )
+                : customCat
+                ? server.voiceChannels.filter(
+                    (vc) => vc.categoryId === customCat.id
+                  )
+                : [];
+
+              const isCollapsed = Boolean(collapsedCategories[sectionId]);
+              const isSectionDragged =
+                dragItem?.kind === 'section' && dragItem.sectionId === sectionId;
+              const sectionDropPos =
+                dropTarget?.kind === 'section' && dropTarget.sectionId === sectionId
+                  ? dropTarget.position
+                  : null;
+              const isDropChannelIntoSection =
+                dropTarget?.kind === 'section-into' &&
+                dropTarget.sectionId === sectionId;
+
+              const handleChannelDropIntoSection = (e: React.DragEvent) => {
+                const activeDrag = dragItemRef.current;
+                if (!activeDrag || activeDrag.kind === 'section') return;
+                if (
+                  !canDropChannelOnSection(
+                    server,
+                    activeDrag.kind,
+                    activeDrag.channelId,
+                    sectionId
+                  )
+                ) {
+                  return;
+                }
+                e.preventDefault();
+                e.stopPropagation();
+                const nextSrv =
+                  activeDrag.kind === 'text'
+                    ? moveTextChannel(server, activeDrag.channelId, {
+                        kind: 'section',
+                        sectionId,
+                      })
+                    : moveVoiceChannel(server, activeDrag.channelId, {
+                        kind: 'section',
+                        sectionId,
+                      });
+                clearDragState();
+                if (nextSrv !== server) {
+                  onUpdateServerLayout?.(nextSrv);
+                }
+              };
+
+              const handleChannelDragOverSection = (e: React.DragEvent) => {
+                const activeDrag = dragItemRef.current;
+                if (!activeDrag || activeDrag.kind === 'section') return;
+                if (
+                  !canDropChannelOnSection(
+                    server,
+                    activeDrag.kind,
+                    activeDrag.channelId,
+                    sectionId
+                  )
+                ) {
+                  return;
+                }
+                e.preventDefault();
+                e.stopPropagation();
+                e.dataTransfer.dropEffect = 'move';
+                setDropTarget((prev) =>
+                  prev?.kind === 'section-into' && prev.sectionId === sectionId
+                    ? prev
+                    : { kind: 'section-into', sectionId }
+                );
+              };
+
+              return (
+                <section
+                  key={sectionId}
+                  aria-labelledby={headingId}
+                  aria-label={headingId ? undefined : sectionTitle}
+                  onDragOver={(e) => {
+                    const activeDrag = dragItemRef.current;
+                    if (!activeDrag) return;
+                    if (activeDrag.kind === 'section') {
+                      if (activeDrag.sectionId === sectionId) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const pos: 'before' | 'after' =
+                        e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+                      setDropTarget((prev) =>
+                        prev?.kind === 'section' &&
+                        prev.sectionId === sectionId &&
+                        prev.position === pos
+                          ? prev
+                          : { kind: 'section', sectionId, position: pos }
+                      );
+                    } else {
+                      handleChannelDragOverSection(e);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    const activeDrag = dragItemRef.current;
+                    if (!activeDrag) return;
+                    if (activeDrag.kind === 'section') {
+                      if (activeDrag.sectionId === sectionId) {
+                        clearDragState();
+                        return;
+                      }
+                      e.preventDefault();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const pos: 'before' | 'after' =
+                        e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+                      const nextSrv = reorderServerSections(
+                        server,
+                        activeDrag.sectionId,
+                        sectionId,
+                        pos
+                      );
+                      clearDragState();
+                      if (nextSrv !== server) {
+                        onUpdateServerLayout?.(nextSrv);
+                      }
+                    } else {
+                      handleChannelDropIntoSection(e);
+                    }
+                  }}
+                  className={`relative rounded-xl transition-all ${
+                    isSectionDragged ? 'opacity-45' : ''
+                  } ${
+                    isDropChannelIntoSection
+                      ? 'bg-[#48E58B]/10 ring-2 ring-[#48E58B] ring-offset-1 ring-offset-transparent'
+                      : ''
+                  }`}
+                >
+                  {sectionDropPos === 'before' && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-2.5 left-0 right-0 z-20 h-1 rounded-full bg-[#4B55F6] shadow-[0_0_8px_#4B55F6] dark:bg-[#48E58B] dark:shadow-[0_0_8px_#48E58B]"
+                    />
+                  )}
+                  {sectionDropPos === 'after' && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -bottom-2.5 left-0 right-0 z-20 h-1 rounded-full bg-[#4B55F6] shadow-[0_0_8px_#4B55F6] dark:bg-[#48E58B] dark:shadow-[0_0_8px_#48E58B]"
+                    />
+                  )}
+
+                  {/* Draggable Category Header */}
+                  <div
+                    draggable={canDragReorder}
+                    onDragStart={(e) => {
+                      if (!canDragReorder) return;
+                      const item: SidebarDragItem = {
+                        kind: 'section',
+                        sectionId,
+                      };
+                      dragItemRef.current = item;
+                      setDragItem(item);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', `section:${sectionId}`);
+                    }}
+                    onDragEnd={clearDragState}
+                    onClick={() => toggleCategoryCollapse(sectionId)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleCategoryCollapse(sectionId);
+                      }
+                    }}
+                    className={`group mb-1.5 flex items-center justify-between rounded-md px-1 py-0.5 transition-colors ${
+                      canDragReorder
+                        ? 'cursor-grab select-none hover:bg-[#BFC7FF]/45 active:cursor-grabbing dark:hover:bg-[#242A42]/80'
+                        : 'cursor-pointer'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-1 text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase group-hover:text-[#11131C] dark:text-[#8E98C2] dark:group-hover:text-[#F1F4FF]">
+                      {isChillingBuiltin ? (
+                        <Music className="h-3.5 w-3.5 shrink-0 text-[#4B55F6] dark:text-[#48E58B]" />
+                      ) : isCollapsed ? (
+                        <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                      )}
+                      <h3 id={headingId} className="truncate">
+                        {sectionTitle}
+                      </h3>
+                      {canDragReorder && (
+                        <GripVertical className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-65" />
                       )}
                     </div>
 
-                    {!isCollapsed && (
-                      <div className="space-y-1">
-                        {catText.length === 0 && catVoice.length === 0 ? (
-                          <p className="px-2 py-1 text-[11px] font-medium text-[#4B5270]/80 dark:text-[#8E98C2]/80">
-                            Empty category
-                          </p>
+                    <div
+                      className="flex shrink-0 items-center gap-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {isChillingBuiltin ? (
+                        <span className="rounded border border-[#11131C]/20 bg-[#48E58B]/25 px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#11131C] dark:border-[#48E58B]/40 dark:bg-[#48E58B]/15 dark:text-[#48E58B]">
+                          24/7 LOFI
+                        </span>
+                      ) : (
+                        canManageServer &&
+                        (isTextBuiltin ? (
+                          <button
+                            type="button"
+                            onClick={() => onCreateChannel('text')}
+                            aria-label="Create text channel"
+                            className="flex h-6 w-6 items-center justify-center rounded-md text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]"
+                          >
+                            <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                          </button>
+                        ) : isVoiceBuiltin ? (
+                          <button
+                            type="button"
+                            onClick={() => onCreateChannel('voice')}
+                            aria-label="Create voice channel"
+                            className="flex h-6 w-6 items-center justify-center rounded-md text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]"
+                          >
+                            <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                          </button>
                         ) : (
-                          <>
-                            {catText.map((tc) => {
-                              const isViewed =
-                                destination.kind === 'text' &&
-                                destination.serverId === server.id &&
-                                destination.channelId === tc.id;
-                              const chKey = `${server.id}::${tc.id}`;
-                              const unreadCount = isViewed
-                                ? 0
-                                : unreadByChannel[chKey] ?? 0;
-                              return (
-                                <div
-                                  key={tc.id}
-                                  className={`group flex w-full items-center gap-1 rounded-lg transition-colors ${
-                                    isViewed
-                                      ? 'border-2 border-[#11131C] bg-[#4B55F6] font-bold text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
-                                      : 'border-2 border-transparent font-semibold text-[#2B314C] hover:bg-[#BFC7FF] hover:text-[#11131C] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
-                                  }`}
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      onSelectTextChannel(server.id, tc.id)
-                                    }
-                                    className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2.5 py-1.5 text-left text-sm"
-                                  >
-                                    <span className="flex min-w-0 items-center gap-2">
-                                      <Hash className="h-4 w-4 shrink-0 opacity-85" />
-                                      <span className="truncate">{tc.name}</span>
-                                    </span>
-                                    {unreadCount > 0 && (
-                                      <span className="shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white tabular-nums dark:border-[#07090E]">
-                                        +{unreadCount > 99 ? '99' : unreadCount}
-                                      </span>
-                                    )}
-                                  </button>
-                                  {canManageServer && onEditChannel && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        onEditChannel(server.id, tc.id, 'text')
-                                      }
-                                      aria-label={`Edit #${tc.name}`}
-                                      title={`Edit #${tc.name}`}
-                                      className={`pointer-events-none mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 ${
-                                        isViewed
-                                          ? 'text-white/90 hover:bg-white/20'
-                                          : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
-                                      }`}
-                                    >
-                                      <Settings className="h-3.5 w-3.5" />
-                                    </button>
-                                  )}
-                                </div>
-                              );
-                            })}
-                            {catVoice.map((vc) => {
-                              const isViewed =
-                                destination.kind === 'voice' &&
-                                destination.serverId === server.id &&
-                                destination.channelId === vc.id;
-                              const isChill =
-                                server.id === DEFAULT_COMMUNITY_SERVER.id &&
-                                isChillingChannel(vc);
-                              const connectedMembers = members.filter(
-                                (m) =>
-                                  m.activeVoiceServerId === server.id &&
-                                  m.activeVoiceChannelId === vc.id
-                              );
-                              return (
-                                <div
-                                  key={vc.id}
-                                  className={`group flex w-full items-center gap-1 rounded-lg font-semibold transition-all ${
-                                    isViewed
-                                      ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
-                                      : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
-                                  }`}
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      onJoinVoiceChannel(server.id, vc.id)
-                                    }
-                                    className="flex min-w-0 flex-1 items-center justify-between px-2.5 py-2 text-left text-sm"
-                                  >
-                                    <span className="flex min-w-0 items-center gap-2">
-                                      {isChill ? (
-                                        <Headphones className="h-4 w-4 shrink-0 text-[#48E58B]" />
-                                      ) : (
-                                        <Volume2 className="h-4 w-4 shrink-0 opacity-85" />
-                                      )}
-                                      <span className="truncate">{vc.name}</span>
-                                    </span>
-                                    {connectedMembers.length > 0 && (
-                                      <span className="shrink-0 font-mono text-[11px] font-bold tabular-nums">
-                                        {connectedMembers.length}
-                                      </span>
-                                    )}
-                                  </button>
-                                  {canManageServer && onEditChannel && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        onEditChannel(server.id, vc.id, 'voice')
-                                      }
-                                      aria-label={`Edit ${vc.name}`}
-                                      title={`Edit ${vc.name}`}
-                                      className={`pointer-events-none mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 ${
-                                        isViewed
-                                          ? 'text-white/90 hover:bg-white/20'
-                                          : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
-                                      }`}
-                                    >
-                                      <Settings className="h-3.5 w-3.5" />
-                                    </button>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </section>
-                );
-              })}
-            </>
-          )
+                          onOpenServerSettings && (
+                            <button
+                              type="button"
+                              onClick={onOpenServerSettings}
+                              aria-label={`Manage ${sectionTitle}`}
+                              title="Manage Category & Channels"
+                              className="flex h-5 w-5 items-center justify-center rounded text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]"
+                            >
+                              <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                            </button>
+                          )
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Channels inside this Category */}
+                  {!isCollapsed && (
+                    <div className="space-y-1">
+                      {sectionTextChannels.length === 0 &&
+                      sectionVoiceChannels.length === 0 ? (
+                        <p className="px-2 py-1 text-[11px] font-medium text-[#4B5270]/80 dark:text-[#8E98C2]/80">
+                          {customCat ? 'Empty category' : 'No channels'}
+                        </p>
+                      ) : (
+                        <>
+                          {sectionTextChannels.map(renderTextChannelRow)}
+                          {sectionVoiceChannels.map(renderVoiceChannelRow)}
+                        </>
+                      )}
+                    </div>
+                  )}
+                </section>
+              );
+            });
+          })()
         )}
       </div>
 
