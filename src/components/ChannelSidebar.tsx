@@ -74,6 +74,7 @@ import { ThemeMode } from '../utils/theme';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, VoskPlusBadge, VoskPlusIcon } from './OwnerBadge';
 import { UserProfilePopover } from './UserProfilePopover';
+import { VcoinLogoIcon } from './QuestsView';
 
 interface ChannelSidebarProps {
   mode: 'home' | 'server';
@@ -470,13 +471,15 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                       </span>
                     ) : vcoinBalance > 0 ? (
                       <span
-                        className={`font-mono text-[10px] font-extrabold tabular-nums ${
+                        title={`${vcoinBalance.toLocaleString()} Vcoin`}
+                        className={`inline-flex items-center gap-1 font-mono text-[10px] font-extrabold tabular-nums ${
                           destination.kind === 'quests'
                             ? 'text-[#FDE047]'
                             : 'text-[#92400E] dark:text-[#FDE047]'
                         }`}
                       >
-                        {vcoinBalance}
+                        <VcoinLogoIcon className="h-3.5 w-3.5 shrink-0" />
+                        <span>{vcoinBalance.toLocaleString()}</span>
                       </span>
                     ) : null}
                   </span>

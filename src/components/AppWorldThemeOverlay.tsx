@@ -150,16 +150,85 @@ export const AppWorldThemeOverlay: React.FC<AppWorldThemeOverlayProps> = ({
     );
   }
 
-  // 'matrix' (Synth Grid)
+  if (themeId === 'matrix') {
+    return (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-30 overflow-hidden"
+      >
+        <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[#00FF87] via-[#10B981] to-[#34D399] shadow-[0_0_14px_rgba(0,255,135,0.65)]" />
+        <div className="absolute -left-24 -top-24 h-72 w-72 rounded-full bg-[#00FF87]/10 blur-3xl" />
+        <div className="absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-[#10B981]/12 blur-3xl" />
+        <div className="absolute inset-x-0 top-0 h-24 animate-[vosk-world-scan_9s_linear_infinite] bg-gradient-to-b from-transparent via-[#00FF87]/10 to-transparent" />
+      </div>
+    );
+  }
+
+  const AMBIENT_OVERLAYS: Record<
+    Exclude<AppWorldThemeId, 'default' | 'cyberpunk' | 'gtavi' | 'halloween' | 'matrix'>,
+    { ribbon: string; glowA: string; glowB: string; shadow: string }
+  > = {
+    crimson: {
+      ribbon: 'from-[#E11D48] via-[#FB7185] to-[#F97316]',
+      glowA: 'bg-[#F43F5E]/12',
+      glowB: 'bg-[#F97316]/12',
+      shadow: 'shadow-[0_0_14px_rgba(244,63,94,0.6)]',
+    },
+    aurora: {
+      ribbon: 'from-[#2DD4BF] via-[#38BDF8] to-[#818CF8]',
+      glowA: 'bg-[#2DD4BF]/14',
+      glowB: 'bg-[#818CF8]/14',
+      shadow: 'shadow-[0_0_14px_rgba(45,212,191,0.6)]',
+    },
+    solar: {
+      ribbon: 'from-[#D97706] via-[#FBBF24] to-[#FDE047]',
+      glowA: 'bg-[#F59E0B]/14',
+      glowB: 'bg-[#FDE047]/10',
+      shadow: 'shadow-[0_0_14px_rgba(245,158,11,0.58)]',
+    },
+    sakura: {
+      ribbon: 'from-[#EC4899] via-[#F9A8D4] to-[#F43F5E]',
+      glowA: 'bg-[#F472B6]/15',
+      glowB: 'bg-[#FB7185]/12',
+      shadow: 'shadow-[0_0_14px_rgba(236,72,153,0.55)]',
+    },
+    ocean: {
+      ribbon: 'from-[#0284C7] via-[#38BDF8] to-[#2DD4BF]',
+      glowA: 'bg-[#0EA5E9]/14',
+      glowB: 'bg-[#2DD4BF]/12',
+      shadow: 'shadow-[0_0_14px_rgba(14,165,233,0.58)]',
+    },
+    lavender: {
+      ribbon: 'from-[#7E22CE] via-[#C084FC] to-[#818CF8]',
+      glowA: 'bg-[#A855F7]/14',
+      glowB: 'bg-[#818CF8]/12',
+      shadow: 'shadow-[0_0_14px_rgba(168,85,247,0.58)]',
+    },
+    mocha: {
+      ribbon: 'from-[#92400E] via-[#C27848] to-[#E6B89C]',
+      glowA: 'bg-[#C27848]/14',
+      glowB: 'bg-[#D97706]/10',
+      shadow: 'shadow-[0_0_14px_rgba(194,120,72,0.5)]',
+    },
+  };
+
+  const ambient = AMBIENT_OVERLAYS[themeId];
+  if (!ambient) return null;
+
   return (
     <div
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 z-30 overflow-hidden"
     >
-      <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[#00FF87] via-[#10B981] to-[#34D399] shadow-[0_0_14px_rgba(0,255,135,0.65)]" />
-      <div className="absolute -left-24 -top-24 h-72 w-72 rounded-full bg-[#00FF87]/10 blur-3xl" />
-      <div className="absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-[#10B981]/12 blur-3xl" />
-      <div className="absolute inset-x-0 top-0 h-24 animate-[vosk-world-scan_9s_linear_infinite] bg-gradient-to-b from-transparent via-[#00FF87]/10 to-transparent" />
+      <div
+        className={`absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r ${ambient.ribbon} ${ambient.shadow}`}
+      />
+      <div
+        className={`absolute -left-24 -top-24 h-72 w-72 rounded-full blur-3xl ${ambient.glowA}`}
+      />
+      <div
+        className={`absolute -bottom-24 -right-24 h-72 w-72 rounded-full blur-3xl ${ambient.glowB}`}
+      />
     </div>
   );
 };

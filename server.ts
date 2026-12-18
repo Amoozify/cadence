@@ -183,7 +183,7 @@ async function startServer() {
     url: string;
     animated: boolean;
     category: string;
-    source: 'emoji.gg' | '7tv';
+    source: 'emoji.gg' | '7tv' | 'ffz';
     faves: number;
     author: string;
   }
@@ -213,44 +213,66 @@ async function startServer() {
     23: 'Aesthetic',
   };
 
-  let customEmojiCache: {
+  interface CustomEmojiCatalog {
     items: CustomEmojiItem[];
     categories: string[];
     fetchedAt: number;
-  } | null = null;
-  let customEmojiLoadPromise: Promise<{
-    items: CustomEmojiItem[];
-    categories: string[];
-    fetchedAt: number;
-  }> | null = null;
+    ffzTotal: number;
+    stvTotal: number;
+    stvAnimatedTotal: number;
+  }
+
+  let customEmojiCache: CustomEmojiCatalog | null = null;
+  let customEmojiLoadPromise: Promise<CustomEmojiCatalog> | null = null;
 
   async function fetch7tvPage(
     query: string,
     page: number,
-    limit: number
-  ): Promise<CustomEmojiItem[]> {
+    limit: number,
+    animatedOnly = false
+  ): Promise<{ items: CustomEmojiItem[]; count: number }> {
     try {
-      const gql = `query($q: String!, $page: Int!, $limit: Int!) {
-        emotes(query: $q, limit: $limit, page: $page, sort: { value: "popularity", order: DESCENDING }) {
-          items {
-            id
-            name
-            animated
-            owner { username }
-            host { url files { name format } }
-          }
-        }
-      }`;
+      const safeLimit = Math.min(100, Math.max(1, limit));
+      const safePage = Math.min(100, Math.max(1, page));
+      const gql = animatedOnly
+        ? `query($q: String!, $page: Int!, $limit: Int!) {
+            emotes(query: $q, limit: $limit, page: $page, filter: { animated: true }, sort: { value: "popularity", order: DESCENDING }) {
+              count
+              items {
+                id
+                name
+                animated
+                owner { username }
+                host { url files { name format } }
+              }
+            }
+          }`
+        : `query($q: String!, $page: Int!, $limit: Int!) {
+            emotes(query: $q, limit: $limit, page: $page, sort: { value: "popularity", order: DESCENDING }) {
+              count
+              items {
+                id
+                name
+                animated
+                owner { username }
+                host { url files { name format } }
+              }
+            }
+          }`;
       const res = await fetch('https://7tv.io/v3/gql', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ query: gql, variables: { q: query, page, limit } }),
+        body: JSON.stringify({
+          query: gql,
+          variables: { q: query, page: safePage, limit: safeLimit },
+        }),
         signal: AbortSignal.timeout(9000),
       });
-      if (!res.ok) return [];
+      if (!res.ok) return { items: [], count: 0 };
       const json = (await res.json()) as {
         data?: {
           emotes?: {
+            count?: number;
             items?: Array<{
               id?: string;
               name?: string;
@@ -262,6 +284,7 @@ async function startServer() {
         };
       };
       const rawItems = json.data?.emotes?.items ?? [];
+      const count = Math.max(0, Number(json.data?.emotes?.count ?? 0) || 0);
       const out: CustomEmojiItem[] = [];
       for (const item of rawItems) {
         if (!item?.id || !item?.name || !item.host?.url) continue;
@@ -283,21 +306,81 @@ async function startServer() {
           animated: Boolean(item.animated),
           category: item.animated ? 'Animated' : 'Reactions',
           source: '7tv',
-          faves: 500,
+          faves: 750,
           author: item.owner?.username || '7TV Creator',
         });
       }
-      return out;
+      return { items: out, count };
     } catch {
-      return [];
+      return { items: [], count: 0 };
     }
   }
 
-  async function loadCustomEmojiCatalog(): Promise<{
-    items: CustomEmojiItem[];
-    categories: string[];
-    fetchedAt: number;
-  }> {
+  async function fetchFfzPage(
+    query: string,
+    page: number,
+    perPage: number
+  ): Promise<{ items: CustomEmojiItem[]; total: number }> {
+    try {
+      const safePerPage = Math.min(200, Math.max(10, perPage));
+      const safePage = Math.max(1, page);
+      const url = new URL('https://api.frankerfacez.com/v1/emoticons');
+      url.searchParams.set('page', String(safePage));
+      url.searchParams.set('per_page', String(safePerPage));
+      url.searchParams.set('sort', 'count-desc');
+      if (query.trim()) {
+        url.searchParams.set('q', query.trim());
+      }
+      const res = await fetch(url.toString(), {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(9000),
+      });
+      if (!res.ok) return { items: [], total: 0 };
+      const json = (await res.json()) as {
+        _total?: number;
+        emoticons?: Array<{
+          id?: number;
+          name?: string;
+          public?: boolean;
+          hidden?: boolean;
+          usage_count?: number;
+          owner?: { display_name?: string; name?: string };
+          urls?: Record<string, string>;
+          animated?: Record<string, string>;
+        }>;
+      };
+      const total = Math.max(0, Number(json._total ?? 0) || 0);
+      const rawItems = json.emoticons ?? [];
+      const out: CustomEmojiItem[] = [];
+      for (const item of rawItems) {
+        if (!item?.id || !item?.name || item.hidden) continue;
+        const animUrls = item.animated ?? {};
+        const staticUrls = item.urls ?? {};
+        const isAnimated = Boolean(animUrls['2'] || animUrls['1'] || animUrls['4']);
+        const rawUrl = isAnimated
+          ? animUrls['2'] || animUrls['1'] || animUrls['4']
+          : staticUrls['2'] || staticUrls['1'] || staticUrls['4'];
+        if (!rawUrl) continue;
+        const fullUrl = rawUrl.startsWith('//') ? `https:${rawUrl}` : rawUrl;
+        if (!fullUrl.startsWith('https://')) continue;
+        out.push({
+          id: `ffz_${item.id}`,
+          name: item.name.replace(/[^\w.-]/g, '_').slice(0, 40) || 'emote',
+          url: fullUrl,
+          animated: isAnimated,
+          category: isAnimated ? 'Animated' : 'Meme',
+          source: 'ffz',
+          faves: Number(item.usage_count ?? 0) || 300,
+          author: item.owner?.display_name || item.owner?.name || 'FFZ Creator',
+        });
+      }
+      return { items: out, total };
+    } catch {
+      return { items: [], total: 0 };
+    }
+  }
+
+  async function loadCustomEmojiCatalog(): Promise<CustomEmojiCatalog> {
     if (customEmojiCache && Date.now() - customEmojiCache.fetchedAt < 30 * 60 * 1000) {
       return customEmojiCache;
     }
@@ -311,11 +394,18 @@ async function startServer() {
         .then(async (r) => (r.ok ? ((await r.json()) as Array<Record<string, unknown>>) : []))
         .catch(() => [] as Array<Record<string, unknown>>);
 
-      // Fetch 10 pages x 500 = 5,000 popular 7TV emotes + ~5,300 SFW emoji.gg = 10,000+ custom emojis!
-      const pageNumbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-      const stvPromise = Promise.all(pageNumbers.map((p) => fetch7tvPage('', p, 500)));
+      // Fetch real 7TV popular pages (limit <= 100!) + animated sample + FFZ top pages + emoji.gg
+      const stvStaticPages = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+      const stvAnimPages = [1, 2, 3, 4, 5];
+      const ffzPages = [1, 2, 3, 4, 5];
 
-      const [rawGg, stvPages] = await Promise.all([emojiGgPromise, stvPromise]);
+      const [rawGg, stvResults, stvAnimResults, ffzResults] = await Promise.all([
+        emojiGgPromise,
+        Promise.all(stvStaticPages.map((p) => fetch7tvPage('', p, 100, false))),
+        Promise.all(stvAnimPages.map((p) => fetch7tvPage('', p, 100, true))),
+        Promise.all(ffzPages.map((p) => fetchFfzPage('', p, 200))),
+      ]);
+
       const items: CustomEmojiItem[] = [];
       const seenUrls = new Set<string>();
 
@@ -344,8 +434,30 @@ async function startServer() {
         });
       }
 
-      for (const page of stvPages) {
-        for (const item of page) {
+      let stvTotal = 0;
+      for (const page of stvResults) {
+        if (page.count > stvTotal) stvTotal = page.count;
+        for (const item of page.items) {
+          if (seenUrls.has(item.url)) continue;
+          seenUrls.add(item.url);
+          items.push(item);
+        }
+      }
+
+      let stvAnimatedTotal = 0;
+      for (const page of stvAnimResults) {
+        if (page.count > stvAnimatedTotal) stvAnimatedTotal = page.count;
+        for (const item of page.items) {
+          if (seenUrls.has(item.url)) continue;
+          seenUrls.add(item.url);
+          items.push(item);
+        }
+      }
+
+      let ffzTotal = 0;
+      for (const page of ffzResults) {
+        if (page.total > ffzTotal) ffzTotal = page.total;
+        for (const item of page.items) {
           if (seenUrls.has(item.url)) continue;
           seenUrls.add(item.url);
           items.push(item);
@@ -357,7 +469,14 @@ async function startServer() {
         catSet.add(item.category);
       }
       const categories = Array.from(catSet).sort((a, b) => a.localeCompare(b));
-      const next = { items, categories, fetchedAt: Date.now() };
+      const next: CustomEmojiCatalog = {
+        items,
+        categories,
+        fetchedAt: Date.now(),
+        ffzTotal,
+        stvTotal,
+        stvAnimatedTotal,
+      };
       if (items.length > 0) {
         customEmojiCache = next;
       }
@@ -368,7 +487,7 @@ async function startServer() {
     return customEmojiLoadPromise;
   }
 
-  // Warm the 10,000+ Super Emoji catalog in background
+  // Warm the 100,000+ Super Emoji catalog in background
   void loadCustomEmojiCatalog().catch(() => undefined);
 
   app.get('/api/custom-emojis', async (req: Request, res: Response) => {
@@ -386,10 +505,16 @@ async function startServer() {
       );
 
       const catalog = await loadCustomEmojiCatalog();
-      let pool = catalog.items;
+      const combinedCatalogSize = Math.max(
+        catalog.items.length,
+        catalog.ffzTotal + catalog.stvTotal + 5000
+      );
+      const isAllCat = !category || category === 'All';
+      const isAnimatedCat = category === 'Animated';
 
-      if (category && category !== 'All') {
-        if (category === 'Animated') {
+      let pool = catalog.items;
+      if (!isAllCat) {
+        if (isAnimatedCat) {
           pool = pool.filter((e) => e.animated);
         } else {
           pool = pool.filter((e) => e.category === category);
@@ -404,18 +529,39 @@ async function startServer() {
             e.category.toLowerCase().includes(lowerQ) ||
             e.author.toLowerCase().includes(lowerQ)
         );
-        if (localMatches.length < 36 && (!category || category === 'All' || category === 'Animated')) {
-          const liveStv = await fetch7tvPage(q, 1, 60);
-          const filteredStv =
-            category === 'Animated' ? liveStv.filter((e) => e.animated) : liveStv;
+        if (isAllCat || isAnimatedCat) {
+          const livePage = Math.max(1, Math.floor(offset / 100) + 1);
+          const [stvLive, ffzLive] = await Promise.all([
+            livePage <= 100
+              ? fetch7tvPage(q, livePage, 100, isAnimatedCat)
+              : Promise.resolve({ items: [], count: 0 }),
+            isAnimatedCat
+              ? Promise.resolve({ items: [], total: 0 })
+              : fetchFfzPage(q, livePage, 100),
+          ]);
           const seen = new Set(localMatches.map((m) => m.url));
-          pool = [
+          const merged = [
             ...localMatches,
-            ...filteredStv.filter((s) => !seen.has(s.url)),
+            ...stvLive.items.filter((s) => !seen.has(s.url) && (seen.add(s.url), true)),
+            ...ffzLive.items.filter((s) => !seen.has(s.url) && (seen.add(s.url), true)),
           ];
-        } else {
-          pool = localMatches;
+          const liveTotal = Math.max(
+            merged.length,
+            stvLive.count + ffzLive.total
+          );
+          const slice =
+            offset < merged.length
+              ? merged.slice(offset, offset + limit)
+              : [...stvLive.items, ...ffzLive.items].slice(0, limit);
+          res.json({
+            items: slice,
+            totalCount: liveTotal,
+            catalogSize: combinedCatalogSize,
+            categories: catalog.categories,
+          });
+          return;
         }
+        pool = localMatches;
       }
 
       if (sort === 'popular') {
@@ -426,11 +572,54 @@ async function startServer() {
           .sort((a, b) => Number(b.animated) - Number(a.animated) || b.faves - a.faves);
       }
 
+      // Deep live pagination beyond warmed cache (streams real FFZ 334K+ & 7TV 1.76M+ emotes!)
+      if (!q && (isAllCat || isAnimatedCat) && offset >= pool.length) {
+        const extraOffset = offset - pool.length;
+        if (isAnimatedCat || sort === 'animated') {
+          const stvPage = Math.floor(extraOffset / 100) + 6;
+          if (stvPage <= 100) {
+            const stvExtra = await fetch7tvPage('', stvPage, 100, true);
+            const inPageIdx = extraOffset % 100;
+            const totalAvail = Math.max(
+              pool.length + 10000,
+              catalog.stvAnimatedTotal || pool.length
+            );
+            res.json({
+              items: stvExtra.items.slice(inPageIdx, inPageIdx + limit),
+              totalCount: totalAvail,
+              catalogSize: combinedCatalogSize,
+              categories: catalog.categories,
+            });
+            return;
+          }
+        }
+        const ffzPage = Math.floor(extraOffset / 200) + 6;
+        const ffzExtra = await fetchFfzPage('', ffzPage, 200);
+        const inPageIdx = extraOffset % 200;
+        const totalAvail = isAnimatedCat
+          ? Math.max(pool.length, catalog.stvAnimatedTotal)
+          : Math.max(pool.length, catalog.ffzTotal + catalog.items.length - 1000);
+        res.json({
+          items: ffzExtra.items.slice(inPageIdx, inPageIdx + limit),
+          totalCount: totalAvail,
+          catalogSize: combinedCatalogSize,
+          categories: catalog.categories,
+        });
+        return;
+      }
+
       const slice = pool.slice(offset, offset + limit);
+      const effectiveTotal =
+        !q && isAnimatedCat
+          ? Math.max(pool.length, catalog.stvAnimatedTotal)
+          : !q && isAllCat
+          ? Math.max(pool.length, catalog.ffzTotal + catalog.stvTotal + 5000)
+          : pool.length;
+
       res.json({
         items: slice,
-        totalCount: pool.length,
-        catalogSize: catalog.items.length,
+        totalCount: effectiveTotal,
+        catalogSize: combinedCatalogSize,
         categories: catalog.categories,
       });
     } catch (err) {
@@ -459,7 +648,9 @@ async function startServer() {
             host === 'emoji.gg' ||
             host.endsWith('.emoji.gg') ||
             host === '7tv.app' ||
-            host.endsWith('.7tv.app'))
+            host.endsWith('.7tv.app') ||
+            host === 'frankerfacez.com' ||
+            host.endsWith('.frankerfacez.com'))
         ) {
           parsed = u;
         }

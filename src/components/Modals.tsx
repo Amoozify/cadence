@@ -7,9 +7,12 @@ import {
   Keyboard,
   Link2,
   Loader2,
+  Lock,
   LogOut,
   Mic,
   MonitorUp,
+  Palette,
+  Plus,
   Receipt,
   Search,
   ShoppingBag,
@@ -45,6 +48,17 @@ import { ThemeMode } from '../utils/theme';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { ChannelPermissionPicker } from './EditChannelModal';
 import { VcoinLogoIcon } from './QuestsView';
+import {
+  PROFILE_THEME_PRESETS,
+  buildCustomProfileTheme,
+  parseCustomProfileColors,
+  resolveProfileThemeStyle,
+} from '../utils/profileThemes';
+import {
+  AppWorldThemeId,
+  VOSK_PLUS_THEMES,
+  VoskPlusThemePreset,
+} from '../utils/voskPlus';
 
 interface CreateChannelModalProps {
   kind: 'voice' | 'text' | 'choose';
@@ -946,6 +960,10 @@ interface UserSettingsModalProps {
     | 'invoices'
     | 'nitro';
   onPreviewTheme?: (mode: ThemeMode) => void;
+  activeWorldTheme?: AppWorldThemeId;
+  hasVoskPlus?: boolean;
+  onApplyWorldTheme?: (preset: VoskPlusThemePreset) => void;
+  onOpenVoskPlus?: () => void;
   onSave: (draft: OnboardingDraft) => Promise<void>;
   onSaveVoiceSettings?: (settings: VoiceKeybindSettings) => void;
   onSignOut: () => void;
@@ -960,6 +978,10 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
   onOpenShop,
   initialTab = 'profile',
   onPreviewTheme,
+  activeWorldTheme = 'default',
+  hasVoskPlus = false,
+  onApplyWorldTheme,
+  onOpenVoskPlus,
   onSave,
   onSaveVoiceSettings,
   onSignOut,
@@ -1006,10 +1028,20 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
     aboutMe: profile.aboutMe || '',
     accentColor: profile.accentColor || '#4B55F6',
     profileEffect: profile.profileEffect || 'sparkle',
+    profileTheme: profile.profileTheme ?? null,
     theme: profile.theme || 'periwinkle',
     soundEnabled: profile.soundEnabled ?? true,
     developerMode: profile.developerMode ?? false,
   });
+  const [customThemeOpen, setCustomThemeOpen] = useState(
+    Boolean(profile.profileTheme?.startsWith('custom:'))
+  );
+  const [customPrimaryColor, setCustomPrimaryColor] = useState(
+    () => parseCustomProfileColors(profile.profileTheme).primary
+  );
+  const [customSecondaryColor, setCustomSecondaryColor] = useState(
+    () => parseCustomProfileColors(profile.profileTheme).secondary
+  );
 
   const [voiceDraft, setVoiceDraft] = useState<VoiceKeybindSettings>(voiceSettings);
   const [recordingKeyFor, setRecordingKeyFor] = useState<
@@ -1570,6 +1602,197 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                   </p>
                 </div>
 
+                {/* Profile Card Theme (10 Presets + Custom + Color Picker) */}
+                <div>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <label className="text-xs font-extrabold tracking-wide text-[#8A95C5] uppercase">
+                      Profile Card Theme
+                    </label>
+                    <span className="font-mono text-[10px] font-bold text-[#A5AEFF]">
+                      Visible to everyone
+                    </span>
+                  </div>
+
+                  {/* Mini Live Preview Card */}
+                  {(() => {
+                    const previewStyle = resolveProfileThemeStyle(draft.profileTheme);
+                    return (
+                      <div
+                        style={
+                          previewStyle
+                            ? {
+                                backgroundImage: previewStyle.cardBackground,
+                                color: previewStyle.textColor,
+                                borderColor: previewStyle.isDarkText ? '#11131C' : previewStyle.accent,
+                              }
+                            : undefined
+                        }
+                        className="mb-3 overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#242A42] p-3.5 shadow-[3px_3px_0px_#11131C]"
+                      >
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={draft.avatar}
+                            alt=""
+                            className="h-11 w-11 shrink-0 rounded-full border-2 border-[#11131C] bg-white object-cover"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p
+                              style={previewStyle ? { color: previewStyle.textColor } : undefined}
+                              className="truncate font-display text-sm font-extrabold text-white"
+                            >
+                              {draft.displayName || 'Your Name'}
+                            </p>
+                            <p
+                              style={previewStyle ? { color: previewStyle.subTextColor } : undefined}
+                              className="truncate font-mono text-[11px] font-semibold text-[#C5CDFA]"
+                            >
+                              @{draft.username || 'you'} ·{' '}
+                              {previewStyle ? previewStyle.name : 'Classic Card'}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {/* Reset / Default option */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomThemeOpen(false);
+                        setDraft((d) => ({ ...d, profileTheme: null }));
+                      }}
+                      className={`flex items-center gap-2 rounded-xl border-2 px-2.5 py-2 text-left text-xs font-bold transition-all ${
+                        !draft.profileTheme
+                          ? 'border-[#48E58B] bg-[#252B43] text-white ring-2 ring-[#48E58B]/40'
+                          : 'border-[#11131C] bg-[#171A29] text-[#C5CDFA] hover:bg-[#252B43]'
+                      }`}
+                    >
+                      <span className="h-5 w-5 shrink-0 rounded-full border border-white/25 bg-[#242A42]" />
+                      <span className="truncate">Default</span>
+                    </button>
+
+                    {/* 10 Handcrafted Gradient Models */}
+                    {PROFILE_THEME_PRESETS.map((preset) => {
+                      const active = draft.profileTheme === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            setCustomThemeOpen(false);
+                            setCustomPrimaryColor(preset.primary);
+                            setCustomSecondaryColor(preset.secondary);
+                            setDraft((d) => ({ ...d, profileTheme: preset.id }));
+                          }}
+                          className={`flex items-center gap-2 rounded-xl border-2 px-2.5 py-2 text-left text-xs font-bold transition-all ${
+                            active
+                              ? 'border-white bg-[#252B43] text-white ring-2 ring-[#48E58B]/50'
+                              : 'border-[#11131C] bg-[#171A29] text-[#C5CDFA] hover:bg-[#252B43]'
+                          }`}
+                        >
+                          <span
+                            className="h-5 w-5 shrink-0 rounded-full border border-[#11131C]"
+                            style={{
+                              backgroundImage: `linear-gradient(135deg, ${preset.primary} 0%, ${preset.secondary} 100%)`,
+                            }}
+                          />
+                          <span className="truncate">{preset.name}</span>
+                        </button>
+                      );
+                    })}
+
+                    {/* + Custom Color Picker Trigger */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomThemeOpen(true);
+                        setDraft((d) => ({
+                          ...d,
+                          profileTheme: buildCustomProfileTheme(
+                            customPrimaryColor,
+                            customSecondaryColor
+                          ),
+                        }));
+                      }}
+                      className={`flex items-center gap-2 rounded-xl border-2 border-dashed px-2.5 py-2 text-left text-xs font-extrabold transition-all ${
+                        draft.profileTheme?.startsWith('custom:') || customThemeOpen
+                          ? 'border-[#48E58B] bg-[#252B43] text-white'
+                          : 'border-[#4B55F6] bg-[#171A29] text-[#A5AEFF] hover:bg-[#252B43]'
+                      }`}
+                    >
+                      <span
+                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#11131C] bg-[#4B55F6] text-white"
+                        style={
+                          draft.profileTheme?.startsWith('custom:')
+                            ? {
+                                backgroundImage: `linear-gradient(135deg, ${customPrimaryColor} 0%, ${customSecondaryColor} 100%)`,
+                              }
+                            : undefined
+                        }
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="truncate">Custom Color</span>
+                    </button>
+                  </div>
+
+                  {customThemeOpen && (
+                    <div className="mt-3 flex flex-wrap items-center gap-4 rounded-xl border-2 border-[#11131C] bg-[#171A29] p-3">
+                      <label className="flex items-center gap-2.5 text-xs font-bold text-[#C5CDFA]">
+                        <input
+                          type="color"
+                          value={customPrimaryColor}
+                          onChange={(e) => {
+                            const nextPrimary = e.target.value;
+                            setCustomPrimaryColor(nextPrimary);
+                            setDraft((d) => ({
+                              ...d,
+                              profileTheme: buildCustomProfileTheme(
+                                nextPrimary,
+                                customSecondaryColor
+                              ),
+                            }));
+                          }}
+                          className="h-9 w-11 cursor-pointer rounded-lg border border-white/20 bg-transparent"
+                        />
+                        <span>
+                          Top Color
+                          <span className="block font-mono text-[10px] text-[#8A95C5]">
+                            {customPrimaryColor.toUpperCase()}
+                          </span>
+                        </span>
+                      </label>
+
+                      <label className="flex items-center gap-2.5 text-xs font-bold text-[#C5CDFA]">
+                        <input
+                          type="color"
+                          value={customSecondaryColor}
+                          onChange={(e) => {
+                            const nextSecondary = e.target.value;
+                            setCustomSecondaryColor(nextSecondary);
+                            setDraft((d) => ({
+                              ...d,
+                              profileTheme: buildCustomProfileTheme(
+                                customPrimaryColor,
+                                nextSecondary
+                              ),
+                            }));
+                          }}
+                          className="h-9 w-11 cursor-pointer rounded-lg border border-white/20 bg-transparent"
+                        />
+                        <span>
+                          Bottom Color
+                          <span className="block font-mono text-[10px] text-[#8A95C5]">
+                            {customSecondaryColor.toUpperCase()}
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+                  )}
+                </div>
+
                 {/* Accent Color */}
                 <div>
                   <label className="mb-2 block text-xs font-extrabold tracking-wide text-[#8A95C5] uppercase">
@@ -1888,6 +2111,101 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                       <span className="text-[11px] opacity-85">Deep slate night mode &amp; emerald accents</span>
                     </button>
                   </div>
+                </div>
+
+                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="flex items-center gap-2 font-display text-sm font-extrabold text-white">
+                        <Palette className="h-4 w-4 text-[#A5AEFF]" />
+                        <span>World Themes ({VOSK_PLUS_THEMES.length})</span>
+                      </h3>
+                      <p className="mt-1 text-xs text-[#8A95C5]">
+                        Recolor the entire app in both Light and Dark mode. Pick any world below to apply instantly.
+                      </p>
+                    </div>
+                    {activeWorldTheme !== 'default' && onApplyWorldTheme && (
+                      <button
+                        type="button"
+                        onClick={() => onApplyWorldTheme(VOSK_PLUS_THEMES[0])}
+                        className="rounded-xl border border-white/15 bg-[#252B43] px-3 py-1.5 text-[11px] font-bold text-[#DDE2FF] transition-colors hover:border-[#48E58B] hover:text-white"
+                      >
+                        Reset to Classic
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+                    {VOSK_PLUS_THEMES.map((preset) => {
+                      const isActive = activeWorldTheme === preset.id;
+                      const locked = preset.requiresVoskPlus && !hasVoskPlus;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            if (locked) {
+                              onOpenVoskPlus?.();
+                              return;
+                            }
+                            onApplyWorldTheme?.(preset);
+                          }}
+                          className={`flex items-center gap-3 rounded-xl border-2 p-2.5 text-left transition-colors ${
+                            isActive
+                              ? 'border-[#48E58B] bg-[#242B49] text-white shadow-[2px_2px_0px_#06070C]'
+                              : 'border-[#11131C] bg-[#1E2235] text-[#C5CDFA] hover:border-[#6366F1] hover:bg-[#252B43]'
+                          }`}
+                        >
+                          <div
+                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-gradient-to-br ${preset.previewAtmosphereClass}`}
+                          >
+                            {isActive ? (
+                              <Check className="h-4 w-4 text-white drop-shadow" />
+                            ) : locked ? (
+                              <Lock className="h-3.5 w-3.5 text-white/80" />
+                            ) : null}
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate text-xs font-extrabold text-white">
+                                {preset.name}
+                              </span>
+                              <span className="shrink-0 font-mono text-[9px] font-bold uppercase tracking-wider text-[#A5AEFF]">
+                                {isActive ? 'Active' : locked ? 'Vosk+' : preset.requiresVoskPlus ? 'Ready' : 'Free'}
+                              </span>
+                            </div>
+                            <p className="truncate text-[10px] text-[#8A95C5]">
+                              {preset.subtitle}
+                            </p>
+                            <div className="mt-1 flex items-center gap-1">
+                              {preset.swatchClasses.map((swatch, idx) => (
+                                <span
+                                  key={idx}
+                                  className={`h-2.5 w-4 rounded-sm border border-black/40 ${swatch}`}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {!hasVoskPlus && onOpenVoskPlus && (
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#4B55F6]/40 bg-[#4B55F6]/10 px-3.5 py-2.5">
+                      <p className="text-xs font-medium text-[#DDE2FF]">
+                        Unlock all {VOSK_PLUS_THEMES.length} full-app World Themes with Vosk+.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={onOpenVoskPlus}
+                        className="rounded-lg border-2 border-[#11131C] bg-[#4B55F6] px-3 py-1 text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] hover:bg-[#3B44D9]"
+                      >
+                        Open Vosk+
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">

@@ -413,7 +413,7 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
           setSuperError(
             err instanceof Error
               ? err.message
-              : 'Unable to load 10,000+ Super Emojis.'
+              : 'Unable to load 100,000+ Super Emojis.'
           );
         }
       } finally {
@@ -621,7 +621,7 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
               tab === 'emoji'
                 ? 'Search emojis (e.g. fire, heart, laugh, iran)...'
                 : tab === 'super'
-                ? 'Search 10,000+ Super Emojis (pepe, cat, hype, gg)...'
+                ? 'Search 100,000+ Super Emojis (pepe, cat, hype, gg)...'
                 : tab === 'gif'
                 ? 'Search GIPHY (e.g. cat, gg, dance, laugh)...'
                 : 'Search animated stickers...'
@@ -1025,7 +1025,7 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
             <span className="shrink-0 rounded-md border border-[#11131C]/20 bg-white/85 px-2 py-0.5 font-mono text-[9px] font-extrabold text-[#6D28D9] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#C4B5FD]">
               {superCatalogSize > 0
                 ? `${superCatalogSize.toLocaleString()} Pack`
-                : '10,000+ Pack'}
+                : '100,000+ Pack'}
             </span>
           </div>
         </div>

@@ -26,6 +26,7 @@ export interface LivePresenceState {
   isOwner?: boolean;
   hubRole?: HubRole;
   avatarDecoration?: string | null;
+  profileTheme?: string | null;
   voskPlusTier?: VoskPlusTier | null;
   summonedBot?: LiveSummonedBotState | null;
   updatedAt?: number;
@@ -102,6 +103,7 @@ export type ChatRealtimeSignal =
       username: string;
       avatar: string;
       banner: string;
+      profileTheme?: string | null;
       status: PresenceStatus;
       customStatus: string;
     }
@@ -1405,6 +1407,10 @@ export class RealtimePresenceClient {
       avatarDecoration:
         typeof raw.avatarDecoration === 'string' && raw.avatarDecoration.trim()
           ? raw.avatarDecoration.trim()
+          : null,
+      profileTheme:
+        typeof raw.profileTheme === 'string' && raw.profileTheme.trim()
+          ? raw.profileTheme.trim()
           : null,
       voskPlusTier,
       summonedBot: validBotKind,

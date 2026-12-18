@@ -803,43 +803,140 @@ html.christmas.dark #root {
   animation: vosk-world-scan 8s linear infinite;
 }
 
-/* 1. Cyberpunk 2099 */
-html[data-vosk-theme="cyberpunk"],
-html[data-vosk-theme="cyberpunk"] body,
-html[data-vosk-theme="cyberpunk"] #root {
-  background-color: #060814 !important;
-  color: #e6fbff;
+@keyframes vosk-jetpack-float {
+  0%, 100% {
+    transform: translateY(-7px) rotate(-1.5deg);
+  }
+  50% {
+    transform: translateY(7px) rotate(1.5deg);
+  }
 }
 
-html[data-vosk-theme="cyberpunk"] aside,
-html[data-vosk-theme="cyberpunk"] header {
-  border-color: rgba(0, 240, 255, 0.35) !important;
+.vosk-jetpack-float {
+  animation: vosk-jetpack-float 2.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* 1. Cyberpunk 2099 — Dark & Light Modes */
+html.dark[data-vosk-theme="cyberpunk"],
+html.dark[data-vosk-theme="cyberpunk"] body,
+html.dark[data-vosk-theme="cyberpunk"] #root {
+  background-color: #050914 !important;
+  color: #e6fbff !important;
+}
+
+html.dark[data-vosk-theme="cyberpunk"] :is(.bg-\[\#0F111A\], .dark\:bg-\[\#0F111A\], .bg-\[\#151928\], .dark\:bg-\[\#151928\], .bg-\[\#171B2A\], .dark\:bg-\[\#171B2A\]) {
+  background-color: #060d1f !important;
+}
+
+html.dark[data-vosk-theme="cyberpunk"] :is(.bg-\[\#1A1F30\], .dark\:bg-\[\#1A1F30\], .bg-\[\#1C2033\], .dark\:bg-\[\#1C2033\], .bg-\[\#191D30\], .dark\:bg-\[\#191D30\]) {
+  background-color: #09132b !important;
+}
+
+html.dark[data-vosk-theme="cyberpunk"] :is(.bg-\[\#1D2235\], .dark\:bg-\[\#1D2235\], .bg-\[\#1E2235\], .dark\:bg-\[\#1E2235\], .bg-\[\#1E2336\], .dark\:bg-\[\#1E2336\]) {
+  background-color: #0b1631 !important;
+}
+
+html.dark[data-vosk-theme="cyberpunk"] :is(.bg-\[\#23273D\], .dark\:bg-\[\#23273D\], .bg-\[\#242A42\], .dark\:bg-\[\#242A42\], .bg-\[\#252B43\], .dark\:bg-\[\#252B43\], .bg-\[\#2A314C\], .dark\:bg-\[\#2A314C\]) {
+  background-color: #0f1f42 !important;
+}
+
+html:not(.dark)[data-vosk-theme="cyberpunk"],
+html:not(.dark)[data-vosk-theme="cyberpunk"] body,
+html:not(.dark)[data-vosk-theme="cyberpunk"] #root {
+  background-color: #e6f9fd !important;
+}
+
+html:not(.dark)[data-vosk-theme="cyberpunk"] :is(.bg-\[\#E2E6FF\], .bg-\[\#D8DCFF\]) {
+  background-color: #daf4fa !important;
+}
+
+html:not(.dark)[data-vosk-theme="cyberpunk"] :is(.bg-\[\#ECEEFF\], .bg-\[\#F5F6FF\]) {
+  background-color: #eefbff !important;
+}
+
+html[data-vosk-theme="cyberpunk"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\]),
+html.dark[data-vosk-theme="cyberpunk"] .dark\:bg-\[\#333B9E\] {
+  background-color: #00b8cc !important;
+  color: #050914 !important;
+}
+
+html[data-vosk-theme="cyberpunk"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\], .dark\:bg-\[\#333B9E\]) :is(.text-white, .text-white\/90, .text-white\/85, .text-white\/80, span, svg, p):not(.bg-\[\#F43F5E\], .bg-\[\#F43F5E\] *, .bg-\[\#DC2626\], .bg-\[\#DC2626\] *) {
+  color: #050914 !important;
+}
+
+html[data-vosk-theme="cyberpunk"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\], .dark\:bg-\[\#333B9E\]) :is(.bg-white\/15, .bg-white\/20) {
+  background-color: rgba(5, 9, 20, 0.14) !important;
+}
+
+html[data-vosk-theme="cyberpunk"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\], .dark\:bg-\[\#333B9E\]) :is(.bg-white\/15, .bg-white\/20):hover {
+  background-color: rgba(5, 9, 20, 0.24) !important;
+}
+
+html[data-vosk-theme="cyberpunk"] :is(aside, header, nav) {
+  border-color: rgba(0, 184, 204, 0.45) !important;
 }
 
 html[data-vosk-theme="cyberpunk"] .ink-card {
-  border-color: #00f0ff !important;
+  border-color: #00d4e6 !important;
   box-shadow: 3px 3px 0px #ff0055 !important;
 }
 
 html[data-vosk-theme="cyberpunk"] .ink-btn:hover:not(:disabled) {
-  box-shadow: 3px 3px 0px #00f0ff !important;
+  box-shadow: 3px 3px 0px #00d4e6 !important;
 }
 
 html[data-vosk-theme="cyberpunk"] ::-webkit-scrollbar-thumb {
-  background: rgba(0, 240, 255, 0.4);
+  background: rgba(0, 212, 230, 0.5);
 }
 
-/* 2. Vice City VI (GTA VI Sunset) */
-html[data-vosk-theme="gtavi"],
-html[data-vosk-theme="gtavi"] body,
-html[data-vosk-theme="gtavi"] #root {
-  background-color: #160929 !important;
-  color: #fff2f8;
+/* 2. Vice City VI — Dark & Light Modes */
+html.dark[data-vosk-theme="gtavi"],
+html.dark[data-vosk-theme="gtavi"] body,
+html.dark[data-vosk-theme="gtavi"] #root {
+  background-color: #130624 !important;
+  color: #fff2f8 !important;
 }
 
-html[data-vosk-theme="gtavi"] aside,
-html[data-vosk-theme="gtavi"] header {
-  border-color: rgba(255, 77, 166, 0.42) !important;
+html.dark[data-vosk-theme="gtavi"] :is(.bg-\[\#0F111A\], .dark\:bg-\[\#0F111A\], .bg-\[\#151928\], .dark\:bg-\[\#151928\], .bg-\[\#171B2A\], .dark\:bg-\[\#171B2A\]) {
+  background-color: #19082f !important;
+}
+
+html.dark[data-vosk-theme="gtavi"] :is(.bg-\[\#1A1F30\], .dark\:bg-\[\#1A1F30\], .bg-\[\#1C2033\], .dark\:bg-\[\#1C2033\], .bg-\[\#191D30\], .dark\:bg-\[\#191D30\]) {
+  background-color: #210b3c !important;
+}
+
+html.dark[data-vosk-theme="gtavi"] :is(.bg-\[\#1D2235\], .dark\:bg-\[\#1D2235\], .bg-\[\#1E2235\], .dark\:bg-\[\#1E2235\], .bg-\[\#1E2336\], .dark\:bg-\[\#1E2336\]) {
+  background-color: #260d44 !important;
+}
+
+html.dark[data-vosk-theme="gtavi"] :is(.bg-\[\#23273D\], .dark\:bg-\[\#23273D\], .bg-\[\#242A42\], .dark\:bg-\[\#242A42\], .bg-\[\#252B43\], .dark\:bg-\[\#252B43\], .bg-\[\#2A314C\], .dark\:bg-\[\#2A314C\]) {
+  background-color: #341358 !important;
+}
+
+html:not(.dark)[data-vosk-theme="gtavi"],
+html:not(.dark)[data-vosk-theme="gtavi"] body,
+html:not(.dark)[data-vosk-theme="gtavi"] #root {
+  background-color: #fff0f6 !important;
+}
+
+html:not(.dark)[data-vosk-theme="gtavi"] :is(.bg-\[\#E2E6FF\], .bg-\[\#D8DCFF\]) {
+  background-color: #ffe3ef !important;
+}
+
+html:not(.dark)[data-vosk-theme="gtavi"] :is(.bg-\[\#ECEEFF\], .bg-\[\#F5F6FF\]) {
+  background-color: #fff5f9 !important;
+}
+
+html[data-vosk-theme="gtavi"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\]),
+html.dark[data-vosk-theme="gtavi"] .dark\:bg-\[\#333B9E\] {
+  background-image: linear-gradient(135deg, #ff4da6 0%, #ff9f43 100%) !important;
+  background-color: #ff4da6 !important;
+  color: #ffffff !important;
+}
+
+html[data-vosk-theme="gtavi"] :is(aside, header, nav) {
+  border-color: rgba(255, 77, 166, 0.45) !important;
 }
 
 html[data-vosk-theme="gtavi"] .ink-card {
@@ -852,20 +949,56 @@ html[data-vosk-theme="gtavi"] .ink-btn:hover:not(:disabled) {
 }
 
 html[data-vosk-theme="gtavi"] ::-webkit-scrollbar-thumb {
-  background: rgba(255, 77, 166, 0.45);
+  background: rgba(255, 77, 166, 0.55);
 }
 
-/* 3. Spooky Hollow (Halloween) */
-html[data-vosk-theme="halloween"],
-html[data-vosk-theme="halloween"] body,
-html[data-vosk-theme="halloween"] #root {
-  background-color: #120919 !important;
-  color: #fff3e6;
+/* 3. Spooky Hollow — Dark & Light Modes */
+html.dark[data-vosk-theme="halloween"],
+html.dark[data-vosk-theme="halloween"] body,
+html.dark[data-vosk-theme="halloween"] #root {
+  background-color: #0f0716 !important;
+  color: #fff3e6 !important;
 }
 
-html[data-vosk-theme="halloween"] aside,
-html[data-vosk-theme="halloween"] header {
-  border-color: rgba(255, 107, 26, 0.42) !important;
+html.dark[data-vosk-theme="halloween"] :is(.bg-\[\#0F111A\], .dark\:bg-\[\#0F111A\], .bg-\[\#151928\], .dark\:bg-\[\#151928\], .bg-\[\#171B2A\], .dark\:bg-\[\#171B2A\]) {
+  background-color: #160a21 !important;
+}
+
+html.dark[data-vosk-theme="halloween"] :is(.bg-\[\#1A1F30\], .dark\:bg-\[\#1A1F30\], .bg-\[\#1C2033\], .dark\:bg-\[\#1C2033\], .bg-\[\#191D30\], .dark\:bg-\[\#191D30\]) {
+  background-color: #1d0e2b !important;
+}
+
+html.dark[data-vosk-theme="halloween"] :is(.bg-\[\#1D2235\], .dark\:bg-\[\#1D2235\], .bg-\[\#1E2235\], .dark\:bg-\[\#1E2235\], .bg-\[\#1E2336\], .dark\:bg-\[\#1E2336\]) {
+  background-color: #221032 !important;
+}
+
+html.dark[data-vosk-theme="halloween"] :is(.bg-\[\#23273D\], .dark\:bg-\[\#23273D\], .bg-\[\#242A42\], .dark\:bg-\[\#242A42\], .bg-\[\#252B43\], .dark\:bg-\[\#252B43\], .bg-\[\#2A314C\], .dark\:bg-\[\#2A314C\]) {
+  background-color: #2e1742 !important;
+}
+
+html:not(.dark)[data-vosk-theme="halloween"],
+html:not(.dark)[data-vosk-theme="halloween"] body,
+html:not(.dark)[data-vosk-theme="halloween"] #root {
+  background-color: #f5ecfa !important;
+}
+
+html:not(.dark)[data-vosk-theme="halloween"] :is(.bg-\[\#E2E6FF\], .bg-\[\#D8DCFF\]) {
+  background-color: #efe1f7 !important;
+}
+
+html:not(.dark)[data-vosk-theme="halloween"] :is(.bg-\[\#ECEEFF\], .bg-\[\#F5F6FF\]) {
+  background-color: #f9f2fc !important;
+}
+
+html[data-vosk-theme="halloween"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\]),
+html.dark[data-vosk-theme="halloween"] .dark\:bg-\[\#333B9E\] {
+  background-image: linear-gradient(135deg, #ff6b1a 0%, #9d4edd 100%) !important;
+  background-color: #ff6b1a !important;
+  color: #ffffff !important;
+}
+
+html[data-vosk-theme="halloween"] :is(aside, header, nav) {
+  border-color: rgba(255, 107, 26, 0.48) !important;
 }
 
 html[data-vosk-theme="halloween"] .ink-card {
@@ -878,33 +1011,526 @@ html[data-vosk-theme="halloween"] .ink-btn:hover:not(:disabled) {
 }
 
 html[data-vosk-theme="halloween"] ::-webkit-scrollbar-thumb {
-  background: rgba(255, 107, 26, 0.45);
+  background: rgba(255, 107, 26, 0.55);
 }
 
-/* 4. Synth Grid (Matrix) */
-html[data-vosk-theme="matrix"],
-html[data-vosk-theme="matrix"] body,
-html[data-vosk-theme="matrix"] #root {
-  background-color: #030e08 !important;
-  color: #d1fae5;
+/* 4. Synth Grid — Dark & Light Modes */
+html.dark[data-vosk-theme="matrix"],
+html.dark[data-vosk-theme="matrix"] body,
+html.dark[data-vosk-theme="matrix"] #root {
+  background-color: #020b06 !important;
+  color: #d1fae5 !important;
 }
 
-html[data-vosk-theme="matrix"] aside,
-html[data-vosk-theme="matrix"] header {
-  border-color: rgba(0, 255, 135, 0.36) !important;
+html.dark[data-vosk-theme="matrix"] :is(.bg-\[\#0F111A\], .dark\:bg-\[\#0F111A\], .bg-\[\#151928\], .dark\:bg-\[\#151928\], .bg-\[\#171B2A\], .dark\:bg-\[\#171B2A\]) {
+  background-color: #04130b !important;
+}
+
+html.dark[data-vosk-theme="matrix"] :is(.bg-\[\#1A1F30\], .dark\:bg-\[\#1A1F30\], .bg-\[\#1C2033\], .dark\:bg-\[\#1C2033\], .bg-\[\#191D30\], .dark\:bg-\[\#191D30\]) {
+  background-color: #061c10 !important;
+}
+
+html.dark[data-vosk-theme="matrix"] :is(.bg-\[\#1D2235\], .dark\:bg-\[\#1D2235\], .bg-\[\#1E2235\], .dark\:bg-\[\#1E2235\], .bg-\[\#1E2336\], .dark\:bg-\[\#1E2336\]) {
+  background-color: #072113 !important;
+}
+
+html.dark[data-vosk-theme="matrix"] :is(.bg-\[\#23273D\], .dark\:bg-\[\#23273D\], .bg-\[\#242A42\], .dark\:bg-\[\#242A42\], .bg-\[\#252B43\], .dark\:bg-\[\#252B43\], .bg-\[\#2A314C\], .dark\:bg-\[\#2A314C\]) {
+  background-color: #0b2e1b !important;
+}
+
+html:not(.dark)[data-vosk-theme="matrix"],
+html:not(.dark)[data-vosk-theme="matrix"] body,
+html:not(.dark)[data-vosk-theme="matrix"] #root {
+  background-color: #e8fdf2 !important;
+}
+
+html:not(.dark)[data-vosk-theme="matrix"] :is(.bg-\[\#E2E6FF\], .bg-\[\#D8DCFF\]) {
+  background-color: #d6f9e7 !important;
+}
+
+html:not(.dark)[data-vosk-theme="matrix"] :is(.bg-\[\#ECEEFF\], .bg-\[\#F5F6FF\]) {
+  background-color: #f0fdf7 !important;
+}
+
+html[data-vosk-theme="matrix"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\]),
+html.dark[data-vosk-theme="matrix"] .dark\:bg-\[\#333B9E\] {
+  background-color: #00c864 !important;
+  color: #020b06 !important;
+}
+
+html[data-vosk-theme="matrix"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\], .dark\:bg-\[\#333B9E\]) :is(.text-white, .text-white\/90, .text-white\/85, .text-white\/80, span, svg, p):not(.bg-\[\#F43F5E\], .bg-\[\#F43F5E\] *, .bg-\[\#DC2626\], .bg-\[\#DC2626\] *) {
+  color: #020b06 !important;
+}
+
+html[data-vosk-theme="matrix"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\], .dark\:bg-\[\#333B9E\]) :is(.bg-white\/15, .bg-white\/20) {
+  background-color: rgba(2, 11, 6, 0.14) !important;
+}
+
+html[data-vosk-theme="matrix"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\], .dark\:bg-\[\#333B9E\]) :is(.bg-white\/15, .bg-white\/20):hover {
+  background-color: rgba(2, 11, 6, 0.24) !important;
+}
+
+html[data-vosk-theme="matrix"] :is(aside, header, nav) {
+  border-color: rgba(0, 200, 100, 0.42) !important;
 }
 
 html[data-vosk-theme="matrix"] .ink-card {
-  border-color: #00ff87 !important;
+  border-color: #00c864 !important;
   box-shadow: 3px 3px 0px #065f46 !important;
 }
 
 html[data-vosk-theme="matrix"] .ink-btn:hover:not(:disabled) {
-  box-shadow: 3px 3px 0px #00ff87 !important;
+  box-shadow: 3px 3px 0px #00c864 !important;
 }
 
 html[data-vosk-theme="matrix"] ::-webkit-scrollbar-thumb {
-  background: rgba(0, 255, 135, 0.4);
+  background: rgba(0, 200, 100, 0.5);
+}
+
+/* 5. Crimson Arcade — Dark & Light Modes */
+html.dark[data-vosk-theme="crimson"],
+html.dark[data-vosk-theme="crimson"] body,
+html.dark[data-vosk-theme="crimson"] #root {
+  background-color: #140508 !important;
+  color: #fff1f2 !important;
+}
+
+html.dark[data-vosk-theme="crimson"] :is(.bg-\[\#0F111A\], .dark\:bg-\[\#0F111A\], .bg-\[\#151928\], .dark\:bg-\[\#151928\], .bg-\[\#171B2A\], .dark\:bg-\[\#171B2A\]) {
+  background-color: #1c080c !important;
+}
+
+html.dark[data-vosk-theme="crimson"] :is(.bg-\[\#1A1F30\], .dark\:bg-\[\#1A1F30\], .bg-\[\#1C2033\], .dark\:bg-\[\#1C2033\], .bg-\[\#191D30\], .dark\:bg-\[\#191D30\]) {
+  background-color: #240b10 !important;
+}
+
+html.dark[data-vosk-theme="crimson"] :is(.bg-\[\#1D2235\], .dark\:bg-\[\#1D2235\], .bg-\[\#1E2235\], .dark\:bg-\[\#1E2235\], .bg-\[\#1E2336\], .dark\:bg-\[\#1E2336\]) {
+  background-color: #290d13 !important;
+}
+
+html.dark[data-vosk-theme="crimson"] :is(.bg-\[\#23273D\], .dark\:bg-\[\#23273D\], .bg-\[\#242A42\], .dark\:bg-\[\#242A42\], .bg-\[\#252B43\], .dark\:bg-\[\#252B43\], .bg-\[\#2A314C\], .dark\:bg-\[\#2A314C\]) {
+  background-color: #36121a !important;
+}
+
+html:not(.dark)[data-vosk-theme="crimson"],
+html:not(.dark)[data-vosk-theme="crimson"] body,
+html:not(.dark)[data-vosk-theme="crimson"] #root {
+  background-color: #fff1f2 !important;
+}
+
+html:not(.dark)[data-vosk-theme="crimson"] :is(.bg-\[\#E2E6FF\], .bg-\[\#D8DCFF\]) {
+  background-color: #ffe4e6 !important;
+}
+
+html:not(.dark)[data-vosk-theme="crimson"] :is(.bg-\[\#ECEEFF\], .bg-\[\#F5F6FF\]) {
+  background-color: #fff5f6 !important;
+}
+
+html[data-vosk-theme="crimson"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\]),
+html.dark[data-vosk-theme="crimson"] .dark\:bg-\[\#333B9E\] {
+  background-image: linear-gradient(135deg, #e11d48 0%, #f97316 100%) !important;
+  background-color: #e11d48 !important;
+  color: #ffffff !important;
+}
+
+html[data-vosk-theme="crimson"] :is(aside, header, nav) {
+  border-color: rgba(244, 63, 94, 0.42) !important;
+}
+
+html[data-vosk-theme="crimson"] .ink-card {
+  border-color: #f43f5e !important;
+  box-shadow: 3px 3px 0px #881337 !important;
+}
+
+html[data-vosk-theme="crimson"] .ink-btn:hover:not(:disabled) {
+  box-shadow: 3px 3px 0px #fb7185 !important;
+}
+
+html[data-vosk-theme="crimson"] ::-webkit-scrollbar-thumb {
+  background: rgba(244, 63, 94, 0.5);
+}
+
+/* 6. Aurora Borealis — Dark & Light Modes */
+html.dark[data-vosk-theme="aurora"],
+html.dark[data-vosk-theme="aurora"] body,
+html.dark[data-vosk-theme="aurora"] #root {
+  background-color: #061017 !important;
+  color: #f0fdfa !important;
+}
+
+html.dark[data-vosk-theme="aurora"] :is(.bg-\[\#0F111A\], .dark\:bg-\[\#0F111A\], .bg-\[\#151928\], .dark\:bg-\[\#151928\], .bg-\[\#171B2A\], .dark\:bg-\[\#171B2A\]) {
+  background-color: #08151f !important;
+}
+
+html.dark[data-vosk-theme="aurora"] :is(.bg-\[\#1A1F30\], .dark\:bg-\[\#1A1F30\], .bg-\[\#1C2033\], .dark\:bg-\[\#1C2033\], .bg-\[\#191D30\], .dark\:bg-\[\#191D30\]) {
+  background-color: #0b1c29 !important;
+}
+
+html.dark[data-vosk-theme="aurora"] :is(.bg-\[\#1D2235\], .dark\:bg-\[\#1D2235\], .bg-\[\#1E2235\], .dark\:bg-\[\#1E2235\], .bg-\[\#1E2336\], .dark\:bg-\[\#1E2336\]) {
+  background-color: #0d2130 !important;
+}
+
+html.dark[data-vosk-theme="aurora"] :is(.bg-\[\#23273D\], .dark\:bg-\[\#23273D\], .bg-\[\#242A42\], .dark\:bg-\[\#242A42\], .bg-\[\#252B43\], .dark\:bg-\[\#252B43\], .bg-\[\#2A314C\], .dark\:bg-\[\#2A314C\]) {
+  background-color: #132d3f !important;
+}
+
+html:not(.dark)[data-vosk-theme="aurora"],
+html:not(.dark)[data-vosk-theme="aurora"] body,
+html:not(.dark)[data-vosk-theme="aurora"] #root {
+  background-color: #ecfdfb !important;
+}
+
+html:not(.dark)[data-vosk-theme="aurora"] :is(.bg-\[\#E2E6FF\], .bg-\[\#D8DCFF\]) {
+  background-color: #d6faf5 !important;
+}
+
+html:not(.dark)[data-vosk-theme="aurora"] :is(.bg-\[\#ECEEFF\], .bg-\[\#F5F6FF\]) {
+  background-color: #f0fdfa !important;
+}
+
+html[data-vosk-theme="aurora"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\]),
+html.dark[data-vosk-theme="aurora"] .dark\:bg-\[\#333B9E\] {
+  background-image: linear-gradient(135deg, #14b8a6 0%, #6366f1 100%) !important;
+  background-color: #14b8a6 !important;
+  color: #ffffff !important;
+}
+
+html[data-vosk-theme="aurora"] :is(aside, header, nav) {
+  border-color: rgba(45, 212, 191, 0.42) !important;
+}
+
+html[data-vosk-theme="aurora"] .ink-card {
+  border-color: #2dd4bf !important;
+  box-shadow: 3px 3px 0px #4f46e5 !important;
+}
+
+html[data-vosk-theme="aurora"] .ink-btn:hover:not(:disabled) {
+  box-shadow: 3px 3px 0px #2dd4bf !important;
+}
+
+html[data-vosk-theme="aurora"] ::-webkit-scrollbar-thumb {
+  background: rgba(45, 212, 191, 0.5);
+}
+
+/* 7. Solar Gold — Dark & Light Modes */
+html.dark[data-vosk-theme="solar"],
+html.dark[data-vosk-theme="solar"] body,
+html.dark[data-vosk-theme="solar"] #root {
+  background-color: #120c04 !important;
+  color: #fffbeb !important;
+}
+
+html.dark[data-vosk-theme="solar"] :is(.bg-\[\#0F111A\], .dark\:bg-\[\#0F111A\], .bg-\[\#151928\], .dark\:bg-\[\#151928\], .bg-\[\#171B2A\], .dark\:bg-\[\#171B2A\]) {
+  background-color: #1a1206 !important;
+}
+
+html.dark[data-vosk-theme="solar"] :is(.bg-\[\#1A1F30\], .dark\:bg-\[\#1A1F30\], .bg-\[\#1C2033\], .dark\:bg-\[\#1C2033\], .bg-\[\#191D30\], .dark\:bg-\[\#191D30\]) {
+  background-color: #221708 !important;
+}
+
+html.dark[data-vosk-theme="solar"] :is(.bg-\[\#1D2235\], .dark\:bg-\[\#1D2235\], .bg-\[\#1E2235\], .dark\:bg-\[\#1E2235\], .bg-\[\#1E2336\], .dark\:bg-\[\#1E2336\]) {
+  background-color: #281b0a !important;
+}
+
+html.dark[data-vosk-theme="solar"] :is(.bg-\[\#23273D\], .dark\:bg-\[\#23273D\], .bg-\[\#242A42\], .dark\:bg-\[\#242A42\], .bg-\[\#252B43\], .dark\:bg-\[\#252B43\], .bg-\[\#2A314C\], .dark\:bg-\[\#2A314C\]) {
+  background-color: #36240c !important;
+}
+
+html:not(.dark)[data-vosk-theme="solar"],
+html:not(.dark)[data-vosk-theme="solar"] body,
+html:not(.dark)[data-vosk-theme="solar"] #root {
+  background-color: #fffbeb !important;
+}
+
+html:not(.dark)[data-vosk-theme="solar"] :is(.bg-\[\#E2E6FF\], .bg-\[\#D8DCFF\]) {
+  background-color: #fef3c7 !important;
+}
+
+html:not(.dark)[data-vosk-theme="solar"] :is(.bg-\[\#ECEEFF\], .bg-\[\#F5F6FF\]) {
+  background-color: #fffdf0 !important;
+}
+
+html[data-vosk-theme="solar"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\]),
+html.dark[data-vosk-theme="solar"] .dark\:bg-\[\#333B9E\] {
+  background-image: linear-gradient(135deg, #d97706 0%, #fbbf24 100%) !important;
+  background-color: #d97706 !important;
+  color: #1a1206 !important;
+}
+
+html[data-vosk-theme="solar"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\], .dark\:bg-\[\#333B9E\]) :is(.text-white, .text-white\/90, .text-white\/85, .text-white\/80, span, svg, p):not(.bg-\[\#F43F5E\], .bg-\[\#F43F5E\] *, .bg-\[\#DC2626\], .bg-\[\#DC2626\] *) {
+  color: #1a1206 !important;
+}
+
+html[data-vosk-theme="solar"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\], .dark\:bg-\[\#333B9E\]) :is(.bg-white\/15, .bg-white\/20) {
+  background-color: rgba(26, 18, 6, 0.12) !important;
+}
+
+html[data-vosk-theme="solar"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\], .dark\:bg-\[\#333B9E\]) :is(.bg-white\/15, .bg-white\/20):hover {
+  background-color: rgba(26, 18, 6, 0.22) !important;
+}
+
+html[data-vosk-theme="solar"] :is(aside, header, nav) {
+  border-color: rgba(245, 158, 11, 0.45) !important;
+}
+
+html[data-vosk-theme="solar"] .ink-card {
+  border-color: #f59e0b !important;
+  box-shadow: 3px 3px 0px #92400e !important;
+}
+
+html[data-vosk-theme="solar"] .ink-btn:hover:not(:disabled) {
+  box-shadow: 3px 3px 0px #f59e0b !important;
+}
+
+html[data-vosk-theme="solar"] ::-webkit-scrollbar-thumb {
+  background: rgba(245, 158, 11, 0.5);
+}
+
+/* 8. Sakura Bloom — Dark & Light Modes */
+html.dark[data-vosk-theme="sakura"],
+html.dark[data-vosk-theme="sakura"] body,
+html.dark[data-vosk-theme="sakura"] #root {
+  background-color: #1c0914 !important;
+  color: #fdf2f8 !important;
+}
+
+html.dark[data-vosk-theme="sakura"] :is(.bg-\[\#0F111A\], .dark\:bg-\[\#0F111A\], .bg-\[\#151928\], .dark\:bg-\[\#151928\], .bg-\[\#171B2A\], .dark\:bg-\[\#171B2A\]) {
+  background-color: #250d1b !important;
+}
+
+html.dark[data-vosk-theme="sakura"] :is(.bg-\[\#1A1F30\], .dark\:bg-\[\#1A1F30\], .bg-\[\#1C2033\], .dark\:bg-\[\#1C2033\], .bg-\[\#191D30\], .dark\:bg-\[\#191D30\]) {
+  background-color: #2f1223 !important;
+}
+
+html.dark[data-vosk-theme="sakura"] :is(.bg-\[\#1D2235\], .dark\:bg-\[\#1D2235\], .bg-\[\#1E2235\], .dark\:bg-\[\#1E2235\], .bg-\[\#1E2336\], .dark\:bg-\[\#1E2336\]) {
+  background-color: #36162b !important;
+}
+
+html.dark[data-vosk-theme="sakura"] :is(.bg-\[\#23273D\], .dark\:bg-\[\#23273D\], .bg-\[\#242A42\], .dark\:bg-\[\#242A42\], .bg-\[\#252B43\], .dark\:bg-\[\#252B43\], .bg-\[\#2A314C\], .dark\:bg-\[\#2A314C\]) {
+  background-color: #451c36 !important;
+}
+
+html:not(.dark)[data-vosk-theme="sakura"],
+html:not(.dark)[data-vosk-theme="sakura"] body,
+html:not(.dark)[data-vosk-theme="sakura"] #root {
+  background-color: #fdf2f8 !important;
+}
+
+html:not(.dark)[data-vosk-theme="sakura"] :is(.bg-\[\#E2E6FF\], .bg-\[\#D8DCFF\]) {
+  background-color: #fce7f3 !important;
+}
+
+html:not(.dark)[data-vosk-theme="sakura"] :is(.bg-\[\#ECEEFF\], .bg-\[\#F5F6FF\]) {
+  background-color: #fff5fa !important;
+}
+
+html[data-vosk-theme="sakura"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\]),
+html.dark[data-vosk-theme="sakura"] .dark\:bg-\[\#333B9E\] {
+  background-image: linear-gradient(135deg, #ec4899 0%, #f472b6 100%) !important;
+  background-color: #ec4899 !important;
+  color: #ffffff !important;
+}
+
+html[data-vosk-theme="sakura"] :is(aside, header, nav) {
+  border-color: rgba(236, 72, 153, 0.42) !important;
+}
+
+html[data-vosk-theme="sakura"] .ink-card {
+  border-color: #ec4899 !important;
+  box-shadow: 3px 3px 0px #9d174d !important;
+}
+
+html[data-vosk-theme="sakura"] .ink-btn:hover:not(:disabled) {
+  box-shadow: 3px 3px 0px #ec4899 !important;
+}
+
+html[data-vosk-theme="sakura"] ::-webkit-scrollbar-thumb {
+  background: rgba(236, 72, 153, 0.48);
+}
+
+/* 9. Deep Abyss — Dark & Light Modes */
+html.dark[data-vosk-theme="ocean"],
+html.dark[data-vosk-theme="ocean"] body,
+html.dark[data-vosk-theme="ocean"] #root {
+  background-color: #040d1a !important;
+  color: #f0f9ff !important;
+}
+
+html.dark[data-vosk-theme="ocean"] :is(.bg-\[\#0F111A\], .dark\:bg-\[\#0F111A\], .bg-\[\#151928\], .dark\:bg-\[\#151928\], .bg-\[\#171B2A\], .dark\:bg-\[\#171B2A\]) {
+  background-color: #061326 !important;
+}
+
+html.dark[data-vosk-theme="ocean"] :is(.bg-\[\#1A1F30\], .dark\:bg-\[\#1A1F30\], .bg-\[\#1C2033\], .dark\:bg-\[\#1C2033\], .bg-\[\#191D30\], .dark\:bg-\[\#191D30\]) {
+  background-color: #081a33 !important;
+}
+
+html.dark[data-vosk-theme="ocean"] :is(.bg-\[\#1D2235\], .dark\:bg-\[\#1D2235\], .bg-\[\#1E2235\], .dark\:bg-\[\#1E2235\], .bg-\[\#1E2336\], .dark\:bg-\[\#1E2336\]) {
+  background-color: #0a1f3c !important;
+}
+
+html.dark[data-vosk-theme="ocean"] :is(.bg-\[\#23273D\], .dark\:bg-\[\#23273D\], .bg-\[\#242A42\], .dark\:bg-\[\#242A42\], .bg-\[\#252B43\], .dark\:bg-\[\#252B43\], .bg-\[\#2A314C\], .dark\:bg-\[\#2A314C\]) {
+  background-color: #0f2b52 !important;
+}
+
+html:not(.dark)[data-vosk-theme="ocean"],
+html:not(.dark)[data-vosk-theme="ocean"] body,
+html:not(.dark)[data-vosk-theme="ocean"] #root {
+  background-color: #eaf6ff !important;
+}
+
+html:not(.dark)[data-vosk-theme="ocean"] :is(.bg-\[\#E2E6FF\], .bg-\[\#D8DCFF\]) {
+  background-color: #d8eeff !important;
+}
+
+html:not(.dark)[data-vosk-theme="ocean"] :is(.bg-\[\#ECEEFF\], .bg-\[\#F5F6FF\]) {
+  background-color: #f0f9ff !important;
+}
+
+html[data-vosk-theme="ocean"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\]),
+html.dark[data-vosk-theme="ocean"] .dark\:bg-\[\#333B9E\] {
+  background-image: linear-gradient(135deg, #0284c7 0%, #38bdf8 100%) !important;
+  background-color: #0284c7 !important;
+  color: #ffffff !important;
+}
+
+html[data-vosk-theme="ocean"] :is(aside, header, nav) {
+  border-color: rgba(56, 189, 248, 0.42) !important;
+}
+
+html[data-vosk-theme="ocean"] .ink-card {
+  border-color: #0ea5e9 !important;
+  box-shadow: 3px 3px 0px #0369a1 !important;
+}
+
+html[data-vosk-theme="ocean"] .ink-btn:hover:not(:disabled) {
+  box-shadow: 3px 3px 0px #38bdf8 !important;
+}
+
+html[data-vosk-theme="ocean"] ::-webkit-scrollbar-thumb {
+  background: rgba(14, 165, 233, 0.5);
+}
+
+/* 10. Velvet Lavender — Dark & Light Modes */
+html.dark[data-vosk-theme="lavender"],
+html.dark[data-vosk-theme="lavender"] body,
+html.dark[data-vosk-theme="lavender"] #root {
+  background-color: #140a21 !important;
+  color: #faf5ff !important;
+}
+
+html.dark[data-vosk-theme="lavender"] :is(.bg-\[\#0F111A\], .dark\:bg-\[\#0F111A\], .bg-\[\#151928\], .dark\:bg-\[\#151928\], .bg-\[\#171B2A\], .dark\:bg-\[\#171B2A\]) {
+  background-color: #1b0e2e !important;
+}
+
+html.dark[data-vosk-theme="lavender"] :is(.bg-\[\#1A1F30\], .dark\:bg-\[\#1A1F30\], .bg-\[\#1C2033\], .dark\:bg-\[\#1C2033\], .bg-\[\#191D30\], .dark\:bg-\[\#191D30\]) {
+  background-color: #23133b !important;
+}
+
+html.dark[data-vosk-theme="lavender"] :is(.bg-\[\#1D2235\], .dark\:bg-\[\#1D2235\], .bg-\[\#1E2235\], .dark\:bg-\[\#1E2235\], .bg-\[\#1E2336\], .dark\:bg-\[\#1E2336\]) {
+  background-color: #281644 !important;
+}
+
+html.dark[data-vosk-theme="lavender"] :is(.bg-\[\#23273D\], .dark\:bg-\[\#23273D\], .bg-\[\#242A42\], .dark\:bg-\[\#242A42\], .bg-\[\#252B43\], .dark\:bg-\[\#252B43\], .bg-\[\#2A314C\], .dark\:bg-\[\#2A314C\]) {
+  background-color: #351d59 !important;
+}
+
+html:not(.dark)[data-vosk-theme="lavender"],
+html:not(.dark)[data-vosk-theme="lavender"] body,
+html:not(.dark)[data-vosk-theme="lavender"] #root {
+  background-color: #f4ecff !important;
+}
+
+html:not(.dark)[data-vosk-theme="lavender"] :is(.bg-\[\#E2E6FF\], .bg-\[\#D8DCFF\]) {
+  background-color: #ebddff !important;
+}
+
+html:not(.dark)[data-vosk-theme="lavender"] :is(.bg-\[\#ECEEFF\], .bg-\[\#F5F6FF\]) {
+  background-color: #f8f3ff !important;
+}
+
+html[data-vosk-theme="lavender"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\]),
+html.dark[data-vosk-theme="lavender"] .dark\:bg-\[\#333B9E\] {
+  background-image: linear-gradient(135deg, #7e22ce 0%, #a855f7 100%) !important;
+  background-color: #9333ea !important;
+  color: #ffffff !important;
+}
+
+html[data-vosk-theme="lavender"] :is(aside, header, nav) {
+  border-color: rgba(168, 85, 247, 0.42) !important;
+}
+
+html[data-vosk-theme="lavender"] .ink-card {
+  border-color: #a855f7 !important;
+  box-shadow: 3px 3px 0px #581c87 !important;
+}
+
+html[data-vosk-theme="lavender"] .ink-btn:hover:not(:disabled) {
+  box-shadow: 3px 3px 0px #a855f7 !important;
+}
+
+html[data-vosk-theme="lavender"] ::-webkit-scrollbar-thumb {
+  background: rgba(168, 85, 247, 0.5);
+}
+
+/* 11. Espresso Studio — Dark & Light Modes */
+html.dark[data-vosk-theme="mocha"],
+html.dark[data-vosk-theme="mocha"] body,
+html.dark[data-vosk-theme="mocha"] #root {
+  background-color: #140e0b !important;
+  color: #faf3eb !important;
+}
+
+html.dark[data-vosk-theme="mocha"] :is(.bg-\[\#0F111A\], .dark\:bg-\[\#0F111A\], .bg-\[\#151928\], .dark\:bg-\[\#151928\], .bg-\[\#171B2A\], .dark\:bg-\[\#171B2A\]) {
+  background-color: #1c1410 !important;
+}
+
+html.dark[data-vosk-theme="mocha"] :is(.bg-\[\#1A1F30\], .dark\:bg-\[\#1A1F30\], .bg-\[\#1C2033\], .dark\:bg-\[\#1C2033\], .bg-\[\#191D30\], .dark\:bg-\[\#191D30\]) {
+  background-color: #241914 !important;
+}
+
+html.dark[data-vosk-theme="mocha"] :is(.bg-\[\#1D2235\], .dark\:bg-\[\#1D2235\], .bg-\[\#1E2235\], .dark\:bg-\[\#1E2235\], .bg-\[\#1E2336\], .dark\:bg-\[\#1E2336\]) {
+  background-color: #291e17 !important;
+}
+
+html.dark[data-vosk-theme="mocha"] :is(.bg-\[\#23273D\], .dark\:bg-\[\#23273D\], .bg-\[\#242A42\], .dark\:bg-\[\#242A42\], .bg-\[\#252B43\], .dark\:bg-\[\#252B43\], .bg-\[\#2A314C\], .dark\:bg-\[\#2A314C\]) {
+  background-color: #36271e !important;
+}
+
+html:not(.dark)[data-vosk-theme="mocha"],
+html:not(.dark)[data-vosk-theme="mocha"] body,
+html:not(.dark)[data-vosk-theme="mocha"] #root {
+  background-color: #faf1e6 !important;
+}
+
+html:not(.dark)[data-vosk-theme="mocha"] :is(.bg-\[\#E2E6FF\], .bg-\[\#D8DCFF\]) {
+  background-color: #f2e4d3 !important;
+}
+
+html:not(.dark)[data-vosk-theme="mocha"] :is(.bg-\[\#ECEEFF\], .bg-\[\#F5F6FF\]) {
+  background-color: #fdf8f2 !important;
+}
+
+html[data-vosk-theme="mocha"] :is(.bg-\[\#4B55F6\], .dark\:bg-\[\#4B55F6\]),
+html.dark[data-vosk-theme="mocha"] .dark\:bg-\[\#333B9E\] {
+  background-image: linear-gradient(135deg, #b45309 0%, #c27848 100%) !important;
+  background-color: #b45309 !important;
+  color: #ffffff !important;
+}
+
+html[data-vosk-theme="mocha"] :is(aside, header, nav) {
+  border-color: rgba(194, 120, 72, 0.44) !important;
+}
+
+html[data-vosk-theme="mocha"] .ink-card {
+  border-color: #c27848 !important;
+  box-shadow: 3px 3px 0px #5c3217 !important;
+}
+
+html[data-vosk-theme="mocha"] .ink-btn:hover:not(:disabled) {
+  box-shadow: 3px 3px 0px #c27848 !important;
+}
+
+html[data-vosk-theme="mocha"] ::-webkit-scrollbar-thumb {
+  background: rgba(194, 120, 72, 0.5);
 }
 
 @media (prefers-reduced-motion: reduce) {

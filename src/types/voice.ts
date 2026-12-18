@@ -88,6 +88,7 @@ export interface UserProfile {
   aboutMe?: string;
   accentColor?: string;
   profileEffect?: string;
+  profileTheme?: string | null;
   avatarDecoration?: string | null;
   theme?: string;
   soundEnabled?: boolean;
@@ -101,6 +102,7 @@ export interface MemberPresence {
   username: string;
   avatar: string;
   banner?: string;
+  profileTheme?: string | null;
   avatarDecoration?: string | null;
   status: PresenceStatus;
   customStatus: string;

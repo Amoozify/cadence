@@ -22,6 +22,7 @@ import {
 import { computeMutualServers } from '../utils/onboardingValidation';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
+import { resolveProfileThemeStyle } from '../utils/profileThemes';
 
 interface MemberProfileCardProps {
   member: MemberPresence;
@@ -130,6 +131,8 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
     }
   };
 
+  const profileThemeStyle = resolveProfileThemeStyle(member.profileTheme);
+
   return (
     <div
       role="dialog"
@@ -140,16 +143,29 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
+        style={
+          profileThemeStyle
+            ? {
+                backgroundImage: profileThemeStyle.cardBackground,
+                color: profileThemeStyle.textColor,
+                borderColor: profileThemeStyle.isDarkText ? '#11131C' : profileThemeStyle.accent,
+              }
+            : undefined
+        }
         className="w-full max-w-[320px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[5px_5px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[5px_5px_0px_#06070C]"
       >
         {/* Top Banner with Quick Action Icons */}
         <div
           className="relative h-24 border-b-2 border-[#11131C] bg-[#A5AEFF] bg-cover bg-center dark:border-[#323958] dark:bg-[#2F379E]"
           style={
-            banner ? { backgroundImage: `url(${banner})` } : undefined
+            banner
+              ? { backgroundImage: `url(${banner})` }
+              : profileThemeStyle
+              ? { backgroundImage: profileThemeStyle.bannerBackground }
+              : undefined
           }
         >
-          {!banner && (
+          {!banner && !profileThemeStyle && (
             <div
               aria-hidden="true"
               className="absolute inset-0 opacity-25"
@@ -313,7 +329,10 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
           <div className="mt-3">
             <div className="flex items-center gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
-                <h2 className="truncate font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                <h2
+                  style={profileThemeStyle ? { color: profileThemeStyle.textColor } : undefined}
+                  className="truncate font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
+                >
                   {member.displayName}
                 </h2>
                 <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="sm" />
@@ -336,25 +355,56 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
                 </span>
               )}
             </div>
-            <p className="mt-0.5 font-mono text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">
+            <p
+              style={profileThemeStyle ? { color: profileThemeStyle.subTextColor } : undefined}
+              className="mt-0.5 font-mono text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]"
+            >
               @{member.username}
             </p>
           </div>
 
           {/* Member Since */}
           {memberSinceLabel && (
-            <div className="mt-3 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[2px_2px_0px_#06070C]">
-              <p className="text-[11px] font-bold text-[#4B5270] dark:text-[#9CA6CF]">
+            <div
+              style={
+                profileThemeStyle
+                  ? {
+                      backgroundColor: profileThemeStyle.surfaceBg,
+                      borderColor: profileThemeStyle.surfaceBorder,
+                      color: profileThemeStyle.textColor,
+                    }
+                  : undefined
+              }
+              className="mt-3 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[2px_2px_0px_#06070C]"
+            >
+              <p
+                style={profileThemeStyle ? { color: profileThemeStyle.subTextColor } : undefined}
+                className="text-[11px] font-bold text-[#4B5270] dark:text-[#9CA6CF]"
+              >
                 Member Since
               </p>
-              <p className="mt-0.5 text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+              <p
+                style={profileThemeStyle ? { color: profileThemeStyle.textColor } : undefined}
+                className="mt-0.5 text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
+              >
                 {memberSinceLabel}
               </p>
             </div>
           )}
 
           {/* Mutual Servers Bar */}
-          <div className="mt-3 flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[2px_2px_0px_#06070C]">
+          <div
+            style={
+              profileThemeStyle
+                ? {
+                    backgroundColor: profileThemeStyle.surfaceBg,
+                    borderColor: profileThemeStyle.surfaceBorder,
+                    color: profileThemeStyle.textColor,
+                  }
+                : undefined
+            }
+            className="mt-3 flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[2px_2px_0px_#06070C]"
+          >
             <div className="flex -space-x-1.5">
               {mutualServers.slice(0, 3).map((srv) => (
                 <span
@@ -366,7 +416,10 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
                 </span>
               ))}
             </div>
-            <span className="text-xs font-bold text-[#2A304A] dark:text-[#CBD3F2]">
+            <span
+              style={profileThemeStyle ? { color: profileThemeStyle.textColor } : undefined}
+              className="text-xs font-bold text-[#2A304A] dark:text-[#CBD3F2]"
+            >
               {mutualServers.length} Mutual{' '}
               {mutualServers.length === 1 ? 'Server' : 'Servers'}
             </span>

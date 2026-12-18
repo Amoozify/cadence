@@ -348,6 +348,10 @@ function getVoskPlusRowId(uid: string): string {
   return `__voskplus__${uid}`;
 }
 
+function getProfileThemeRowId(uid: string): string {
+  return `__profile_theme__${uid}`;
+}
+
 function getJoinedAtRowId(uid: string): string {
   return `__joined_at__${uid}`;
 }
@@ -2200,6 +2204,53 @@ export const supabaseDb = {
       )}&channel_id=eq.${encodeURIComponent(
         DECORATION_META_CHANNEL_ID
       )}&author_name=eq.__sys_banner__&select=author_id,content&limit=500`
+    );
+
+    const map: Record<string, string> = {};
+    for (const row of rows) {
+      const uid = String(row.author_id ?? '');
+      const clean =
+        typeof row.content === 'string' ? row.content.trim() : '';
+      if (uid && clean) {
+        map[uid] = clean;
+      }
+    }
+    return map;
+  },
+
+  async saveUserProfileTheme(
+    uid: string,
+    profileTheme: string | null
+  ): Promise<void> {
+    const clean = typeof profileTheme === 'string' ? profileTheme.trim() : '';
+    const rowId = getProfileThemeRowId(uid);
+
+    await restRequest<unknown>('server_messages?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: {
+        id: rowId,
+        server_id: DEFAULT_COMMUNITY_SERVER.id,
+        channel_id: DECORATION_META_CHANNEL_ID,
+        author_id: uid,
+        author_name: '__sys_profile_theme__',
+        author_username: 'sys',
+        author_avatar: '',
+        content: clean,
+        timestamp_label: '',
+        reactions: [],
+        created_at_ms: 0,
+      },
+    });
+  },
+
+  async listUserProfileThemes(): Promise<Record<string, string>> {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `server_messages?server_id=eq.${encodeURIComponent(
+        DEFAULT_COMMUNITY_SERVER.id
+      )}&channel_id=eq.${encodeURIComponent(
+        DECORATION_META_CHANNEL_ID
+      )}&author_name=eq.__sys_profile_theme__&select=author_id,content&limit=500`
     );
 
     const map: Record<string, string> = {};

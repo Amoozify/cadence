@@ -452,6 +452,7 @@ interface WorkspaceSnapshotCache {
   friendRelations?: FriendRelation[];
   memberDecorationsMap?: Record<string, string>;
   memberVoskPlusMap?: Record<string, { tier: VoskPlusTier; expiresAtMs: number }>;
+  memberProfileThemeMap?: Record<string, string>;
   memberJoinedAtMap?: Record<string, string>;
 }
 
@@ -510,6 +511,7 @@ function saveCachedWorkspaceSnapshot(
         friendRelations: (snapshot.friendRelations ?? []).slice(0, 100),
         memberDecorationsMap: snapshot.memberDecorationsMap ?? {},
         memberVoskPlusMap: snapshot.memberVoskPlusMap ?? {},
+        memberProfileThemeMap: snapshot.memberProfileThemeMap ?? {},
         memberJoinedAtMap: snapshot.memberJoinedAtMap ?? {},
       })
     );
@@ -684,6 +686,9 @@ export default function App() {
   const [memberVoskPlusMap, setMemberVoskPlusMap] = useState<
     Record<string, { tier: VoskPlusTier; expiresAtMs: number }>
   >(() => initialWorkspaceRef.current?.memberVoskPlusMap ?? {});
+  const [memberProfileThemeMap, setMemberProfileThemeMap] = useState<
+    Record<string, string>
+  >(() => initialWorkspaceRef.current?.memberProfileThemeMap ?? {});
   const [memberBannersMap, setMemberBannersMap] = useState<
     Record<string, string>
   >({});
@@ -1128,6 +1133,13 @@ export default function App() {
               : prev
           );
         }
+        if (cachedWorkspace.memberProfileThemeMap) {
+          setMemberProfileThemeMap((prev) =>
+            Object.keys(prev).length === 0
+              ? cachedWorkspace.memberProfileThemeMap!
+              : prev
+          );
+        }
         if (cachedWorkspace.memberJoinedAtMap) {
           setMemberJoinedAtMap((prev) =>
             Object.keys(prev).length === 0
@@ -1355,6 +1367,7 @@ export default function App() {
       string,
       { tier: VoskPlusTier; expiresAtMs: number }
     > = {};
+    let latestProfileThemesSnapshot: Record<string, string> = {};
     let latestJoinedAtSnapshot: Record<string, string> = {};
 
     const persistSnapshot = () => {
@@ -1365,6 +1378,7 @@ export default function App() {
         friendRelations: latestFriendsSnapshot,
         memberDecorationsMap: latestDecosSnapshot,
         memberVoskPlusMap: latestVoskPlusSnapshot,
+        memberProfileThemeMap: latestProfileThemesSnapshot,
         memberJoinedAtMap: latestJoinedAtSnapshot,
       });
     };
@@ -1770,6 +1784,14 @@ export default function App() {
                   if (cancelled) return;
                   latestVoskPlusSnapshot = voskMap;
                   setMemberVoskPlusMap(voskMap);
+                })
+                .catch(() => undefined),
+              supabaseDb
+                .listUserProfileThemes()
+                .then((themeMap) => {
+                  if (cancelled) return;
+                  latestProfileThemesSnapshot = themeMap;
+                  setMemberProfileThemeMap(themeMap);
                 })
                 .catch(() => undefined),
               supabaseDb
@@ -2368,6 +2390,7 @@ export default function App() {
       isOwner: currentRole === 'owner',
       hubRole: currentRole,
       voskPlusTier: getActiveVoskPlusTier(questState.voskPlus),
+      profileTheme: userProfile?.profileTheme ?? null,
       avatarDecoration: normalizeDecorationId(
         questState.equippedDecorationId ?? userProfile?.avatarDecoration
       ),
@@ -2395,6 +2418,7 @@ export default function App() {
     isSharingScreen,
     userProfile?.status,
     userProfile?.hubRole,
+    userProfile?.profileTheme,
     userProfile?.avatarDecoration,
     questState.equippedDecorationId,
     questState.voskPlus,
@@ -3428,6 +3452,11 @@ export default function App() {
             memberBannersMap[m.uid] ??
             m.banner ??
             '',
+          profileTheme:
+            userProfile?.profileTheme ??
+            memberProfileThemeMap[m.uid] ??
+            m.profileTheme ??
+            null,
           avatarDecoration: normalizeDecorationId(
             questState.equippedDecorationId ??
               userProfile?.avatarDecoration ??
@@ -3454,6 +3483,11 @@ export default function App() {
           m.avatarDecoration
       );
       const resolvedBanner = memberBannersMap[m.uid] ?? m.banner ?? '';
+      const resolvedProfileTheme =
+        live?.profileTheme ??
+        memberProfileThemeMap[m.uid] ??
+        m.profileTheme ??
+        null;
       const updatedMs = m.updatedAt ? Date.parse(m.updatedAt) : NaN;
       const dbChangedAt = dbMemberChangeAtRef.current[m.uid] ?? 0;
       const leftAt = liveLeftAtRef.current[m.uid] ?? 0;
@@ -3485,6 +3519,7 @@ export default function App() {
           return {
             ...m,
             banner: resolvedBanner,
+            profileTheme: resolvedProfileTheme,
             avatarDecoration: resolvedDecoration,
             isMuted:
               m.isMuted ||
@@ -3502,6 +3537,7 @@ export default function App() {
         return {
           ...m,
           banner: resolvedBanner,
+          profileTheme: resolvedProfileTheme,
           avatarDecoration: resolvedDecoration,
           status: 'offline' as PresenceStatus,
           activeVoiceServerId: '',
@@ -3525,6 +3561,7 @@ export default function App() {
       return {
         ...m,
         banner: resolvedBanner,
+        profileTheme: resolvedProfileTheme,
         avatarDecoration: resolvedDecoration,
         status: live.status,
         activeVoiceServerId: resolvedVoiceServerId,
@@ -3565,6 +3602,8 @@ export default function App() {
         username: adminRec?.username ?? 'member',
         avatar: adminRec?.avatar ?? CARTOON_AVATAR_PRESETS[0].image,
         banner: memberBannersMap[live.uid] ?? '',
+        profileTheme:
+          live.profileTheme ?? memberProfileThemeMap[live.uid] ?? null,
         avatarDecoration: normalizeDecorationId(
           live.avatarDecoration ?? memberDecorationsMap[live.uid]
         ),
@@ -3596,6 +3635,7 @@ export default function App() {
     livePresenceMap,
     memberDecorationsMap,
     memberVoskPlusMap,
+    memberProfileThemeMap,
     memberBannersMap,
     memberJoinedAtMap,
     presenceSynced,
@@ -3604,6 +3644,7 @@ export default function App() {
     authUser?.email,
     authUser?.createdAt,
     userProfile?.banner,
+    userProfile?.profileTheme,
     userProfile?.avatarDecoration,
     userProfile?.status,
     userProfile?.customStatus,
@@ -3952,6 +3993,7 @@ export default function App() {
         ),
       avatar: userProfile?.avatar ?? CARTOON_AVATAR_PRESETS[0].image,
       banner: userProfile?.banner,
+      profileTheme: userProfile?.profileTheme ?? null,
       avatarDecoration: normalizeDecorationId(
         questState.equippedDecorationId ?? userProfile?.avatarDecoration
       ),
@@ -5054,7 +5096,10 @@ export default function App() {
     return invoice;
   };
 
-  const handleApplyVoskTheme = (preset: VoskPlusThemePreset) => {
+  const handleApplyVoskTheme = (
+    preset: VoskPlusThemePreset,
+    preserveMode: boolean = false
+  ) => {
     const cur = questStateRef.current;
     const activeTier = getActiveVoskPlusTier(cur.voskPlus);
     if (preset.requiresVoskPlus && !activeTier) {
@@ -5062,15 +5107,17 @@ export default function App() {
     }
 
     const appliedThemeId = applyAppWorldTheme(preset.id, Boolean(activeTier));
-    const nextProfileTheme = modeToProfileTheme(preset.mode);
-    setThemeMode(preset.mode);
-    setUserProfile((prev) =>
-      prev ? { ...prev, theme: nextProfileTheme } : prev
-    );
-    if (authUser && userProfile) {
-      void supabaseDb
-        .updateUserFields(authUser.uid, { theme: nextProfileTheme })
-        .catch(() => undefined);
+    if (!preserveMode) {
+      const nextProfileTheme = modeToProfileTheme(preset.mode);
+      setThemeMode(preset.mode);
+      setUserProfile((prev) =>
+        prev ? { ...prev, theme: nextProfileTheme } : prev
+      );
+      if (authUser && userProfile) {
+        void supabaseDb
+          .updateUserFields(authUser.uid, { theme: nextProfileTheme })
+          .catch(() => undefined);
+      }
     }
     if (cur.voskPlus) {
       const nextState: UserQuestState = {
@@ -5661,6 +5708,17 @@ export default function App() {
         }
         return next;
       });
+      if (signal.profileTheme !== undefined) {
+        setMemberProfileThemeMap((prev) => {
+          const next = { ...prev };
+          if (signal.profileTheme) {
+            next[signal.uid] = signal.profileTheme;
+          } else {
+            delete next[signal.uid];
+          }
+          return next;
+        });
+      }
       setMembers((prev) => {
         const exists = prev.some((m) => m.uid === signal.uid);
         if (!exists) {
@@ -5672,6 +5730,7 @@ export default function App() {
               username: signal.username,
               avatar: signal.avatar || CARTOON_AVATAR_PRESETS[0].image,
               banner: signal.banner ?? '',
+              profileTheme: signal.profileTheme ?? null,
               status: signal.status,
               customStatus: signal.customStatus ?? '',
               isDirectoryListed: true,
@@ -5691,6 +5750,10 @@ export default function App() {
                 username: signal.username,
                 avatar: signal.avatar,
                 banner: signal.banner,
+                profileTheme:
+                  signal.profileTheme !== undefined
+                    ? signal.profileTheme
+                    : m.profileTheme,
                 status: signal.status,
                 customStatus: signal.customStatus,
               }
@@ -6548,6 +6611,9 @@ export default function App() {
               .saveUserProfileBanner(uid, payload.banner ?? '')
               .catch(() => undefined),
             supabaseDb
+              .saveUserProfileTheme(uid, payload.profileTheme ?? null)
+              .catch(() => undefined),
+            supabaseDb
               .saveUserJoinedAt(uid, resolvedJoinedAt)
               .catch(() => undefined),
           ]);
@@ -6578,6 +6644,15 @@ export default function App() {
         }
         return next;
       });
+      setMemberProfileThemeMap((prev) => {
+        const next = { ...prev };
+        if (payload.profileTheme) {
+          next[uid] = payload.profileTheme;
+        } else {
+          delete next[uid];
+        }
+        return next;
+      });
       setMembers((prev) =>
         prev.map((m) =>
           m.uid === uid
@@ -6587,6 +6662,7 @@ export default function App() {
                 username: payload.username,
                 avatar: payload.avatar,
                 banner: payload.banner ?? '',
+                profileTheme: payload.profileTheme ?? null,
                 status: payload.status,
                 customStatus: payload.customStatus,
               }
@@ -6600,6 +6676,7 @@ export default function App() {
         username: payload.username,
         avatar: payload.avatar,
         banner: payload.banner ?? '',
+        profileTheme: payload.profileTheme ?? null,
         status: payload.status,
         customStatus: payload.customStatus,
       });
@@ -8872,6 +8949,10 @@ export default function App() {
             setNavMode('home');
             setDestination({ kind: 'shop' });
           }}
+          onOpenProfile={() => {
+            setSettingsInitialTab('profile');
+            setIsSettingsOpen(true);
+          }}
           onOpenQuests={() => {
             setNavMode('home');
             setDestination({ kind: 'quests' });
@@ -9909,6 +9990,14 @@ export default function App() {
           }}
           initialTab={settingsInitialTab}
           onPreviewTheme={(mode) => setThemeMode(mode)}
+          activeWorldTheme={activeWorldThemeId}
+          hasVoskPlus={Boolean(activeVoskPlusTier)}
+          onApplyWorldTheme={(preset) => handleApplyVoskTheme(preset, true)}
+          onOpenVoskPlus={() => {
+            setIsSettingsOpen(false);
+            setNavMode('home');
+            setDestination({ kind: 'voskplus' });
+          }}
           onSave={handleSaveProfile}
           onSaveVoiceSettings={handleSaveVoiceSettings}
           onSignOut={() => {

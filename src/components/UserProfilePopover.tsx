@@ -13,6 +13,7 @@ import { MemberPresence, PresenceStatus } from '../types/voice';
 import { ACCOUNT_LIMITS } from '../utils/onboardingValidation';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
+import { resolveProfileThemeStyle } from '../utils/profileThemes';
 
 interface UserProfilePopoverProps {
   selfMember: MemberPresence;
@@ -121,12 +122,22 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
 
   const activeStatus = STATUS_META[selfMember.status];
   const memberSinceLabel = formatMemberSince(selfMember.createdAt);
+  const profileThemeStyle = resolveProfileThemeStyle(selfMember.profileTheme);
 
   return (
     <div
       ref={popoverRef}
       role="dialog"
       aria-label="User profile menu"
+      style={
+        profileThemeStyle
+          ? {
+              backgroundImage: profileThemeStyle.cardBackground,
+              color: profileThemeStyle.textColor,
+              borderColor: profileThemeStyle.isDarkText ? '#11131C' : profileThemeStyle.accent,
+            }
+          : undefined
+      }
       className="absolute bottom-full left-2 z-50 mb-2.5 w-[292px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#1E2336] dark:text-[#F1F4FF] dark:shadow-[4px_4px_0px_#06070C] sm:w-[304px]"
     >
       {/* Top Banner matching Discord profile card */}
@@ -135,10 +146,12 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
         style={
           effectiveBanner
             ? { backgroundImage: `url(${effectiveBanner})` }
+            : profileThemeStyle
+            ? { backgroundImage: profileThemeStyle.bannerBackground }
             : undefined
         }
       >
-        {!effectiveBanner && (
+        {!effectiveBanner && !profileThemeStyle && (
           <div
             aria-hidden="true"
             className="absolute inset-0 opacity-20"
@@ -232,23 +245,46 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
         {/* Display Name & @username */}
         <div className="mt-2.5">
           <div className="flex items-center gap-1.5">
-            <h3 className="truncate font-display text-lg font-extrabold leading-tight text-[#11131C] dark:text-[#F1F4FF]">
+            <h3
+              style={profileThemeStyle ? { color: profileThemeStyle.textColor } : undefined}
+              className="truncate font-display text-lg font-extrabold leading-tight text-[#11131C] dark:text-[#F1F4FF]"
+            >
               {selfMember.displayName}
             </h3>
             <HubRoleBadge role={selfMember.hubRole} isOwner={selfMember.isOwner} size="sm" />
             <VoskPlusBadge tier={selfMember.voskPlusTier} size="sm" />
           </div>
-          <p className="truncate font-mono text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">
+          <p
+            style={profileThemeStyle ? { color: profileThemeStyle.subTextColor } : undefined}
+            className="truncate font-mono text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]"
+          >
             @{selfMember.username}
           </p>
         </div>
 
         {memberSinceLabel && (
-          <div className="mt-2.5 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
-            <p className="text-[11px] font-bold text-[#4B5270] dark:text-[#9CA6CF]">
+          <div
+            style={
+              profileThemeStyle
+                ? {
+                    backgroundColor: profileThemeStyle.surfaceBg,
+                    borderColor: profileThemeStyle.surfaceBorder,
+                    color: profileThemeStyle.textColor,
+                  }
+                : undefined
+            }
+            className="mt-2.5 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]"
+          >
+            <p
+              style={profileThemeStyle ? { color: profileThemeStyle.subTextColor } : undefined}
+              className="text-[11px] font-bold text-[#4B5270] dark:text-[#9CA6CF]"
+            >
               Member Since
             </p>
-            <p className="mt-0.5 text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+            <p
+              style={profileThemeStyle ? { color: profileThemeStyle.textColor } : undefined}
+              className="mt-0.5 text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
+            >
               {memberSinceLabel}
             </p>
           </div>

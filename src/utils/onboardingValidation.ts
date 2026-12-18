@@ -280,6 +280,7 @@ export interface OnboardingDraft {
   aboutMe?: string;
   accentColor?: string;
   profileEffect?: string;
+  profileTheme?: string | null;
   theme?: string;
   soundEnabled?: boolean;
   developerMode?: boolean;
@@ -363,6 +364,7 @@ export function buildUserProfilePayload(
     aboutMe: draft.aboutMe?.trim().slice(0, 200),
     accentColor: draft.accentColor || '#4B55F6',
     profileEffect: draft.profileEffect || 'none',
+    profileTheme: draft.profileTheme ?? null,
     theme: draft.theme || 'periwinkle',
     soundEnabled: draft.soundEnabled ?? true,
     developerMode: draft.developerMode ?? false,
