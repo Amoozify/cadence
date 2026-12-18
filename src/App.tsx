@@ -438,6 +438,9 @@ export default function App() {
   const [remoteScreenStreams, setRemoteScreenStreams] = useState<
     Record<string, MediaStream>
   >({});
+  const [remoteRelayFrames, setRemoteRelayFrames] = useState<
+    Record<string, string>
+  >({});
   const [isSharingScreen, setIsSharingScreen] = useState(false);
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
 
@@ -1754,6 +1757,7 @@ export default function App() {
       voiceRtcRef.current = null;
       setRemoteSpeakingMap({});
       setRemoteScreenStreams({});
+      setRemoteRelayFrames({});
       setAudioPlaybackBlocked(false);
       return;
     }
@@ -1766,6 +1770,26 @@ export default function App() {
       },
       onRemoteVideoRemoved: (peerUid) => {
         setRemoteScreenStreams((prev) => {
+          if (!(peerUid in prev)) return prev;
+          const next = { ...prev };
+          delete next[peerUid];
+          return next;
+        });
+        setRemoteRelayFrames((prev) => {
+          if (!(peerUid in prev)) return prev;
+          const next = { ...prev };
+          delete next[peerUid];
+          return next;
+        });
+      },
+      onRemoteRelayFrame: (peerUid, dataUrl) => {
+        setRemoteRelayFrames((prev) => {
+          if (prev[peerUid] === dataUrl) return prev;
+          return { ...prev, [peerUid]: dataUrl };
+        });
+      },
+      onRemoteRelayFrameCleared: (peerUid) => {
+        setRemoteRelayFrames((prev) => {
           if (!(peerUid in prev)) return prev;
           const next = { ...prev };
           delete next[peerUid];
@@ -1808,6 +1832,7 @@ export default function App() {
       }
       setRemoteSpeakingMap({});
       setRemoteScreenStreams({});
+      setRemoteRelayFrames({});
       setAudioPlaybackBlocked(false);
     };
   }, [activeVoice?.serverId, activeVoice?.channelId, authUser?.uid]);
@@ -1922,7 +1947,7 @@ export default function App() {
       const liveUpdatedMs = live.updatedAt ?? 0;
       const dbUpdatedMs = m.updatedAt ? Date.parse(m.updatedAt) : NaN;
       const preferDbVoice =
-        Number.isFinite(dbUpdatedMs) && dbUpdatedMs - liveUpdatedMs > 1500;
+        Number.isFinite(dbUpdatedMs) && dbUpdatedMs - liveUpdatedMs > 8000;
       const resolvedVoiceServerId = preferDbVoice
         ? m.activeVoiceServerId
         : live.activeVoiceServerId;
@@ -2116,7 +2141,8 @@ export default function App() {
           m.activeVoiceChannelId === activeVoice.channelId &&
           m.isSharingScreen &&
           !disabledStreamUids[m.uid] &&
-          !remoteScreenStreams[m.uid]
+          !remoteScreenStreams[m.uid] &&
+          !remoteRelayFrames[m.uid]
       )
       .map((m) => m.uid);
 
@@ -2138,7 +2164,7 @@ export default function App() {
       window.clearTimeout(timer1);
       window.clearTimeout(timer2);
     };
-  }, [activeVoice, effectiveMembers, remoteScreenStreams, selfUid]);
+  }, [activeVoice, effectiveMembers, remoteScreenStreams, remoteRelayFrames, selfUid]);
 
   // WebRTC Peer connection for 1-on-1 DM calls
   useEffect(() => {
@@ -5557,7 +5583,6 @@ export default function App() {
   const communityMusicBots = [
     createLofiBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-chilling'),
     createHipHopBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-hiphop'),
-    createRockBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-rock'),
     createPopBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-pop'),
     createMetalBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-metal'),
   ];
@@ -5819,15 +5844,19 @@ export default function App() {
         : roomSummonedBot
         ? [roomSummonedBot.member, ...humanConnected]
         : humanConnected;
-      const remoteScreenShares = Object.entries(remoteScreenStreams).map(
-        ([uid, stream]) => ({
-          uid,
-          displayName:
-            allMembersWithSelf.find((m) => m.uid === uid)?.displayName ??
-            'Member',
-          stream,
-        })
+      const remoteShareUids = Array.from(
+        new Set([
+          ...Object.keys(remoteScreenStreams),
+          ...Object.keys(remoteRelayFrames),
+        ])
       );
+      const remoteScreenShares = remoteShareUids.map((uid) => ({
+        uid,
+        displayName:
+          allMembersWithSelf.find((m) => m.uid === uid)?.displayName ?? 'Member',
+        stream: remoteScreenStreams[uid] ?? null,
+        relayFrameUrl: remoteRelayFrames[uid] ?? null,
+      }));
       const voiceChatMsgs: DisplayMessage[] = channelMessages
         .filter((m) => m.channelId === destination.channelId)
         .map((m) => {
@@ -6059,7 +6088,6 @@ export default function App() {
           ...serverMembers,
           createLofiBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-chilling'),
           createHipHopBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-hiphop'),
-          createRockBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-rock'),
           createPopBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-pop'),
           createMetalBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-metal'),
         ]
@@ -6085,6 +6113,7 @@ export default function App() {
           servers={servers}
           members={allMembersWithSelf}
           activeServerId={activeServer?.id ?? null}
+          activeVoiceServerId={activeVoice?.serverId ?? null}
           isHomeActive={navMode === 'home'}
           unreadByServer={unreadByServer}
           mentionUnreadByServer={mentionUnreadByServer}
@@ -6200,6 +6229,7 @@ export default function App() {
               servers={servers}
               members={allMembersWithSelf}
               activeServerId={activeServer?.id ?? null}
+              activeVoiceServerId={activeVoice?.serverId ?? null}
               isHomeActive={navMode === 'home'}
               unreadByServer={unreadByServer}
               mentionUnreadByServer={mentionUnreadByServer}

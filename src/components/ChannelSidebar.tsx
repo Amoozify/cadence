@@ -821,6 +821,10 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 destination.kind === 'voice' &&
                 destination.serverId === server.id &&
                 destination.channelId === vc.id;
+              const isConnectedVoice =
+                selfMember.activeVoiceServerId === server.id &&
+                selfMember.activeVoiceChannelId === vc.id;
+              const isActiveVoiceHighlight = isViewed || isConnectedVoice;
               const isChill =
                 server.id === DEFAULT_COMMUNITY_SERVER.id &&
                 isChillingChannel(vc);
@@ -961,7 +965,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   )}
                   <div
                     className={`group flex w-full items-center gap-1 rounded-lg font-semibold transition-all ${
-                      isViewed
+                      isActiveVoiceHighlight
                         ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
                         : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
                     }`}
@@ -986,7 +990,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                         {isChill ? (
                           <Headphones
                             className={`h-4 w-4 shrink-0 ${
-                              isViewed
+                              isActiveVoiceHighlight
                                 ? 'text-[#48E58B]'
                                 : 'text-[#4B55F6] dark:text-[#48E58B]'
                             }`}
@@ -994,7 +998,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                         ) : (
                           <Volume2
                             className={`h-4 w-4 shrink-0 ${
-                              isViewed
+                              isActiveVoiceHighlight
                                 ? 'text-[#48E58B]'
                                 : 'text-[#394163] dark:text-[#8E98C2]'
                             }`}
@@ -1008,7 +1012,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                           >
                             <Lock
                               className={`h-3 w-3 ${
-                                isViewed
+                                isActiveVoiceHighlight
                                   ? 'text-white/80'
                                   : 'text-[#4B5270] dark:text-[#8E98C2]'
                               }`}
@@ -1019,7 +1023,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                       {connectedMembers.length > 0 && (
                         <span
                           className={`shrink-0 font-mono text-[11px] font-bold tabular-nums ${
-                            isViewed
+                            isActiveVoiceHighlight
                               ? isChill
                                 ? 'text-[#48E58B]'
                                 : 'text-white/90'
@@ -1040,7 +1044,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                         aria-label={`Edit ${vc.name}`}
                         title={`Edit ${vc.name}`}
                         className={`pointer-events-none mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 ${
-                          isViewed
+                          isActiveVoiceHighlight
                             ? 'text-white/90 hover:bg-white/20'
                             : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
                         }`}
@@ -1052,7 +1056,15 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
 
                   {connectedMembers.length > 0 && (
                     <ul className="space-y-1 pl-5 pr-1">
-                      {connectedMembers.map((member) => (
+                      {connectedMembers.map((member) => {
+                        const isLiveSharing =
+                          !member.isBot &&
+                          Boolean(
+                            member.isSharingScreen ||
+                              (member.uid === selfMember.uid &&
+                                selfMember.isSharingScreen)
+                          );
+                        return (
                         <li
                           key={member.uid}
                           role="button"
@@ -1075,9 +1087,9 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             onContextMenuMember(member, e);
                           }}
                           title={`Click to view ${member.displayName}'s profile`}
-                          className="group/member flex cursor-pointer items-center justify-between rounded-md px-2 py-1 text-xs transition-colors hover:bg-white/85 hover:ring-1 hover:ring-[#11131C]/15 active:bg-white dark:hover:bg-[#242A42] dark:hover:ring-[#8B95FF]/35 dark:active:bg-[#2C3352]"
+                          className="group/member flex cursor-pointer items-center justify-between gap-1.5 rounded-md px-2 py-1 text-xs transition-colors hover:bg-white/85 hover:ring-1 hover:ring-[#11131C]/15 active:bg-white dark:hover:bg-[#242A42] dark:hover:ring-[#8B95FF]/35 dark:active:bg-[#2C3352]"
                         >
-                          <div className="flex min-w-0 items-center gap-2">
+                          <div className="flex min-w-0 items-center gap-1.5">
                             <DecoratedAvatar
                               src={member.avatar}
                               alt={member.displayName}
@@ -1111,6 +1123,15 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               isOwner={member.isOwner}
                               size="xs"
                             />
+                            {isLiveSharing && (
+                              <span
+                                title={`${member.displayName} is sharing their screen`}
+                                className="inline-flex shrink-0 items-center gap-1 rounded border border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[8px] font-extrabold leading-none text-white shadow-[1px_1px_0px_#11131C] dark:border-[#07090E]"
+                              >
+                                <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
+                                LIVE
+                              </span>
+                            )}
                           </div>
                           <div className="flex shrink-0 items-center gap-1">
                             {member.isBot ? (
@@ -1139,15 +1160,6 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               </span>
                             ) : (
                               <>
-                                {member.isSharingScreen && (
-                                  <span
-                                    title={`${member.displayName} is sharing their screen`}
-                                    className="inline-flex items-center gap-0.5 rounded border border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[8px] font-extrabold leading-none text-white shadow-[1px_1px_0px_#11131C] dark:border-[#07090E]"
-                                  >
-                                    <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
-                                    LIVE
-                                  </span>
-                                )}
                                 {(member.isMuted || isChill) && (
                                   <MicOff className="h-3 w-3 text-[#E11D48] dark:text-[#FB7185]" />
                                 )}
@@ -1158,7 +1170,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             )}
                           </div>
                         </li>
-                      ))}
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
@@ -1580,6 +1593,12 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   {selfMember.displayName}
                 </p>
                 <HubRoleBadge role={selfMember.hubRole} isOwner={selfMember.isOwner} size="xs" />
+                {selfMember.isSharingScreen && (
+                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[#11131C] bg-[#F43F5E] px-1 py-0.5 font-mono text-[8px] font-extrabold leading-none text-white dark:border-[#07090E]">
+                    <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
+                    LIVE
+                  </span>
+                )}
               </div>
               <p className="truncate text-[10px] font-medium text-white/80">
                 {selfMember.customStatus || `@${selfMember.username}`}

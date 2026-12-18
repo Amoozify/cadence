@@ -32,7 +32,8 @@ import { HubRoleBadge } from './OwnerBadge';
 export interface RemoteScreenShareItem {
   uid: string;
   displayName: string;
-  stream: MediaStream;
+  stream: MediaStream | null;
+  relayFrameUrl?: string | null;
 }
 
 interface VoiceRoomViewProps {
@@ -83,9 +84,10 @@ interface VoiceRoomViewProps {
 
 const ScreenShareVideoCard: React.FC<{
   title: string;
-  stream: MediaStream;
+  stream: MediaStream | null;
+  relayFrameUrl?: string | null;
   onStopWatching?: () => void;
-}> = ({ title, stream, onStopWatching }) => {
+}> = ({ title, stream, relayFrameUrl, onStopWatching }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -94,13 +96,24 @@ const ScreenShareVideoCard: React.FC<{
   useEffect(() => {
     setHasFrames(false);
     const el = videoRef.current;
-    if (!el) return;
+    if (!el || !stream) {
+      if (el) el.srcObject = null;
+      return;
+    }
+
+    el.muted = true;
+    el.playsInline = true;
     el.srcObject = stream;
-    const tryPlay = () => {
-      void el.play().catch(() => undefined);
+
+    const checkFrames = () => {
       if (el.videoWidth > 0 && el.videoHeight > 0) {
         setHasFrames(true);
       }
+    };
+
+    const tryPlay = () => {
+      void el.play().catch(() => undefined);
+      checkFrames();
     };
     tryPlay();
 
@@ -111,12 +124,19 @@ const ScreenShareVideoCard: React.FC<{
     tracks.forEach((t) => t.addEventListener('unmute', handleUnmute));
     el.addEventListener('loadedmetadata', tryPlay);
     el.addEventListener('loadeddata', tryPlay);
+    el.addEventListener('canplay', tryPlay);
     el.addEventListener('playing', tryPlay);
 
+    const frameCheckTimer = window.setInterval(() => {
+      checkFrames();
+    }, 350);
+
     return () => {
+      window.clearInterval(frameCheckTimer);
       tracks.forEach((t) => t.removeEventListener('unmute', handleUnmute));
       el.removeEventListener('loadedmetadata', tryPlay);
       el.removeEventListener('loadeddata', tryPlay);
+      el.removeEventListener('canplay', tryPlay);
       el.removeEventListener('playing', tryPlay);
     };
   }, [stream]);
@@ -202,7 +222,15 @@ const ScreenShareVideoCard: React.FC<{
           autoPlay
           muted
           playsInline
-          onLoadedData={() => setHasFrames(true)}
+          onLoadedData={() => {
+            if (
+              videoRef.current &&
+              videoRef.current.videoWidth > 0 &&
+              videoRef.current.videoHeight > 0
+            ) {
+              setHasFrames(true);
+            }
+          }}
           onResize={() => {
             if (
               videoRef.current &&
@@ -212,9 +240,18 @@ const ScreenShareVideoCard: React.FC<{
               setHasFrames(true);
             }
           }}
-          className="absolute inset-0 h-full w-full object-contain"
+          className={`absolute inset-0 h-full w-full object-contain ${
+            !hasFrames && relayFrameUrl ? 'opacity-0' : 'opacity-100'
+          }`}
         />
-        {!hasFrames && (
+        {!hasFrames && relayFrameUrl && (
+          <img
+            src={relayFrameUrl}
+            alt={title}
+            className="absolute inset-0 h-full w-full object-contain"
+          />
+        )}
+        {!hasFrames && !relayFrameUrl && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#0B0D14]/90 px-4 text-center text-xs font-bold text-[#B8C1E6]">
             <MonitorUp className="h-7 w-7 animate-pulse text-[#8B95FF]" />
             <span>Connecting to video stream...</span>
@@ -560,6 +597,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
             key={share.uid}
             title={`${share.displayName}'s Screen`}
             stream={share.stream}
+            relayFrameUrl={share.relayFrameUrl}
             onStopWatching={() => handleHideStream(share.uid)}
           />
         ))}

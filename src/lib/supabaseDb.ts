@@ -414,49 +414,53 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
     }));
 
   const isDefaultCommunity = id === DEFAULT_COMMUNITY_SERVER.id;
+  const DEFAULT_MUSIC_CHANNEL_DEFS: Array<{ id: string; name: string }> = [
+    { id: 'vc-chilling', name: 'Lo-Fi 24/7' },
+    { id: 'vc-hiphop', name: 'Hip-Hop 24/7' },
+    { id: 'vc-pop', name: 'Pop 24/7' },
+    { id: 'vc-metal', name: 'Metal 24/7' },
+  ];
+  const defaultMusicNameById = new Map(
+    DEFAULT_MUSIC_CHANNEL_DEFS.map((d) => [d.id, d.name])
+  );
   const rawVoice: VoiceChannel[] = Array.isArray(raw.voice_channels)
     ? (raw.voice_channels as VoiceChannel[])
-        .filter((vc) => isDefaultCommunity || !isChillingChannel(vc))
+        .filter((vc) => {
+          if (!isDefaultCommunity) return !isChillingChannel(vc);
+          return vc.id !== 'vc-rock';
+        })
         .map((vc) => ({
           ...vc,
+          name:
+            isDefaultCommunity && defaultMusicNameById.has(vc.id)
+              ? defaultMusicNameById.get(vc.id)!
+              : vc.name,
           kind: isChillingChannel(vc) ? ('chilling' as const) : ('voice' as const),
           allowedSpeakRoles: sanitizeChannelPermissionRoles(vc.allowedSpeakRoles),
         }))
     : [];
 
-  if (isDefaultCommunity && !rawVoice.some((vc) => vc.id === 'vc-chilling')) {
-    rawVoice.push({
-      id: 'vc-chilling',
-      name: 'Chilling 24/7',
-      kind: 'chilling',
+  if (isDefaultCommunity) {
+    DEFAULT_MUSIC_CHANNEL_DEFS.forEach((def) => {
+      if (!rawVoice.some((vc) => vc.id === def.id)) {
+        rawVoice.push({
+          id: def.id,
+          name: def.name,
+          kind: 'chilling',
+        });
+      }
     });
-  }
-  if (isDefaultCommunity && !rawVoice.some((vc) => vc.id === 'vc-hiphop')) {
-    rawVoice.push({
-      id: 'vc-hiphop',
-      name: 'Hip Hop 24/7',
-      kind: 'chilling',
-    });
-  }
-  if (isDefaultCommunity && !rawVoice.some((vc) => vc.id === 'vc-rock')) {
-    rawVoice.push({
-      id: 'vc-rock',
-      name: 'Rock 24/7',
-      kind: 'chilling',
-    });
-  }
-  if (isDefaultCommunity && !rawVoice.some((vc) => vc.id === 'vc-pop')) {
-    rawVoice.push({
-      id: 'vc-pop',
-      name: 'Pop 24/7',
-      kind: 'chilling',
-    });
-  }
-  if (isDefaultCommunity && !rawVoice.some((vc) => vc.id === 'vc-metal')) {
-    rawVoice.push({
-      id: 'vc-metal',
-      name: 'Metal 24/7',
-      kind: 'chilling',
+    const musicOrder = new Map(
+      DEFAULT_MUSIC_CHANNEL_DEFS.map((d, index) => [d.id, index])
+    );
+    rawVoice.sort((a, b) => {
+      const aChill = a.kind === 'chilling';
+      const bChill = b.kind === 'chilling';
+      if (aChill !== bChill) return aChill ? 1 : -1;
+      if (aChill && bChill) {
+        return (musicOrder.get(a.id) ?? 99) - (musicOrder.get(b.id) ?? 99);
+      }
+      return 0;
     });
   }
 

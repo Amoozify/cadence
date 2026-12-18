@@ -20,68 +20,61 @@ export interface LofiPlayerState {
   volume: number;
 }
 
-const LIVE_RADIO_STREAM_URL = 'https://stream.zeno.fm/0r0xa792kwzuv';
-const LIVE_HIPHOP_STREAM_URL = 'https://bigrradio.cdnstream1.com/5105_128';
-const LIVE_HIPHOP_FALLBACK_URL = 'https://zenoplay.zenomedia.com/s/FFPn0l';
-const LIVE_ROCK_STREAM_URL = 'https://listen.181fm.com/181-hardrock_128k.mp3';
-const LIVE_ROCK_FALLBACK_URL = 'https://ice6.somafm.com/seventies-320-mp3';
-const LIVE_POP_STREAM_URL = 'https://listen.181fm.com/181-themix_128k.mp3';
-const LIVE_POP_FALLBACK_URL = 'https://ice6.somafm.com/poptron-128-mp3';
-const LIVE_METAL_STREAM_URL = 'https://bigrradio.cdnstream1.com/5146_128';
-const LIVE_METAL_FALLBACK_URL = 'https://ais-edge81-bigr-dal03.cdnstream.com/5257_128';
+const LIVE_LOFI_STREAM_URL = 'https://stream.radiox.pro/listen/lofi/radio.mp3';
+const LIVE_HIPHOP_STREAM_URL = 'https://stream.radiox.pro/listen/hiphop/radio.mp3';
+const LIVE_POP_STREAM_URL = 'https://stream.radiox.pro/listen/pop/radio.mp3';
+const LIVE_METAL_STREAM_URL = 'https://stream.radiox.pro/listen/metal/radio.mp3';
+const LIVE_ALTERNATIVE_STREAM_URL =
+  'https://stream.radiox.pro/listen/alternative/radio.mp3';
 
 export const VOSK_LOFI_BOT_STATION: LofiStation = {
-  id: 'live-lofi-radio',
-  name: 'Play live radio',
-  subtitle: 'lofiradio24.com · 24/7 Live Stream',
+  id: 'radiox-lofi',
+  name: 'LO-FI',
+  subtitle: 'Chill and calm · radiox.pro',
   sourceType: 'audio',
-  streamUrl: LIVE_RADIO_STREAM_URL,
-  bitrateLabel: '24/7 LIVE',
-  externalUrl: 'https://lofiradio24.com/',
+  streamUrl: LIVE_LOFI_STREAM_URL,
+  bitrateLabel: '64 KBPS',
+  externalUrl: 'https://radiox.pro/stations',
 };
 
 export const VOSK_HIPHOP_BOT_STATION: LofiStation = {
-  id: 'live-hiphop-2000fm',
-  name: '2000 FM - RnB & Hip-Hop',
-  subtitle: 'United States of America · worldradio24.com',
+  id: 'radiox-hiphop',
+  name: 'HIPHOP',
+  subtitle: 'English · radiox.pro',
   sourceType: 'audio',
   streamUrl: LIVE_HIPHOP_STREAM_URL,
-  fallbackStreamUrl: LIVE_HIPHOP_FALLBACK_URL,
   bitrateLabel: '128 KBPS',
-  externalUrl: 'https://worldradio24.com/united-states/',
-};
-
-export const VOSK_ROCK_BOT_STATION: LofiStation = {
-  id: 'live-rock-181fm',
-  name: '181.FM - The Rock! (HardRock)',
-  subtitle: 'United States of America · worldradio24.com',
-  sourceType: 'audio',
-  streamUrl: LIVE_ROCK_STREAM_URL,
-  fallbackStreamUrl: LIVE_ROCK_FALLBACK_URL,
-  bitrateLabel: '128 KBPS',
-  externalUrl: 'https://worldradio24.com/united-states/',
+  externalUrl: 'https://radiox.pro/stations',
 };
 
 export const VOSK_POP_BOT_STATION: LofiStation = {
-  id: 'live-pop-181fm',
-  name: '181.FM - The Mix (Pop Hits)',
-  subtitle: 'United States of America · worldradio24.com',
+  id: 'radiox-pop',
+  name: 'POP',
+  subtitle: 'English · radiox.pro',
   sourceType: 'audio',
   streamUrl: LIVE_POP_STREAM_URL,
-  fallbackStreamUrl: LIVE_POP_FALLBACK_URL,
   bitrateLabel: '128 KBPS',
-  externalUrl: 'https://worldradio24.com/united-states/',
+  externalUrl: 'https://radiox.pro/stations',
 };
 
 export const VOSK_METAL_BOT_STATION: LofiStation = {
-  id: 'live-metal-bestnetradio',
-  name: '80s Metal FM - BESTNETRADiO',
-  subtitle: 'United States of America · worldradio24.com',
+  id: 'radiox-metal',
+  name: 'METAL',
+  subtitle: 'Strong and heavy · radiox.pro',
   sourceType: 'audio',
   streamUrl: LIVE_METAL_STREAM_URL,
-  fallbackStreamUrl: LIVE_METAL_FALLBACK_URL,
   bitrateLabel: '128 KBPS',
-  externalUrl: 'https://worldradio24.com/united-states/',
+  externalUrl: 'https://radiox.pro/stations',
+};
+
+export const VOSK_ROCK_BOT_STATION: LofiStation = {
+  id: 'radiox-alternative',
+  name: 'ALTERNATIVE',
+  subtitle: 'English · radiox.pro',
+  sourceType: 'audio',
+  streamUrl: LIVE_ALTERNATIVE_STREAM_URL,
+  bitrateLabel: '128 KBPS',
+  externalUrl: 'https://radiox.pro/stations',
 };
 
 export const MUSIC_STATION_BY_KIND: Record<
@@ -98,7 +91,6 @@ export const MUSIC_STATION_BY_KIND: Record<
 export const LOFI_STATIONS: LofiStation[] = [
   VOSK_LOFI_BOT_STATION,
   VOSK_HIPHOP_BOT_STATION,
-  VOSK_ROCK_BOT_STATION,
   VOSK_POP_BOT_STATION,
   VOSK_METAL_BOT_STATION,
 ];

@@ -13,6 +13,7 @@ interface ServerRailProps {
   servers: DiscordServer[];
   members: MemberPresence[];
   activeServerId: string | null;
+  activeVoiceServerId?: string | null;
   isHomeActive: boolean;
   unreadByServer?: Record<string, number>;
   mentionUnreadByServer?: Record<string, number>;
@@ -35,6 +36,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   servers,
   members,
   activeServerId,
+  activeVoiceServerId = null,
   isHomeActive,
   unreadByServer = {},
   mentionUnreadByServer = {},
@@ -258,8 +260,18 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                   </span>
                 )}
                 {activeVoiceCount > 0 && (
-                  <span className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums dark:border-[#07090E]">
-                    {activeVoiceCount}
+                  <span
+                    title={
+                      activeVoiceServerId === srv.id
+                        ? 'You are connected to voice in this server'
+                        : `${activeVoiceCount} in voice`
+                    }
+                    className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center gap-0.5 rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums dark:border-[#07090E]"
+                  >
+                    {activeVoiceServerId === srv.id && (
+                      <Volume2 className="h-2.5 w-2.5 shrink-0" />
+                    )}
+                    <span>{activeVoiceCount}</span>
                   </span>
                 )}
               </button>
