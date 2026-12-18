@@ -1055,7 +1055,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   </div>
 
                   {connectedMembers.length > 0 && (
-                    <ul className="space-y-1 pl-5 pt-0.5">
+                    <ul className="space-y-1 pl-4 pt-0.5">
                       {connectedMembers.map((member) => {
                         const isLiveSharing =
                           !member.isBot &&
@@ -1064,6 +1064,9 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               (member.uid === selfMember.uid &&
                                 selfMember.isSharingScreen)
                           );
+                        const hasVoiceIcons =
+                          !member.isBot &&
+                          (member.isMuted || isChill || member.isDeafened);
                         return (
                         <li
                           key={member.uid}
@@ -1113,7 +1116,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               {member.displayName}
                             </span>
                             {member.isBot && (
-                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[#11131C] bg-[#4B55F6] px-1 py-0.5 font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]">
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[#11131C] bg-[#4B55F6] px-1 py-0.5 font-mono text-[9px] font-extrabold leading-none text-white dark:border-[#07090E]">
                                 <Bot className="h-2.5 w-2.5" />
                                 BOT
                               </span>
@@ -1133,42 +1136,16 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               </span>
                             )}
                           </div>
-                          <div className="flex shrink-0 items-center gap-1">
-                            {member.isBot ? (
-                              <span
-                                className={`inline-flex items-center gap-1 rounded border border-[#11131C] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#11131C] dark:border-[#07090E] ${
-                                  member.uid === HIPHOP_BOT_UID
-                                    ? 'bg-[#FF9F68]'
-                                    : member.uid === ROCK_BOT_UID
-                                    ? 'bg-[#FB7185]'
-                                    : member.uid === POP_BOT_UID
-                                    ? 'bg-[#C084FC]'
-                                    : member.uid === METAL_BOT_UID
-                                    ? 'bg-[#F59E0B]'
-                                    : 'bg-[#48E58B]'
-                                }`}
-                              >
-                                {member.uid === HIPHOP_BOT_UID
-                                  ? 'HIPHOP'
-                                  : member.uid === ROCK_BOT_UID
-                                  ? 'ROCK'
-                                  : member.uid === POP_BOT_UID
-                                  ? 'POP'
-                                  : member.uid === METAL_BOT_UID
-                                  ? 'METAL'
-                                  : 'LOFI'}
-                              </span>
-                            ) : (
-                              <>
-                                {(member.isMuted || isChill) && (
-                                  <MicOff className="h-3.5 w-3.5 text-[#E11D48] dark:text-[#FB7185]" />
-                                )}
-                                {member.isDeafened && (
-                                  <HeadphoneOff className="h-3.5 w-3.5 text-[#E11D48] dark:text-[#FB7185]" />
-                                )}
-                              </>
-                            )}
-                          </div>
+                          {hasVoiceIcons && (
+                            <div className="flex shrink-0 items-center gap-1">
+                              {(member.isMuted || isChill) && (
+                                <MicOff className="h-3.5 w-3.5 text-[#E11D48] dark:text-[#FB7185]" />
+                              )}
+                              {member.isDeafened && (
+                                <HeadphoneOff className="h-3.5 w-3.5 text-[#E11D48] dark:text-[#FB7185]" />
+                              )}
+                            </div>
+                          )}
                         </li>
                         );
                       })}
