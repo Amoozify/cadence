@@ -10,7 +10,10 @@ import {
   LogOut,
   Mic,
   MonitorUp,
+  Receipt,
   Search,
+  ShoppingBag,
+  Sparkles,
   Trash2,
   Upload,
   UserPlus,
@@ -28,6 +31,7 @@ import {
   DiscordServer,
   MemberPresence,
   PresenceStatus,
+  PurchaseInvoice,
   UserProfile,
 } from '../types/voice';
 import {
@@ -38,7 +42,9 @@ import {
   validateProfileDraft,
 } from '../utils/onboardingValidation';
 import { ThemeMode } from '../utils/theme';
+import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { ChannelPermissionPicker } from './EditChannelModal';
+import { VcoinLogoIcon } from './QuestsView';
 
 interface CreateChannelModalProps {
   kind: 'voice' | 'text' | 'choose';
@@ -925,6 +931,9 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
 interface UserSettingsModalProps {
   profile: UserProfile;
   voiceSettings?: VoiceKeybindSettings;
+  purchaseInvoices?: PurchaseInvoice[];
+  vcoinBalance?: number;
+  onOpenShop?: () => void;
   initialTab?:
     | 'profile'
     | 'account'
@@ -934,6 +943,7 @@ interface UserSettingsModalProps {
     | 'keybinds'
     | 'notifications'
     | 'privacy'
+    | 'invoices'
     | 'nitro';
   onPreviewTheme?: (mode: ThemeMode) => void;
   onSave: (draft: OnboardingDraft) => Promise<void>;
@@ -945,6 +955,9 @@ interface UserSettingsModalProps {
 export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
   profile,
   voiceSettings = DEFAULT_VOICE_KEYBIND_SETTINGS,
+  purchaseInvoices = [],
+  vcoinBalance = 0,
+  onOpenShop,
   initialTab = 'profile',
   onPreviewTheme,
   onSave,
@@ -961,8 +974,27 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
     | 'keybinds'
     | 'notifications'
     | 'privacy'
+    | 'invoices'
     | 'nitro'
   >(initialTab);
+  const [invoiceSearch, setInvoiceSearch] = useState('');
+  const [copiedInvoiceId, setCopiedInvoiceId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  const handleCopyInvoice = async (invoiceId: string) => {
+    try {
+      await navigator.clipboard.writeText(invoiceId);
+      setCopiedInvoiceId(invoiceId);
+      window.setTimeout(() => {
+        setCopiedInvoiceId((cur) => (cur === invoiceId ? null : cur));
+      }, 1800);
+    } catch {
+      setCopiedInvoiceId(null);
+    }
+  };
 
   const [draft, setDraft] = useState<OnboardingDraft>({
     displayName: profile.displayName,
@@ -1232,17 +1264,45 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
               <p className="px-3 pb-2 font-mono text-[10px] font-extrabold tracking-wider text-[#8A95C5] uppercase">
                 Billing & Nitro
               </p>
-              <button
-                type="button"
-                onClick={() => setTab('nitro')}
-                className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
-                  tab === 'nitro'
-                    ? 'bg-[#F43F5E] text-white shadow-[2px_2px_0px_#11131C]'
-                    : 'text-[#F43F5E] hover:bg-[#252B43]'
-                }`}
-              >
-                <span>⚡ Voskchat Nitro & Boosts</span>
-              </button>
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => setTab('invoices')}
+                  className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                    tab === 'invoices'
+                      ? 'bg-[#48E58B] text-[#11131C] shadow-[2px_2px_0px_#11131C]'
+                      : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Receipt className="h-3.5 w-3.5" />
+                    <span>Purchase Invoices</span>
+                  </span>
+                  {purchaseInvoices.length > 0 && (
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-extrabold tabular-nums ${
+                        tab === 'invoices'
+                          ? 'bg-[#11131C] text-[#48E58B]'
+                          : 'bg-[#252B43] text-[#48E58B]'
+                      }`}
+                    >
+                      {purchaseInvoices.length}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setTab('nitro')}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                    tab === 'nitro'
+                      ? 'bg-[#F43F5E] text-white shadow-[2px_2px_0px_#11131C]'
+                      : 'text-[#F43F5E] hover:bg-[#252B43]'
+                  }`}
+                >
+                  <span>⚡ Voskchat Nitro &amp; Boosts</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1281,6 +1341,8 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                 ? 'Notification & Sound Cues'
                 : tab === 'privacy'
                 ? 'Privacy & Safety'
+                : tab === 'invoices'
+                ? 'Purchase History & Invoices'
                 : 'Voskchat Nitro & Server Boosts'}
             </h2>
             <button
@@ -1589,6 +1651,32 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                       </button>
                     ))}
                   </div>
+                </div>
+
+                {/* Quick Shortcut to Shop Purchase Invoices */}
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-4 shadow-[3px_3px_0px_#11131C]">
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#103227] text-[#48E58B]">
+                      <Receipt className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <p className="text-xs font-extrabold text-white">
+                        Shop Purchases &amp; Invoices ({purchaseInvoices.length})
+                      </p>
+                      <p className="font-mono text-[11px] text-[#8A95C5]">
+                        {purchaseInvoices[0]
+                          ? `Latest: ${purchaseInvoices[0].itemName} · ${purchaseInvoices[0].invoiceId}`
+                          : 'View your Vcoin decoration receipts and Invoice IDs'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('invoices')}
+                    className="ink-btn rounded-xl bg-[#48E58B] px-3.5 py-2 text-xs font-extrabold text-[#11131C]"
+                  >
+                    View Invoices
+                  </button>
                 </div>
               </div>
             ) : tab === 'account' ? (
@@ -2259,6 +2347,203 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                   </div>
                 </div>
               </div>
+            ) : tab === 'invoices' ? (
+              (() => {
+                const q = invoiceSearch.trim().toLowerCase();
+                const filteredInvoices = q
+                  ? purchaseInvoices.filter(
+                      (inv) =>
+                        inv.invoiceId.toLowerCase().includes(q) ||
+                        inv.itemName.toLowerCase().includes(q) ||
+                        inv.itemCategory.toLowerCase().includes(q)
+                    )
+                  : purchaseInvoices;
+                const totalSpent = purchaseInvoices.reduce(
+                  (sum, inv) => sum + inv.price,
+                  0
+                );
+
+                return (
+                  <div className="space-y-5">
+                    {/* Summary Strip */}
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-4 shadow-[3px_3px_0px_#11131C]">
+                        <p className="font-mono text-[10px] font-extrabold tracking-wider text-[#8A95C5] uppercase">
+                          Total Invoices
+                        </p>
+                        <p className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
+                          {purchaseInvoices.length}
+                        </p>
+                      </div>
+
+                      <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-4 shadow-[3px_3px_0px_#11131C]">
+                        <p className="font-mono text-[10px] font-extrabold tracking-wider text-[#8A95C5] uppercase">
+                          Total Vcoin Spent
+                        </p>
+                        <p className="mt-1 flex items-center gap-1.5 font-display text-2xl font-extrabold text-[#FDE047] tabular-nums">
+                          <VcoinLogoIcon className="h-5 w-5 shrink-0" />
+                          <span>{totalSpent.toLocaleString()}</span>
+                        </p>
+                      </div>
+
+                      <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-4 shadow-[3px_3px_0px_#11131C]">
+                        <p className="font-mono text-[10px] font-extrabold tracking-wider text-[#8A95C5] uppercase">
+                          Current Wallet
+                        </p>
+                        <div className="mt-1 flex items-center justify-between gap-2">
+                          <span className="flex items-center gap-1.5 font-display text-2xl font-extrabold text-[#48E58B] tabular-nums">
+                            <VcoinLogoIcon className="h-5 w-5 shrink-0" />
+                            <span>{vcoinBalance.toLocaleString()}</span>
+                          </span>
+                          {onOpenShop && (
+                            <button
+                              type="button"
+                              onClick={onOpenShop}
+                              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#252B43] px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-[#4B55F6]"
+                            >
+                              <ShoppingBag className="h-3 w-3" />
+                              <span>Shop</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Search Invoices */}
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8A95C5]" />
+                      <input
+                        type="text"
+                        value={invoiceSearch}
+                        onChange={(e) => setInvoiceSearch(e.target.value)}
+                        placeholder="Search by Invoice ID (e.g. INV-VSK-...) or item name..."
+                        className="h-10 w-full rounded-xl border-2 border-[#11131C] bg-[#171A29] pl-10 pr-9 font-mono text-xs font-semibold text-white placeholder:text-[#8A95C5] focus:border-[#48E58B] focus:outline-none"
+                      />
+                      {invoiceSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setInvoiceSearch('')}
+                          aria-label="Clear invoice search"
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8A95C5] hover:text-white"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Invoices List */}
+                    {filteredInvoices.length === 0 ? (
+                      <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-10 text-center shadow-[3px_3px_0px_#11131C]">
+                        <Receipt className="mx-auto h-10 w-10 text-[#8A95C5] opacity-75" />
+                        <h3 className="mt-3 font-display text-base font-extrabold text-white">
+                          {purchaseInvoices.length === 0
+                            ? 'No purchase invoices yet'
+                            : 'No invoices match your search'}
+                        </h3>
+                        <p className="mt-1 text-xs font-medium text-[#8A95C5]">
+                          {purchaseInvoices.length === 0
+                            ? 'When you unlock an avatar decoration in the Vcoin Shop, your Invoice ID and receipt will appear here.'
+                            : 'Try clearing the search query to see all receipts.'}
+                        </p>
+                        {purchaseInvoices.length === 0 && onOpenShop && (
+                          <button
+                            type="button"
+                            onClick={onOpenShop}
+                            className="ink-btn mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#4B55F6] px-4 py-2 text-xs font-extrabold text-white"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                            <span>Browse Decoration Shop</span>
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {filteredInvoices.map((inv) => {
+                          const isCopied = copiedInvoiceId === inv.invoiceId;
+                          return (
+                            <article
+                              key={inv.invoiceId}
+                              className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-4 shadow-[3px_3px_0px_#11131C]"
+                            >
+                              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="flex min-w-0 items-center gap-3.5">
+                                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-[#111420]">
+                                    <DecoratedAvatar
+                                      src={profile.avatar}
+                                      alt={inv.itemName}
+                                      decorationId={inv.itemId}
+                                      sizeClass="h-10 w-10"
+                                      imgClassName="border border-[#232736] bg-[#2D3244]"
+                                    />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <h4 className="truncate font-display text-sm font-extrabold text-white">
+                                        {inv.itemName}
+                                      </h4>
+                                      <span className="rounded-md bg-[#103227] px-2 py-0.5 font-mono text-[9px] font-extrabold text-[#48E58B] uppercase">
+                                        PAID
+                                      </span>
+                                    </div>
+                                    <p className="mt-0.5 text-[11px] font-semibold text-[#8A95C5]">
+                                      {inv.itemCategory} · Purchased by @{profile.username}
+                                    </p>
+                                    <p className="mt-0.5 font-mono text-[10px] text-[#64748B]">
+                                      {new Date(inv.purchasedAtMs).toLocaleString(
+                                        undefined,
+                                        {
+                                          year: 'numeric',
+                                          month: 'short',
+                                          day: 'numeric',
+                                          hour: '2-digit',
+                                          minute: '2-digit',
+                                        }
+                                      )}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-row items-center justify-between gap-3 border-t border-white/10 pt-3 sm:flex-col sm:items-end sm:border-t-0 sm:pt-0">
+                                  <div className="flex items-center gap-1.5 font-display text-base font-extrabold text-[#FDE047] tabular-nums">
+                                    <VcoinLogoIcon className="h-4 w-4 shrink-0" />
+                                    <span>{inv.price.toLocaleString()} Vcoin</span>
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="rounded-lg border border-white/10 bg-[#1E2235] px-2.5 py-1 font-mono text-[11px] font-extrabold text-[#A5AEFF]">
+                                      {inv.invoiceId}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleCopyInvoice(inv.invoiceId)
+                                      }
+                                      aria-label={`Copy invoice ${inv.invoiceId}`}
+                                      className="flex h-7 items-center gap-1 rounded-lg border border-white/15 bg-[#252B43] px-2 font-mono text-[10px] font-bold text-white hover:bg-[#4B55F6]"
+                                    >
+                                      {isCopied ? (
+                                        <>
+                                          <Check className="h-3 w-3 text-[#48E58B]" />
+                                          <span>Copied</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Copy className="h-3 w-3" />
+                                          <span>Copy</span>
+                                        </>
+                                      )}
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()
             ) : (
               <div className="space-y-5">
                 <div className="rounded-2xl border-2 border-[#11131C] bg-gradient-to-r from-[#4B55F6] to-[#8B5CF6] p-6 text-white shadow-[4px_4px_0px_#11131C]">

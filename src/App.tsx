@@ -11,6 +11,8 @@ import {
   DEFAULT_USER_QUEST_STATE,
   MissingSchemaError,
   mergeCursorMaps,
+  mergePurchaseInvoices,
+  sanitizePurchaseInvoices,
   supabaseDb,
 } from './lib/supabaseDb';
 import {
@@ -30,6 +32,7 @@ import {
   HubRole,
   MemberPresence,
   PresenceStatus,
+  PurchaseInvoice,
   UserProfile,
   UserQuestState,
   UserVcoinGift,
@@ -267,6 +270,7 @@ function loadQuestState(uid: string): UserQuestState {
       ),
       ownedDecorations: sanitizeOwnedDecorations(parsed.ownedDecorations),
       equippedDecorationId: normalizeDecorationId(parsed.equippedDecorationId),
+      purchaseInvoices: sanitizePurchaseInvoices(parsed.purchaseInvoices),
     };
   } catch {
     return { ...DEFAULT_USER_QUEST_STATE };
@@ -457,7 +461,7 @@ export default function App() {
   } | null>(null);
   const [isScreenSharePickerModalOpen, setIsScreenSharePickerModalOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<
-    'profile' | 'voice' | 'keybinds'
+    'profile' | 'voice' | 'keybinds' | 'invoices'
   >('profile');
   const [chatSlowmodeNotice, setChatSlowmodeNotice] = useState<string | null>(null);
   const [isPttActive, setIsPttActive] = useState(false);
@@ -478,6 +482,9 @@ export default function App() {
 
   const viewRef = useRef<AppView>(view);
   viewRef.current = view;
+  const userProfileRef = useRef<UserProfile | null>(userProfile);
+  userProfileRef.current = userProfile;
+  const lastTrackedEffectKeyRef = useRef<string>('');
   const micStreamRef = useRef<MediaStream | null>(null);
   const micRafRef = useRef<number | null>(null);
   const voiceRtcRef = useRef<VoiceWebRtcManager | null>(null);
@@ -624,7 +631,7 @@ export default function App() {
     uid: string,
     patch: Partial<MemberPresence>
   ) => {
-    if (!userProfile?.onboardingCompleted) return;
+    if (!userProfileRef.current?.onboardingCompleted) return;
     try {
       await supabaseDb.updateMemberPresence(uid, patch);
     } catch (error) {
@@ -933,6 +940,89 @@ export default function App() {
       onChatSignal: (signal) => {
         handleIncomingChatSignalRef.current(signal);
       },
+      onMemberDbChange: (raw, eventType) => {
+        const rowUid = typeof raw.uid === 'string' ? raw.uid : '';
+        if (!rowUid || rowUid === uid) return;
+        if (eventType === 'DELETE') {
+          setMembers((prev) => prev.filter((m) => m.uid !== rowUid));
+          return;
+        }
+        const rawStatus = raw.status;
+        const parsedStatus: PresenceStatus =
+          rawStatus === 'online' ||
+          rawStatus === 'idle' ||
+          rawStatus === 'dnd' ||
+          rawStatus === 'offline'
+            ? rawStatus
+            : 'online';
+        setMembers((prev) => {
+          const idx = prev.findIndex((m) => m.uid === rowUid);
+          if (idx === -1) {
+            if (raw.is_directory_listed === false) return prev;
+            const inserted: MemberPresence = {
+              uid: rowUid,
+              displayName: String(raw.display_name ?? 'Member'),
+              username: String(raw.username ?? 'member'),
+              avatar: String(raw.avatar ?? CARTOON_AVATAR_PRESETS[0].image),
+              banner: typeof raw.banner === 'string' ? raw.banner : '',
+              status: parsedStatus,
+              customStatus: String(raw.custom_status ?? ''),
+              isDirectoryListed: Boolean(raw.is_directory_listed ?? true),
+              activeVoiceServerId: String(raw.active_voice_server_id ?? ''),
+              activeVoiceChannelId: String(raw.active_voice_channel_id ?? ''),
+              isMuted: Boolean(raw.is_muted),
+              isDeafened: Boolean(raw.is_deafened),
+              isSharingScreen: Boolean(raw.is_sharing_screen),
+              updatedAt:
+                typeof raw.updated_at === 'string'
+                  ? raw.updated_at
+                  : new Date().toISOString(),
+            };
+            return [...prev, inserted];
+          }
+          const next = [...prev];
+          const cur = next[idx];
+          next[idx] = {
+            ...cur,
+            displayName:
+              typeof raw.display_name === 'string'
+                ? raw.display_name
+                : cur.displayName,
+            username:
+              typeof raw.username === 'string' ? raw.username : cur.username,
+            avatar: typeof raw.avatar === 'string' ? raw.avatar : cur.avatar,
+            banner: typeof raw.banner === 'string' ? raw.banner : cur.banner,
+            status: raw.status !== undefined ? parsedStatus : cur.status,
+            customStatus:
+              typeof raw.custom_status === 'string'
+                ? raw.custom_status
+                : cur.customStatus,
+            activeVoiceServerId:
+              raw.active_voice_server_id !== undefined
+                ? String(raw.active_voice_server_id ?? '')
+                : cur.activeVoiceServerId,
+            activeVoiceChannelId:
+              raw.active_voice_channel_id !== undefined
+                ? String(raw.active_voice_channel_id ?? '')
+                : cur.activeVoiceChannelId,
+            isMuted:
+              raw.is_muted !== undefined ? Boolean(raw.is_muted) : cur.isMuted,
+            isDeafened:
+              raw.is_deafened !== undefined
+                ? Boolean(raw.is_deafened)
+                : cur.isDeafened,
+            isSharingScreen:
+              raw.is_sharing_screen !== undefined
+                ? Boolean(raw.is_sharing_screen)
+                : cur.isSharingScreen,
+            updatedAt:
+              typeof raw.updated_at === 'string'
+                ? raw.updated_at
+                : new Date().toISOString(),
+          };
+          return next;
+        });
+      },
     });
     presenceRef.current = client;
 
@@ -977,12 +1067,13 @@ export default function App() {
       if (presenceRef.current === client) {
         presenceRef.current = null;
       }
+      lastTrackedEffectKeyRef.current = '';
       setLivePresenceMap({});
       setPresenceSynced(false);
     };
   }, [authReady, authUser?.uid]);
 
-  // Push self voice/mute/status/role changes immediately over Realtime Presence
+  // Push self voice/mute/status/role changes immediately over Realtime Presence (deduped so 2.5s server polls don't churn phx_ref)
   useEffect(() => {
     if (!authUser || !presenceRef.current) return;
     const communitySrv =
@@ -993,7 +1084,7 @@ export default function App() {
       explicitRole:
         communitySrv?.hubRoles?.[authUser.uid] ?? userProfile?.hubRole,
     });
-    presenceRef.current.updateTrack({
+    const nextPayload: LivePresenceState = {
       uid: authUser.uid,
       activeVoiceServerId: activeVoice?.serverId ?? '',
       activeVoiceChannelId: activeVoice?.channelId ?? '',
@@ -1014,7 +1105,11 @@ export default function App() {
               botKind: activeVoiceSummonedBot,
             }
           : null,
-    });
+    };
+    const nextKey = JSON.stringify(nextPayload);
+    if (lastTrackedEffectKeyRef.current === nextKey) return;
+    lastTrackedEffectKeyRef.current = nextKey;
+    presenceRef.current.updateTrack(nextPayload);
   }, [
     authUser?.uid,
     authUser?.email,
@@ -1765,19 +1860,34 @@ export default function App() {
           createdAt: adminRec?.createdAt,
         };
       }
-      const voiceSrv = live.activeVoiceServerId
-        ? servers.find((s) => s.id === live.activeVoiceServerId)
+      const liveUpdatedMs = live.updatedAt ?? 0;
+      const dbUpdatedMs = m.updatedAt ? Date.parse(m.updatedAt) : NaN;
+      const preferDbVoice =
+        Number.isFinite(dbUpdatedMs) && dbUpdatedMs - liveUpdatedMs > 1500;
+      const resolvedVoiceServerId = preferDbVoice
+        ? m.activeVoiceServerId
+        : live.activeVoiceServerId;
+      const resolvedVoiceChannelId = preferDbVoice
+        ? m.activeVoiceChannelId
+        : live.activeVoiceChannelId;
+      const voiceSrv = resolvedVoiceServerId
+        ? servers.find((s) => s.id === resolvedVoiceServerId)
         : undefined;
       const srvVoiceMod = voiceSrv?.voiceModerations?.[m.uid];
       return {
         ...m,
         avatarDecoration: resolvedDecoration,
-        status: live.status,
-        activeVoiceServerId: live.activeVoiceServerId,
-        activeVoiceChannelId: live.activeVoiceChannelId,
-        isMuted: live.isMuted || Boolean(srvVoiceMod?.muted) || Boolean(srvVoiceMod?.deafened),
-        isDeafened: live.isDeafened || Boolean(srvVoiceMod?.deafened),
-        isSharingScreen: live.isSharingScreen,
+        status: preferDbVoice ? m.status : live.status,
+        activeVoiceServerId: resolvedVoiceServerId,
+        activeVoiceChannelId: resolvedVoiceChannelId,
+        isMuted:
+          (preferDbVoice ? m.isMuted : live.isMuted) ||
+          Boolean(srvVoiceMod?.muted) ||
+          Boolean(srvVoiceMod?.deafened),
+        isDeafened:
+          (preferDbVoice ? m.isDeafened : live.isDeafened) ||
+          Boolean(srvVoiceMod?.deafened),
+        isSharingScreen: preferDbVoice ? m.isSharingScreen : live.isSharingScreen,
         isOwner: ownerAccount,
         hubRole: memberRole,
         email: adminRec?.email,
@@ -2215,7 +2325,8 @@ export default function App() {
           const base =
             prev.vcoinBalance > 0 ||
             prev.lastDailyClaimAtMs > 0 ||
-            (prev.ownedDecorations?.length ?? 0) > 0
+            (prev.ownedDecorations?.length ?? 0) > 0 ||
+            (prev.purchaseInvoices?.length ?? 0) > 0
               ? prev
               : loadQuestState(uid);
           const mergedOwned = sanitizeOwnedDecorations([
@@ -2245,6 +2356,10 @@ export default function App() {
               mergedEquipped && mergedOwned.includes(mergedEquipped)
                 ? mergedEquipped
                 : null,
+            purchaseInvoices: mergePurchaseInvoices(
+              base.purchaseInvoices,
+              remote.purchaseInvoices
+            ),
           };
           saveQuestStateLocal(uid, merged);
           return merged;
@@ -2507,22 +2622,44 @@ export default function App() {
     playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
   };
 
-  const handleBuyDecoration = async (item: AvatarDecorationItem) => {
+  const handleBuyDecoration = async (
+    item: AvatarDecorationItem
+  ): Promise<PurchaseInvoice | null> => {
     const cur = questStateRef.current;
     const owned = sanitizeOwnedDecorations(cur.ownedDecorations);
-    if (owned.includes(item.id)) return;
+    if (owned.includes(item.id)) return null;
     if (cur.vcoinBalance < item.price) {
       throw new Error(
         `You need ${(item.price - cur.vcoinBalance).toLocaleString()} more Vcoin to unlock ${item.name}.`
       );
     }
 
+    const nowMs = Date.now();
+    const invoice: PurchaseInvoice = {
+      invoiceId: `INV-VSK-${nowMs.toString(36).toUpperCase().slice(-4)}-${Math.random()
+        .toString(36)
+        .slice(2, 6)
+        .toUpperCase()}`,
+      itemId: item.id,
+      itemName: item.name,
+      itemCategory: item.category,
+      price: item.price,
+      currency: 'Vcoin',
+      purchasedAtMs: nowMs,
+      accentColor: item.accentColor,
+    };
+
     const nextOwned = [...owned, item.id];
+    const nextInvoices = sanitizePurchaseInvoices([
+      invoice,
+      ...(cur.purchaseInvoices ?? []),
+    ]);
     const nextState: UserQuestState = {
       ...cur,
       vcoinBalance: Math.max(0, cur.vcoinBalance - item.price),
       ownedDecorations: nextOwned,
       equippedDecorationId: item.id,
+      purchaseInvoices: nextInvoices,
     };
 
     setQuestState(nextState);
@@ -2548,6 +2685,7 @@ export default function App() {
       decorationId: item.id,
     });
     playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+    return invoice;
   };
 
   const handleEquipDecoration = async (decorationId: string | null) => {
@@ -2695,11 +2833,12 @@ export default function App() {
 
   const handleExecuteSlashBotCommand = (
     _serverId: string,
-    action: 'join' | 'leave',
-    botKind?: MusicChannelKind
+    action: 'play' | 'join' | 'leave',
+    botKind?: MusicChannelKind,
+    query?: string
   ): string | null => {
     if (!activeVoice) {
-      return 'Join a voice channel first, then select a bot and run /join.';
+      return `Join a voice channel first, then run /${action}.`;
     }
     const targetSrv = servers.find((s) => s.id === activeVoice.serverId);
     const targetVc = targetSrv?.voiceChannels.find(
@@ -2710,18 +2849,37 @@ export default function App() {
       isChillingChannel(targetVc ?? { id: activeVoice.channelId });
 
     if (isPermanentMusicRoom) {
-      return action === 'join'
-        ? 'You are already in a 24/7 Music channel! Join a regular voice room like General to summon bots.'
-        : 'Permanent 24/7 bots stay in dedicated Music channels.';
+      return action === 'leave'
+        ? 'Permanent 24/7 bots stay in dedicated Music channels.'
+        : 'You are already in a 24/7 Music channel! Join a regular voice room like General to summon bots.';
     }
 
-    if (action === 'join') {
-      const chosenKind: MusicChannelKind = botKind ?? 'lofi';
+    if (action === 'play' || action === 'join') {
+      const q = (query ?? '').trim().toLowerCase();
+      let matchedKind: MusicChannelKind | undefined;
+      if (q.includes('hip') || q.includes('rap') || q.includes('rnb') || q.includes('2000')) {
+        matchedKind = 'hiphop';
+      } else if (q.includes('rock') || q.includes('hard')) {
+        matchedKind = 'rock';
+      } else if (q.includes('pop') || q.includes('mix')) {
+        matchedKind = 'pop';
+      } else if (q.includes('metal') || q.includes('80s')) {
+        matchedKind = 'metal';
+      } else if (q.includes('lofi') || q.includes('chill')) {
+        matchedKind = 'lofi';
+      }
+
+      const chosenKind: MusicChannelKind =
+        matchedKind ?? botKind ?? activeVoiceSummonedBot ?? 'lofi';
       handleSetSummonedVoiceBot(
         activeVoice.serverId,
         activeVoice.channelId,
         chosenKind
       );
+      if (action === 'play') {
+        lofiPlayer.start(MUSIC_STATION_BY_KIND[chosenKind].id);
+        lofiPlayer.setMuted(isDeafened);
+      }
       return null;
     }
 
@@ -5126,6 +5284,10 @@ export default function App() {
           questState={questState}
           onBuyDecoration={handleBuyDecoration}
           onEquipDecoration={handleEquipDecoration}
+          onOpenPurchaseInvoices={() => {
+            setSettingsInitialTab('invoices');
+            setIsSettingsOpen(true);
+          }}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           isRightPanelOpen={isRightPanelOpen}
           onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
@@ -5403,11 +5565,12 @@ export default function App() {
                 isInVoiceChannel={Boolean(activeVoice)}
                 activeVoiceChannelName={activeVoiceChannel?.name ?? null}
                 activeVoiceSummonedBot={activeVoiceSummonedBot}
-                onExecuteSlashBotCommand={(action, botKind) =>
+                onExecuteSlashBotCommand={(action, botKind, query) =>
                   handleExecuteSlashBotCommand(
                     destination.serverId,
                     action,
-                    botKind
+                    botKind,
+                    query
                   )
                 }
                 onContextMenuMember={handleOpenMemberContextMenu}
@@ -5483,8 +5646,13 @@ export default function App() {
         isInVoiceChannel={Boolean(activeVoice)}
         activeVoiceChannelName={activeVoiceChannel?.name ?? null}
         activeVoiceSummonedBot={activeVoiceSummonedBot}
-        onExecuteSlashBotCommand={(action, botKind) =>
-          handleExecuteSlashBotCommand(destination.serverId, action, botKind)
+        onExecuteSlashBotCommand={(action, botKind, query) =>
+          handleExecuteSlashBotCommand(
+            destination.serverId,
+            action,
+            botKind,
+            query
+          )
         }
         onContextMenuMember={handleOpenMemberContextMenu}
       />
@@ -6010,6 +6178,13 @@ export default function App() {
             }
           }
           voiceSettings={voiceSettings}
+          purchaseInvoices={questState.purchaseInvoices ?? []}
+          vcoinBalance={questState.vcoinBalance}
+          onOpenShop={() => {
+            setIsSettingsOpen(false);
+            setNavMode('home');
+            setDestination({ kind: 'shop' });
+          }}
           initialTab={settingsInitialTab}
           onPreviewTheme={(mode) => setThemeMode(mode)}
           onSave={handleSaveProfile}

@@ -7,6 +7,7 @@ import {
   MemberPresence,
   MessageReaction,
   PresenceStatus,
+  PurchaseInvoice,
   ServerCategory,
   ServerRole,
   TextChannel,
@@ -235,6 +236,51 @@ function getGiftRowId(toUid: string, giftId: string): string {
   return `__gift__${toUid}__${giftId}`;
 }
 
+export function sanitizePurchaseInvoices(raw: unknown): PurchaseInvoice[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: PurchaseInvoice[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as Partial<PurchaseInvoice>;
+    const invoiceId =
+      typeof item.invoiceId === 'string' ? item.invoiceId.trim() : '';
+    const itemId = typeof item.itemId === 'string' ? item.itemId.trim() : '';
+    const itemName =
+      typeof item.itemName === 'string' ? item.itemName.trim() : '';
+    if (!invoiceId || !itemId || !itemName || seen.has(invoiceId)) continue;
+    seen.add(invoiceId);
+    out.push({
+      invoiceId,
+      itemId,
+      itemName,
+      itemCategory:
+        typeof item.itemCategory === 'string' && item.itemCategory.trim()
+          ? item.itemCategory.trim()
+          : 'Avatar Decoration',
+      price: Math.max(0, Math.floor(Number(item.price ?? 0)) || 0),
+      currency: 'Vcoin',
+      purchasedAtMs: Math.max(
+        0,
+        Math.floor(Number(item.purchasedAtMs ?? 0)) || 0
+      ),
+      accentColor:
+        typeof item.accentColor === 'string' && item.accentColor.trim()
+          ? item.accentColor.trim()
+          : undefined,
+    });
+  }
+  out.sort((a, b) => b.purchasedAtMs - a.purchasedAtMs);
+  return out.slice(0, 200);
+}
+
+export function mergePurchaseInvoices(
+  a?: PurchaseInvoice[],
+  b?: PurchaseInvoice[]
+): PurchaseInvoice[] {
+  return sanitizePurchaseInvoices([...(a ?? []), ...(b ?? [])]);
+}
+
 export const DEFAULT_USER_QUEST_STATE: UserQuestState = {
   vcoinBalance: 0,
   lastDailyClaimAtMs: 0,
@@ -243,6 +289,7 @@ export const DEFAULT_USER_QUEST_STATE: UserQuestState = {
   voiceQuestsClaimedCount: 0,
   ownedDecorations: [],
   equippedDecorationId: null,
+  purchaseInvoices: [],
 };
 
 export function sanitizeCursorMap(raw: unknown): Record<string, number> {
@@ -1547,6 +1594,7 @@ export const supabaseDb = {
           ),
           ownedDecorations: sanitizeOwnedDecorations(parsed.ownedDecorations),
           equippedDecorationId: normalizeDecorationId(parsed.equippedDecorationId),
+          purchaseInvoices: sanitizePurchaseInvoices(parsed.purchaseInvoices),
         };
       } catch {
         // Ignore malformed quest payload
@@ -1558,6 +1606,7 @@ export const supabaseDb = {
   async saveUserQuestState(uid: string, state: UserQuestState): Promise<void> {
     const owned = sanitizeOwnedDecorations(state.ownedDecorations);
     const equipped = normalizeDecorationId(state.equippedDecorationId);
+    const invoices = sanitizePurchaseInvoices(state.purchaseInvoices);
     const clean: UserQuestState = {
       vcoinBalance: Math.max(0, Math.floor(Number(state.vcoinBalance) || 0)),
       lastDailyClaimAtMs: Math.max(
@@ -1575,6 +1624,7 @@ export const supabaseDb = {
       ),
       ownedDecorations: owned,
       equippedDecorationId: equipped,
+      purchaseInvoices: invoices,
     };
 
     const rowId = getQuestRowId(uid);

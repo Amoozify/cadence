@@ -681,6 +681,74 @@ html.christmas.dark #root {
   background-color: #0b151a;
 }
 
+/* Purchase completion celebration keyframes (compositor-only) */
+@keyframes vosk-purchase-ring {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+
+@keyframes vosk-check-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.3) rotate(-18deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.14) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes vosk-receipt-slide {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+}
+
+@keyframes vosk-confetti-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0px, 0px, 0) scale(0.4) rotate(0deg);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--tx, 0px), var(--ty, -60px), 0) scale(1.05) rotate(var(--rot, 160deg));
+  }
+}
+
+.vosk-purchase-ring {
+  animation: vosk-purchase-ring 1.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.vosk-check-pop {
+  animation: vosk-check-pop 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.vosk-receipt-slide {
+  animation: vosk-receipt-slide 0.48s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both;
+}
+
+.vosk-confetti-pop {
+  animation: vosk-confetti-pop 1.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

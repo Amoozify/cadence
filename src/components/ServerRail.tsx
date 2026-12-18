@@ -1,5 +1,5 @@
-import React from 'react';
-import { Plus } from 'lucide-react';
+import React, { useState } from 'react';
+import { Globe, MonitorUp, Plus, Users, Volume2 } from 'lucide-react';
 import { DiscordServer, MemberPresence } from '../types/voice';
 import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
 import { SantaHatSvg } from './ChristmasThemeOverlay';
@@ -45,6 +45,56 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   onSelectServer,
   onOpenCreateServer,
 }) => {
+  const [hoveredServerState, setHoveredServerState] = useState<{
+    serverId: string;
+    left: number;
+    top: number;
+  } | null>(null);
+
+  const showServerHover = (
+    serverId: string,
+    target: HTMLElement | null
+  ): void => {
+    if (!target) return;
+    const rect = target.getBoundingClientRect();
+    const clampedTop = Math.max(
+      56,
+      Math.min(
+        typeof window !== 'undefined' ? window.innerHeight - 80 : rect.top,
+        rect.top + rect.height / 2
+      )
+    );
+    setHoveredServerState({
+      serverId,
+      left: rect.right + 12,
+      top: clampedTop,
+    });
+  };
+
+  const hoveredServer = hoveredServerState
+    ? servers.find((s) => s.id === hoveredServerState.serverId) ?? null
+    : null;
+  const hoveredVoiceMembers = hoveredServer
+    ? members.filter(
+        (m) =>
+          m.activeVoiceServerId === hoveredServer.id &&
+          m.activeVoiceChannelId !== ''
+      )
+    : [];
+  const hoveredScreenMembers = hoveredVoiceMembers.filter(
+    (m) => m.isSharingScreen
+  );
+  const hoveredOnlineMembers = hoveredServer
+    ? members.filter(
+        (m) =>
+          !m.isBot &&
+          m.status !== 'offline' &&
+          (hoveredServer.id === 'srv-voskchat-community' ||
+            hoveredServer.memberIds.includes(m.uid) ||
+            hoveredServer.ownerId === m.uid)
+      )
+    : [];
+
   return (
     <aside
       aria-label="Servers"
@@ -127,6 +177,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       <nav
         className="flex flex-1 flex-col items-center gap-3 overflow-y-auto px-2 py-1"
         aria-label="Server list"
+        onScroll={() => setHoveredServerState(null)}
       >
         {servers.map((srv, idx) => {
           const isActive = !isHomeActive && srv.id === activeServerId;
@@ -157,15 +208,22 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectServer(srv.id)}
+                onMouseEnter={(e) => showServerHover(srv.id, e.currentTarget)}
+                onMouseLeave={() =>
+                  setHoveredServerState((cur) =>
+                    cur?.serverId === srv.id ? null : cur
+                  )
+                }
+                onFocus={(e) => showServerHover(srv.id, e.currentTarget)}
+                onBlur={() =>
+                  setHoveredServerState((cur) =>
+                    cur?.serverId === srv.id ? null : cur
+                  )
+                }
                 aria-label={`Open ${srv.name}${
                   unreadCount > 0 ? ` (${unreadCount} unread)` : ''
                 }`}
                 aria-current={isActive ? 'page' : undefined}
-                title={
-                  unreadCount > 0
-                    ? `${srv.name} (${mentionCount > 0 ? '@' : '+'}${unreadCount} unread)`
-                    : srv.name
-                }
                 className={`ink-btn relative flex h-11 w-11 items-center justify-center font-display text-xs font-extrabold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${
                   srv.iconUrl
                     ? 'bg-white p-0.5 text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
@@ -194,17 +252,13 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                         ? 'bg-[#FDE047] text-[#11131C]'
                         : 'bg-[#F43F5E] text-white'
                     }`}
-                    title={`${mentionCount > 0 ? '@' : '+'}${unreadCount} unread message(s)`}
                   >
                     {mentionCount > 0 ? '@' : '+'}
                     {unreadCount > 99 ? '99' : unreadCount}
                   </span>
                 )}
                 {activeVoiceCount > 0 && (
-                  <span
-                    className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums dark:border-[#07090E]"
-                    title={`${activeVoiceCount} in voice`}
-                  >
+                  <span className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums dark:border-[#07090E]">
                     {activeVoiceCount}
                   </span>
                 )}
@@ -223,6 +277,106 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           <Plus className="h-5 w-5 stroke-[2.5]" />
         </button>
       </nav>
+
+      {/* Discord-style Floating Server Activity Hover Popover */}
+      {hoveredServer && hoveredServerState && (
+        <div
+          role="tooltip"
+          style={{
+            left: hoveredServerState.left,
+            top: hoveredServerState.top,
+          }}
+          className="pointer-events-none fixed z-[80] w-max max-w-[260px] -translate-y-1/2 rounded-xl border-2 border-[#11131C] bg-[#181B28] px-3.5 py-2.5 text-[#F1F4FF] shadow-[4px_4px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[4px_4px_0px_#06070C]"
+        >
+          {/* Left pointer notch */}
+          <span
+            aria-hidden="true"
+            className="absolute -left-[7px] top-1/2 h-3 w-3 -translate-y-1/2 rotate-45 border-b-2 border-l-2 border-[#11131C] bg-[#181B28] dark:border-[#353D5E]"
+          />
+
+          {/* Server Header */}
+          <div className="flex items-center gap-2">
+            <Globe className="h-4 w-4 shrink-0 text-[#CBD3F2]" />
+            <span className="truncate font-display text-sm font-extrabold tracking-tight text-white">
+              {hoveredServer.name}
+            </span>
+          </div>
+
+          {/* Voice Users Row */}
+          {hoveredVoiceMembers.length > 0 && (
+            <div className="mt-2.5 flex items-center gap-2.5">
+              <Volume2 className="h-4 w-4 shrink-0 text-[#94A3B8]" />
+              <div className="flex items-center">
+                <div className="flex -space-x-2">
+                  {hoveredVoiceMembers.slice(0, 5).map((m) => (
+                    <img
+                      key={`vh-${m.uid}`}
+                      src={m.avatar}
+                      alt={m.displayName}
+                      className="h-6 w-6 rounded-full border-2 border-[#181B28] bg-white object-cover"
+                    />
+                  ))}
+                </div>
+                <span className="ml-1 inline-flex h-6 min-w-[26px] items-center justify-center rounded-full border border-white/10 bg-[#0D1017] px-2 font-mono text-[11px] font-extrabold text-white tabular-nums">
+                  {hoveredVoiceMembers.length > 5
+                    ? `+${hoveredVoiceMembers.length - 5}`
+                    : hoveredVoiceMembers.length}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Screen Sharing Users Row */}
+          {hoveredScreenMembers.length > 0 && (
+            <div className="mt-2 flex items-center gap-2.5">
+              <MonitorUp className="h-4 w-4 shrink-0 text-[#94A3B8]" />
+              <div className="flex items-center">
+                <div className="flex -space-x-2">
+                  {hoveredScreenMembers.slice(0, 5).map((m) => (
+                    <img
+                      key={`sh-${m.uid}`}
+                      src={m.avatar}
+                      alt={m.displayName}
+                      className="h-6 w-6 rounded-full border-2 border-[#181B28] bg-white object-cover"
+                    />
+                  ))}
+                </div>
+                <span className="ml-1 inline-flex h-6 min-w-[26px] items-center justify-center rounded-full border border-white/10 bg-[#0D1017] px-2 font-mono text-[11px] font-extrabold text-white tabular-nums">
+                  {hoveredScreenMembers.length > 5
+                    ? `+${hoveredScreenMembers.length - 5}`
+                    : hoveredScreenMembers.length}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Fallback when nobody is in voice yet */}
+          {hoveredVoiceMembers.length === 0 && (
+            <div className="mt-2 flex items-center gap-2 text-[11px] font-semibold text-[#94A3B8]">
+              <Users className="h-3.5 w-3.5 shrink-0 text-[#48E58B]" />
+              {hoveredOnlineMembers.length > 0 ? (
+                <div className="flex items-center gap-1.5">
+                  <div className="flex -space-x-1.5">
+                    {hoveredOnlineMembers.slice(0, 4).map((m) => (
+                      <img
+                        key={`oh-${m.uid}`}
+                        src={m.avatar}
+                        alt={m.displayName}
+                        className="h-5 w-5 rounded-full border-2 border-[#181B28] bg-white object-cover"
+                      />
+                    ))}
+                  </div>
+                  <span className="font-mono text-[11px] font-bold text-[#CBD3F2] tabular-nums">
+                    {hoveredOnlineMembers.length} online
+                  </span>
+                </div>
+              ) : (
+                <span>No one in voice yet</span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </aside>
   );
 };

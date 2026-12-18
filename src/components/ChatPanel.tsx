@@ -123,8 +123,9 @@ interface ChatPanelProps {
   activeVoiceChannelName?: string | null;
   activeVoiceSummonedBot?: MusicChannelKind | null;
   onExecuteSlashBotCommand?: (
-    action: 'join' | 'leave',
-    botKind?: MusicChannelKind
+    action: 'play' | 'join' | 'leave',
+    botKind?: MusicChannelKind,
+    query?: string
   ) => string | null;
   onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
 }
@@ -188,12 +189,20 @@ type SlashMenuOption =
   | {
       type: 'cmd';
       id: string;
-      command: '/join' | '/leave';
+      command: '/play' | '/join' | '/leave';
       label: string;
       description: string;
-      action: 'join' | 'leave';
+      action: 'play' | 'join' | 'leave';
       botKind?: MusicChannelKind;
     };
+
+interface ActiveSlashPill {
+  command: 'play' | 'join';
+  botKind: MusicChannelKind;
+  paramName: string;
+  paramDesc: string;
+  value: string;
+}
 
 const QUICK_EMOJIS = ['👍', '🔥', '😂', '❤️', '💀', '😭', '🎉'];
 
@@ -446,12 +455,16 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   >(null);
   const [selectedSlashBot, setSelectedSlashBot] =
     useState<MusicChannelKind | null>(null);
+  const [activeSlashPill, setActiveSlashPill] =
+    useState<ActiveSlashPill | null>(null);
   const [slashActiveIdx, setSlashActiveIdx] = useState<number>(0);
   const [slashDismissed, setSlashDismissed] = useState<boolean>(false);
   const [slashNotice, setSlashNotice] = useState<{
     kind: 'ok' | 'error';
     text: string;
   } | null>(null);
+  const [confirmDeleteMsg, setConfirmDeleteMsg] =
+    useState<DisplayMessage | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showPinnedOnly, setShowPinnedOnly] = useState(false);
   const [replyingTo, setReplyingTo] = useState<DisplayMessage | null>(null);
@@ -483,6 +496,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const slashPillInputRef = useRef<HTMLInputElement | null>(null);
   const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -517,9 +531,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     setMentionDismissedToken(null);
     setMentionActiveIdx(0);
     setSelectedSlashBot(null);
+    setActiveSlashPill(null);
     setSlashActiveIdx(0);
     setSlashDismissed(false);
     setSlashNotice(null);
+    setConfirmDeleteMsg(null);
     setEditingMsgId(null);
     setEditDraft('');
     try {
@@ -530,6 +546,17 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       setPinnedIds([]);
     }
   }, [pinStorageKey]);
+
+  useEffect(() => {
+    if (!confirmDeleteMsg) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setConfirmDeleteMsg(null);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [confirmDeleteMsg]);
 
   useEffect(() => {
     if (!slashNotice) return;
@@ -890,12 +917,20 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       mode !== 'channel' ||
       disableInputReason ||
       !onExecuteSlashBotCommand ||
-      slashDismissed
+      slashDismissed ||
+      activeSlashPill !== null
     ) {
       return false;
     }
     return draft.startsWith('/') && !draft.includes('\n');
-  }, [mode, disableInputReason, onExecuteSlashBotCommand, slashDismissed, draft]);
+  }, [
+    mode,
+    disableInputReason,
+    onExecuteSlashBotCommand,
+    slashDismissed,
+    activeSlashPill,
+    draft,
+  ]);
 
   const slashQueryRaw = useMemo(() => {
     if (!isSlashTriggerOpen) return '';
@@ -911,8 +946,40 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       SLASH_MUSIC_BOTS.find((b) => b.kind === selectedSlashBot) ??
       SLASH_MUSIC_BOTS[0];
 
+    const isPlayQuery = q.startsWith('play');
     const isJoinQuery = q.startsWith('join');
     const isLeaveQuery = q.startsWith('leave') || q.startsWith('stop');
+
+    if (isPlayQuery) {
+      const arg = q.slice(4).trim();
+      opts.push({
+        type: 'cmd',
+        id: 'cmd-play-pill',
+        command: '/play',
+        label: `/play${arg ? ` ${arg}` : ''}`,
+        description: `Song name or URL (${activeBotMeta.name})`,
+        action: 'play',
+        botKind: activeBotMeta.kind,
+      });
+      SLASH_MUSIC_BOTS.forEach((bot) => {
+        if (
+          !arg ||
+          bot.kind.includes(arg) ||
+          bot.name.toLowerCase().includes(arg)
+        ) {
+          opts.push({
+            type: 'cmd',
+            id: `cmd-play-${bot.kind}`,
+            command: '/play',
+            label: `/play ${bot.handle}`,
+            description: `Play with ${bot.name} (${bot.subtitle})`,
+            action: 'play',
+            botKind: bot.kind,
+          });
+        }
+      });
+      return opts;
+    }
 
     if (isJoinQuery) {
       const arg = q.slice(4).trim();
@@ -980,15 +1047,26 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     });
 
     // Commands section
+    if (!q || 'play'.includes(q)) {
+      opts.push({
+        type: 'cmd',
+        id: 'cmd-play-active',
+        command: '/play',
+        label: `/play${selectedSlashBot ? ` (${activeBotMeta.name})` : ''}`,
+        description: 'Song name or URL — play with inline command bar',
+        action: 'play',
+        botKind: activeBotMeta.kind,
+      });
+    }
     if (!q || 'join'.includes(q)) {
       opts.push({
         type: 'cmd',
         id: 'cmd-join-active',
         command: '/join',
-        label: `/join ${selectedSlashBot ? `(${activeBotMeta.name})` : ''}`.trim(),
+        label: `/join${selectedSlashBot ? ` (${activeBotMeta.name})` : ''}`,
         description: isInVoiceChannel
-          ? `Invite ${selectedSlashBot ? activeBotMeta.name : 'selected bot'} to ${activeVoiceChannelName ?? 'voice'}`
-          : 'Join a voice channel, pick a bot, then /join',
+          ? `Invite ${selectedSlashBot ? activeBotMeta.name : 'a bot'} to ${activeVoiceChannelName ?? 'voice'}`
+          : 'Pick a bot & channel to summon into voice',
         action: 'join',
         botKind: activeBotMeta.kind,
       });
@@ -1023,13 +1101,47 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     setSlashActiveIdx(0);
   }, [slashQueryRaw, slashOptions.length]);
 
+  const openSlashPillMode = (
+    command: 'play' | 'join',
+    botKind: MusicChannelKind,
+    initialValue = ''
+  ) => {
+    setSelectedSlashBot(botKind);
+    setSlashDismissed(false);
+    setDraft('');
+    setCaretPos(0);
+    setActiveSlashPill({
+      command,
+      botKind,
+      paramName: command === 'play' ? 'query' : 'bot',
+      paramDesc:
+        command === 'play'
+          ? 'Song name or URL'
+          : 'Bot vibe (lofi, hiphop, rock, pop, metal)',
+      value: initialValue,
+    });
+    window.requestAnimationFrame(() => {
+      slashPillInputRef.current?.focus();
+    });
+  };
+
+  const exitSlashPillMode = () => {
+    setActiveSlashPill(null);
+    setSelectedSlashBot(null);
+    setSlashDismissed(false);
+    window.requestAnimationFrame(() => {
+      inputRef.current?.focus();
+    });
+  };
+
   const runSlashAction = (
-    action: 'join' | 'leave',
-    botKind?: MusicChannelKind
+    action: 'play' | 'join' | 'leave',
+    botKind?: MusicChannelKind,
+    query?: string
   ): boolean => {
     if (!onExecuteSlashBotCommand) return false;
     const resolvedKind = botKind ?? selectedSlashBot ?? 'lofi';
-    const err = onExecuteSlashBotCommand(action, resolvedKind);
+    const err = onExecuteSlashBotCommand(action, resolvedKind, query);
     if (err) {
       setSlashNotice({ kind: 'error', text: err });
       setSlashDismissed(true);
@@ -1041,29 +1153,33 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     setSlashNotice({
       kind: 'ok',
       text:
-        action === 'join'
+        action === 'play'
+          ? query?.trim()
+            ? `${botMeta.name} playing "${query.trim()}" in ${activeVoiceChannelName ?? 'voice'}!`
+            : `${botMeta.name} started playing in ${activeVoiceChannelName ?? 'your voice channel'}!`
+          : action === 'join'
           ? `${botMeta.name} joined ${activeVoiceChannelName ?? 'your voice channel'}!`
           : 'Music bot left the voice channel.',
     });
     setDraft('');
     setCaretPos(0);
     setSelectedSlashBot(null);
+    setActiveSlashPill(null);
     setSlashDismissed(false);
     return true;
   };
 
   const handleSelectSlashOption = (opt: SlashMenuOption) => {
     if (opt.type === 'bot') {
-      setSelectedSlashBot(opt.bot.kind);
-      setSlashDismissed(false);
-      setDraft('/');
-      setCaretPos(1);
-      window.requestAnimationFrame(() => {
-        if (inputRef.current) {
-          inputRef.current.focus();
-          inputRef.current.setSelectionRange(1, 1);
-        }
-      });
+      openSlashPillMode('play', opt.bot.kind, '');
+      return;
+    }
+    if (opt.action === 'play' || opt.action === 'join') {
+      openSlashPillMode(
+        opt.action,
+        opt.botKind ?? selectedSlashBot ?? 'lofi',
+        opt.action === 'join' && opt.botKind ? opt.botKind : ''
+      );
       return;
     }
     runSlashAction(opt.action, opt.botKind);
@@ -1071,27 +1187,41 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
   const parseDirectSlashText = (
     raw: string
-  ): { action: 'join' | 'leave'; botKind?: MusicChannelKind } | null => {
-    const trimmed = raw.trim().toLowerCase();
+  ): {
+    action: 'play' | 'join' | 'leave';
+    botKind?: MusicChannelKind;
+    query?: string;
+  } | null => {
+    const trimmed = raw.trim();
     if (!trimmed.startsWith('/')) return null;
     const parts = trimmed.slice(1).split(/\s+/).filter(Boolean);
-    const cmd = parts[0] ?? '';
-    const arg = parts[1] ?? '';
+    const cmd = (parts[0] ?? '').toLowerCase();
+    const arg = (parts[1] ?? '').toLowerCase();
+    const restQuery = parts.slice(1).join(' ');
 
     const matchBot = (token: string): MusicChannelKind | undefined => {
       if (!token) return undefined;
-      if (token.startsWith('lo')) return 'lofi';
-      if (token.startsWith('hip')) return 'hiphop';
+      if (token.startsWith('lo') || token.includes('chill')) return 'lofi';
+      if (token.startsWith('hip') || token.includes('rap') || token.includes('rnb'))
+        return 'hiphop';
       if (token.startsWith('ro')) return 'rock';
       if (token.startsWith('po')) return 'pop';
       if (token.startsWith('me')) return 'metal';
       return undefined;
     };
 
+    if (cmd === 'play') {
+      return {
+        action: 'play',
+        botKind: matchBot(arg) ?? selectedSlashBot ?? 'lofi',
+        query: restQuery,
+      };
+    }
     if (cmd === 'join') {
       return {
         action: 'join',
         botKind: matchBot(arg) ?? selectedSlashBot ?? 'lofi',
+        query: restQuery,
       };
     }
     if (cmd === 'leave' || cmd === 'stop' || cmd === 'disconnect') {
@@ -1184,6 +1314,15 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     e.preventDefault();
     if (isUploading || disableInputReason) return;
 
+    if (activeSlashPill && mode === 'channel' && onExecuteSlashBotCommand) {
+      runSlashAction(
+        activeSlashPill.command,
+        activeSlashPill.botKind,
+        activeSlashPill.value
+      );
+      return;
+    }
+
     if (
       mode === 'channel' &&
       onExecuteSlashBotCommand &&
@@ -1192,12 +1331,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     ) {
       const parsedCmd = parseDirectSlashText(draft);
       if (parsedCmd) {
-        runSlashAction(parsedCmd.action, parsedCmd.botKind);
+        runSlashAction(parsedCmd.action, parsedCmd.botKind, parsedCmd.query);
         return;
       }
       setSlashNotice({
         kind: 'error',
-        text: 'Pick a bot from the / menu, then use /join or /leave.',
+        text: 'Pick a bot from the / menu, then use /play, /join, or /leave.',
       });
       return;
     }
@@ -2093,7 +2232,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                           (mode === 'channel' && canModerate)) && (
                         <button
                           type="button"
-                          onClick={() => onDeleteMessage(msg.id)}
+                          onClick={() => setConfirmDeleteMsg(msg)}
                           aria-label="Delete message"
                           title="Delete"
                           className="flex h-7 w-7 items-center justify-center rounded-md text-[#E11D48] hover:bg-[#FFE4E8] dark:text-[#FB7185] dark:hover:bg-[#3A1924]"
@@ -2293,7 +2432,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       </div>
                     </div>
                     <span className="shrink-0 rounded-md border border-[#11131C]/20 bg-white px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase text-[#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#CBD3F2]">
-                      {opt.action === 'join' ? 'RUN' : 'LEAVE'}
+                      {opt.action === 'leave' ? 'LEAVE' : 'SELECT'}
                     </span>
                   </button>
                 );
@@ -2538,6 +2677,172 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </div>
         )}
 
+        {activeSlashPill ? (
+          <div className="overflow-hidden rounded-xl border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1B1E29] dark:shadow-[2px_2px_0px_#06070C]">
+            {/* Top Parameter Hint Row (matches Discord /play & /join inline pill bar) */}
+            <div className="flex items-center justify-between gap-2 border-b border-[#11131C]/15 bg-[#ECEEFF] px-3.5 py-2 dark:border-white/10 dark:bg-[#232734]">
+              <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+                <span className="font-mono font-extrabold text-[#11131C] dark:text-white">
+                  {activeSlashPill.paramName}
+                </span>
+                <span className="truncate font-medium text-[#4B5270] dark:text-[#9CA3AF]">
+                  {activeSlashPill.paramDesc}
+                </span>
+                <div className="ml-1 flex items-center gap-1">
+                  {(['play', 'join'] as const).map((cmd) => {
+                    const active = activeSlashPill.command === cmd;
+                    return (
+                      <button
+                        key={cmd}
+                        type="button"
+                        onClick={() =>
+                          setActiveSlashPill((cur) =>
+                            cur
+                              ? {
+                                  ...cur,
+                                  command: cmd,
+                                  paramName: cmd === 'play' ? 'query' : 'bot',
+                                  paramDesc:
+                                    cmd === 'play'
+                                      ? 'Song name or URL'
+                                      : 'Bot vibe (lofi, hiphop, rock, pop, metal)',
+                                }
+                              : null
+                          )
+                        }
+                        className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-extrabold transition-colors ${
+                          active
+                            ? 'bg-[#3B82F6] text-white'
+                            : 'bg-white/75 text-[#4B5270] hover:bg-white dark:bg-[#151822] dark:text-[#9CA3AF] dark:hover:text-white'
+                        }`}
+                      >
+                        /{cmd}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={exitSlashPillMode}
+                aria-label="Cancel slash command"
+                title="Cancel command (Esc)"
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#4B5270]/20 text-[#11131C] hover:bg-[#F43F5E] hover:text-white dark:bg-[#9CA3AF]/30 dark:text-[#181B24] dark:hover:bg-[#F43F5E] dark:hover:text-white"
+              >
+                <X className="h-3 w-3 stroke-[2.75]" />
+              </button>
+            </div>
+
+            {/* Bottom Active Command Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <img
+                  src={VOSKCHAT_SERVER_LOGO}
+                  alt={
+                    SLASH_MUSIC_BOTS.find(
+                      (b) => b.kind === activeSlashPill.botKind
+                    )?.name ?? 'Music Bot'
+                  }
+                  className="h-7 w-7 shrink-0 rounded-full border border-[#11131C] bg-white object-cover dark:border-[#353D5E]"
+                />
+                <span className="shrink-0 font-display text-sm font-extrabold text-[#11131C] dark:text-white">
+                  /{activeSlashPill.command}
+                </span>
+
+                {/* Blue-bordered Discord Inline Parameter Pill */}
+                <label className="flex min-w-[160px] flex-1 items-center overflow-hidden rounded-lg border-2 border-[#3B82F6] bg-[#EFF6FF] dark:bg-[#1B263B]">
+                  <span className="shrink-0 border-r border-[#3B82F6]/30 bg-[#DBEAFE] px-2.5 py-1 font-mono text-xs font-extrabold text-[#1E3A8A] dark:bg-[#23324D] dark:text-[#E2E8F0]">
+                    {activeSlashPill.paramName}
+                  </span>
+                  <input
+                    ref={slashPillInputRef}
+                    type="text"
+                    dir="auto"
+                    value={activeSlashPill.value}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setActiveSlashPill((cur) =>
+                        cur ? { ...cur, value: val } : null
+                      );
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        exitSlashPillMode();
+                        return;
+                      }
+                      if (
+                        e.key === 'Backspace' &&
+                        activeSlashPill.value.length === 0
+                      ) {
+                        e.preventDefault();
+                        exitSlashPillMode();
+                        return;
+                      }
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        runSlashAction(
+                          activeSlashPill.command,
+                          activeSlashPill.botKind,
+                          activeSlashPill.value
+                        );
+                      }
+                    }}
+                    placeholder={
+                      activeSlashPill.command === 'play'
+                        ? 'lofi beats, rock, hiphop...'
+                        : activeSlashPill.botKind
+                    }
+                    className="min-w-0 flex-1 bg-transparent px-2.5 py-1 text-sm font-semibold text-[#11131C] placeholder:text-[#64748B] focus:outline-none dark:text-white dark:placeholder:text-[#7C86A2]"
+                  />
+                </label>
+              </div>
+
+              {/* Quick Bot Vibe Selector + Run Button */}
+              <div className="flex shrink-0 items-center gap-1.5">
+                <div className="hidden items-center gap-1 sm:flex">
+                  {SLASH_MUSIC_BOTS.map((bot) => {
+                    const isPicked = activeSlashPill.botKind === bot.kind;
+                    return (
+                      <button
+                        key={bot.kind}
+                        type="button"
+                        onClick={() =>
+                          setActiveSlashPill((cur) =>
+                            cur
+                              ? {
+                                  ...cur,
+                                  botKind: bot.kind,
+                                  value:
+                                    cur.command === 'join' ? bot.handle : cur.value,
+                                }
+                              : null
+                          )
+                        }
+                        className={`rounded-md border px-1.5 py-0.5 font-mono text-[9px] font-extrabold transition-all ${
+                          isPicked
+                            ? `border-[#11131C] shadow-[1px_1px_0px_#11131C] dark:border-white ${bot.accentClass}`
+                            : 'border-[#11131C]/15 bg-[#ECEEFF] text-[#4B5270] hover:bg-[#DCE0FF] dark:border-[#353D5E] dark:bg-[#232734] dark:text-[#8E98C2]'
+                        }`}
+                      >
+                        {bot.tagLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="submit"
+                  aria-label={`Execute /${activeSlashPill.command}`}
+                  className="flex h-8 items-center gap-1 rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] px-2.5 text-xs font-extrabold text-[#11131C] hover:brightness-95 dark:border-[#07090E]"
+                >
+                  <SendHorizontal className="h-3.5 w-3.5" />
+                  <span>Run</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white p-1.5 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#151928] dark:shadow-[2px_2px_0px_#06070C]">
           {/* + Attach File (Any Format: Photo, Video, GIF, TXT, PDF, ZIP, etc.) */}
           <button
@@ -2599,7 +2904,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   const directCmd = parseDirectSlashText(draft);
                   if (directCmd) {
                     e.preventDefault();
-                    runSlashAction(directCmd.action, directCmd.botKind);
+                    runSlashAction(
+                      directCmd.action,
+                      directCmd.botKind,
+                      directCmd.query
+                    );
                     return;
                   }
                   const picked = slashOptions[slashActiveIdx] ?? slashOptions[0];
@@ -2731,7 +3040,97 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             <SendHorizontal className="h-4 w-4" />
           </button>
         </div>
+        )}
       </form>
+
+      {/* Delete Message Confirmation Modal */}
+      {confirmDeleteMsg && onDeleteMessage && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="delete-msg-dialog-title"
+          aria-describedby="delete-msg-dialog-desc"
+          onClick={() => setConfirmDeleteMsg(null)}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md overflow-hidden rounded-2xl border-2 border-[#11131C] bg-white shadow-[6px_6px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[6px_6px_0px_#06070C]"
+          >
+            <div className="p-5">
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] text-[#E11D48] dark:border-[#6B2137] dark:bg-[#3A1924] dark:text-[#FB7185]">
+                  <Trash2 className="h-5 w-5" />
+                </span>
+                <div>
+                  <h2
+                    id="delete-msg-dialog-title"
+                    className="font-display text-lg font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
+                  >
+                    Delete Message
+                  </h2>
+                  <p
+                    id="delete-msg-dialog-desc"
+                    className="mt-0.5 text-xs font-medium text-[#4B5270] dark:text-[#B8C1E6]"
+                  >
+                    Are you sure you want to delete this message? This cannot be undone.
+                  </p>
+                </div>
+              </div>
+
+              {/* Quoted Message Preview */}
+              <div className="mt-4 flex items-start gap-2.5 rounded-xl border-2 border-[#11131C]/15 bg-[#ECEEFF] p-3 dark:border-[#353D5E] dark:bg-[#242A42]">
+                <img
+                  src={
+                    memberLookupByUid.get(confirmDeleteMsg.authorUid)?.avatar ||
+                    confirmDeleteMsg.authorAvatar
+                  }
+                  alt={confirmDeleteMsg.authorName}
+                  className="mt-0.5 h-8 w-8 shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-white object-cover dark:border-[#07090E]"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                      {confirmDeleteMsg.authorName}
+                    </span>
+                    <span className="font-mono text-[10px] font-semibold text-[#4B5270] dark:text-[#8E98C2]">
+                      {confirmDeleteMsg.timestampLabel}
+                    </span>
+                  </div>
+                  <p
+                    dir="auto"
+                    className="mt-0.5 line-clamp-3 break-words text-xs font-medium text-[#3B4260] dark:text-[#CBD3F2]"
+                  >
+                    {summarizeMessageForSearch(confirmDeleteMsg.content) ||
+                      'Attachment / Gift'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t-2 border-[#11131C]/10 bg-[#ECEEFF]/60 px-5 py-3 dark:border-[#323958] dark:bg-[#131724]">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteMsg(null)}
+                className="ink-btn rounded-xl bg-white px-4 py-2 text-xs font-extrabold text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => {
+                  onDeleteMessage(confirmDeleteMsg.id);
+                  setConfirmDeleteMsg(null);
+                }}
+                className="ink-btn rounded-xl bg-[#F43F5E] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#E11D48]"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Media Lightbox Modal */}
       {lightboxAtt && (

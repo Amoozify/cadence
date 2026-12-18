@@ -11,6 +11,17 @@ export type CenterDestination =
   | { kind: 'text'; serverId: string; channelId: string }
   | { kind: 'voice'; serverId: string; channelId: string };
 
+export interface PurchaseInvoice {
+  invoiceId: string;
+  itemId: string;
+  itemName: string;
+  itemCategory: string;
+  price: number;
+  currency: 'Vcoin';
+  purchasedAtMs: number;
+  accentColor?: string;
+}
+
 export interface UserQuestState {
   vcoinBalance: number;
   lastDailyClaimAtMs: number;
@@ -19,6 +30,7 @@ export interface UserQuestState {
   voiceQuestsClaimedCount: number;
   ownedDecorations?: string[];
   equippedDecorationId?: string | null;
+  purchaseInvoices?: PurchaseInvoice[];
 }
 
 export interface UserVcoinGift {

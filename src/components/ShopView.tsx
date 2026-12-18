@@ -1,17 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  CheckCircle2,
   Coins,
+  Copy,
+  Loader2,
   Menu,
   PanelRight,
   Plus,
+  Receipt,
   Search,
   ShoppingBag,
   Smile,
   Sparkles,
   X,
 } from 'lucide-react';
-import { MemberPresence, UserQuestState } from '../types/voice';
+import { MemberPresence, PurchaseInvoice, UserQuestState } from '../types/voice';
 import {
   AVATAR_DECORATIONS,
   AvatarDecorationItem,
@@ -22,11 +26,29 @@ import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge } from './OwnerBadge';
 import { VcoinLogoIcon } from './QuestsView';
 
+const PURCHASE_CONFETTI = [
+  { tx: '-115px', ty: '-72px', rot: '-140deg', color: '#48E58B', delay: '0ms', shape: 'rounded-full h-3 w-3' },
+  { tx: '112px', ty: '-68px', rot: '165deg', color: '#FACC15', delay: '40ms', shape: 'rounded-sm h-3 w-2' },
+  { tx: '-136px', ty: '-12px', rot: '-90deg', color: '#5865F2', delay: '70ms', shape: 'rounded-full h-2.5 w-2.5' },
+  { tx: '134px', ty: '-16px', rot: '120deg', color: '#FB7185', delay: '30ms', shape: 'rounded-sm h-2.5 w-2.5' },
+  { tx: '-76px', ty: '-104px', rot: '-210deg', color: '#FDE047', delay: '90ms', shape: 'rounded-sm h-3 w-2' },
+  { tx: '78px', ty: '-102px', rot: '195deg', color: '#38BDF8', delay: '50ms', shape: 'rounded-full h-2.5 w-2.5' },
+  { tx: '-88px', ty: '46px', rot: '-115deg', color: '#FB923C', delay: '100ms', shape: 'rounded-sm h-2.5 w-2' },
+  { tx: '92px', ty: '44px', rot: '140deg', color: '#48E58B', delay: '60ms', shape: 'rounded-full h-3 w-3' },
+  { tx: '-34px', ty: '-116px', rot: '-165deg', color: '#A78BFA', delay: '110ms', shape: 'rounded-full h-2 w-2' },
+  { tx: '36px', ty: '-118px', rot: '175deg', color: '#F43F5E', delay: '80ms', shape: 'rounded-sm h-2.5 w-2' },
+  { tx: '-124px', ty: '24px', rot: '-85deg', color: '#34D399', delay: '120ms', shape: 'rounded-sm h-2 w-2' },
+  { tx: '124px', ty: '20px', rot: '95deg', color: '#FBBF24', delay: '95ms', shape: 'rounded-full h-2 w-2' },
+];
+
 interface ShopViewProps {
   selfMember: MemberPresence;
   questState: UserQuestState;
-  onBuyDecoration: (item: AvatarDecorationItem) => Promise<void> | void;
+  onBuyDecoration: (
+    item: AvatarDecorationItem
+  ) => Promise<PurchaseInvoice | null | void> | PurchaseInvoice | null | void;
   onEquipDecoration: (decorationId: string | null) => Promise<void> | void;
+  onOpenPurchaseInvoices?: () => void;
   onOpenMobileSidebar: () => void;
   isRightPanelOpen: boolean;
   onToggleRightPanel: () => void;
@@ -39,6 +61,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
   questState,
   onBuyDecoration,
   onEquipDecoration,
+  onOpenPurchaseInvoices,
   onOpenMobileSidebar,
   isRightPanelOpen,
   onToggleRightPanel,
@@ -55,17 +78,29 @@ export const ShopView: React.FC<ShopViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [inspectedItem, setInspectedItem] =
     useState<AvatarDecorationItem | null>(null);
+  const [purchasingItemId, setPurchasingItemId] = useState<string | null>(null);
+  const [purchaseSuccess, setPurchaseSuccess] = useState<{
+    invoice: PurchaseInvoice;
+    item: AvatarDecorationItem;
+  } | null>(null);
+  const [copiedInvoiceId, setCopiedInvoiceId] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!inspectedItem) return;
+    if (!inspectedItem && !purchaseSuccess) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setInspectedItem(null);
+      if (e.key === 'Escape') {
+        if (purchaseSuccess) {
+          setPurchaseSuccess(null);
+        } else {
+          setInspectedItem(null);
+        }
+      }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [inspectedItem]);
+  }, [inspectedItem, purchaseSuccess]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -87,7 +122,8 @@ export const ShopView: React.FC<ShopViewProps> = ({
     });
   }, [selectedCategory, searchQuery, ownedSet]);
 
-  const handleAction = (item: AvatarDecorationItem) => {
+  const handleAction = async (item: AvatarDecorationItem) => {
+    if (purchasingItemId) return;
     setErrorMessage(null);
     setFeedbackMessage(null);
 
@@ -110,10 +146,47 @@ export const ShopView: React.FC<ShopViewProps> = ({
       return;
     }
 
-    void onBuyDecoration(item);
-    setFeedbackMessage(
-      `Unlocked and equipped ${item.name} for ${item.price.toLocaleString()} Vcoin.`
-    );
+    setPurchasingItemId(item.id);
+    try {
+      const maybeInvoice = await onBuyDecoration(item);
+      const invoice: PurchaseInvoice = maybeInvoice ?? {
+        invoiceId: `INV-VSK-${Date.now().toString(36).toUpperCase().slice(-4)}-${Math.random()
+          .toString(36)
+          .slice(2, 6)
+          .toUpperCase()}`,
+        itemId: item.id,
+        itemName: item.name,
+        itemCategory: item.category,
+        price: item.price,
+        currency: 'Vcoin',
+        purchasedAtMs: Date.now(),
+        accentColor: item.accentColor,
+      };
+      setInspectedItem(null);
+      setCopiedInvoiceId(false);
+      setPurchaseSuccess({ invoice, item });
+      setFeedbackMessage(
+        `Purchased ${item.name} (Invoice ${invoice.invoiceId}) — now equipped!`
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : `Could not complete purchase for ${item.name}.`
+      );
+    } finally {
+      setPurchasingItemId(null);
+    }
+  };
+
+  const handleCopyInvoiceId = async (invoiceId: string) => {
+    try {
+      await navigator.clipboard.writeText(invoiceId);
+      setCopiedInvoiceId(true);
+      window.setTimeout(() => setCopiedInvoiceId(false), 1800);
+    } catch {
+      setCopiedInvoiceId(false);
+    }
   };
 
   const featuredPromoItem = AVATAR_DECORATIONS[3] ?? AVATAR_DECORATIONS[0];
@@ -277,6 +350,17 @@ export const ShopView: React.FC<ShopViewProps> = ({
                   >
                     Featured Look
                   </button>
+                  {onOpenPurchaseInvoices && (
+                    <button
+                      type="button"
+                      onClick={onOpenPurchaseInvoices}
+                      title="View Purchase Invoices in Settings"
+                      className="inline-flex items-center gap-1 rounded-xl border-2 border-white/20 bg-[#22273D] px-2.5 py-2 font-mono text-[10px] font-extrabold text-[#CBD3F2] hover:border-[#48E58B]/60 hover:text-white"
+                    >
+                      <Receipt className="h-3.5 w-3.5 text-[#48E58B]" />
+                      <span>{(questState.purchaseInvoices ?? []).length}</span>
+                    </button>
+                  )}
                   {equippedId && (
                     <button
                       type="button"
@@ -442,11 +526,12 @@ export const ShopView: React.FC<ShopViewProps> = ({
 
                         <button
                           type="button"
+                          disabled={purchasingItemId === item.id}
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleAction(item);
+                            void handleAction(item);
                           }}
-                          className={`ink-btn rounded-lg px-3 py-1.5 text-xs font-extrabold ${
+                          className={`ink-btn inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-extrabold disabled:opacity-70 ${
                             isEquipped
                               ? 'bg-white text-[#11131C] dark:bg-[#171B2A] dark:text-[#F1F4FF]'
                               : isOwned
@@ -456,11 +541,18 @@ export const ShopView: React.FC<ShopViewProps> = ({
                               : 'bg-[#CBD5E1] text-[#334155] dark:bg-[#323958] dark:text-[#CBD3F2]'
                           }`}
                         >
-                          {isEquipped
-                            ? 'Unequip'
-                            : isOwned
-                            ? 'Equip'
-                            : 'Buy'}
+                          {purchasingItemId === item.id ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <span>Buying...</span>
+                            </>
+                          ) : isEquipped ? (
+                            'Unequip'
+                          ) : isOwned ? (
+                            'Equip'
+                          ) : (
+                            'Buy'
+                          )}
                         </button>
                       </div>
                     </div>
@@ -557,8 +649,9 @@ export const ShopView: React.FC<ShopViewProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => handleAction(inspectedItem)}
-                      className={`ink-btn flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-extrabold ${
+                      disabled={purchasingItemId === inspectedItem.id}
+                      onClick={() => void handleAction(inspectedItem)}
+                      className={`ink-btn flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-extrabold disabled:opacity-75 ${
                         isEquipped
                           ? 'bg-[#2B3042] text-white'
                           : isOwned
@@ -568,7 +661,12 @@ export const ShopView: React.FC<ShopViewProps> = ({
                           : 'bg-[#2F3448] text-[#CBD3F2]'
                       }`}
                     >
-                      {isEquipped ? (
+                      {purchasingItemId === inspectedItem.id ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <span>Completing Purchase...</span>
+                        </>
+                      ) : isEquipped ? (
                         <>
                           <Check className="h-4 w-4" />
                           <span>Equipped · Unequip</span>
@@ -702,6 +800,198 @@ export const ShopView: React.FC<ShopViewProps> = ({
             </div>
           );
         })()}
+      {/* Celebratory Purchase Completed & Invoice Receipt Modal */}
+      {purchaseSuccess && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Purchase Completed"
+          onClick={() => setPurchaseSuccess(null)}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#090B14]/85 p-4 backdrop-blur-md"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="vosk-gift-pop relative w-full max-w-[440px] overflow-hidden rounded-[28px] border-[2.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[10px_10px_0px_#11131C] dark:border-[#48E58B]/75 dark:bg-[#171B2B] dark:text-[#F1F4FF] dark:shadow-[0_24px_70px_rgba(0,0,0,0.75),0_0_0_1px_rgba(72,229,139,0.2)]"
+          >
+            <button
+              type="button"
+              onClick={() => setPurchaseSuccess(null)}
+              aria-label="Close purchase confirmation"
+              className="absolute right-3.5 top-3.5 z-20 flex h-8 w-8 items-center justify-center rounded-xl border-2 border-[#11131C] bg-white/95 text-[#11131C] shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 hover:bg-[#FFE4E8] dark:border-[#353D5E] dark:bg-[#1F253A] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            {/* Festive Emerald Celebration Stage */}
+            <div className="relative overflow-hidden border-b-2 border-[#11131C] bg-gradient-to-br from-[#22C55E] via-[#48E58B] to-[#A7F3D0] px-6 pt-8 pb-6 text-center text-[#11131C] dark:border-[#323958]">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 opacity-20"
+                style={{
+                  backgroundImage:
+                    'radial-gradient(#11131C 1.5px, transparent 1.5px)',
+                  backgroundSize: '14px 14px',
+                }}
+              />
+              <span
+                aria-hidden="true"
+                className="vosk-gift-shine pointer-events-none absolute inset-y-0 left-0 w-24 bg-white/35 blur-[3px]"
+              />
+
+              {/* Animated Avatar + Burst Confetti + Checkmark Badge */}
+              <div className="relative mx-auto mb-3.5 flex h-28 w-28 items-center justify-center">
+                <span
+                  aria-hidden="true"
+                  className="vosk-purchase-ring pointer-events-none absolute inset-0 rounded-full border-[3px] border-white/80"
+                />
+                <span
+                  aria-hidden="true"
+                  className="vosk-purchase-ring pointer-events-none absolute inset-2 rounded-full border-2 border-[#FDE047]/90"
+                  style={{ animationDelay: '450ms' }}
+                />
+
+                {PURCHASE_CONFETTI.map((p, idx) => (
+                  <span
+                    key={idx}
+                    aria-hidden="true"
+                    className={`vosk-confetti-pop pointer-events-none absolute border border-[#11131C]/80 ${p.shape}`}
+                    style={
+                      {
+                        backgroundColor: p.color,
+                        animationDelay: p.delay,
+                        '--tx': p.tx,
+                        '--ty': p.ty,
+                        '--rot': p.rot,
+                      } as React.CSSProperties
+                    }
+                  />
+                ))}
+
+                <div className="vosk-check-pop relative flex h-24 w-24 items-center justify-center rounded-[26px] border-[2.5px] border-[#11131C] bg-[#161923] shadow-[5px_5px_0px_#11131C]">
+                  <DecoratedAvatar
+                    src={selfMember.avatar}
+                    alt={purchaseSuccess.item.name}
+                    decorationId={purchaseSuccess.item.id}
+                    sizeClass="h-[72px] w-[72px]"
+                    imgClassName="border-2 border-[#232736] bg-[#2D3244]"
+                  />
+                  <span className="absolute -bottom-2 -right-2 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#11131C] bg-[#FDE047] text-[#11131C] shadow-[2px_2px_0px_#11131C]">
+                    <CheckCircle2 className="h-4.5 w-4.5 stroke-[2.5]" />
+                  </span>
+                </div>
+              </div>
+
+              <span className="relative inline-flex items-center gap-1 rounded-full border-2 border-[#11131C] bg-white px-3 py-0.5 font-mono text-[10px] font-extrabold tracking-wider text-[#11131C] uppercase shadow-[2px_2px_0px_#11131C]">
+                <Sparkles className="h-3 w-3 text-[#4B55F6]" />
+                Purchase Complete
+              </span>
+
+              <h2 className="relative mt-2.5 font-display text-2xl font-extrabold tracking-tight text-[#11131C]">
+                {purchaseSuccess.item.name} Unlocked!
+              </h2>
+              <p className="relative mt-1 text-xs font-bold text-[#064E3B]">
+                Your purchase was completed &amp; equipped automatically.
+              </p>
+            </div>
+
+            {/* Ticket / Invoice Card */}
+            <div className="space-y-4 p-5">
+              <div className="vosk-receipt-slide rounded-2xl border-2 border-dashed border-[#11131C]/35 bg-white p-4 shadow-[3px_3px_0px_rgba(17,19,28,0.1)] dark:border-[#3A4366] dark:bg-[#111524]">
+                <div className="flex items-center justify-between gap-2 border-b border-[#11131C]/12 pb-3 dark:border-white/10">
+                  <div>
+                    <p className="font-mono text-[10px] font-extrabold tracking-wider text-[#4B5270] uppercase dark:text-[#8E98C2]">
+                      Invoice ID
+                    </p>
+                    <p className="mt-0.5 font-mono text-sm font-extrabold tracking-wide text-[#4B55F6] dark:text-[#8B95FF]">
+                      {purchaseSuccess.invoice.invoiceId}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopyInvoiceId(purchaseSuccess.invoice.invoiceId)
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border-[1.5px] border-[#11131C] bg-[#ECEEFF] px-2.5 py-1.5 font-mono text-[11px] font-extrabold text-[#11131C] transition-colors hover:bg-[#DCE0FF] dark:border-[#353D5E] dark:bg-[#1E2336] dark:text-[#F1F4FF] dark:hover:bg-[#2A314D]"
+                  >
+                    {copiedInvoiceId ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[#15803D] dark:text-[#48E58B]" />
+                        <span>Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        <span>Copy ID</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <p className="font-mono text-[10px] font-bold text-[#64748B] uppercase dark:text-[#8E98C2]">
+                      Amount Paid
+                    </p>
+                    <p className="mt-0.5 flex items-center gap-1.5 font-display text-sm font-extrabold text-[#11131C] tabular-nums dark:text-[#FDE047]">
+                      <VcoinLogoIcon className="h-4 w-4 shrink-0" />
+                      <span>
+                        {purchaseSuccess.invoice.price.toLocaleString()} Vcoin
+                      </span>
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-mono text-[10px] font-bold text-[#64748B] uppercase dark:text-[#8E98C2]">
+                      Date &amp; Time
+                    </p>
+                    <p className="mt-0.5 font-mono text-[11px] font-bold text-[#11131C] dark:text-[#E5EAFF]">
+                      {new Date(
+                        purchaseSuccess.invoice.purchasedAtMs
+                      ).toLocaleString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-3 flex items-center justify-between rounded-xl border border-[#11131C]/10 bg-[#F4F6FF] px-3 py-2 text-[11px] font-bold dark:border-white/10 dark:bg-[#191E31]">
+                  <span className="text-[#4B5270] dark:text-[#8E98C2]">
+                    Saved to Profile Settings
+                  </span>
+                  <span className="rounded-md bg-[#D1FAE5] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#065F46] dark:bg-[#103227] dark:text-[#6EE7B7]">
+                    PAID · RECEIPT SAVED
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 sm:flex-row">
+                {onOpenPurchaseInvoices && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPurchaseSuccess(null);
+                      onOpenPurchaseInvoices();
+                    }}
+                    className="ink-btn flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-white py-3 text-xs font-extrabold text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]"
+                  >
+                    <Receipt className="h-4 w-4 text-[#4B55F6] dark:text-[#8B95FF]" />
+                    <span>View in Settings</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPurchaseSuccess(null)}
+                  className="ink-btn flex-1 rounded-2xl bg-[#4B55F6] py-3 text-xs font-extrabold text-white"
+                >
+                  Awesome!
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
