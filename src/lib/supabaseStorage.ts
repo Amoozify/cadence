@@ -6,8 +6,9 @@ import {
 import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseAuth } from './supabase';
 
 const BUCKET_NAME = 'cadence-uploads';
-const INLINE_FALLBACK_MAX_BYTES = 4 * 1024 * 1024; // 4 MB safety limit when Storage bucket is not created yet
+const INLINE_FALLBACK_MAX_BYTES = 1.5 * 1024 * 1024; // 1.5 MB safety limit when Storage bucket is not created yet
 const STORAGE_MAX_BYTES = 50 * 1024 * 1024; // 50 MB when Supabase Storage bucket is active
+let storageBucketWarningLogged = false;
 
 function readFileAsDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -102,6 +103,12 @@ async function tryUploadToSupabaseStorage(
     );
 
     if (!res.ok) {
+      if (!storageBucketWarningLogged) {
+        storageBucketWarningLogged = true;
+        console.warn(
+          `Supabase Storage upload to "${BUCKET_NAME}" failed (${res.status}). Run supabase/schema.sql in Supabase SQL Editor to avoid inline DB egress.`
+        );
+      }
       return null;
     }
 
@@ -147,7 +154,7 @@ export async function uploadChatFile(
     };
   }
 
-  // Tier 2: Zero-setup fallback (compress large static images, preserve GIF/video/audio/any file up to 4 MB)
+  // Tier 2: Zero-setup fallback (compress large static images, preserve GIF/video/audio/any file up to 1.5 MB)
   let blobToEncode: Blob = file;
   if (kind === 'image') {
     blobToEncode = await compressStaticImageIfNeeded(file);
@@ -155,7 +162,7 @@ export async function uploadChatFile(
 
   if (blobToEncode.size > INLINE_FALLBACK_MAX_BYTES) {
     throw new Error(
-      `"${file.name}" is over 4 MB. Re-run supabase/schema.sql in Supabase SQL Editor to enable 50 MB Storage uploads.`
+      `"${file.name}" is over 1.5 MB. Re-run supabase/schema.sql in Supabase SQL Editor to enable 50 MB Storage uploads.`
     );
   }
 
@@ -185,7 +192,7 @@ async function compressProfileImage(
     const objectUrl = URL.createObjectURL(file);
     img.onload = () => {
       URL.revokeObjectURL(objectUrl);
-      const maxDim = kind === 'avatar' ? 360 : 1200;
+      const maxDim = kind === 'avatar' ? 256 : 960;
       let { width, height } = img;
       if (width > maxDim || height > maxDim) {
         const scale = maxDim / Math.max(width, height);
@@ -210,7 +217,7 @@ async function compressProfileImage(
           }
         },
         'image/webp',
-        kind === 'avatar' ? 0.86 : 0.84
+        kind === 'avatar' ? 0.8 : 0.78
       );
     };
     img.onerror = () => {

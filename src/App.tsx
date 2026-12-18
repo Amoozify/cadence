@@ -728,9 +728,13 @@ export default function App() {
   const knownDmIdsRef = useRef<Set<string>>(new Set());
   const initialGlobalSyncedRef = useRef(false);
   const activeMsgServerIdRef = useRef<string>(DEFAULT_COMMUNITY_SERVER.id);
-  const refreshGlobalFnRef = useRef<(() => void) | null>(null);
-  const refreshMessagesFnRef = useRef<(() => void) | null>(null);
+  const refreshGlobalFnRef = useRef<((full?: boolean) => void) | null>(null);
+  const refreshMessagesFnRef = useRef<((forceMeta?: boolean) => void) | null>(null);
   const refreshGiftsFnRef = useRef<(() => void) | null>(null);
+  const forceServersRefreshRef = useRef<boolean>(false);
+  const forceMembersRefreshRef = useRef<boolean>(false);
+  const forceFriendsRefreshRef = useRef<boolean>(false);
+  const checkedUnknownUidsRef = useRef<Set<string>>(new Set());
   const prevDbMemberVoiceSigRef = useRef<Record<string, string>>({});
   const memberDbChangedAtRef = useRef<Record<string, number>>({});
   const dbSyncDebounceTimersRef = useRef<{
@@ -939,7 +943,7 @@ export default function App() {
         setIsCheckingProfile(false);
         setProfileLookupState('onboarded');
         if (viewRef.current === 'auth' || viewRef.current === 'onboarding') {
-          setView('app');
+          setShowAppSplash(true);
         }
       } else if (attempt === 0) {
         setIsCheckingProfile(true);
@@ -997,7 +1001,7 @@ export default function App() {
             setThemeMode(profileThemeToMode(mergedProfile.theme));
           }
           if (viewRef.current === 'auth' || viewRef.current === 'onboarding') {
-            setView('app');
+            setShowAppSplash(true);
           }
           // Load full banner & sync member row in background so startup never blocks
           void supabaseDb.getUserBanner(adapted.uid).then((bannerUrl) => {
@@ -1130,6 +1134,10 @@ export default function App() {
     let stubMaxMs = 0;
     let lastHeavyMetaAt = 0;
     let lastDmRxAt = 0;
+    let lastDmIdsAt = 0;
+    let lastServersSyncAt = 0;
+    let lastMembersSyncAt = 0;
+    let lastFriendsSyncAt = 0;
     let transientFailureStreak = 0;
     let pollTimer: number | null = null;
     let cachedDmRxMap: Record<string, MessageReaction[]> = {};
@@ -1156,8 +1164,8 @@ export default function App() {
       }
       const delayMs =
         transientFailureStreak > 0
-          ? Math.min(25_000, 4_000 * 2 ** Math.min(3, transientFailureStreak - 1))
-          : 3_500;
+          ? Math.min(35_000, 5_000 * 2 ** Math.min(3, transientFailureStreak - 1))
+          : 45_000;
       pollTimer = window.setTimeout(() => {
         if (cancelled) return;
         if (document.visibilityState === 'visible') {
@@ -1168,7 +1176,7 @@ export default function App() {
       }, delayMs);
     };
 
-    const refreshGlobal = async () => {
+    const refreshGlobal = async (full = false) => {
       if (cancelled) return;
       if (inFlight) {
         queued = true;
@@ -1181,15 +1189,41 @@ export default function App() {
       inFlight = true;
       const startEpoch = serverMutationEpochRef.current;
       const nowMs = Date.now();
+      const shouldFetchServers =
+        full ||
+        lastServersSyncAt === 0 ||
+        forceServersRefreshRef.current ||
+        nowMs - lastServersSyncAt > 40_000;
+      if (shouldFetchServers) {
+        forceServersRefreshRef.current = false;
+      }
+      const shouldFetchMembers =
+        full ||
+        lastMembersSyncAt === 0 ||
+        forceMembersRefreshRef.current ||
+        nowMs - lastMembersSyncAt > 60_000;
+      if (shouldFetchMembers) {
+        forceMembersRefreshRef.current = false;
+      }
+      const shouldFetchFriends =
+        full ||
+        lastFriendsSyncAt === 0 ||
+        forceFriendsRefreshRef.current ||
+        nowMs - lastFriendsSyncAt > 40_000;
+      if (shouldFetchFriends) {
+        forceFriendsRefreshRef.current = false;
+      }
       const shouldFetchHeavyMeta =
         lastHeavyMetaAt === 0 ||
         forceMetaRefreshRef.current ||
-        nowMs - lastHeavyMetaAt > 60_000;
+        nowMs - lastHeavyMetaAt > 300_000;
       if (shouldFetchHeavyMeta) {
         forceMetaRefreshRef.current = false;
       }
       const shouldFetchDmRx =
-        lastDmRxAt === 0 || nowMs - lastDmRxAt > 12_000;
+        lastDmRxAt === 0 || nowMs - lastDmRxAt > 60_000;
+      const shouldFetchDmIds =
+        lastDmIdsAt === 0 || full || nowMs - lastDmIdsAt > 60_000;
       const needsInitialDms =
         dmHydratedUidRef.current !== uid || dmServerMaxMsRef.current === 0;
 
@@ -1207,75 +1241,92 @@ export default function App() {
         console.error(label, error);
       };
 
-      // Phase A: Core workspace data (runs first so connections aren't saturated)
-      const coreTasks: Array<Promise<unknown>> = [
-        supabaseDb
-          .listVisibleServers()
-          .then((srvList) => {
-            if (cancelled) return;
-            hadSuccess = true;
-            setSchemaMissing(false);
-            const railFlag = isHubPrivilegedRole(
-              resolveHubRole({
-                email: authUser.email,
-                explicitRole: srvList.find(
-                  (s) => s.id === DEFAULT_COMMUNITY_SERVER.id
-                )?.hubRoles?.[uid],
-              })
-            );
-            const leftIds = new Set(loadLeftServerIds(uid));
-            const mergedServers = filterServersForUser(
-              srvList,
-              uid,
-              railFlag,
-              leftIds
-            );
-            latestServersSnapshot = mergedServers;
-            if (serverMutationEpochRef.current === startEpoch) {
-              setServers(mergedServers);
-              setSyncedServerIds(mergedServers.map((s) => s.id));
-            }
-          })
-          .catch((error) => handleSyncError('Servers sync error:', error)),
+      // Phase A: Core workspace data (scoped so Realtime updates don't re-download everything)
+      const coreTasks: Array<Promise<unknown>> = [];
 
-        supabaseDb
-          .listMembers()
-          .then((memberList) => {
-            if (cancelled) return;
-            hadSuccess = true;
-            const nowLocalMs = Date.now();
-            memberList.forEach((m) => {
-              const sig = JSON.stringify([
-                m.status,
-                m.activeVoiceServerId,
-                m.activeVoiceChannelId,
-                m.isMuted,
-                m.isDeafened,
-                m.isSharingScreen,
-              ]);
-              const prevSig = prevDbMemberVoiceSigRef.current[m.uid];
-              if (prevSig !== undefined && prevSig !== sig) {
-                memberDbChangedAtRef.current[m.uid] = nowLocalMs;
+      if (shouldFetchServers) {
+        coreTasks.push(
+          supabaseDb
+            .listVisibleServers()
+            .then((srvList) => {
+              if (cancelled) return;
+              lastServersSyncAt = Date.now();
+              hadSuccess = true;
+              setSchemaMissing(false);
+              const railFlag = isHubPrivilegedRole(
+                resolveHubRole({
+                  email: authUser.email,
+                  explicitRole: srvList.find(
+                    (s) => s.id === DEFAULT_COMMUNITY_SERVER.id
+                  )?.hubRoles?.[uid],
+                })
+              );
+              const leftIds = new Set(loadLeftServerIds(uid));
+              const mergedServers = filterServersForUser(
+                srvList,
+                uid,
+                railFlag,
+                leftIds
+              );
+              latestServersSnapshot = mergedServers;
+              if (serverMutationEpochRef.current === startEpoch) {
+                setServers(mergedServers);
+                setSyncedServerIds(mergedServers.map((s) => s.id));
               }
-              prevDbMemberVoiceSigRef.current[m.uid] = sig;
-            });
-            latestMembersSnapshot = memberList;
-            setMembers(memberList);
-          })
-          .catch((error) => handleSyncError('Members sync error:', error)),
+            })
+            .catch((error) => handleSyncError('Servers sync error:', error))
+        );
+      }
 
-        supabaseDb
-          .listFriendRelations(uid)
-          .then((relList) => {
-            if (cancelled) return;
-            hadSuccess = true;
-            latestFriendsSnapshot = relList;
-            setFriendRelations(relList);
-          })
-          .catch((error) =>
-            handleSyncError('Friend relations sync error:', error)
-          ),
+      if (shouldFetchMembers) {
+        coreTasks.push(
+          supabaseDb
+            .listMembers()
+            .then((memberList) => {
+              if (cancelled) return;
+              lastMembersSyncAt = Date.now();
+              hadSuccess = true;
+              const nowLocalMs = Date.now();
+              memberList.forEach((m) => {
+                const sig = JSON.stringify([
+                  m.status,
+                  m.activeVoiceServerId,
+                  m.activeVoiceChannelId,
+                  m.isMuted,
+                  m.isDeafened,
+                  m.isSharingScreen,
+                ]);
+                const prevSig = prevDbMemberVoiceSigRef.current[m.uid];
+                if (prevSig !== undefined && prevSig !== sig) {
+                  memberDbChangedAtRef.current[m.uid] = nowLocalMs;
+                }
+                prevDbMemberVoiceSigRef.current[m.uid] = sig;
+              });
+              latestMembersSnapshot = memberList;
+              setMembers(memberList);
+            })
+            .catch((error) => handleSyncError('Members sync error:', error))
+        );
+      }
 
+      if (shouldFetchFriends) {
+        coreTasks.push(
+          supabaseDb
+            .listFriendRelations(uid)
+            .then((relList) => {
+              if (cancelled) return;
+              lastFriendsSyncAt = Date.now();
+              hadSuccess = true;
+              latestFriendsSnapshot = relList;
+              setFriendRelations(relList);
+            })
+            .catch((error) =>
+              handleSyncError('Friend relations sync error:', error)
+            )
+        );
+      }
+
+      coreTasks.push(
         (async () => {
           try {
             let dmRxLoaded = false;
@@ -1295,6 +1346,7 @@ export default function App() {
             if (needsInitialDms) {
               const fullDms = await supabaseDb.listDmMessages(uid);
               if (cancelled) return;
+              lastDmIdsAt = Date.now();
               hadSuccess = true;
               const nextDms = fullDms
                 .map((m) => ({
@@ -1316,17 +1368,26 @@ export default function App() {
               const [addedDms, liveIds] = await Promise.all([
                 supabaseDb.listDmMessagesSince(
                   uid,
-                  Math.max(0, dmServerMaxMsRef.current - 120_000)
+                  Math.max(0, dmServerMaxMsRef.current - 10_000)
                 ),
-                supabaseDb.listDmMessageIds(uid),
+                shouldFetchDmIds
+                  ? supabaseDb.listDmMessageIds(uid)
+                  : Promise.resolve<string[] | null>(null),
               ]);
               if (cancelled) return;
+              if (liveIds !== null) {
+                lastDmIdsAt = Date.now();
+              }
               hadSuccess = true;
-              const liveSet = new Set(liveIds);
+              const liveSet = liveIds !== null ? new Set(liveIds) : null;
               const curMs = Date.now();
               const byId = new Map<string, DirectMessage>();
               dmMessagesRef.current.forEach((m) => {
-                if (liveSet.has(m.id) || curMs - m.createdAtMs < 8000) {
+                if (
+                  liveSet === null ||
+                  liveSet.has(m.id) ||
+                  curMs - m.createdAtMs < 8000
+                ) {
                   byId.set(m.id, {
                     ...m,
                     reactions: dmRxLoaded
@@ -1357,8 +1418,8 @@ export default function App() {
           } catch (error) {
             handleSyncError('DM sync error:', error);
           }
-        })(),
-      ];
+        })()
+      );
 
       try {
         await Promise.allSettled(coreTasks);
@@ -1446,11 +1507,16 @@ export default function App() {
       }
     };
 
-    refreshGlobalFnRef.current = () => {
+    refreshGlobalFnRef.current = (full = false) => {
       transientFailureStreak = 0;
-      void refreshGlobal();
+      if (full) {
+        forceServersRefreshRef.current = true;
+        forceMembersRefreshRef.current = true;
+        forceFriendsRefreshRef.current = true;
+      }
+      void refreshGlobal(full);
     };
-    void refreshGlobal();
+    void refreshGlobal(true);
 
     return () => {
       cancelled = true;
@@ -1630,14 +1696,19 @@ export default function App() {
           const chId = typeof row.channel_id === 'string' ? row.channel_id : '';
           if (chId === '__vosk_deco_meta__') {
             forceMetaRefreshRef.current = true;
-            schedule('global', 60, () => refreshGlobalFnRef.current?.());
+            schedule('global', 250, () => refreshGlobalFnRef.current?.(false));
+            return;
+          }
+          const authorId = typeof row.author_id === 'string' ? row.author_id : '';
+          if (authorId && authorId === uid) {
             return;
           }
           const srvId = typeof row.server_id === 'string' ? row.server_id : '';
           if (srvId && srvId === activeMsgServerIdRef.current) {
-            schedule('msgs', 40, () => refreshMessagesFnRef.current?.());
+            schedule('msgs', 250, () => refreshMessagesFnRef.current?.(false));
+          } else {
+            schedule('global', 600, () => refreshGlobalFnRef.current?.(false));
           }
-          schedule('global', 100, () => refreshGlobalFnRef.current?.());
           return;
         }
 
@@ -1646,9 +1717,9 @@ export default function App() {
           const fromUid = typeof row.from_uid === 'string' ? row.from_uid : '';
           if (toUid === uid || fromUid === uid) {
             if (row.author_name === '__sys_vcoin_gift__') {
-              schedule('gifts', 20, () => refreshGiftsFnRef.current?.());
-            } else {
-              schedule('global', 40, () => refreshGlobalFnRef.current?.());
+              schedule('gifts', 150, () => refreshGiftsFnRef.current?.());
+            } else if (fromUid !== uid) {
+              schedule('global', 250, () => refreshGlobalFnRef.current?.(false));
             }
           }
           return;
@@ -1658,18 +1729,20 @@ export default function App() {
           const toUid = typeof row.to_uid === 'string' ? row.to_uid : '';
           const fromUid = typeof row.from_uid === 'string' ? row.from_uid : '';
           if (toUid === uid || fromUid === uid || (!toUid && !fromUid)) {
-            schedule('global', 40, () => refreshGlobalFnRef.current?.());
+            forceFriendsRefreshRef.current = true;
+            schedule('global', 200, () => refreshGlobalFnRef.current?.(false));
           }
           return;
         }
 
         if (table === 'servers') {
-          schedule('global', 50, () => refreshGlobalFnRef.current?.());
+          forceServersRefreshRef.current = true;
+          schedule('global', 250, () => refreshGlobalFnRef.current?.(false));
         }
       },
       onWakeUp: () => {
-        refreshGlobalFnRef.current?.();
-        refreshMessagesFnRef.current?.();
+        refreshGlobalFnRef.current?.(true);
+        refreshMessagesFnRef.current?.(true);
         refreshGiftsFnRef.current?.();
       },
     });
@@ -1783,11 +1856,12 @@ export default function App() {
     adminServers,
   ]);
 
-  // Periodic Postgres heartbeat so DB presence stays fresh even if WebSocket presence is throttled or delayed
+  // Periodic Postgres heartbeat so DB presence stays fresh without excessive REST traffic
   useEffect(() => {
     if (!authReady || !authUser || !userProfile?.onboardingCompleted) return;
     const uid = authUser.uid;
     const pushDbHeartbeat = () => {
+      if (document.visibilityState !== 'visible') return;
       void supabaseDb
         .updateMemberPresence(uid, {
           status: userProfile.status,
@@ -1799,7 +1873,7 @@ export default function App() {
         })
         .catch(() => undefined);
     };
-    const timer = window.setInterval(pushDbHeartbeat, 20000);
+    const timer = window.setInterval(pushDbHeartbeat, 60_000);
     return () => {
       window.clearInterval(timer);
     };
@@ -1815,13 +1889,16 @@ export default function App() {
     isSharingScreen,
   ]);
 
-  // Immediately refresh directory if a brand-new user joins live presence before the 2.5s poll
+  // Refresh directory once per genuinely new unknown UID in live presence
   useEffect(() => {
     if (!authReady || !authUser || !presenceSynced) return;
     const knownUids = new Set(members.map((m) => m.uid));
-    const hasUnknown = Object.keys(livePresenceMap).some((uid) => !knownUids.has(uid));
-    if (!hasUnknown) return;
+    const unknownUids = Object.keys(livePresenceMap).filter(
+      (uid) => !knownUids.has(uid) && !checkedUnknownUidsRef.current.has(uid)
+    );
+    if (unknownUids.length === 0) return;
 
+    unknownUids.forEach((uid) => checkedUnknownUidsRef.current.add(uid));
     void supabaseDb
       .listMembers()
       .then((list) => setMembers(list))
@@ -1862,6 +1939,7 @@ export default function App() {
     let msgInFlight = false;
     let msgQueued = false;
     let msgTransientFailures = 0;
+    let lastServerMetaAt = 0;
     let msgTimer: number | null = null;
 
     const scheduleNextMsgs = () => {
@@ -1872,8 +1950,8 @@ export default function App() {
       }
       const delayMs =
         msgTransientFailures > 0
-          ? Math.min(25_000, 3_500 * 2 ** Math.min(3, msgTransientFailures - 1))
-          : 3_000;
+          ? Math.min(35_000, 4_500 * 2 ** Math.min(3, msgTransientFailures - 1))
+          : 30_000;
       msgTimer = window.setTimeout(() => {
         if (cancelled) return;
         if (document.visibilityState === 'visible') {
@@ -1884,7 +1962,7 @@ export default function App() {
       }, delayMs);
     };
 
-    const refreshMessages = async () => {
+    const refreshMessages = async (forceMeta = false) => {
       if (cancelled) return;
       if (msgInFlight) {
         msgQueued = true;
@@ -1899,6 +1977,7 @@ export default function App() {
         const isNewServer = hydratedServerIdRef.current !== activeMsgServerId;
         if (isNewServer) {
           channelServerMaxMsRef.current = 0;
+          lastServerMetaAt = 0;
         }
 
         const currentForServer = channelMessagesRef.current.filter(
@@ -1912,6 +1991,7 @@ export default function App() {
             (a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id)
           );
           hydratedServerIdRef.current = activeMsgServerId;
+          lastServerMetaAt = Date.now();
           channelServerMaxMsRef.current = list.reduce(
             (max, m) => (m.createdAtMs > max ? m.createdAtMs : max),
             0
@@ -1922,23 +2002,40 @@ export default function App() {
           return;
         }
 
+        const nowLocal = Date.now();
+        const shouldFetchMeta =
+          forceMeta ||
+          lastServerMetaAt === 0 ||
+          nowLocal - lastServerMetaAt > 45_000;
         const [added, meta] = await Promise.all([
           supabaseDb.listServerMessagesSince(
             activeMsgServerId,
-            Math.max(0, channelServerMaxMsRef.current - 120_000)
+            Math.max(0, channelServerMaxMsRef.current - 10_000)
           ),
-          supabaseDb.listServerMessageMeta(activeMsgServerId),
+          shouldFetchMeta
+            ? supabaseDb.listServerMessageMeta(activeMsgServerId)
+            : Promise.resolve<Array<{ id: string; reactions: MessageReaction[] }> | null>(null),
         ]);
         if (cancelled) return;
 
-        const metaMap = new Map(meta.map((item) => [item.id, item.reactions]));
+        if (meta !== null) {
+          lastServerMetaAt = Date.now();
+        }
+        const metaMap =
+          meta !== null
+            ? new Map(meta.map((item) => [item.id, item.reactions]))
+            : null;
         const nowMs = Date.now();
         const byId = new Map<string, ChannelMessage>();
         currentForServer.forEach((m) => {
-          const liveReactions = metaMap.get(m.id);
-          if (liveReactions !== undefined) {
-            byId.set(m.id, { ...m, reactions: liveReactions });
-          } else if (nowMs - m.createdAtMs < 8000) {
+          if (metaMap !== null) {
+            const liveReactions = metaMap.get(m.id);
+            if (liveReactions !== undefined) {
+              byId.set(m.id, { ...m, reactions: liveReactions });
+            } else if (nowMs - m.createdAtMs < 8000) {
+              byId.set(m.id, m);
+            }
+          } else {
             byId.set(m.id, m);
           }
         });
@@ -1976,11 +2073,11 @@ export default function App() {
       }
     };
 
-    refreshMessagesFnRef.current = () => {
+    refreshMessagesFnRef.current = (forceMeta = false) => {
       msgTransientFailures = 0;
-      void refreshMessages();
+      void refreshMessages(forceMeta);
     };
-    void refreshMessages();
+    void refreshMessages(true);
 
     return () => {
       cancelled = true;
@@ -3344,7 +3441,11 @@ export default function App() {
 
     refreshGiftsFnRef.current = refreshPendingGifts;
     refreshPendingGifts();
-    const timer = window.setInterval(refreshPendingGifts, 3500);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        refreshPendingGifts();
+      }
+    }, 60_000);
 
     return () => {
       cancelled = true;
@@ -4810,7 +4911,7 @@ export default function App() {
         customStatus: payload.customStatus,
       });
       if (viewRef.current !== 'app') {
-        setView('app');
+        setShowAppSplash(true);
       }
     } catch (error) {
       setOnboardingError(
@@ -6611,7 +6712,7 @@ export default function App() {
           } else if (profileLookupState === 'needs_onboarding') {
             setView('onboarding');
           } else {
-            setView('app');
+            setShowAppSplash(true);
           }
         }}
         onSignInAction={() => setView('auth')}

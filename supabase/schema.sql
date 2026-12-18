@@ -131,6 +131,18 @@ create table if not exists public.dm_messages (
   created_at timestamptz not null default now()
 );
 
+create index if not exists idx_server_messages_server_time
+  on public.server_messages (server_id, created_at_ms desc);
+
+create index if not exists idx_server_messages_time
+  on public.server_messages (created_at_ms desc);
+
+create index if not exists idx_dm_messages_time
+  on public.dm_messages (created_at_ms desc);
+
+create index if not exists idx_dm_messages_users
+  on public.dm_messages (from_uid, to_uid, created_at_ms desc);
+
 -- Enable Row Level Security on all tables
 alter table public.users enable row level security;
 alter table public.members enable row level security;
