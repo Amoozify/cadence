@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AtSign,
+  Bot,
   CornerUpLeft,
   Download,
   Eye,
@@ -9,13 +10,17 @@ import {
   FileCode2,
   FileText,
   Film,
+  Gift,
   Hash,
   Loader2,
+  LogOut,
   Menu,
   Mic,
   MicOff,
+  Music,
   PanelRight,
   Paperclip,
+  Pencil,
   Phone,
   PhoneOff,
   Pin,
@@ -32,6 +37,8 @@ import {
 } from 'lucide-react';
 import { HubRole, MemberPresence, MessageReaction } from '../types/voice';
 import {
+  MusicChannelKind,
+  VOSKCHAT_SERVER_LOGO,
   extractInviteCodesFromText,
   shouldGroupWithPrevious,
 } from '../utils/onboardingValidation';
@@ -41,6 +48,7 @@ import {
   formatFileSize,
   getFileExtension,
   parseRichMessage,
+  rebuildEditedMessageContent,
   summarizeMessageForSearch,
 } from '../utils/chatPayloads';
 import {
@@ -51,8 +59,11 @@ import {
   hasUserMention,
 } from '../utils/channelPermissions';
 import { downloadAttachmentFile, uploadChatFile } from '../lib/supabaseStorage';
+import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { EmojiGifPicker, StickerMotionIcon } from './EmojiGifPicker';
 import { HubRoleBadge } from './OwnerBadge';
+import { VcoinLogoIcon } from './QuestsView';
+import { TwemojiIcon, TwemojiText } from './Twemoji';
 
 export interface DisplayMessage {
   id: string;
@@ -89,6 +100,7 @@ interface ChatPanelProps {
   allMembers?: MemberPresence[];
   canModerate?: boolean;
   onSendMessage: (content: string) => void;
+  onEditMessage?: (messageId: string, nextContent: string) => void;
   onDeleteMessage?: (messageId: string) => void;
   onToggleReaction?: (messageId: string, emoji: string) => void;
   onOpenMobileSidebar?: () => void;
@@ -105,7 +117,74 @@ interface ChatPanelProps {
   disableInputReason?: string | null;
   slowmodeNotice?: string | null;
   onDismissSlowmodeNotice?: () => void;
+  onOpenSendGift?: () => void;
+  selfVcoinBalance?: number;
+  isInVoiceChannel?: boolean;
+  activeVoiceChannelName?: string | null;
+  activeVoiceSummonedBot?: MusicChannelKind | null;
+  onExecuteSlashBotCommand?: (
+    action: 'join' | 'leave',
+    botKind?: MusicChannelKind
+  ) => string | null;
 }
+
+const SLASH_MUSIC_BOTS: Array<{
+  kind: MusicChannelKind;
+  name: string;
+  handle: string;
+  subtitle: string;
+  accentClass: string;
+  tagLabel: string;
+}> = [
+  {
+    kind: 'lofi',
+    name: 'Vosk Lofi Bot',
+    handle: 'lofi',
+    subtitle: '24/7 Relaxing Lofi Beats',
+    accentClass: 'bg-[#48E58B] text-[#11131C]',
+    tagLabel: 'LOFI',
+  },
+  {
+    kind: 'hiphop',
+    name: 'Vosk Hip Hop Bot',
+    handle: 'hiphop',
+    subtitle: '2000 FM - RnB & Hip-Hop',
+    accentClass: 'bg-[#FF9F68] text-[#11131C]',
+    tagLabel: 'HIPHOP',
+  },
+  {
+    kind: 'rock',
+    name: 'Vosk Rock Bot',
+    handle: 'rock',
+    subtitle: '181.FM - The Rock!',
+    accentClass: 'bg-[#FB7185] text-white',
+    tagLabel: 'ROCK',
+  },
+  {
+    kind: 'pop',
+    name: 'Vosk Pop Bot',
+    handle: 'pop',
+    subtitle: '181.FM - The Mix (Pop)',
+    accentClass: 'bg-[#C084FC] text-[#11131C]',
+    tagLabel: 'POP',
+  },
+];
+
+type SlashMenuOption =
+  | {
+      type: 'bot';
+      id: string;
+      bot: (typeof SLASH_MUSIC_BOTS)[number];
+    }
+  | {
+      type: 'cmd';
+      id: string;
+      command: '/join' | '/leave';
+      label: string;
+      description: string;
+      action: 'join' | 'leave';
+      botKind?: MusicChannelKind;
+    };
 
 const QUICK_EMOJIS = ['👍', '🔥', '😂', '❤️', '💀', '😭', '🎉'];
 
@@ -325,6 +404,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   allMembers = [],
   canModerate = false,
   onSendMessage,
+  onEditMessage,
   onDeleteMessage,
   onToggleReaction,
   onOpenMobileSidebar,
@@ -341,6 +421,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   disableInputReason = null,
   slowmodeNotice = null,
   onDismissSlowmodeNotice,
+  onOpenSendGift,
+  selfVcoinBalance = 0,
+  isInVoiceChannel = false,
+  activeVoiceChannelName = null,
+  activeVoiceSummonedBot = null,
+  onExecuteSlashBotCommand,
 }) => {
   const [draft, setDraft] = useState('');
   const [caretPos, setCaretPos] = useState<number>(0);
@@ -348,6 +434,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [mentionDismissedToken, setMentionDismissedToken] = useState<
     string | null
   >(null);
+  const [selectedSlashBot, setSelectedSlashBot] =
+    useState<MusicChannelKind | null>(null);
+  const [slashActiveIdx, setSlashActiveIdx] = useState<number>(0);
+  const [slashDismissed, setSlashDismissed] = useState<boolean>(false);
+  const [slashNotice, setSlashNotice] = useState<{
+    kind: 'ok' | 'error';
+    text: string;
+  } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showPinnedOnly, setShowPinnedOnly] = useState(false);
   const [replyingTo, setReplyingTo] = useState<DisplayMessage | null>(null);
@@ -368,6 +462,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [lightboxAtt, setLightboxAtt] = useState<ChatAttachment | null>(null);
 
+  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState('');
   const [joiningInviteCode, setJoiningInviteCode] = useState<string | null>(
     null
   );
@@ -377,6 +473,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const dragDepthRef = useRef(0);
@@ -409,6 +506,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     setUploadError(null);
     setMentionDismissedToken(null);
     setMentionActiveIdx(0);
+    setSelectedSlashBot(null);
+    setSlashActiveIdx(0);
+    setSlashDismissed(false);
+    setSlashNotice(null);
+    setEditingMsgId(null);
+    setEditDraft('');
     try {
       const raw = window.localStorage.getItem(pinStorageKey);
       const parsed = raw ? JSON.parse(raw) : [];
@@ -417,6 +520,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       setPinnedIds([]);
     }
   }, [pinStorageKey]);
+
+  useEffect(() => {
+    if (!slashNotice) return;
+    const timer = window.setTimeout(() => {
+      setSlashNotice(null);
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [slashNotice]);
 
   useEffect(() => {
     if (!pickerForId) return;
@@ -579,20 +690,32 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const memberLookupByUid = useMemo(() => {
     const map = new Map<
       string,
-      { uid: string; displayName: string; username: string; avatar: string }
+      {
+        uid: string;
+        displayName: string;
+        username: string;
+        avatar: string;
+        avatarDecoration?: string | null;
+      }
     >();
     const addEntry = (m: {
       uid: string;
       displayName: string;
       username?: string;
       avatar: string;
+      avatarDecoration?: string | null;
     }) => {
       if (!m.uid) return;
+      const existing = map.get(m.uid);
       map.set(m.uid, {
         uid: m.uid,
-        displayName: m.displayName || 'Member',
-        username: m.username || 'member',
-        avatar: m.avatar,
+        displayName: m.displayName || existing?.displayName || 'Member',
+        username: m.username || existing?.username || 'member',
+        avatar: m.avatar || existing?.avatar || '',
+        avatarDecoration:
+          m.avatarDecoration !== undefined
+            ? m.avatarDecoration
+            : existing?.avatarDecoration,
       });
     };
     allMembers.forEach(addEntry);
@@ -730,6 +853,224 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     });
   };
 
+  const isSlashTriggerOpen = useMemo(() => {
+    if (
+      mode !== 'channel' ||
+      disableInputReason ||
+      !onExecuteSlashBotCommand ||
+      slashDismissed
+    ) {
+      return false;
+    }
+    return draft.startsWith('/') && !draft.includes('\n');
+  }, [mode, disableInputReason, onExecuteSlashBotCommand, slashDismissed, draft]);
+
+  const slashQueryRaw = useMemo(() => {
+    if (!isSlashTriggerOpen) return '';
+    return draft.slice(1).trim().toLowerCase();
+  }, [isSlashTriggerOpen, draft]);
+
+  const slashOptions: SlashMenuOption[] = useMemo(() => {
+    if (!isSlashTriggerOpen) return [];
+    const q = slashQueryRaw;
+    const opts: SlashMenuOption[] = [];
+
+    const activeBotMeta =
+      SLASH_MUSIC_BOTS.find((b) => b.kind === selectedSlashBot) ??
+      SLASH_MUSIC_BOTS[0];
+
+    const isJoinQuery = q.startsWith('join');
+    const isLeaveQuery = q.startsWith('leave') || q.startsWith('stop');
+
+    if (isJoinQuery) {
+      const arg = q.slice(4).trim();
+      if (!arg) {
+        opts.push({
+          type: 'cmd',
+          id: 'cmd-join-active',
+          command: '/join',
+          label: `/join ${selectedSlashBot ? activeBotMeta.name : ''}`.trim(),
+          description: isInVoiceChannel
+            ? `Summon ${activeBotMeta.name} into ${activeVoiceChannelName ?? 'voice'}`
+            : 'Join a voice channel first, then run /join',
+          action: 'join',
+          botKind: activeBotMeta.kind,
+        });
+      }
+      SLASH_MUSIC_BOTS.forEach((bot) => {
+        if (
+          !arg ||
+          bot.kind.includes(arg) ||
+          bot.name.toLowerCase().includes(arg)
+        ) {
+          opts.push({
+            type: 'cmd',
+            id: `cmd-join-${bot.kind}`,
+            command: '/join',
+            label: `/join ${bot.handle}`,
+            description: `Summon ${bot.name} (${bot.subtitle})`,
+            action: 'join',
+            botKind: bot.kind,
+          });
+        }
+      });
+      return opts;
+    }
+
+    if (isLeaveQuery) {
+      opts.push({
+        type: 'cmd',
+        id: 'cmd-leave',
+        command: '/leave',
+        label: '/leave',
+        description: activeVoiceSummonedBot
+          ? `Disconnect active music bot from ${activeVoiceChannelName ?? 'voice'}`
+          : 'Disconnect any music bot from your voice channel',
+        action: 'leave',
+      });
+      return opts;
+    }
+
+    // Bots section
+    SLASH_MUSIC_BOTS.forEach((bot) => {
+      if (
+        !q ||
+        bot.kind.includes(q) ||
+        bot.name.toLowerCase().includes(q) ||
+        bot.subtitle.toLowerCase().includes(q)
+      ) {
+        opts.push({
+          type: 'bot',
+          id: `bot-${bot.kind}`,
+          bot,
+        });
+      }
+    });
+
+    // Commands section
+    if (!q || 'join'.includes(q)) {
+      opts.push({
+        type: 'cmd',
+        id: 'cmd-join-active',
+        command: '/join',
+        label: `/join ${selectedSlashBot ? `(${activeBotMeta.name})` : ''}`.trim(),
+        description: isInVoiceChannel
+          ? `Invite ${selectedSlashBot ? activeBotMeta.name : 'selected bot'} to ${activeVoiceChannelName ?? 'voice'}`
+          : 'Join a voice channel, pick a bot, then /join',
+        action: 'join',
+        botKind: activeBotMeta.kind,
+      });
+    }
+    if (!q || 'leave'.includes(q) || 'stop'.includes(q)) {
+      opts.push({
+        type: 'cmd',
+        id: 'cmd-leave',
+        command: '/leave',
+        label: '/leave',
+        description: activeVoiceSummonedBot
+          ? `Remove ${
+              SLASH_MUSIC_BOTS.find((b) => b.kind === activeVoiceSummonedBot)?.name ??
+              'music bot'
+            } from voice`
+          : 'Remove summoned music bot from voice channel',
+        action: 'leave',
+      });
+    }
+
+    return opts;
+  }, [
+    isSlashTriggerOpen,
+    slashQueryRaw,
+    selectedSlashBot,
+    isInVoiceChannel,
+    activeVoiceChannelName,
+    activeVoiceSummonedBot,
+  ]);
+
+  useEffect(() => {
+    setSlashActiveIdx(0);
+  }, [slashQueryRaw, slashOptions.length]);
+
+  const runSlashAction = (
+    action: 'join' | 'leave',
+    botKind?: MusicChannelKind
+  ): boolean => {
+    if (!onExecuteSlashBotCommand) return false;
+    const resolvedKind = botKind ?? selectedSlashBot ?? 'lofi';
+    const err = onExecuteSlashBotCommand(action, resolvedKind);
+    if (err) {
+      setSlashNotice({ kind: 'error', text: err });
+      setSlashDismissed(true);
+      return false;
+    }
+    const botMeta =
+      SLASH_MUSIC_BOTS.find((b) => b.kind === resolvedKind) ??
+      SLASH_MUSIC_BOTS[0];
+    setSlashNotice({
+      kind: 'ok',
+      text:
+        action === 'join'
+          ? `${botMeta.name} joined ${activeVoiceChannelName ?? 'your voice channel'}!`
+          : 'Music bot left the voice channel.',
+    });
+    setDraft('');
+    setCaretPos(0);
+    setSelectedSlashBot(null);
+    setSlashDismissed(false);
+    return true;
+  };
+
+  const handleSelectSlashOption = (opt: SlashMenuOption) => {
+    if (opt.type === 'bot') {
+      setSelectedSlashBot(opt.bot.kind);
+      setSlashDismissed(false);
+      setDraft('/');
+      setCaretPos(1);
+      window.requestAnimationFrame(() => {
+        if (inputRef.current) {
+          inputRef.current.focus();
+          inputRef.current.setSelectionRange(1, 1);
+        }
+      });
+      return;
+    }
+    runSlashAction(opt.action, opt.botKind);
+  };
+
+  const parseDirectSlashText = (
+    raw: string
+  ): { action: 'join' | 'leave'; botKind?: MusicChannelKind } | null => {
+    const trimmed = raw.trim().toLowerCase();
+    if (!trimmed.startsWith('/')) return null;
+    const parts = trimmed.slice(1).split(/\s+/).filter(Boolean);
+    const cmd = parts[0] ?? '';
+    const arg = parts[1] ?? '';
+
+    const matchBot = (token: string): MusicChannelKind | undefined => {
+      if (!token) return undefined;
+      if (token.startsWith('lo')) return 'lofi';
+      if (token.startsWith('hip')) return 'hiphop';
+      if (token.startsWith('ro')) return 'rock';
+      if (token.startsWith('po')) return 'pop';
+      return undefined;
+    };
+
+    if (cmd === 'join') {
+      return {
+        action: 'join',
+        botKind: matchBot(arg) ?? selectedSlashBot ?? 'lofi',
+      };
+    }
+    if (cmd === 'leave' || cmd === 'stop' || cmd === 'disconnect') {
+      return { action: 'leave' };
+    }
+    const directBot = matchBot(cmd);
+    if (directBot) {
+      return { action: 'join', botKind: directBot };
+    }
+    return null;
+  };
+
   const renderMessageText = (text: string) => {
     const tokenRe =
       /(@(?:everyone|[a-z0-9_]+))(?=$|[\s.,!?:;'"()\[\]{}،؛])/gi;
@@ -754,7 +1095,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       }
 
       if (idx > lastIndex) {
-        nodes.push(text.slice(lastIndex, idx));
+        nodes.push(
+          <TwemojiText key={`t-${lastIndex}`} text={text.slice(lastIndex, idx)} />
+        );
       }
 
       nodes.push(
@@ -769,15 +1112,34 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     }
 
     if (lastIndex < text.length) {
-      nodes.push(text.slice(lastIndex));
+      nodes.push(<TwemojiText key={`t-${lastIndex}`} text={text.slice(lastIndex)} />);
     }
 
-    return nodes.length > 0 ? nodes : text;
+    return nodes.length > 0 ? nodes : <TwemojiText text={text} />;
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (isUploading || disableInputReason) return;
+
+    if (
+      mode === 'channel' &&
+      onExecuteSlashBotCommand &&
+      pendingAttachments.length === 0 &&
+      draft.trim().startsWith('/')
+    ) {
+      const parsedCmd = parseDirectSlashText(draft);
+      if (parsedCmd) {
+        runSlashAction(parsedCmd.action, parsedCmd.botKind);
+        return;
+      }
+      setSlashNotice({
+        kind: 'error',
+        text: 'Pick a bot from the / menu, then use /join or /leave.',
+      });
+      return;
+    }
+
     const payload = encodeRichMessage({
       replyTo: replyingTo
         ? { authorName: replyingTo.authorName, content: replyingTo.content }
@@ -790,6 +1152,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     setDraft('');
     setCaretPos(0);
     setMentionDismissedToken(null);
+    setSelectedSlashBot(null);
+    setSlashDismissed(false);
     setPendingAttachments([]);
     setUploadError(null);
     setReplyingTo(null);
@@ -883,18 +1247,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 className="flex min-w-0 items-center gap-2.5 rounded-lg px-1 py-0.5 text-left hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                 aria-label={`Inspect ${peer.displayName}`}
               >
-                <span className="relative h-7 w-7 shrink-0">
-                  <img
-                    src={peer.avatar}
-                    alt={peer.displayName}
-                    className="h-full w-full rounded-full border-[1.5px] border-[#11131C] bg-white object-cover dark:border-[#07090E]"
-                  />
-                  <span
-                    className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] dark:border-[#07090E] ${
-                      STATUS_DOT[peer.status]
-                    }`}
-                  />
-                </span>
+                <DecoratedAvatar
+                  src={peer.avatar}
+                  alt={peer.displayName}
+                  decorationId={peer.avatarDecoration}
+                  sizeClass="h-7 w-7"
+                  imgClassName="border-[1.5px] border-[#11131C] bg-white dark:border-[#07090E]"
+                  statusDotClass={STATUS_DOT[peer.status]}
+                />
                 <h1 className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                   {peer.displayName}
                 </h1>
@@ -1037,10 +1397,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               {peer && (
-                <img
+                <DecoratedAvatar
                   src={peer.avatar}
                   alt={peer.displayName}
-                  className="h-8 w-8 rounded-full border-2 border-[#11131C] bg-white object-cover"
+                  decorationId={peer.avatarDecoration}
+                  sizeClass="h-8 w-8"
+                  imgClassName="border-2 border-[#11131C] bg-white"
                 />
               )}
               <div>
@@ -1138,10 +1500,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           <div className="flex h-full flex-col items-center justify-center py-12 text-center">
             {mode === 'dm' && peer && !searchQuery && !showPinnedOnly ? (
               <>
-                <img
+                <DecoratedAvatar
                   src={peer.avatar}
                   alt={peer.displayName}
-                  className="mb-3 h-16 w-16 rounded-full border-2 border-[#11131C] bg-white object-cover shadow-[3px_3px_0px_#11131C] dark:border-[#07090E] dark:shadow-[3px_3px_0px_#06070C]"
+                  decorationId={peer.avatarDecoration}
+                  sizeClass="h-16 w-16"
+                  wrapperClassName="mb-3"
+                  imgClassName="border-2 border-[#11131C] bg-white shadow-[3px_3px_0px_#11131C] dark:border-[#07090E] dark:shadow-[3px_3px_0px_#06070C]"
                 />
                 <div className="flex items-center justify-center gap-1.5">
                   <p className="font-display text-lg font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
@@ -1244,10 +1609,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         className="mt-0.5 shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6]"
                         aria-label={`Inspect ${msg.authorName}`}
                       >
-                        <img
-                          src={msg.authorAvatar}
+                        <DecoratedAvatar
+                          src={memberLookupByUid.get(msg.authorUid)?.avatar || msg.authorAvatar}
                           alt={msg.authorName}
-                          className="h-9 w-9 rounded-full border-2 border-[#11131C] bg-white object-cover dark:border-[#07090E]"
+                          decorationId={memberLookupByUid.get(msg.authorUid)?.avatarDecoration}
+                          sizeClass="h-9 w-9"
+                          imgClassName="border-2 border-[#11131C] bg-white dark:border-[#07090E]"
                         />
                       </button>
                     )}
@@ -1281,22 +1648,145 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         </div>
                       )}
 
-                      {parsed.body && (
-                        <p className="text-left text-sm leading-relaxed font-medium text-[#1F2437] break-words whitespace-pre-wrap dark:text-[#E5EAFF]">
-                          <span dir="auto">{renderMessageText(parsed.body)}</span>
-                        </p>
-                      )}
+                      {editingMsgId === msg.id ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const clean = editDraft.trim();
+                            if (!clean && parsed.attachments.length === 0) return;
+                            if (clean !== parsed.body.trim()) {
+                              const nextEncoded = rebuildEditedMessageContent(
+                                msg.content,
+                                clean
+                              );
+                              if (nextEncoded) {
+                                onEditMessage?.(msg.id, nextEncoded);
+                              }
+                            }
+                            setEditingMsgId(null);
+                            setEditDraft('');
+                          }}
+                          className="my-1.5 space-y-1.5"
+                        >
+                          <textarea
+                            ref={editTextareaRef}
+                            value={editDraft}
+                            onChange={(e) => setEditDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') {
+                                e.preventDefault();
+                                setEditingMsgId(null);
+                                setEditDraft('');
+                                return;
+                              }
+                              if (e.key === 'Enter' && !e.shiftKey) {
+                                e.preventDefault();
+                                const clean = editDraft.trim();
+                                if (!clean && parsed.attachments.length === 0) return;
+                                if (clean !== parsed.body.trim()) {
+                                  const nextEncoded = rebuildEditedMessageContent(
+                                    msg.content,
+                                    clean
+                                  );
+                                  if (nextEncoded) {
+                                    onEditMessage?.(msg.id, nextEncoded);
+                                  }
+                                }
+                                setEditingMsgId(null);
+                                setEditDraft('');
+                              }
+                            }}
+                            rows={Math.min(8, Math.max(2, editDraft.split('\n').length))}
+                            dir="auto"
+                            className="w-full resize-y rounded-xl border-2 border-[#4B55F6] bg-white px-3 py-2 text-sm font-medium text-[#11131C] focus:outline-none dark:border-[#8B95FF] dark:bg-[#151928] dark:text-[#F1F4FF]"
+                          />
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className="font-mono font-semibold text-[#4B5270] dark:text-[#8E98C2]">
+                              Esc to cancel · Enter to save
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingMsgId(null);
+                                  setEditDraft('');
+                                }}
+                                className="rounded-lg border border-[#11131C]/25 bg-white px-2.5 py-1 text-xs font-bold text-[#11131C] hover:bg-[#ECEEFF] dark:border-[#353D5E] dark:bg-[#1A1F30] dark:text-[#F1F4FF]"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={
+                                  !editDraft.trim() && parsed.attachments.length === 0
+                                }
+                                className="ink-btn rounded-lg bg-[#48E58B] px-3 py-1 text-xs font-extrabold text-[#11131C] disabled:opacity-50"
+                              >
+                                Save
+                              </button>
+                            </div>
+                          </div>
+                        </form>
+                      ) : (
+                        <>
+                          {parsed.body && (
+                            <p className="text-left text-sm leading-relaxed font-medium text-[#1F2437] break-words whitespace-pre-wrap dark:text-[#E5EAFF]">
+                              <span dir="auto">{renderMessageText(parsed.body)}</span>
+                            </p>
+                          )}
 
-                      {parsed.attachments.length > 0 && (
-                        <div className="flex flex-col items-start gap-1.5">
-                          {parsed.attachments.map((att) => (
-                            <AttachmentCard
-                              key={att.id}
-                              att={att}
-                              onOpenLightbox={setLightboxAtt}
-                            />
-                          ))}
-                        </div>
+                          {parsed.giftReceipt && (
+                            <div className="mt-2 w-full max-w-sm overflow-hidden rounded-2xl border-2 border-[#11131C] bg-gradient-to-br from-[#FFFBEB] via-[#FEF08A] to-[#FDE047] p-3.5 text-[#11131C] shadow-[3px_3px_0px_#11131C] dark:border-[#FACC15] dark:from-[#3B2F0E] dark:via-[#2E250B] dark:to-[#241C08] dark:text-[#FEF9C3] dark:shadow-[3px_3px_0px_#06070C]">
+                              <div className="flex items-center justify-between gap-3">
+                                <div className="flex min-w-0 items-center gap-2.5">
+                                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E] dark:bg-[#171B2A]">
+                                    <VcoinLogoIcon className="h-6 w-6" />
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      <Gift className="h-3.5 w-3.5 shrink-0 text-[#B45309] dark:text-[#FDE047]" />
+                                      <span className="font-mono text-[10px] font-extrabold tracking-wider uppercase text-[#92400E] dark:text-[#FDE68A]">
+                                        Vcoin Gift
+                                      </span>
+                                    </div>
+                                    <p className="font-display text-base font-extrabold tabular-nums">
+                                      +{parsed.giftReceipt.amount.toLocaleString()} Vcoin
+                                    </p>
+                                  </div>
+                                </div>
+                                <span className="shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E]">
+                                  GIFTED
+                                </span>
+                              </div>
+                              <p className="mt-2 text-xs font-bold text-[#3B2F0E] dark:text-[#FDE68A]">
+                                Delivered to {parsed.giftReceipt.toName}&apos;s Gift Box
+                              </p>
+                              {parsed.giftReceipt.note && (
+                                <p className="mt-1 rounded-lg border border-[#11131C]/15 bg-white/75 px-2.5 py-1.5 text-xs font-medium text-[#11131C] italic dark:border-white/10 dark:bg-black/25 dark:text-[#FEF9C3]">
+                                  &ldquo;<TwemojiText text={parsed.giftReceipt.note} />&rdquo;
+                                </p>
+                              )}
+                            </div>
+                          )}
+
+                          {parsed.attachments.length > 0 && (
+                            <div className="flex flex-col items-start gap-1.5">
+                              {parsed.attachments.map((att) => (
+                                <AttachmentCard
+                                  key={att.id}
+                                  att={att}
+                                  onOpenLightbox={setLightboxAtt}
+                                />
+                              ))}
+                            </div>
+                          )}
+
+                          {parsed.isEdited && (
+                            <span className="mt-0.5 inline-block font-mono text-[10px] font-bold text-[#4B5270] dark:text-[#8E98C2]">
+                              (edited)
+                            </span>
+                          )}
+                        </>
                       )}
 
                       {onJoinInvite &&
@@ -1389,7 +1879,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                                         : 'border-[#11131C] bg-white text-[#11131C] dark:border-[#353D5E] dark:bg-[#1A1F30] dark:text-[#F1F4FF]'
                                     }`}
                                   >
-                                    <span>{rx.emoji}</span>
+                                    <span className="inline-flex items-center">
+                                      <TwemojiIcon
+                                        emoji={rx.emoji}
+                                        className="h-4 w-4"
+                                      />
+                                    </span>
                                     <span className="font-mono text-[11px] tabular-nums">
                                       {rx.userIds.length}
                                     </span>
@@ -1402,7 +1897,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                                     >
                                       <div className="mb-1.5 flex items-center justify-between border-b border-[#11131C]/10 pb-1 dark:border-white/10">
                                         <span className="flex items-center gap-1.5 text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                                          <span>{rx.emoji}</span>
+                                          <TwemojiIcon
+                                            emoji={rx.emoji}
+                                            className="h-4 w-4"
+                                          />
                                           <span>
                                             {rx.userIds.length}{' '}
                                             {rx.userIds.length === 1
@@ -1496,6 +1994,26 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         </button>
                       )}
 
+                      {onEditMessage &&
+                        msg.authorUid === selfUid &&
+                        !(parsed.giftReceipt && !parsed.body) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingMsgId(msg.id);
+                            setEditDraft(parsed.body);
+                            window.setTimeout(() => {
+                              editTextareaRef.current?.focus();
+                            }, 20);
+                          }}
+                          aria-label="Edit message"
+                          title="Edit"
+                          className="flex h-7 w-7 items-center justify-center rounded-md text-[#11131C] hover:bg-[#DCE0FF] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+
                       {onDeleteMessage &&
                         (msg.authorUid === selfUid ||
                           (mode === 'channel' && canModerate)) && (
@@ -1524,9 +2042,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                               onToggleReaction(msg.id, emoji);
                               setPickerForId(null);
                             }}
-                            className="rounded px-1.5 py-0.5 text-sm hover:bg-[#DCE0FF] dark:hover:bg-[#2C3352]"
+                            className="flex h-7 w-7 items-center justify-center rounded hover:bg-[#DCE0FF] dark:hover:bg-[#2C3352]"
                           >
-                            {emoji}
+                            <TwemojiIcon emoji={emoji} className="h-[18px] w-[18px]" />
                           </button>
                         ))}
                         <button
@@ -1570,6 +2088,146 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         onSubmit={handleSubmit}
         className="relative shrink-0 border-t-2 border-[#11131C]/15 bg-[#D8DCFF] p-3 dark:border-[#323958] dark:bg-[#1A1F30]"
       >
+        {/* Floating / Slash Bot & Command Popup */}
+        {isSlashTriggerOpen && slashOptions.length > 0 && (
+          <div
+            role="listbox"
+            aria-label="Music bots and slash commands"
+            className="absolute bottom-[calc(100%+8px)] left-3 right-3 z-40 max-h-80 overflow-y-auto rounded-2xl border-2 border-[#11131C] bg-white p-2 shadow-[4px_4px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1A1F30] dark:shadow-[4px_4px_0px_#06070C] sm:max-w-md"
+          >
+            <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-[#11131C]/10 px-2 pb-1.5 dark:border-white/10">
+              <div className="flex items-center gap-1.5">
+                <Bot className="h-3.5 w-3.5 text-[#4B55F6] dark:text-[#8B95FF]" />
+                <span className="font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#8E98C2]">
+                  {selectedSlashBot
+                    ? 'Bot Selected · Run /join'
+                    : 'Bots & Voice Commands'}
+                </span>
+              </div>
+              {selectedSlashBot && (
+                <div className="flex items-center gap-1">
+                  <span className="rounded-md border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase text-[#11131C]">
+                    {selectedSlashBot}
+                  </span>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setSelectedSlashBot(null);
+                    }}
+                    className="rounded px-1 font-mono text-[10px] font-bold text-[#4B5270] hover:bg-[#ECEEFF] dark:text-[#8E98C2] dark:hover:bg-[#242A42]"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              {slashOptions.map((opt, idx) => {
+                const isSelected = idx === slashActiveIdx;
+                if (opt.type === 'bot') {
+                  const isChosen = selectedSlashBot === opt.bot.kind;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handleSelectSlashOption(opt);
+                      }}
+                      onMouseEnter={() => setSlashActiveIdx(idx)}
+                      className={`flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors ${
+                        isSelected
+                          ? 'bg-[#ECEEFF] ring-2 ring-[#4B55F6] dark:bg-[#242A42] dark:ring-[#8B95FF]'
+                          : isChosen
+                          ? 'bg-[#D1FAE5]/60 dark:bg-[#103227]/60'
+                          : 'hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]'
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <img
+                          src={VOSKCHAT_SERVER_LOGO}
+                          alt={opt.bot.name}
+                          className="h-8 w-8 shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-white object-cover dark:border-[#07090E]"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                              {opt.bot.name}
+                            </span>
+                            <span className="rounded border border-[#11131C] bg-[#4B55F6] px-1 py-0.2 font-mono text-[8px] font-extrabold text-white dark:border-[#07090E]">
+                              BOT
+                            </span>
+                          </div>
+                          <p className="truncate text-[11px] font-medium text-[#4B5270] dark:text-[#8E98C2]">
+                            {opt.bot.subtitle}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-md border border-[#11131C] px-1.5 py-0.5 font-mono text-[9px] font-extrabold dark:border-[#07090E] ${opt.bot.accentClass}`}
+                      >
+                        {isChosen ? 'SELECTED' : opt.bot.tagLabel}
+                      </span>
+                    </button>
+                  );
+                }
+
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleSelectSlashOption(opt);
+                    }}
+                    onMouseEnter={() => setSlashActiveIdx(idx)}
+                    className={`flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors ${
+                      isSelected
+                        ? opt.action === 'join'
+                          ? 'bg-[#48E58B]/30 ring-2 ring-[#11131C] dark:bg-[#48E58B]/20 dark:ring-[#48E58B]'
+                          : 'bg-[#FFE4E8] ring-2 ring-[#F43F5E] dark:bg-[#3A1924]'
+                        : 'hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#11131C] dark:border-[#07090E] ${
+                          opt.action === 'join'
+                            ? 'bg-[#48E58B] text-[#11131C]'
+                            : 'bg-[#F43F5E] text-white'
+                        }`}
+                      >
+                        {opt.action === 'join' ? (
+                          <Music className="h-4 w-4" />
+                        ) : (
+                          <LogOut className="h-4 w-4" />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-mono text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                          {opt.label}
+                        </p>
+                        <p className="truncate text-[11px] font-medium text-[#4B5270] dark:text-[#8E98C2]">
+                          {opt.description}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded-md border border-[#11131C]/20 bg-white px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase text-[#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#CBD3F2]">
+                      {opt.action === 'join' ? 'RUN' : 'LEAVE'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Floating @ Mention Autocomplete Popup */}
         {activeMentionTrigger && mentionOptions.length > 0 && (
           <div
@@ -1670,6 +2328,29 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </div>
         )}
 
+        {slashNotice && !disableInputReason && (
+          <div
+            role="status"
+            className={`mb-1.5 flex items-center justify-between gap-2 rounded-xl border-2 border-[#11131C] px-3 py-1.5 text-xs font-extrabold dark:border-[#353D5E] ${
+              slashNotice.kind === 'ok'
+                ? 'bg-[#D1FAE5] text-[#065F46] dark:bg-[#103227] dark:text-[#6EE7B7]'
+                : 'bg-[#FFE4E8] text-[#9F1239] dark:bg-[#3A1924] dark:text-[#FDA4AF]'
+            }`}
+          >
+            <span className="flex items-center gap-1.5">
+              <Bot className="h-3.5 w-3.5 shrink-0" />
+              <span>{slashNotice.text}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setSlashNotice(null)}
+              aria-label="Dismiss bot notice"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {slowmodeNotice && !disableInputReason && (
           <div className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border-2 border-[#11131C] bg-[#FEF3C7] px-3 py-1.5 text-xs font-bold text-[#92400E] dark:border-[#92400E]/60 dark:bg-[#451A03] dark:text-[#FDE68A]">
             <span>{slowmodeNotice}</span>
@@ -1707,9 +2388,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 @{replyingTo.authorName}
               </span>
               <span dir="auto" className="truncate text-[#4B5270] dark:text-[#8E98C2]">
-                {parseRichMessage(replyingTo.content).body ||
-                  parseRichMessage(replyingTo.content).attachments[0]?.name ||
-                  'Attachment'}
+                {(() => {
+                  const p = parseRichMessage(replyingTo.content);
+                  if (p.body) return p.body;
+                  if (p.giftReceipt) return `Vcoin Gift (+${p.giftReceipt.amount})`;
+                  return p.attachments[0]?.name || 'Attachment';
+                })()}
               </span>
             </div>
             <button
@@ -1803,6 +2487,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               setDraft(e.target.value);
               setCaretPos(e.target.selectionStart ?? e.target.value.length);
               setMentionDismissedToken(null);
+              setSlashDismissed(false);
             }}
             onClick={(e) => {
               setCaretPos(
@@ -1817,6 +2502,46 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               );
             }}
             onKeyDown={(e) => {
+              if (isSlashTriggerOpen && slashOptions.length > 0) {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setSlashActiveIdx((prev) => (prev + 1) % slashOptions.length);
+                  return;
+                }
+                if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setSlashActiveIdx(
+                    (prev) => (prev - 1 + slashOptions.length) % slashOptions.length
+                  );
+                  return;
+                }
+                if (e.key === 'Tab') {
+                  e.preventDefault();
+                  const picked = slashOptions[slashActiveIdx] ?? slashOptions[0];
+                  if (picked) handleSelectSlashOption(picked);
+                  return;
+                }
+                if (e.key === 'Enter') {
+                  const directCmd = parseDirectSlashText(draft);
+                  if (directCmd) {
+                    e.preventDefault();
+                    runSlashAction(directCmd.action, directCmd.botKind);
+                    return;
+                  }
+                  const picked = slashOptions[slashActiveIdx] ?? slashOptions[0];
+                  if (picked) {
+                    e.preventDefault();
+                    handleSelectSlashOption(picked);
+                    return;
+                  }
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setSlashDismissed(true);
+                  return;
+                }
+              }
+
               if (!activeMentionTrigger || mentionOptions.length === 0) return;
               if (e.key === 'ArrowDown') {
                 e.preventDefault();
@@ -1851,7 +2576,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               disableInputReason
                 ? disableInputReason
                 : mode === 'channel'
-                ? `Message #${title} (@ to tag)`
+                ? `Message #${title} (/ for bots, @ to tag)`
                 : `Message @${dmDisplayLabel}`
             }
             aria-label={`Message ${mode === 'dm' ? dmDisplayLabel : title}`}
@@ -1868,6 +2593,20 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#FEF08A] text-[#11131C] hover:bg-[#FDE047] dark:border-[#07090E]"
             >
               <AtSign className="h-4 w-4 stroke-[2.5]" />
+            </button>
+          )}
+
+          {/* DM Gift Vcoin Button */}
+          {mode === 'dm' && onOpenSendGift && !peer?.isBot && !disableInputReason && (
+            <button
+              type="button"
+              onClick={onOpenSendGift}
+              aria-label="Send Vcoin Gift"
+              title={`Send Vcoin Gift (Balance: ${selfVcoinBalance.toLocaleString()} Vcoin)`}
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border-[1.5px] border-[#11131C] bg-gradient-to-b from-[#FEF08A] to-[#FDE047] px-2.5 text-xs font-extrabold text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
+            >
+              <Gift className="h-3.5 w-3.5 text-[#B45309]" />
+              <span className="hidden sm:inline">Gift</span>
             </button>
           )}
 

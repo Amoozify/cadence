@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowUpRight,
   Check,
   Crown,
   Eye,
+  Gift,
   Lock,
   Menu,
   MessageCircle,
@@ -35,7 +36,9 @@ import {
   resolveHubRole,
 } from '../utils/adminPermissions';
 import { DEFAULT_COMMUNITY_SERVER } from '../utils/onboardingValidation';
+import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, ManagerBadge, OwnerBadge } from './OwnerBadge';
+import { VcoinLogoIcon } from './QuestsView';
 
 export interface AdminUserRecord {
   uid: string;
@@ -69,6 +72,13 @@ interface AdminDashboardViewProps {
   onOpenDm: (peerUid: string) => void;
   onSelectServer: (serverId: string) => void;
   onSetHubRole?: (targetUid: string, role: HubRole) => Promise<void>;
+  onSendVcoinGift?: (
+    targetUid: string,
+    amount: number,
+    note?: string
+  ) => Promise<void>;
+  selfVcoinBalance?: number;
+  onRootOwnerAddVcoin?: (amount: number) => Promise<void> | void;
   onCreateServer?: () => void;
   onDeleteServer?: (serverId: string) => Promise<void>;
   onOpenMobileSidebar: () => void;
@@ -149,6 +159,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onOpenDm,
   onSelectServer,
   onSetHubRole,
+  onSendVcoinGift,
+  selfVcoinBalance = 0,
+  onRootOwnerAddVcoin,
   onCreateServer,
   onDeleteServer,
   onOpenMobileSidebar,
@@ -165,6 +178,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [confirmDeleteServerId, setConfirmDeleteServerId] = useState<string | null>(null);
   const [deletingServerId, setDeletingServerId] = useState<string | null>(null);
 
+  const giftSectionRef = useRef<HTMLElement | null>(null);
+  const [giftTargetUid, setGiftTargetUid] = useState<string>('');
+  const [giftAmountStr, setGiftAmountStr] = useState<string>('100');
+  const [giftNote, setGiftNote] = useState<string>('');
+  const [sendingGift, setSendingGift] = useState(false);
+  const [giftFeedback, setGiftFeedback] = useState<string | null>(null);
+  const [giftError, setGiftError] = useState<string | null>(null);
+
+  const [rootSelfAmountStr, setRootSelfAmountStr] = useState<string>('1000');
+  const [addingRootSelfVcoin, setAddingRootSelfVcoin] = useState(false);
+  const [rootSelfFeedback, setRootSelfFeedback] = useState<string | null>(null);
+  const [rootSelfError, setRootSelfError] = useState<string | null>(null);
+
+  const isRootOwnerSelf = isOwnerEmail(selfEmail);
   const effectiveSelfRole: HubRole =
     selfHubRole ??
     resolveHubRole({
@@ -463,6 +490,36 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       );
     } finally {
       setSavingRoleUid(null);
+    }
+  };
+
+  const handleSendGift = async () => {
+    if (!onSendVcoinGift) return;
+    setGiftError(null);
+    setGiftFeedback(null);
+    if (!giftTargetUid) {
+      setGiftError('Select a user to send the Vcoin gift to.');
+      return;
+    }
+    const parsedAmount = Math.floor(Number(giftAmountStr));
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > 1_000_000) {
+      setGiftError('Enter a valid Vcoin amount between 1 and 1,000,000.');
+      return;
+    }
+    setSendingGift(true);
+    try {
+      await onSendVcoinGift(giftTargetUid, parsedAmount, giftNote.trim() || undefined);
+      const target = mergedAccounts.find((a) => a.uid === giftTargetUid);
+      setGiftFeedback(
+        `Sent a +${parsedAmount.toLocaleString()} Vcoin Gift Box to ${target?.displayName ?? 'user'}! They can open it when they check Voskchat.`
+      );
+      setGiftNote('');
+    } catch (err) {
+      setGiftError(
+        err instanceof Error ? err.message : 'Unable to send Vcoin gift.'
+      );
+    } finally {
+      setSendingGift(false);
     }
   };
 
@@ -1062,10 +1119,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   key={acc.uid}
                   className="inline-flex items-center gap-2 rounded-xl border-[1.5px] border-[#11131C] bg-white px-2.5 py-1.5 text-xs shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[1.5px_1.5px_0px_#06070C]"
                 >
-                  <img
+                  <DecoratedAvatar
                     src={acc.avatar}
                     alt={acc.displayName}
-                    className="h-6 w-6 rounded-full border border-[#11131C] object-cover dark:border-[#07090E]"
+                    decorationId={acc.presence.avatarDecoration}
+                    sizeClass="h-6 w-6"
+                    imgClassName="border border-[#11131C] dark:border-[#07090E]"
                   />
                   <span className="font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                     {acc.displayName}
@@ -1091,6 +1150,228 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </div>
           </div>
         </section>
+
+        {/* Admin Vcoin Gift Box Sender */}
+        {onSendVcoinGift && (
+          <section
+            ref={giftSectionRef}
+            aria-label="Send Vcoin Gift Box"
+            className="rounded-2xl border-2 border-[#11131C] bg-gradient-to-br from-[#FFFBEB] via-[#FEF9C3] to-[#ECEEFF] p-5 shadow-[3px_3px_0px_#11131C] dark:border-[#FACC15]/60 dark:from-[#2B2410] dark:via-[#242014] dark:to-[#242A42] dark:shadow-[3px_3px_0px_#06070C]"
+          >
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+              <div className="space-y-2 lg:max-w-md">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#FDE047] text-[#11131C] dark:border-[#07090E]">
+                    <Gift className="h-4 w-4" />
+                  </span>
+                  <h2 className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#FDE047]">
+                    Send Vcoin Gift Box
+                  </h2>
+                </div>
+                <p className="text-xs font-medium text-[#3B4260] dark:text-[#E5DEBF]">
+                  Reward any registered user with Vcoin. They will see a Gift
+                  Box popup and press <strong>Open</strong> to claim the Vcoin
+                  into their balance.
+                </p>
+              </div>
+
+              <div className="flex flex-1 flex-col gap-2.5 rounded-xl border-2 border-[#11131C]/20 bg-white p-3.5 dark:border-[#353D5E] dark:bg-[#171B2A] lg:max-w-xl">
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Select recipient for Vcoin gift"
+                    value={giftTargetUid}
+                    onChange={(e) => setGiftTargetUid(e.target.value)}
+                    className="h-9 min-w-[180px] flex-1 rounded-xl border-[1.5px] border-[#11131C] bg-[#ECEEFF] px-2.5 text-xs font-bold text-[#11131C] focus:border-[#4B55F6] focus:outline-none dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]"
+                  >
+                    <option value="">Choose recipient...</option>
+                    {mergedAccounts
+                      .slice()
+                      .sort((a, b) => a.displayName.localeCompare(b.displayName))
+                      .map((acc) => (
+                        <option key={acc.uid} value={acc.uid}>
+                          {acc.displayName} (@{acc.username})
+                        </option>
+                      ))}
+                  </select>
+
+                  <div className="flex items-center gap-1.5 rounded-xl border-[1.5px] border-[#11131C] bg-[#FFFBEB] px-2.5 py-1 dark:border-[#FACC15]/50 dark:bg-[#2B2410]">
+                    <VcoinLogoIcon className="h-4 w-4 shrink-0" />
+                    <input
+                      type="number"
+                      min={1}
+                      max={1000000}
+                      value={giftAmountStr}
+                      onChange={(e) => setGiftAmountStr(e.target.value)}
+                      aria-label="Vcoin gift amount"
+                      className="w-20 bg-transparent font-mono text-xs font-extrabold text-[#11131C] focus:outline-none dark:text-[#FDE047]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[50, 100, 250, 500, 1000].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setGiftAmountStr(String(preset))}
+                      className={`rounded-lg border px-2 py-1 font-mono text-[10px] font-extrabold transition-colors ${
+                        Number(giftAmountStr) === preset
+                          ? 'border-[#11131C] bg-[#FDE047] text-[#11131C]'
+                          : 'border-[#11131C]/20 bg-[#ECEEFF] text-[#11131C] hover:bg-[#FDE047]/60 dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#CBD3F2]'
+                      }`}
+                    >
+                      +{preset}
+                    </button>
+                  ))}
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={giftNote}
+                    onChange={(e) => setGiftNote(e.target.value)}
+                    placeholder="Optional note (e.g. Community Event Winner)"
+                    aria-label="Optional gift note"
+                    className="h-8 min-w-[160px] flex-1 rounded-lg border-[1.5px] border-[#11131C]/30 bg-[#ECEEFF] px-2.5 text-xs font-medium text-[#11131C] placeholder:text-[#64748B] focus:border-[#4B55F6] focus:outline-none dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]"
+                  />
+                  <button
+                    type="button"
+                    disabled={!giftTargetUid || sendingGift}
+                    onClick={() => void handleSendGift()}
+                    className="ink-btn inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#48E58B] px-3.5 text-xs font-extrabold text-[#11131C] disabled:opacity-50"
+                  >
+                    <Gift className="h-3.5 w-3.5" />
+                    <span>{sendingGift ? 'Sending...' : 'Send Gift'}</span>
+                  </button>
+                </div>
+
+                {giftFeedback && (
+                  <p className="flex items-center gap-1.5 text-[11px] font-bold text-[#15803D] dark:text-[#48E58B]">
+                    <Check className="h-3.5 w-3.5 shrink-0" />
+                    <span>{giftFeedback}</span>
+                  </p>
+                )}
+                {giftError && (
+                  <p className="text-[11px] font-bold text-[#E11D48] dark:text-[#FB7185]">
+                    {giftError}
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Root Owner Exclusive Unlimited Self Vcoin Top-Up */}
+        {isRootOwnerSelf && onRootOwnerAddVcoin && (
+          <section
+            aria-label="Root Owner Self Vcoin Mint"
+            className="rounded-2xl border-2 border-[#11131C] bg-gradient-to-br from-[#EEF2FF] via-[#E0E7FF] to-[#FEF08A]/55 p-5 shadow-[3px_3px_0px_#11131C] dark:border-[#F59E0B]/70 dark:from-[#242A42] dark:via-[#1F253E] dark:to-[#362912] dark:shadow-[3px_3px_0px_#06070C]"
+          >
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="space-y-1.5 lg:max-w-md">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#FDE047] text-[#11131C] dark:border-[#07090E]">
+                    <Crown className="h-4 w-4" />
+                  </span>
+                  <h2 className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#FDE047]">
+                    Root Owner Vcoin Vault
+                  </h2>
+                  <span className="rounded border border-[#11131C] bg-[#FEF3C7] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#92400E] dark:border-[#F59E0B]/60 dark:bg-[#362912] dark:text-[#FDE047]">
+                    ROOT ONLY
+                  </span>
+                </div>
+                <p className="text-xs font-medium text-[#3B4260] dark:text-[#CBD3F2]">
+                  Exclusively available for Root Owner ({selfEmail}). Instantly
+                  add any amount of Vcoin directly to your own wallet.
+                </p>
+                <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#11131C]/25 bg-white px-2.5 py-1 text-xs font-extrabold text-[#11131C] tabular-nums dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#FDE047]">
+                  <VcoinLogoIcon className="h-4 w-4" />
+                  <span>Your Balance: {selfVcoinBalance.toLocaleString()} Vcoin</span>
+                </div>
+              </div>
+
+              <div className="flex flex-1 flex-col gap-2.5 rounded-xl border-2 border-[#11131C]/20 bg-white p-3.5 dark:border-[#353D5E] dark:bg-[#171B2A] lg:max-w-xl">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex min-w-[160px] flex-1 items-center gap-2 rounded-xl border-[1.5px] border-[#11131C] bg-[#FFFBEB] px-3 py-1.5 dark:border-[#FACC15]/50 dark:bg-[#2B2410]">
+                    <VcoinLogoIcon className="h-4 w-4 shrink-0" />
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={rootSelfAmountStr}
+                      onChange={(e) => setRootSelfAmountStr(e.target.value)}
+                      aria-label="Root Owner self Vcoin amount"
+                      placeholder="Enter any amount..."
+                      className="w-full bg-transparent font-mono text-xs font-extrabold text-[#11131C] focus:outline-none dark:text-[#FDE047]"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={addingRootSelfVcoin}
+                    onClick={async () => {
+                      setRootSelfFeedback(null);
+                      setRootSelfError(null);
+                      const parsed = Math.floor(Number(rootSelfAmountStr));
+                      if (!Number.isFinite(parsed) || parsed < 1) {
+                        setRootSelfError('Enter a valid positive Vcoin amount.');
+                        return;
+                      }
+                      setAddingRootSelfVcoin(true);
+                      try {
+                        await onRootOwnerAddVcoin(parsed);
+                        setRootSelfFeedback(
+                          `Added +${parsed.toLocaleString()} Vcoin directly to your wallet!`
+                        );
+                      } catch (err) {
+                        setRootSelfError(
+                          err instanceof Error
+                            ? err.message
+                            : 'Failed to add Vcoin.'
+                        );
+                      } finally {
+                        setAddingRootSelfVcoin(false);
+                      }
+                    }}
+                    className="ink-btn inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#48E58B] px-4 text-xs font-extrabold text-[#11131C] disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>
+                      {addingRootSelfVcoin ? 'Adding...' : 'Add to My Wallet'}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[500, 5000, 50000, 1000000].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setRootSelfAmountStr(String(preset))}
+                      className={`rounded-lg border px-2 py-1 font-mono text-[10px] font-extrabold transition-colors tabular-nums ${
+                        Number(rootSelfAmountStr) === preset
+                          ? 'border-[#11131C] bg-[#FDE047] text-[#11131C]'
+                          : 'border-[#11131C]/20 bg-[#ECEEFF] text-[#11131C] hover:bg-[#FDE047]/60 dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#CBD3F2]'
+                      }`}
+                    >
+                      +{preset.toLocaleString()}
+                    </button>
+                  ))}
+                </div>
+
+                {rootSelfFeedback && (
+                  <p className="flex items-center gap-1.5 text-[11px] font-bold text-[#15803D] dark:text-[#48E58B]">
+                    <Check className="h-3.5 w-3.5 shrink-0" />
+                    <span>{rootSelfFeedback}</span>
+                  </p>
+                )}
+                {rootSelfError && (
+                  <p className="text-[11px] font-bold text-[#E11D48] dark:text-[#FB7185]">
+                    {rootSelfError}
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* Registered Users & Live Online Roster Table */}
         <section
@@ -1227,16 +1508,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     >
                       <td className="px-4 py-2.5">
                         <div className="flex items-center gap-2.5">
-                          <span className="relative h-8 w-8 shrink-0">
-                            <img
-                              src={acc.avatar}
-                              alt={acc.displayName}
-                              className="h-full w-full rounded-full border-[1.5px] border-[#11131C] bg-white object-cover dark:border-[#07090E]"
-                            />
-                            <span
-                              className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] dark:border-[#07090E] ${STATUS_DOT[acc.status]}`}
-                            />
-                          </span>
+                          <DecoratedAvatar
+                            src={acc.avatar}
+                            alt={acc.displayName}
+                            decorationId={acc.presence.avatarDecoration}
+                            sizeClass="h-8 w-8"
+                            imgClassName="border-[1.5px] border-[#11131C] bg-white dark:border-[#07090E]"
+                            statusDotClass={STATUS_DOT[acc.status]}
+                          />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <span className="truncate font-display text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
@@ -1354,6 +1633,25 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
                       <td className="px-4 py-2.5 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          {onSendVcoinGift && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setGiftTargetUid(acc.uid);
+                                setGiftFeedback(null);
+                                setGiftError(null);
+                                giftSectionRef.current?.scrollIntoView({
+                                  behavior: 'smooth',
+                                  block: 'center',
+                                });
+                              }}
+                              title="Send Vcoin Gift"
+                              aria-label={`Send Vcoin Gift to ${acc.displayName}`}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#11131C] bg-[#FDE047] text-[#11131C] hover:bg-[#FACC15] dark:border-[#07090E]"
+                            >
+                              <Gift className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => onInspectMember(acc.presence)}

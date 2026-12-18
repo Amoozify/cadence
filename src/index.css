@@ -524,6 +524,65 @@ input[type="range"].studio-slider:hover::-webkit-slider-thumb {
   transform-origin: center;
 }
 
+@keyframes vosk-deco-orbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes vosk-deco-orbit-rev {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes vosk-deco-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-2.5px); }
+}
+
+@keyframes vosk-deco-pulse {
+  0%, 100% { opacity: 0.72; transform: scale(0.985); }
+  50% { opacity: 1; transform: scale(1.03); }
+}
+
+@keyframes vosk-deco-shimmer {
+  0%, 100% { opacity: 0.78; filter: brightness(0.95); }
+  50% { opacity: 1; filter: brightness(1.18); }
+}
+
+.vosk-deco-orbit {
+  animation: vosk-deco-orbit 11s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.vosk-deco-orbit-slow {
+  animation: vosk-deco-orbit 18s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.vosk-deco-orbit-rev {
+  animation: vosk-deco-orbit-rev 14s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.vosk-deco-float {
+  animation: vosk-deco-float 3.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.vosk-deco-pulse {
+  animation: vosk-deco-pulse 2.6s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.vosk-deco-shimmer {
+  animation: vosk-deco-shimmer 2.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

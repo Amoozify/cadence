@@ -3,6 +3,7 @@ import {
   CalendarCheck2,
   CheckCircle2,
   Clock,
+  Gift,
   Headphones,
   Menu,
   PanelRight,
@@ -10,7 +11,7 @@ import {
   Sparkles,
   Trophy,
 } from 'lucide-react';
-import { UserQuestState } from '../types/voice';
+import { UserQuestState, UserVcoinGift } from '../types/voice';
 
 export const DAILY_CLAIM_REWARD_VCOIN = 200;
 export const VOICE_HOUR_REWARD_VCOIN = 100;
@@ -86,10 +87,13 @@ function formatVoiceDuration(seconds: number): string {
 
 interface QuestsViewProps {
   questState: UserQuestState;
+  pendingGifts?: UserVcoinGift[];
   isInVoiceChannel: boolean;
   activeVoiceChannelName?: string | null;
   onClaimDaily: () => void;
   onClaimVoiceHour: () => void;
+  onClaimGift?: (gift: UserVcoinGift) => void;
+  onOpenShop?: () => void;
   onOpenMobileSidebar: () => void;
   isRightPanelOpen: boolean;
   onToggleRightPanel: () => void;
@@ -97,10 +101,13 @@ interface QuestsViewProps {
 
 export const QuestsView: React.FC<QuestsViewProps> = ({
   questState,
+  pendingGifts = [],
   isInVoiceChannel,
   activeVoiceChannelName,
   onClaimDaily,
   onClaimVoiceHour,
+  onClaimGift,
+  onOpenShop,
   onOpenMobileSidebar,
   isRightPanelOpen,
   onToggleRightPanel,
@@ -159,7 +166,7 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
               Quests
             </h1>
             <p className="hidden truncate text-[11px] font-semibold text-[#3B4260] dark:text-[#8E98C2] sm:block">
-              Complete activities to earn Vcoin for the upcoming Shop
+              Complete activities to earn Vcoin and unlock avatar decorations in the Shop
             </p>
           </div>
         </div>
@@ -200,6 +207,69 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
       {/* Quests Body */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="mx-auto max-w-4xl space-y-5">
+          {pendingGifts.length > 0 && onClaimGift && (
+            <section
+              aria-label="Vcoin Gifts Waiting"
+              className="rounded-2xl border-2 border-[#11131C] bg-gradient-to-br from-[#EEF0FF] via-[#E0E7FF] to-[#FEF08A]/70 p-5 shadow-[5px_5px_0px_#11131C] dark:border-[#FACC15]/70 dark:from-[#262B47] dark:via-[#222742] dark:to-[#3A3012] dark:shadow-[5px_5px_0px_#06070C]"
+            >
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#FDE047] text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#07090E]">
+                    <Gift className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <h2 className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                      Vcoin Gifts Waiting!
+                    </h2>
+                    <p className="text-xs font-semibold text-[#3B4260] dark:text-[#B8C1E6]">
+                      Open your gift boxes below to add Vcoin to your stash
+                    </p>
+                  </div>
+                </div>
+                <span className="rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-[#11131C] dark:border-[#07090E]">
+                  {pendingGifts.length} Unopened
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {pendingGifts.map((gift) => (
+                  <div
+                    key={gift.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border-2 border-[#11131C] bg-white p-3.5 shadow-[2.5px_2.5px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[2.5px_2.5px_0px_#06070C]"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#11131C] bg-[#FEF08A] dark:border-[#07090E]">
+                        <VcoinLogoIcon className="h-6 w-6" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-display text-sm font-extrabold text-[#11131C] tabular-nums dark:text-[#FDE047]">
+                          +{gift.amount.toLocaleString()} Vcoin
+                        </p>
+                        <p className="truncate text-[11px] font-bold text-[#3B4260] dark:text-[#CBD3F2]">
+                          From {gift.fromName}
+                        </p>
+                        {gift.note && (
+                          <p className="truncate text-[11px] font-medium text-[#4B5270] italic dark:text-[#8E98C2]">
+                            &ldquo;{gift.note}&rdquo;
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onClaimGift(gift)}
+                      className="ink-btn inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#48E58B] px-3.5 py-2 text-xs font-extrabold text-[#11131C]"
+                    >
+                      <Gift className="h-3.5 w-3.5" />
+                      <span>Open</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* Featured Daily Claim Card */}
           <section
             aria-label="Daily Claim Reward"
@@ -358,8 +428,8 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
                 </div>
               </article>
 
-              {/* Vcoin Shop Preview Card */}
-              <article className="flex flex-col justify-between rounded-2xl border-2 border-dashed border-[#11131C]/45 bg-[#D8DCFF]/80 p-5 dark:border-[#353D5E] dark:bg-[#171B2A]/85">
+              {/* Vcoin Shop Live Card */}
+              <article className="flex flex-col justify-between rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-5 shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[4px_4px_0px_#06070C]">
                 <div>
                   <div className="mb-3 flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5">
@@ -368,33 +438,39 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
                       </span>
                       <div>
                         <span className="font-mono text-[10px] font-extrabold tracking-wider text-[#9A3412] uppercase dark:text-[#FF9F68]">
-                          Coming Soon
+                          Live Now
                         </span>
                         <h3 className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                           Vcoin Shop
                         </h3>
                       </div>
                     </div>
-                    <span className="rounded-full border border-[#11131C]/25 bg-white px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-white/15 dark:bg-[#242A42] dark:text-[#CBD3F2]">
-                      SOON
+                    <span className="rounded-full border border-[#11131C] bg-[#48E58B] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E]">
+                      OPEN
                     </span>
                   </div>
 
                   <p className="text-xs font-medium leading-relaxed text-[#3B4260] dark:text-[#B8C1E6]">
-                    Save up your Vcoin balance now! Soon you&apos;ll be able to
-                    unlock animated avatar frames, custom profile effects,
-                    exclusive badges, and soundboard items in the Voskchat Shop.
+                    Spend your Vcoin balance on Discord-style animated avatar
+                    decorations and preview every frame live on your profile.
                   </p>
                 </div>
 
-                <div className="mt-4 flex items-center justify-between border-t border-[#11131C]/10 pt-3 dark:border-white/10">
-                  <span className="text-[11px] font-bold text-[#4B5270] dark:text-[#8E98C2]">
-                    Current Stash
-                  </span>
+                <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#11131C]/10 pt-3 dark:border-white/10">
                   <span className="inline-flex items-center gap-1.5 font-display text-xs font-extrabold text-[#11131C] tabular-nums dark:text-[#FDE047]">
                     <VcoinLogoIcon className="h-4 w-4" />
                     {questState.vcoinBalance.toLocaleString()} Vcoin
                   </span>
+                  {onOpenShop && (
+                    <button
+                      type="button"
+                      onClick={onOpenShop}
+                      className="ink-btn inline-flex items-center gap-1.5 rounded-xl bg-[#4B55F6] px-4 py-2 text-xs font-extrabold text-white"
+                    >
+                      <ShoppingBag className="h-3.5 w-3.5" />
+                      <span>Open Shop</span>
+                    </button>
+                  )}
                 </div>
               </article>
             </div>

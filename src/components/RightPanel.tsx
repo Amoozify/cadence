@@ -23,6 +23,7 @@ import {
   ROCK_BOT_UID,
   computeMutualServers,
 } from '../utils/onboardingValidation';
+import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge } from './OwnerBadge';
 
 interface RightPanelProps {
@@ -248,17 +249,16 @@ export const RightPanel: React.FC<RightPanelProps> = ({
           {/* Profile Details */}
           <div className="space-y-3 px-4 pb-4">
             <div className="relative z-10 flex items-end gap-2.5">
-              <div className="relative -mt-10 h-[76px] w-[76px] shrink-0">
-                <img
+              <div className="relative -mt-10 shrink-0">
+                <DecoratedAvatar
                   src={dmPeer.avatar}
                   alt={dmPeer.displayName}
-                  className="h-full w-full rounded-full border-[3px] border-[#11131C] bg-white object-cover shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
-                />
-                <span
-                  title={STATUS_LABEL[dmPeer.status]}
-                  className={`absolute bottom-0.5 right-0.5 h-5 w-5 rounded-full border-[3px] border-[#11131C] dark:border-[#07090E] ${
-                    STATUS_DOT[dmPeer.status]
-                  }`}
+                  decorationId={dmPeer.avatarDecoration}
+                  sizeClass="h-[76px] w-[76px]"
+                  imgClassName="border-[3px] border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
+                  statusDotClass={STATUS_DOT[dmPeer.status]}
+                  statusDotSizeClass="h-5 w-5 border-[3px]"
+                  statusTitle={STATUS_LABEL[dmPeer.status]}
                 />
               </div>
 
@@ -458,10 +458,12 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                     onClick={() => onInspectMember(member)}
                     className="flex w-full items-center gap-2.5 text-left"
                   >
-                    <img
+                    <DecoratedAvatar
                       src={member.avatar}
                       alt={member.displayName}
-                      className="h-9 w-9 rounded-full border-2 border-[#11131C] object-cover dark:border-[#07090E]"
+                      decorationId={member.avatarDecoration}
+                      sizeClass="h-9 w-9"
+                      imgClassName="border-2 border-[#11131C] dark:border-[#07090E]"
                     />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1">
@@ -577,18 +579,14 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                     onClick={() => onInspectMember(member)}
                     className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                   >
-                    <span className="relative h-8 w-8 shrink-0">
-                      <img
-                        src={member.avatar}
-                        alt={member.displayName}
-                        className="h-full w-full rounded-full border-[1.5px] border-[#11131C] object-cover dark:border-[#07090E]"
-                      />
-                      <span
-                        className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] dark:border-[#07090E] ${
-                          STATUS_DOT[member.status]
-                        }`}
-                      />
-                    </span>
+                    <DecoratedAvatar
+                      src={member.avatar}
+                      alt={member.displayName}
+                      decorationId={member.avatarDecoration}
+                      sizeClass="h-8 w-8"
+                      imgClassName="border-[1.5px] border-[#11131C] dark:border-[#07090E]"
+                      statusDotClass={STATUS_DOT[member.status]}
+                    />
                     <span className="min-w-0">
                       <span className="flex items-center gap-1">
                         <span className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
@@ -701,10 +699,12 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                     onClick={() => onInspectMember(member)}
                     className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                   >
-                    <img
+                    <DecoratedAvatar
                       src={member.avatar}
                       alt={member.displayName}
-                      className="h-8 w-8 rounded-full border-[1.5px] border-[#11131C] object-cover dark:border-[#07090E]"
+                      decorationId={member.avatarDecoration}
+                      sizeClass="h-8 w-8"
+                      imgClassName="border-[1.5px] border-[#11131C] dark:border-[#07090E]"
                     />
                     <span className="flex min-w-0 items-center gap-1">
                       <span className="truncate text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">

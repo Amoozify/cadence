@@ -3,6 +3,7 @@ import {
   Bot,
   ChevronDown,
   ChevronRight,
+  Gift,
   GripVertical,
   Hash,
   Headphones,
@@ -18,6 +19,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  ShoppingBag,
   Sun,
   Trophy,
   UserPlus,
@@ -37,9 +39,14 @@ import { SUPABASE_ANON_KEY, SUPABASE_URL } from '../lib/supabase';
 import {
   DEFAULT_COMMUNITY_SERVER,
   HIPHOP_BOT_UID,
+  MusicChannelKind,
   POP_BOT_UID,
   ROCK_BOT_UID,
+  createHipHopBotPresence,
+  createLofiBotPresence,
   createMusicBotPresence,
+  createPopBotPresence,
+  createRockBotPresence,
   isChillingChannel,
 } from '../utils/onboardingValidation';
 import {
@@ -58,6 +65,7 @@ import {
   resolveOrderedSections,
 } from '../utils/sidebarReorder';
 import { ThemeMode } from '../utils/theme';
+import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge } from './OwnerBadge';
 import { UserProfilePopover } from './UserProfilePopover';
 
@@ -75,8 +83,13 @@ interface ChannelSidebarProps {
   activeVoiceChannelName: string | null;
   onSelectFriends: () => void;
   onSelectQuests?: () => void;
+  onSelectShop?: () => void;
   questsClaimableCount?: number;
   vcoinBalance?: number;
+  ownedDecorationsCount?: number;
+  pendingGiftCount?: number;
+  onOpenGifts?: () => void;
+  summonedBotByVoiceKey?: Record<string, MusicChannelKind>;
   onSelectDm: (peerUid: string) => void;
   onSelectTextChannel: (serverId: string, channelId: string) => void;
   onJoinVoiceChannel: (serverId: string, channelId: string) => void;
@@ -195,8 +208,13 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   activeVoiceChannelName,
   onSelectFriends,
   onSelectQuests,
+  onSelectShop,
   questsClaimableCount = 0,
   vcoinBalance = 0,
+  ownedDecorationsCount = 0,
+  pendingGiftCount = 0,
+  onOpenGifts,
+  summonedBotByVoiceKey = {},
   onSelectDm,
   onSelectTextChannel,
   onJoinVoiceChannel,
@@ -415,6 +433,57 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   </span>
                 </button>
               )}
+
+              {onSelectShop && (
+                <button
+                  type="button"
+                  onClick={onSelectShop}
+                  aria-current={destination.kind === 'shop' ? 'page' : undefined}
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-bold transition-all ${
+                    destination.kind === 'shop'
+                      ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
+                      : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <ShoppingBag
+                      className={`h-4 w-4 shrink-0 ${
+                        destination.kind === 'shop'
+                          ? 'text-[#FF9F68]'
+                          : 'text-[#EA580C] dark:text-[#FF9F68]'
+                      }`}
+                    />
+                    <span className="truncate">Shop</span>
+                  </span>
+                  {ownedDecorationsCount > 0 ? (
+                    <span
+                      className={`font-mono text-[10px] font-extrabold tabular-nums ${
+                        destination.kind === 'shop'
+                          ? 'text-[#FF9F68]'
+                          : 'text-[#4B5270] dark:text-[#8E98C2]'
+                      }`}
+                    >
+                      {ownedDecorationsCount}
+                    </span>
+                  ) : null}
+                </button>
+              )}
+
+              {pendingGiftCount > 0 && onOpenGifts && (
+                <button
+                  type="button"
+                  onClick={onOpenGifts}
+                  className="flex w-full items-center justify-between gap-2 rounded-lg border-2 border-[#11131C] bg-gradient-to-r from-[#FEF08A] to-[#FDE047] px-3 py-2 text-left text-sm font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <Gift className="h-4 w-4 shrink-0 text-[#B45309]" />
+                    <span className="truncate">Gift Box</span>
+                  </span>
+                  <span className="shrink-0 rounded-full border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] tabular-nums">
+                    {pendingGiftCount} New
+                  </span>
+                </button>
+              )}
             </div>
 
             <section aria-labelledby="dm-heading">
@@ -458,18 +527,14 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'
                           }`}
                         >
-                          <span className="relative h-7 w-7 shrink-0">
-                            <img
-                              src={peer.avatar}
-                              alt={peer.displayName}
-                              className="h-full w-full rounded-full border-[1.5px] border-[#11131C] object-cover dark:border-[#07090E]"
-                            />
-                            <span
-                              className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] dark:border-[#07090E] ${
-                                STATUS_DOT[peer.status]
-                              }`}
-                            />
-                          </span>
+                          <DecoratedAvatar
+                            src={peer.avatar}
+                            alt={peer.displayName}
+                            decorationId={peer.avatarDecoration}
+                            sizeClass="h-7 w-7"
+                            imgClassName="border-[1.5px] border-[#11131C] dark:border-[#07090E]"
+                            statusDotClass={STATUS_DOT[peer.status]}
+                          />
                           <span className="min-w-0 flex-1">
                             <span className="flex items-center gap-1.5">
                               <span className="truncate text-xs font-bold">
@@ -724,8 +789,19 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   m.activeVoiceChannelId === vc.id &&
                   !m.isBot
               );
+              const summonedKind = !isChill
+                ? summonedBotByVoiceKey[`${server.id}::${vc.id}`]
+                : undefined;
               const botMember = isChill
                 ? createMusicBotPresence(server.id, vc)
+                : summonedKind === 'lofi'
+                ? createLofiBotPresence(server.id, vc.id)
+                : summonedKind === 'hiphop'
+                ? createHipHopBotPresence(server.id, vc.id)
+                : summonedKind === 'rock'
+                ? createRockBotPresence(server.id, vc.id)
+                : summonedKind === 'pop'
+                ? createPopBotPresence(server.id, vc.id)
                 : null;
               const connectedMembers = botMember
                 ? [botMember, ...humanMembers]
@@ -934,10 +1010,12 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                           className="flex items-center justify-between rounded-md px-2 py-1 text-xs"
                         >
                           <div className="flex min-w-0 items-center gap-2">
-                            <img
+                            <DecoratedAvatar
                               src={member.avatar}
                               alt={member.displayName}
-                              className={`h-5 w-5 shrink-0 rounded-full border-[1.5px] object-cover ${
+                              decorationId={member.isBot ? null : member.avatarDecoration}
+                              sizeClass="h-5 w-5"
+                              imgClassName={`border-[1.5px] ${
                                 member.isBot
                                   ? member.uid === HIPHOP_BOT_UID
                                     ? 'border-[#FF9F68] bg-white ring-2 ring-[#FF9F68]/45 dark:bg-[#242A42]'
@@ -1319,6 +1397,25 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
         )}
       </div>
 
+      {/* Pending Gift Box Banner in Server Mode */}
+      {mode === 'server' && pendingGiftCount > 0 && onOpenGifts && (
+        <div className="shrink-0 border-t-2 border-[#11131C]/15 px-3 py-2 dark:border-[#323958]">
+          <button
+            type="button"
+            onClick={onOpenGifts}
+            className="flex w-full items-center justify-between gap-2 rounded-xl border-2 border-[#11131C] bg-gradient-to-r from-[#FEF08A] to-[#FDE047] px-3 py-2 text-left text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <Gift className="h-4 w-4 shrink-0 text-[#B45309]" />
+              <span className="truncate">Gift Box Waiting</span>
+            </span>
+            <span className="shrink-0 rounded-full border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#11131C]">
+              {pendingGiftCount} Open
+            </span>
+          </button>
+        </div>
+      )}
+
       {/* Owner Admin Panel Entry (Pinned just above the User Dock) */}
       {isOwner && onOpenAdminPanel && (
         <div className="shrink-0 border-t-2 border-[#11131C]/15 px-3 py-2.5 dark:border-[#323958]">
@@ -1386,18 +1483,14 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
             title="Profile & Status"
             className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-white/10"
           >
-            <div className="relative h-8 w-8 shrink-0">
-              <img
-                src={selfMember.avatar}
-                alt={selfMember.displayName}
-                className="h-full w-full rounded-full border-2 border-[#11131C] bg-white object-cover dark:border-[#07090E]"
-              />
-              <span
-                className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] dark:border-[#07090E] ${
-                  STATUS_DOT[selfMember.status]
-                }`}
-              />
-            </div>
+            <DecoratedAvatar
+              src={selfMember.avatar}
+              alt={selfMember.displayName}
+              decorationId={selfMember.avatarDecoration}
+              sizeClass="h-8 w-8"
+              imgClassName="border-2 border-[#11131C] bg-white dark:border-[#07090E]"
+              statusDotClass={STATUS_DOT[selfMember.status]}
+            />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <p className="truncate text-xs font-bold text-white">

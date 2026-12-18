@@ -5,6 +5,7 @@ export type FriendsTab = 'online' | 'all' | 'pending' | 'blocked';
 export type CenterDestination =
   | { kind: 'friends' }
   | { kind: 'quests' }
+  | { kind: 'shop' }
   | { kind: 'admin' }
   | { kind: 'dm'; peerUid: string }
   | { kind: 'text'; serverId: string; channelId: string }
@@ -16,6 +17,20 @@ export interface UserQuestState {
   dailyStreak: number;
   voiceSecondsProgress: number;
   voiceQuestsClaimedCount: number;
+  ownedDecorations?: string[];
+  equippedDecorationId?: string | null;
+}
+
+export interface UserVcoinGift {
+  id: string;
+  toUid: string;
+  fromUid: string;
+  fromName: string;
+  fromAvatar?: string;
+  amount: number;
+  note?: string;
+  createdAtMs: number;
+  openedAtMs?: number;
 }
 
 export interface AvatarPreset {
@@ -40,6 +55,7 @@ export interface UserProfile {
   aboutMe?: string;
   accentColor?: string;
   profileEffect?: string;
+  avatarDecoration?: string | null;
   theme?: string;
   soundEnabled?: boolean;
   developerMode?: boolean;
@@ -51,6 +67,7 @@ export interface MemberPresence {
   username: string;
   avatar: string;
   banner?: string;
+  avatarDecoration?: string | null;
   status: PresenceStatus;
   customStatus: string;
   isDirectoryListed: boolean;

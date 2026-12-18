@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Bot,
   Eye,
   EyeOff,
   Headphones,
   HeadphoneOff,
   Keyboard,
   Lock,
+  LogOut,
   Maximize2,
   Menu,
   MessageSquare,
@@ -23,6 +25,7 @@ import {
 import { MemberPresence } from '../types/voice';
 import { LofiPlayerState } from '../utils/lofiPlayer';
 import { MusicChannelKind } from '../utils/onboardingValidation';
+import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { LofiChillScene } from './LofiChillScene';
 import { HubRoleBadge } from './OwnerBadge';
 
@@ -71,6 +74,8 @@ interface VoiceRoomViewProps {
   onChangeLofiVolume?: (volume: number) => void;
   onSelectLofiStation?: (stationId: string) => void;
   onStepLofiStation?: (delta: 1 | -1) => void;
+  summonedBot?: { kind: MusicChannelKind; member: MemberPresence } | null;
+  onDismissSummonedBot?: () => void;
 }
 
 const ScreenShareVideoCard: React.FC<{
@@ -213,6 +218,9 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   speakRestrictedReason = null,
   lofiState,
   onResumeLofi,
+  onChangeLofiVolume,
+  summonedBot = null,
+  onDismissSummonedBot,
 }) => {
   const [showMemberTilesWhileSharing, setShowMemberTilesWhileSharing] =
     useState(false);
@@ -363,22 +371,87 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           </div>
         )}
 
-        {isChillingChannel && lofiState?.isBlocked && onResumeLofi && (
+        {(isChillingChannel || Boolean(summonedBot)) &&
+          lofiState?.isBlocked &&
+          onResumeLofi && (
           <div
             role="status"
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-[#11131C] bg-[#FEF3C7] px-4 py-2.5 text-xs font-bold text-[#78350F] shadow-[2px_2px_0px_#11131C] dark:border-[#6B501B] dark:bg-[#362912] dark:text-[#FCD34D] dark:shadow-[2px_2px_0px_#06070C]"
           >
             <div className="flex items-center gap-2">
               <Volume2 className="h-4 w-4 shrink-0" />
-              <span>Your browser paused lofi radio audio. Click to start listening.</span>
+              <span>Your browser paused music bot audio. Click to start listening.</span>
             </div>
             <button
               type="button"
               onClick={onResumeLofi}
               className="ink-btn rounded-lg bg-[#48E58B] px-3 py-1 text-xs font-extrabold text-[#11131C]"
             >
-              Start Radio Audio
+              Start Bot Audio
             </button>
+          </div>
+        )}
+
+        {summonedBot && !isChillingChannel && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#11131C] bg-gradient-to-r from-[#ECEEFF] via-[#E0E7FF] to-[#D1FAE5]/70 px-4 py-3 shadow-[3px_3px_0px_#11131C] dark:border-[#4B55F6] dark:from-[#242A42] dark:via-[#1F253E] dark:to-[#132A24] dark:shadow-[3px_3px_0px_#06070C]">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="relative h-11 w-11 shrink-0">
+                <img
+                  src={summonedBot.member.avatar}
+                  alt={summonedBot.member.displayName}
+                  className="h-full w-full rounded-full border-2 border-[#11131C] bg-white object-cover ring-2 ring-[#48E58B]/60 dark:border-[#07090E]"
+                />
+                <span className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-[#11131C] bg-[#48E58B] text-[#11131C]">
+                  <Music className="h-2.5 w-2.5" />
+                </span>
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                    {summonedBot.member.displayName}
+                  </span>
+                  <span className="inline-flex items-center gap-0.5 rounded border border-[#11131C] bg-[#4B55F6] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]">
+                    <Bot className="h-2.5 w-2.5" />
+                    BOT
+                  </span>
+                  <span className="rounded border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase text-[#11131C] dark:border-[#07090E]">
+                    {summonedBot.kind}
+                  </span>
+                </div>
+                <p className="truncate text-[11px] font-semibold text-[#3B4260] dark:text-[#CBD3F2]">
+                  {lofiState?.trackTitle || summonedBot.member.customStatus}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {lofiState && onChangeLofiVolume && (
+                <label className="flex items-center gap-2 rounded-xl border-[1.5px] border-[#11131C]/25 bg-white/85 px-2.5 py-1 text-[11px] font-bold text-[#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF]">
+                  <Volume2 className="h-3.5 w-3.5 text-[#4B55F6] dark:text-[#48E58B]" />
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={lofiState.volume}
+                    onChange={(e) => onChangeLofiVolume(Number(e.target.value))}
+                    aria-label="Music bot volume"
+                    className="h-1.5 w-20 accent-[#4B55F6]"
+                  />
+                </label>
+              )}
+
+              {onDismissSummonedBot && (
+                <button
+                  type="button"
+                  onClick={onDismissSummonedBot}
+                  className="ink-btn inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#F43F5E] px-3 text-xs font-extrabold text-white"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>Leave</span>
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -456,10 +529,12 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                       : 'border-[#11131C] bg-[#ECEEFF] text-[#2F354D] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]'
                   }`}
                 >
-                  <img
+                  <DecoratedAvatar
                     src={member.avatar}
                     alt={member.displayName}
-                    className="h-4 w-4 rounded-full border border-[#11131C] object-cover dark:border-[#07090E]"
+                    decorationId={member.isBot ? null : member.avatarDecoration}
+                    sizeClass="h-4 w-4"
+                    imgClassName="border border-[#11131C] dark:border-[#07090E]"
                   />
                   <span className="max-w-[120px] truncate">
                     {member.displayName}
@@ -522,10 +597,12 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                           onClick={() => onInspectMember?.(member)}
                           className="inline-flex items-center gap-1.5 rounded-lg border-[1.5px] border-[#11131C] bg-white px-2 py-1 text-xs font-bold text-[#11131C] hover:bg-[#DCE0FF] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#2E3554]"
                         >
-                          <img
+                          <DecoratedAvatar
                             src={member.avatar}
                             alt={member.displayName}
-                            className="h-4 w-4 rounded-full border border-[#11131C] object-cover dark:border-[#07090E]"
+                            decorationId={member.avatarDecoration}
+                            sizeClass="h-4 w-4"
+                            imgClassName="border border-[#11131C] dark:border-[#07090E]"
                           />
                           <span className="max-w-[110px] truncate">
                             {member.displayName}
@@ -584,10 +661,12 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                   )}
 
                   <div className="relative">
-                    <img
+                    <DecoratedAvatar
                       src={member.avatar}
                       alt={member.displayName}
-                      className={`h-20 w-20 rounded-full border-2 border-[#11131C] bg-white object-cover dark:border-[#07090E] ${
+                      decorationId={member.avatarDecoration}
+                      sizeClass="h-20 w-20"
+                      imgClassName={`border-2 border-[#11131C] bg-white dark:border-[#07090E] ${
                         speaking ? 'ring-4 ring-[#48E58B]' : ''
                       }`}
                     />

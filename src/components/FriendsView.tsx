@@ -16,6 +16,7 @@ import {
   MemberPresence,
 } from '../types/voice';
 import { filterMembersList } from '../utils/onboardingValidation';
+import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge } from './OwnerBadge';
 
 interface FriendsViewProps {
@@ -246,18 +247,15 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                       onClick={() => onInspectMember?.(peer)}
                       className="flex min-w-0 flex-1 items-center gap-3 text-left"
                     >
-                      <div className="relative h-10 w-10 shrink-0">
-                        <img
-                          src={peer.avatar}
-                          alt={peer.displayName}
-                          className="h-full w-full rounded-full border-2 border-[#11131C] object-cover dark:border-[#07090E]"
-                        />
-                        <span
-                          className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#11131C] dark:border-[#07090E] ${
-                            STATUS_DOT[peer.status]
-                          }`}
-                        />
-                      </div>
+                      <DecoratedAvatar
+                        src={peer.avatar}
+                        alt={peer.displayName}
+                        decorationId={peer.avatarDecoration}
+                        sizeClass="h-10 w-10"
+                        imgClassName="border-2 border-[#11131C] dark:border-[#07090E]"
+                        statusDotClass={STATUS_DOT[peer.status]}
+                        statusDotSizeClass="h-3 w-3 border-2"
+                      />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
@@ -320,10 +318,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                     className="flex items-center justify-between gap-3 px-2 py-3 hover:rounded-xl hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                   >
                     <div className="flex min-w-0 items-center gap-3">
-                      <img
+                      <DecoratedAvatar
                         src={peer.avatar}
                         alt={peer.displayName}
-                        className="h-10 w-10 shrink-0 rounded-full border-2 border-[#11131C] object-cover dark:border-[#07090E]"
+                        decorationId={peer.avatarDecoration}
+                        sizeClass="h-10 w-10"
+                        imgClassName="border-2 border-[#11131C] dark:border-[#07090E]"
                       />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
@@ -389,10 +389,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                     className="flex items-center justify-between gap-3 px-2 py-3 hover:rounded-xl hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                   >
                     <div className="flex min-w-0 items-center gap-3">
-                      <img
+                      <DecoratedAvatar
                         src={peer.avatar}
                         alt={peer.displayName}
-                        className="h-10 w-10 shrink-0 rounded-full border-2 border-[#11131C] object-cover dark:border-[#07090E]"
+                        decorationId={peer.avatarDecoration}
+                        sizeClass="h-10 w-10"
+                        imgClassName="border-2 border-[#11131C] dark:border-[#07090E]"
                       />
                       <div className="flex min-w-0 items-center gap-1.5">
                         <span className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">

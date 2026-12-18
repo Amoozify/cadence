@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { MemberPresence, PresenceStatus } from '../types/voice';
 import { ACCOUNT_LIMITS } from '../utils/onboardingValidation';
+import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge } from './OwnerBadge';
 
 interface UserProfilePopoverProps {
@@ -149,15 +150,16 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
       {/* Avatar + Speech-Bubble Status Row */}
       <div className="relative px-3.5 pb-3.5">
         <div className="flex items-end gap-2.5">
-          <div className="relative -mt-9 h-[72px] w-[72px] shrink-0">
-            <img
+          <div className="relative -mt-9 shrink-0">
+            <DecoratedAvatar
               src={selfMember.avatar}
               alt={selfMember.displayName}
-              className="h-full w-full rounded-full border-[3px] border-[#11131C] bg-white object-cover shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
-            />
-            <span
-              aria-label={`Status: ${activeStatus.label}`}
-              className={`absolute bottom-0.5 right-0.5 h-5 w-5 rounded-full border-[3px] border-[#11131C] dark:border-[#07090E] ${activeStatus.dotClass}`}
+              decorationId={selfMember.avatarDecoration}
+              sizeClass="h-[72px] w-[72px]"
+              imgClassName="border-[3px] border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
+              statusDotClass={activeStatus.dotClass}
+              statusDotSizeClass="h-5 w-5 border-[3px]"
+              statusTitle={activeStatus.label}
             />
           </div>
 

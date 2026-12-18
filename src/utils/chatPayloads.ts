@@ -19,14 +19,26 @@ export interface ChatAttachment {
   previewText?: string;
 }
 
+export interface VcoinGiftReceiptPayload {
+  id: string;
+  amount: number;
+  toName: string;
+  note?: string;
+}
+
 export interface ParsedRichMessage {
   replyTo: { authorName: string; snippet: string } | null;
   attachments: ChatAttachment[];
+  giftReceipt: VcoinGiftReceiptPayload | null;
   body: string;
+  isEdited: boolean;
 }
 
 const ATT_PREFIX = '[[att:';
 const ATT_SUFFIX = ']]';
+const GIFT_PREFIX = '[[vcoin_gift:';
+const GIFT_SUFFIX = ']]';
+const EDITED_MARKER = '[[edited]]';
 
 const TEXT_EXTENSIONS = new Set([
   'txt',
@@ -153,15 +165,71 @@ function tryParseAttachmentLine(line: string): ChatAttachment[] | null {
   }
 }
 
+const INLINE_GIFT_REGEX = /\[\[vcoin_gift:(\{[\s\S]*?\})\]\]/;
+
+function parseGiftReceiptJson(jsonRaw: string): VcoinGiftReceiptPayload | null {
+  try {
+    const parsed = JSON.parse(jsonRaw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const amount = Number(parsed.amount);
+    if (!Number.isFinite(amount) || amount <= 0) return null;
+    return {
+      id: String(parsed.id || `gift-${Math.random().toString(36).slice(2, 8)}`),
+      amount: Math.floor(amount),
+      toName: String(parsed.toName || 'Member'),
+      note:
+        typeof parsed.note === 'string' && parsed.note.trim()
+          ? parsed.note.trim()
+          : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function tryParseGiftReceiptLine(line: string): VcoinGiftReceiptPayload | null {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith(GIFT_PREFIX) || !trimmed.endsWith(GIFT_SUFFIX)) {
+    return null;
+  }
+  const jsonRaw = trimmed.slice(GIFT_PREFIX.length, -GIFT_SUFFIX.length);
+  return parseGiftReceiptJson(jsonRaw);
+}
+
 export function parseRichMessage(rawContent: string): ParsedRichMessage {
-  const normalized = rawContent.replace(/\r\n/g, '\n');
+  const normalized = String(rawContent ?? '').replace(/\r\n/g, '\n');
   const { replyTo, body: afterReply } = parseReplyMessage(normalized);
 
   const lines = afterReply.split('\n');
   const collectedAttachments: ChatAttachment[] = [];
   const remainingLines: string[] = [];
+  let giftReceipt: VcoinGiftReceiptPayload | null = null;
+  let isEdited = false;
 
   for (const line of lines) {
+    if (line.trim() === EDITED_MARKER) {
+      isEdited = true;
+      continue;
+    }
+    const parsedGift = tryParseGiftReceiptLine(line);
+    if (parsedGift) {
+      giftReceipt = parsedGift;
+      continue;
+    }
+
+    const inlineGiftMatch = line.match(INLINE_GIFT_REGEX);
+    if (inlineGiftMatch) {
+      const inlineGift = parseGiftReceiptJson(inlineGiftMatch[1]);
+      if (inlineGift) {
+        giftReceipt = inlineGift;
+        const cleanedLine = line.replace(INLINE_GIFT_REGEX, '').trim();
+        if (cleanedLine) {
+          remainingLines.push(cleanedLine);
+        }
+        continue;
+      }
+    }
+
     const parsed = tryParseAttachmentLine(line);
     if (parsed) {
       collectedAttachments.push(...parsed);
@@ -173,19 +241,26 @@ export function parseRichMessage(rawContent: string): ParsedRichMessage {
   return {
     replyTo,
     attachments: collectedAttachments,
-    body: collectedAttachments.length > 0 ? remainingLines.join('\n') : afterReply,
+    giftReceipt,
+    body:
+      collectedAttachments.length > 0 || isEdited || Boolean(giftReceipt)
+        ? remainingLines.join('\n').trim()
+        : afterReply,
+    isEdited,
   };
 }
 
 export function encodeRichMessage(options: {
   replyTo: { authorName: string; content: string } | null;
   attachments?: ChatAttachment[];
+  giftReceipt?: VcoinGiftReceiptPayload | null;
   body: string;
+  edited?: boolean;
 }): string {
   const cleanBody = options.body.trim().slice(0, ACCOUNT_LIMITS.MESSAGE_MAX);
   const attachments = options.attachments ?? [];
 
-  if (!cleanBody && attachments.length === 0) return '';
+  if (!cleanBody && attachments.length === 0 && !options.giftReceipt) return '';
 
   const segments: string[] = [];
 
@@ -193,7 +268,9 @@ export function encodeRichMessage(options: {
     const parsedTarget = parseRichMessage(options.replyTo.content);
     const targetSnippetBase =
       parsedTarget.body.trim() ||
-      (parsedTarget.attachments.length > 0
+      (parsedTarget.giftReceipt
+        ? `Vcoin Gift (+${parsedTarget.giftReceipt.amount})`
+        : parsedTarget.attachments.length > 0
         ? `[${parsedTarget.attachments[0].name}]`
         : 'Attachment');
     const cleanAuthor =
@@ -207,6 +284,14 @@ export function encodeRichMessage(options: {
     segments.push(`[[reply:@${cleanAuthor}|${cleanSnippet}]]`);
   }
 
+  if (options.edited) {
+    segments.push(EDITED_MARKER);
+  }
+
+  if (options.giftReceipt) {
+    segments.push(`${GIFT_PREFIX}${JSON.stringify(options.giftReceipt)}${GIFT_SUFFIX}`);
+  }
+
   if (attachments.length > 0) {
     segments.push(`${ATT_PREFIX}${JSON.stringify(attachments)}${ATT_SUFFIX}`);
   }
@@ -218,8 +303,27 @@ export function encodeRichMessage(options: {
   return segments.join('\n');
 }
 
+export function rebuildEditedMessageContent(
+  rawContent: string,
+  nextBody: string
+): string {
+  const parsed = parseRichMessage(rawContent);
+  return encodeRichMessage({
+    replyTo: parsed.replyTo
+      ? { authorName: parsed.replyTo.authorName, content: parsed.replyTo.snippet }
+      : null,
+    attachments: parsed.attachments,
+    giftReceipt: parsed.giftReceipt,
+    body: nextBody,
+    edited: true,
+  });
+}
+
 export function summarizeMessageForSearch(rawContent: string): string {
   const parsed = parseRichMessage(rawContent);
   const attNames = parsed.attachments.map((a) => a.name).join(' ');
-  return `${parsed.body} ${attNames}`.trim();
+  const giftText = parsed.giftReceipt
+    ? `Vcoin gift ${parsed.giftReceipt.amount} ${parsed.giftReceipt.toName} ${parsed.giftReceipt.note ?? ''}`
+    : '';
+  return `${parsed.body} ${attNames} ${giftText}`.trim();
 }

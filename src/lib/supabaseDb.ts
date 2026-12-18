@@ -12,6 +12,7 @@ import {
   TextChannel,
   UserProfile,
   UserQuestState,
+  UserVcoinGift,
   VoiceChannel,
 } from '../types/voice';
 import {
@@ -27,6 +28,10 @@ import {
   sanitizeChannelPermissionRoles,
 } from '../utils/channelPermissions';
 import { summarizeMessageForSearch } from '../utils/chatPayloads';
+import {
+  normalizeDecorationId,
+  sanitizeOwnedDecorations,
+} from '../utils/avatarDecorations';
 import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseAuth } from './supabase';
 
 export class MissingSchemaError extends Error {
@@ -184,6 +189,10 @@ function mapUserRow(raw: Record<string, unknown>, fallbackEmail: string): UserPr
     aboutMe: typeof raw.about_me === 'string' ? raw.about_me : '',
     accentColor: typeof raw.accent_color === 'string' ? raw.accent_color : '#4B55F6',
     profileEffect: typeof raw.profile_effect === 'string' ? raw.profile_effect : 'sparkle',
+    avatarDecoration:
+      typeof raw.profile_effect === 'string'
+        ? normalizeDecorationId(raw.profile_effect)
+        : null,
     theme: typeof raw.theme === 'string' ? raw.theme : 'periwinkle',
     soundEnabled: typeof raw.sound_enabled === 'boolean' ? raw.sound_enabled : true,
     developerMode: typeof raw.developer_mode === 'boolean' ? raw.developer_mode : false,
@@ -211,6 +220,7 @@ function mapMemberRow(raw: Record<string, unknown>): MemberPresence {
 }
 
 const SERVER_META_CHANNEL_ID = '__vosk_server_meta__';
+const DECORATION_META_CHANNEL_ID = '__vosk_deco_meta__';
 const READ_CURSOR_DM_KEY = '__vosk_read_cursors__';
 
 function getReadCursorRowId(uid: string): string {
@@ -221,12 +231,18 @@ function getQuestRowId(uid: string): string {
   return `__quests__${uid}`;
 }
 
+function getGiftRowId(toUid: string, giftId: string): string {
+  return `__gift__${toUid}__${giftId}`;
+}
+
 export const DEFAULT_USER_QUEST_STATE: UserQuestState = {
   vcoinBalance: 0,
   lastDailyClaimAtMs: 0,
   dailyStreak: 0,
   voiceSecondsProgress: 0,
   voiceQuestsClaimedCount: 0,
+  ownedDecorations: [],
+  equippedDecorationId: null,
 };
 
 export function sanitizeCursorMap(raw: unknown): Record<string, number> {
@@ -527,7 +543,12 @@ export const supabaseDb = {
 
   async updateUserFields(
     uid: string,
-    patch: Partial<{ status: PresenceStatus; customStatus: string; theme: string }>
+    patch: Partial<{
+      status: PresenceStatus;
+      customStatus: string;
+      theme: string;
+      avatarDecoration: string | null;
+    }>
   ): Promise<void> {
     const body: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
@@ -535,6 +556,10 @@ export const supabaseDb = {
     if (patch.status !== undefined) body.status = patch.status;
     if (patch.customStatus !== undefined) body.custom_status = patch.customStatus;
     if (patch.theme !== undefined) body.theme = patch.theme;
+    if (patch.avatarDecoration !== undefined) {
+      const cleanDeco = normalizeDecorationId(patch.avatarDecoration);
+      body.profile_effect = cleanDeco ? `deco:${cleanDeco}` : 'none';
+    }
 
     await restRequest<unknown>(`users?uid=eq.${encodeURIComponent(uid)}`, {
       method: 'PATCH',
@@ -1082,9 +1107,15 @@ export const supabaseDb = {
 
   async listServerMessages(serverId: string): Promise<ChannelMessage[]> {
     const rows = await restRequest<Record<string, unknown>[]>(
-      `server_messages?server_id=eq.${encodeURIComponent(serverId)}&order=created_at_ms.asc&limit=150`
+      `server_messages?server_id=eq.${encodeURIComponent(
+        serverId
+      )}&channel_id=neq.${encodeURIComponent(
+        DECORATION_META_CHANNEL_ID
+      )}&order=created_at_ms.asc&limit=150`
     );
-    return rows.map(mapChannelMessageRow);
+    return rows
+      .filter((r) => String(r.channel_id ?? '') !== DECORATION_META_CHANNEL_ID)
+      .map(mapChannelMessageRow);
   },
 
   async listServerMessagesSince(
@@ -1094,9 +1125,15 @@ export const supabaseDb = {
     const rows = await restRequest<Record<string, unknown>[]>(
       `server_messages?server_id=eq.${encodeURIComponent(
         serverId
-      )}&created_at_ms=gt.${Math.floor(afterCreatedAtMs)}&order=created_at_ms.asc&limit=100`
+      )}&channel_id=neq.${encodeURIComponent(
+        DECORATION_META_CHANNEL_ID
+      )}&created_at_ms=gt.${Math.floor(
+        afterCreatedAtMs
+      )}&order=created_at_ms.asc&limit=100`
     );
-    return rows.map(mapChannelMessageRow);
+    return rows
+      .filter((r) => String(r.channel_id ?? '') !== DECORATION_META_CHANNEL_ID)
+      .map(mapChannelMessageRow);
   },
 
   async listServerMessageMeta(
@@ -1105,6 +1142,8 @@ export const supabaseDb = {
     const rows = await restRequest<Record<string, unknown>[]>(
       `server_messages?server_id=eq.${encodeURIComponent(
         serverId
+      )}&channel_id=neq.${encodeURIComponent(
+        DECORATION_META_CHANNEL_ID
       )}&select=id,reactions&order=created_at_ms.asc&limit=200`
     );
     return rows.map((r) => ({
@@ -1117,22 +1156,26 @@ export const supabaseDb = {
 
   async listVisibleChannelMessageStubs(): Promise<ChannelMessageStub[]> {
     const rows = await restRequest<Record<string, unknown>[]>(
-      'server_messages?select=id,server_id,channel_id,author_id,author_name,content,created_at_ms&order=created_at_ms.desc&limit=250'
+      `server_messages?channel_id=neq.${encodeURIComponent(
+        DECORATION_META_CHANNEL_ID
+      )}&select=id,server_id,channel_id,author_id,author_name,content,created_at_ms&order=created_at_ms.desc&limit=250`
     );
-    return rows.map((r) => {
-      const rawContent = String(r.content ?? '');
-      return {
-        id: String(r.id ?? ''),
-        serverId: String(r.server_id ?? ''),
-        channelId: String(r.channel_id ?? ''),
-        authorId: String(r.author_id ?? ''),
-        authorName: typeof r.author_name === 'string' ? r.author_name : undefined,
-        hasEveryone: hasEveryoneMention(rawContent),
-        mentionedHandles: extractMentionedHandles(rawContent),
-        snippet: summarizeMessageForSearch(rawContent).slice(0, 120),
-        createdAtMs: Number(r.created_at_ms ?? 0),
-      };
-    });
+    return rows
+      .filter((r) => String(r.channel_id ?? '') !== DECORATION_META_CHANNEL_ID)
+      .map((r) => {
+        const rawContent = String(r.content ?? '');
+        return {
+          id: String(r.id ?? ''),
+          serverId: String(r.server_id ?? ''),
+          channelId: String(r.channel_id ?? ''),
+          authorId: String(r.author_id ?? ''),
+          authorName: typeof r.author_name === 'string' ? r.author_name : undefined,
+          hasEveryone: hasEveryoneMention(rawContent),
+          mentionedHandles: extractMentionedHandles(rawContent),
+          snippet: summarizeMessageForSearch(rawContent).slice(0, 120),
+          createdAtMs: Number(r.created_at_ms ?? 0),
+        };
+      });
   },
 
   async sendServerMessage(msg: ChannelMessage): Promise<void> {
@@ -1159,6 +1202,20 @@ export const supabaseDb = {
     await restRequest<unknown>(
       `server_messages?id=eq.${encodeURIComponent(messageId)}`,
       { method: 'DELETE', prefer: 'return=minimal' }
+    );
+  },
+
+  async updateServerMessageContent(
+    messageId: string,
+    content: string
+  ): Promise<void> {
+    await restRequest<unknown>(
+      `server_messages?id=eq.${encodeURIComponent(messageId)}`,
+      {
+        method: 'PATCH',
+        prefer: 'return=minimal',
+        body: { content },
+      }
     );
   },
 
@@ -1230,7 +1287,8 @@ export const supabaseDb = {
         (r) =>
           String(r.dm_key ?? '') !== READ_CURSOR_DM_KEY &&
           !String(r.id ?? '').startsWith('__read_cursors__') &&
-          !String(r.id ?? '').startsWith('__quests__')
+          !String(r.id ?? '').startsWith('__quests__') &&
+          !String(r.id ?? '').startsWith('__gift__')
       )
       .map(mapDmMessageRow);
   },
@@ -1255,7 +1313,8 @@ export const supabaseDb = {
         (r) =>
           String(r.dm_key ?? '') !== READ_CURSOR_DM_KEY &&
           !String(r.id ?? '').startsWith('__read_cursors__') &&
-          !String(r.id ?? '').startsWith('__quests__')
+          !String(r.id ?? '').startsWith('__quests__') &&
+          !String(r.id ?? '').startsWith('__gift__')
       )
       .map(mapDmMessageRow);
   },
@@ -1276,7 +1335,8 @@ export const supabaseDb = {
         (id) =>
           Boolean(id) &&
           !id.startsWith('__read_cursors__') &&
-          !id.startsWith('__quests__')
+          !id.startsWith('__quests__') &&
+          !id.startsWith('__gift__')
       );
   },
 
@@ -1394,6 +1454,20 @@ export const supabaseDb = {
     );
   },
 
+  async updateDmMessageContent(
+    messageId: string,
+    content: string
+  ): Promise<void> {
+    await restRequest<unknown>(
+      `dm_messages?id=eq.${encodeURIComponent(messageId)}`,
+      {
+        method: 'PATCH',
+        prefer: 'return=minimal',
+        body: { content },
+      }
+    );
+  },
+
   async getUserQuestState(uid: string): Promise<UserQuestState> {
     const rows = await restRequest<Record<string, unknown>[]>(
       `dm_messages?id=eq.${encodeURIComponent(
@@ -1419,6 +1493,8 @@ export const supabaseDb = {
             0,
             Math.floor(Number(parsed.voiceQuestsClaimedCount ?? 0)) || 0
           ),
+          ownedDecorations: sanitizeOwnedDecorations(parsed.ownedDecorations),
+          equippedDecorationId: normalizeDecorationId(parsed.equippedDecorationId),
         };
       } catch {
         // Ignore malformed quest payload
@@ -1428,6 +1504,8 @@ export const supabaseDb = {
   },
 
   async saveUserQuestState(uid: string, state: UserQuestState): Promise<void> {
+    const owned = sanitizeOwnedDecorations(state.ownedDecorations);
+    const equipped = normalizeDecorationId(state.equippedDecorationId);
     const clean: UserQuestState = {
       vcoinBalance: Math.max(0, Math.floor(Number(state.vcoinBalance) || 0)),
       lastDailyClaimAtMs: Math.max(
@@ -1443,6 +1521,8 @@ export const supabaseDb = {
         0,
         Math.floor(Number(state.voiceQuestsClaimedCount) || 0)
       ),
+      ownedDecorations: owned,
+      equippedDecorationId: equipped,
     };
 
     const rowId = getQuestRowId(uid);
@@ -1466,5 +1546,131 @@ export const supabaseDb = {
         created_at_ms: 0,
       },
     });
+  },
+
+  async saveUserAvatarDecoration(
+    uid: string,
+    decorationId: string | null
+  ): Promise<void> {
+    const clean = normalizeDecorationId(decorationId);
+    const rowId = `__deco__${uid}`;
+
+    await this.updateUserFields(uid, { avatarDecoration: clean }).catch(
+      () => undefined
+    );
+
+    await restRequest<unknown>('server_messages?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: {
+        id: rowId,
+        server_id: DEFAULT_COMMUNITY_SERVER.id,
+        channel_id: DECORATION_META_CHANNEL_ID,
+        author_id: uid,
+        author_name: '__sys_deco__',
+        author_username: 'sys',
+        author_avatar: '',
+        content: clean ?? '',
+        timestamp_label: '',
+        reactions: [],
+        created_at_ms: 0,
+      },
+    });
+  },
+
+  async listUserAvatarDecorations(): Promise<Record<string, string>> {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `server_messages?server_id=eq.${encodeURIComponent(
+        DEFAULT_COMMUNITY_SERVER.id
+      )}&channel_id=eq.${encodeURIComponent(
+        DECORATION_META_CHANNEL_ID
+      )}&select=author_id,content&limit=500`
+    ).catch(() => [] as Record<string, unknown>[]);
+
+    const map: Record<string, string> = {};
+    for (const row of rows) {
+      const uid = String(row.author_id ?? '');
+      const clean = normalizeDecorationId(
+        typeof row.content === 'string' ? row.content : ''
+      );
+      if (uid && clean) {
+        map[uid] = clean;
+      }
+    }
+    return map;
+  },
+
+  async sendVcoinGift(gift: UserVcoinGift): Promise<void> {
+    const cleanAmount = Math.max(1, Math.floor(Number(gift.amount) || 0));
+    const cleanGift: UserVcoinGift = {
+      ...gift,
+      amount: cleanAmount,
+      note: gift.note?.trim() || undefined,
+    };
+    const rowId = getGiftRowId(cleanGift.toUid, cleanGift.id);
+    await restRequest<unknown>('dm_messages?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: {
+        id: rowId,
+        dm_key: READ_CURSOR_DM_KEY,
+        from_uid: cleanGift.fromUid,
+        to_uid: cleanGift.toUid,
+        author_name: '__sys_vcoin_gift__',
+        author_avatar: cleanGift.fromAvatar ?? '',
+        content: JSON.stringify(cleanGift),
+        timestamp_label: '',
+        created_at_ms: cleanGift.createdAtMs,
+      },
+    });
+  },
+
+  async listPendingVcoinGifts(uid: string): Promise<UserVcoinGift[]> {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `dm_messages?to_uid=eq.${encodeURIComponent(
+        uid
+      )}&author_name=eq.__sys_vcoin_gift__&order=created_at_ms.asc&limit=50`
+    ).catch(() => [] as Record<string, unknown>[]);
+
+    const out: UserVcoinGift[] = [];
+    for (const row of rows) {
+      if (typeof row.content !== 'string') continue;
+      try {
+        const parsed = JSON.parse(row.content) as Partial<UserVcoinGift>;
+        const amount = Math.floor(Number(parsed.amount ?? 0));
+        if (
+          parsed.id &&
+          parsed.toUid === uid &&
+          Number.isFinite(amount) &&
+          amount > 0 &&
+          !parsed.openedAtMs
+        ) {
+          out.push({
+            id: String(parsed.id),
+            toUid: String(parsed.toUid),
+            fromUid: String(parsed.fromUid || ''),
+            fromName: String(parsed.fromName || 'Admin'),
+            fromAvatar:
+              typeof parsed.fromAvatar === 'string'
+                ? parsed.fromAvatar
+                : undefined,
+            amount,
+            note: typeof parsed.note === 'string' ? parsed.note : undefined,
+            createdAtMs: Number(parsed.createdAtMs || Date.now()),
+          });
+        }
+      } catch {
+        // Ignore malformed gift row
+      }
+    }
+    return out;
+  },
+
+  async claimVcoinGift(toUid: string, giftId: string): Promise<void> {
+    const rowId = getGiftRowId(toUid, giftId);
+    await restRequest<unknown>(
+      `dm_messages?id=eq.${encodeURIComponent(rowId)}`,
+      { method: 'DELETE', prefer: 'return=minimal' }
+    );
   },
 };

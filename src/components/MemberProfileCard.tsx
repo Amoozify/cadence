@@ -20,6 +20,7 @@ import {
   MemberPresence,
 } from '../types/voice';
 import { computeMutualServers } from '../utils/onboardingValidation';
+import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge } from './OwnerBadge';
 
 interface MemberProfileCardProps {
@@ -265,17 +266,16 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
         {/* Avatar & Speech Bubble Status */}
         <div className="px-4 pb-4">
           <div className="relative z-10 flex items-start gap-3">
-            <div className="relative -mt-10 h-[76px] w-[76px] shrink-0">
-              <img
+            <div className="relative -mt-10 shrink-0">
+              <DecoratedAvatar
                 src={member.avatar}
                 alt={member.displayName}
-                className="h-full w-full rounded-full border-[3px] border-[#11131C] bg-white object-cover shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
-              />
-              <span
-                title={STATUS_LABEL[member.status]}
-                className={`absolute bottom-0.5 right-0.5 h-5 w-5 rounded-full border-[3px] border-[#11131C] dark:border-[#07090E] ${
-                  STATUS_DOT[member.status]
-                }`}
+                decorationId={member.avatarDecoration}
+                sizeClass="h-[76px] w-[76px]"
+                imgClassName="border-[3px] border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
+                statusDotClass={STATUS_DOT[member.status]}
+                statusDotSizeClass="h-5 w-5 border-[3px]"
+                statusTitle={STATUS_LABEL[member.status]}
               />
             </div>
 

@@ -18,6 +18,7 @@ import {
   EmojiEntry,
   ReactionSticker,
 } from '../utils/discordEmojiPack';
+import { TwemojiIcon } from './Twemoji';
 
 const RECENT_STORAGE_KEY = 'cadence_recent_emojis';
 const DEFAULT_RECENTS = ['😂', '🔥', '❤️', '👍', '💀', '😭', '🙌', '🥳'];
@@ -84,12 +85,11 @@ export const StickerMotionIcon: React.FC<{
       : 'cadence-stk-float';
 
   return (
-    <span
-      className={`inline-block select-none ${animClass} ${
-        size === 'sm' ? 'text-2xl' : 'text-3xl'
-      }`}
-    >
-      {sticker.emoji}
+    <span className={`inline-flex items-center justify-center select-none ${animClass}`}>
+      <TwemojiIcon
+        emoji={sticker.emoji}
+        className={size === 'sm' ? 'h-7 w-7' : 'h-9 w-9'}
+      />
     </span>
   );
 };
@@ -425,13 +425,13 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
                 onClick={() => jumpToCategory(cat.id)}
                 title={cat.label}
                 aria-label={cat.label}
-                className={`flex h-7 w-7 items-center justify-center rounded-lg text-sm transition-colors ${
+                className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
                   activeCategoryId === cat.id && !query
                     ? 'bg-[#4B55F6] ring-2 ring-[#11131C] dark:ring-[#8B95FF]'
                     : 'hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]'
                 }`}
               >
-                {cat.icon}
+                <TwemojiIcon emoji={cat.icon} className="h-[18px] w-[18px]" />
               </button>
             ))}
           </nav>
@@ -452,17 +452,17 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
                       No matching emojis found.
                     </p>
                   ) : (
-                    <div className="grid grid-cols-8 gap-0.5">
+                    <div className="grid grid-cols-8 gap-1">
                       {filteredEmojis.map((item) => (
                         <button
                           key={`${item.name}-${item.emoji}`}
                           type="button"
                           onMouseEnter={() => setHoveredEmoji(item)}
                           onClick={() => handlePickEmoji(item)}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-xl transition-transform hover:scale-110 hover:bg-[#D8DCFF] dark:hover:bg-[#2C3352]"
+                          className="flex h-9 w-9 items-center justify-center rounded-lg transition-transform hover:scale-110 hover:bg-[#D8DCFF] dark:hover:bg-[#2C3352]"
                           title={`:${item.name}:`}
                         >
-                          {item.emoji}
+                          <TwemojiIcon emoji={item.emoji} className="h-6 w-6" />
                         </button>
                       ))}
                     </div>
@@ -479,7 +479,7 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
                     <p className="mb-1 px-1 font-mono text-[10px] font-extrabold uppercase tracking-wider text-[#3B4260] dark:text-[#8E98C2]">
                       Frequently Used
                     </p>
-                    <div className="grid grid-cols-8 gap-0.5">
+                    <div className="grid grid-cols-8 gap-1">
                       {recentEmojis.map((emoji) => {
                         const found = ALL_EMOJIS.find((e) => e.emoji === emoji);
                         return (
@@ -492,9 +492,9 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
                               )
                             }
                             onClick={() => handlePickRecent(emoji)}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg text-xl transition-transform hover:scale-110 hover:bg-[#D8DCFF] dark:hover:bg-[#2C3352]"
+                            className="flex h-9 w-9 items-center justify-center rounded-lg transition-transform hover:scale-110 hover:bg-[#D8DCFF] dark:hover:bg-[#2C3352]"
                           >
-                            {emoji}
+                            <TwemojiIcon emoji={emoji} className="h-6 w-6" />
                           </button>
                         );
                       })}
@@ -512,17 +512,17 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
                       <p className="sticky top-0 z-10 mb-1 rounded bg-[#ECEEFF]/95 px-1 py-0.5 font-mono text-[10px] font-extrabold uppercase tracking-wider text-[#3B4260] dark:bg-[#1E2336]/95 dark:text-[#8E98C2]">
                         {cat.label}
                       </p>
-                      <div className="grid grid-cols-8 gap-0.5">
+                      <div className="grid grid-cols-8 gap-1">
                         {cat.emojis.map((item) => (
                           <button
                             key={`${cat.id}-${item.name}-${item.emoji}`}
                             type="button"
                             onMouseEnter={() => setHoveredEmoji(item)}
                             onClick={() => handlePickEmoji(item)}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg text-xl transition-transform hover:scale-110 hover:bg-[#D8DCFF] dark:hover:bg-[#2C3352]"
+                            className="flex h-9 w-9 items-center justify-center rounded-lg transition-transform hover:scale-110 hover:bg-[#D8DCFF] dark:hover:bg-[#2C3352]"
                             title={`:${item.name}:`}
                           >
-                            {item.emoji}
+                            <TwemojiIcon emoji={item.emoji} className="h-6 w-6" />
                           </button>
                         ))}
                       </div>
@@ -534,9 +534,10 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
 
             {/* Discord-style Bottom Preview Bar */}
             <div className="flex h-10 shrink-0 items-center gap-2 border-t-2 border-[#11131C]/15 bg-[#D8DCFF] px-3 dark:border-[#323958] dark:bg-[#171B2A]">
-              <span className="text-xl leading-none">
-                {hoveredEmoji?.emoji ?? '😀'}
-              </span>
+              <TwemojiIcon
+                emoji={hoveredEmoji?.emoji ?? '😀'}
+                className="h-6 w-6"
+              />
               <span className="truncate font-mono text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                 :{hoveredEmoji?.name ?? 'grinning'}:
               </span>

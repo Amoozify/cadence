@@ -3,6 +3,7 @@ import {
   DirectMessage,
   HubRole,
   PresenceStatus,
+  UserVcoinGift,
 } from '../types/voice';
 import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseAuth } from './supabase';
 
@@ -16,6 +17,7 @@ export interface LivePresenceState {
   status: PresenceStatus;
   isOwner?: boolean;
   hubRole?: HubRole;
+  avatarDecoration?: string | null;
 }
 
 interface RawPresenceMeta extends Partial<LivePresenceState> {
@@ -33,8 +35,39 @@ export type ChatRealtimeSignal =
       message: ChannelMessage;
     }
   | {
+      kind: 'channel_message_edit';
+      serverId: string;
+      channelId: string;
+      messageId: string;
+      content: string;
+    }
+  | {
       kind: 'dm_message';
       dm: DirectMessage;
+    }
+  | {
+      kind: 'dm_message_edit';
+      dmKey: string;
+      fromUid: string;
+      toUid: string;
+      messageId: string;
+      content: string;
+    }
+  | {
+      kind: 'vcoin_gift';
+      gift: UserVcoinGift;
+    }
+  | {
+      kind: 'voice_bot_summon';
+      serverId: string;
+      channelId: string;
+      botKind: 'lofi' | 'hiphop' | 'rock' | 'pop' | null;
+      summonedByName: string;
+    }
+  | {
+      kind: 'avatar_decoration_update';
+      uid: string;
+      decorationId: string | null;
     };
 
 type PresenceBroadcastPayload =
@@ -385,6 +418,10 @@ export class RealtimePresenceClient {
       status,
       isOwner: Boolean(raw.isOwner) || hubRole === 'owner',
       hubRole,
+      avatarDecoration:
+        typeof raw.avatarDecoration === 'string' && raw.avatarDecoration.trim()
+          ? raw.avatarDecoration.trim()
+          : null,
     };
   }
 

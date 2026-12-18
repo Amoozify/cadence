@@ -32,11 +32,13 @@ import {
   PresenceStatus,
   UserProfile,
   UserQuestState,
+  UserVcoinGift,
 } from './types/voice';
 import {
   ACCOUNT_LIMITS,
   CARTOON_AVATAR_PRESETS,
   DEFAULT_COMMUNITY_SERVER,
+  MusicChannelKind,
   OnboardingDraft,
   buildUserProfilePayload,
   createHipHopBotPresence,
@@ -54,6 +56,10 @@ import {
   toggleMessageReaction,
 } from './utils/onboardingValidation';
 import {
+  encodeRichMessage,
+  summarizeMessageForSearch,
+} from './utils/chatPayloads';
+import {
   canUserSpeakInVoiceChannel,
   canUserWriteInChannel,
   formatAllowedRolesSummary,
@@ -69,7 +75,13 @@ import {
   playPeerLeaveCue,
   playVoiceJoinCue,
   playVoiceLeaveCue,
+  setAudioThemeMode,
 } from './utils/audioSynth';
+import {
+  AvatarDecorationItem,
+  normalizeDecorationId,
+  sanitizeOwnedDecorations,
+} from './utils/avatarDecorations';
 import {
   LofiPlayerState,
   MUSIC_STATION_BY_KIND,
@@ -128,6 +140,9 @@ import {
 } from './components/Modals';
 import { ServerSettingsModal } from './components/ServerSettingsModal';
 import { EditChannelModal } from './components/EditChannelModal';
+import { VcoinGiftModal } from './components/VcoinGiftModal';
+import { SendVcoinGiftModal } from './components/SendVcoinGiftModal';
+import { ShopView } from './components/ShopView';
 
 const PENDING_INVITE_STORAGE_KEY = 'cadence_pending_invite';
 
@@ -242,6 +257,8 @@ function loadQuestState(uid: string): UserQuestState {
         0,
         Math.floor(Number(parsed.voiceQuestsClaimedCount ?? 0)) || 0
       ),
+      ownedDecorations: sanitizeOwnedDecorations(parsed.ownedDecorations),
+      equippedDecorationId: normalizeDecorationId(parsed.equippedDecorationId),
     };
   } catch {
     return { ...DEFAULT_USER_QUEST_STATE };
@@ -255,6 +272,43 @@ function saveQuestStateLocal(uid: string, state: UserQuestState): void {
   } catch {
     // Ignore storage errors
   }
+}
+
+function loadClaimedGiftIds(uid: string): string[] {
+  if (typeof window === 'undefined' || !uid) return [];
+  try {
+    const raw = window.localStorage.getItem(`voskchat_claimed_gifts_${uid}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.map((x) => String(x)).filter(Boolean)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveClaimedGiftIds(uid: string, ids: string[]): void {
+  if (typeof window === 'undefined' || !uid) return;
+  try {
+    window.localStorage.setItem(
+      `voskchat_claimed_gifts_${uid}`,
+      JSON.stringify(ids.slice(-200))
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function buildSummonedBotPresence(
+  kind: MusicChannelKind,
+  serverId: string,
+  channelId: string
+): MemberPresence {
+  if (kind === 'hiphop') return createHipHopBotPresence(serverId, channelId);
+  if (kind === 'rock') return createRockBotPresence(serverId, channelId);
+  if (kind === 'pop') return createPopBotPresence(serverId, channelId);
+  return createLofiBotPresence(serverId, channelId);
 }
 
 interface MentionToastItem {
@@ -320,6 +374,10 @@ export default function App() {
   const [livePresenceMap, setLivePresenceMap] = useState<
     Record<string, LivePresenceState>
   >({});
+  const [memberDecorationsMap, setMemberDecorationsMap] = useState<
+    Record<string, string>
+  >({});
+  const [globalSyncUid, setGlobalSyncUid] = useState<string | null>(null);
   const [presenceSynced, setPresenceSynced] = useState(false);
   const [channelMessages, setChannelMessages] = useState<ChannelMessage[]>([]);
   const [channelMessageStubs, setChannelMessageStubs] = useState<
@@ -437,6 +495,14 @@ export default function App() {
   questStateRef.current = questState;
   const [questHydratedUid, setQuestHydratedUid] = useState<string | null>(null);
   const lastRemoteQuestSnapshotRef = useRef<string>('');
+  const [pendingGifts, setPendingGifts] = useState<UserVcoinGift[]>([]);
+  const claimedGiftIdsRef = useRef<Set<string>>(new Set());
+  const [isGiftModalOpen, setIsGiftModalOpen] = useState(false);
+  const autoOpenedGiftBatchRef = useRef(false);
+  const [dmGiftPeerUid, setDmGiftPeerUid] = useState<string | null>(null);
+  const [summonedBotByVoiceKey, setSummonedBotByVoiceKey] = useState<
+    Record<string, MusicChannelKind>
+  >({});
 
   const [lofiState, setLofiState] = useState<LofiPlayerState>(() =>
     lofiPlayer.getState()
@@ -452,15 +518,24 @@ export default function App() {
     return getMusicChannelKind(vc ?? { id: activeVoice.channelId });
   }, [activeVoice, servers]);
 
+  const activeVoiceSummonedBot = useMemo(() => {
+    if (!activeVoice || activeVoiceMusicKind) return null;
+    return (
+      summonedBotByVoiceKey[`${activeVoice.serverId}::${activeVoice.channelId}`] ??
+      null
+    );
+  }, [activeVoice, activeVoiceMusicKind, summonedBotByVoiceKey]);
+
+  const effectiveVoiceBotKind = activeVoiceMusicKind ?? activeVoiceSummonedBot;
   const isActiveVoiceChilling = Boolean(activeVoiceMusicKind);
 
   useEffect(() => {
-    if (!activeVoiceMusicKind) {
+    if (!effectiveVoiceBotKind) {
       lofiPlayer.stop();
       return;
     }
-    lofiPlayer.start(MUSIC_STATION_BY_KIND[activeVoiceMusicKind].id);
-  }, [activeVoiceMusicKind]);
+    lofiPlayer.start(MUSIC_STATION_BY_KIND[effectiveVoiceBotKind].id);
+  }, [effectiveVoiceBotKind]);
 
   useEffect(() => {
     lofiPlayer.setMuted(isDeafened);
@@ -470,6 +545,7 @@ export default function App() {
 
   useEffect(() => {
     applyThemeMode(themeMode);
+    setAudioThemeMode(themeMode);
   }, [themeMode]);
 
   useEffect(() => {
@@ -654,6 +730,8 @@ export default function App() {
     if (!authReady || !authUser) {
       dmHydratedUidRef.current = null;
       dmServerMaxMsRef.current = 0;
+      setGlobalSyncUid(null);
+      setMemberDecorationsMap({});
       return;
     }
     const uid = authUser.uid;
@@ -664,11 +742,12 @@ export default function App() {
       try {
         const needsInitialDms = dmHydratedUidRef.current !== uid;
 
-        const [srvList, memberList, relList, msgStubs] = await Promise.all([
+        const [srvList, memberList, relList, msgStubs, decoMap] = await Promise.all([
           supabaseDb.listVisibleServers(),
           supabaseDb.listMembers(),
           supabaseDb.listFriendRelations(uid),
           supabaseDb.listVisibleChannelMessageStubs(),
+          supabaseDb.listUserAvatarDecorations().catch(() => ({})),
         ]);
 
         let nextDms: DirectMessage[] | null = null;
@@ -733,9 +812,11 @@ export default function App() {
         setMembers(memberList);
         setFriendRelations(relList);
         setChannelMessageStubs(msgStubs);
+        setMemberDecorationsMap(decoMap);
         if (nextDms) {
           setDmMessages(nextDms);
         }
+        setGlobalSyncUid(uid);
       } catch (error) {
         if (error instanceof MissingSchemaError) {
           setSchemaMissing(true);
@@ -788,6 +869,10 @@ export default function App() {
         status: userProfile?.status ?? 'online',
         isOwner: initialRole === 'owner',
         hubRole: initialRole,
+        avatarDecoration: normalizeDecorationId(
+          questStateRef.current.equippedDecorationId ??
+            userProfile?.avatarDecoration
+        ),
       },
       onSnapshot: (snapshot, synced) => {
         setLivePresenceMap(snapshot);
@@ -866,6 +951,9 @@ export default function App() {
       status: userProfile?.status ?? 'online',
       isOwner: currentRole === 'owner',
       hubRole: currentRole,
+      avatarDecoration: normalizeDecorationId(
+        questState.equippedDecorationId ?? userProfile?.avatarDecoration
+      ),
     });
   }, [
     authUser?.uid,
@@ -877,6 +965,8 @@ export default function App() {
     isSharingScreen,
     userProfile?.status,
     userProfile?.hubRole,
+    userProfile?.avatarDecoration,
+    questState.equippedDecorationId,
     servers,
     adminServers,
   ]);
@@ -1461,6 +1551,12 @@ export default function App() {
         return {
           ...m,
           banner: userProfile?.banner ?? m.banner,
+          avatarDecoration: normalizeDecorationId(
+            questState.equippedDecorationId ??
+              userProfile?.avatarDecoration ??
+              memberDecorationsMap[m.uid] ??
+              m.avatarDecoration
+          ),
           status: userProfile?.status ?? m.status,
           customStatus: userProfile?.customStatus ?? m.customStatus,
           activeVoiceServerId: activeVoice?.serverId ?? '',
@@ -1474,9 +1570,15 @@ export default function App() {
           createdAt: adminRec?.createdAt,
         };
       }
+      const resolvedDecoration = normalizeDecorationId(
+        live?.avatarDecoration ??
+          memberDecorationsMap[m.uid] ??
+          m.avatarDecoration
+      );
       if (!presenceSynced) {
         return {
           ...m,
+          avatarDecoration: resolvedDecoration,
           isOwner: ownerAccount,
           hubRole: memberRole,
           email: adminRec?.email,
@@ -1487,6 +1589,7 @@ export default function App() {
         // User disconnected or closed their browser tab -> immediately clear voice presence
         return {
           ...m,
+          avatarDecoration: resolvedDecoration,
           status: 'offline',
           activeVoiceServerId: '',
           activeVoiceChannelId: '',
@@ -1499,6 +1602,7 @@ export default function App() {
       }
       return {
         ...m,
+        avatarDecoration: resolvedDecoration,
         status: live.status,
         activeVoiceServerId: live.activeVoiceServerId,
         activeVoiceChannelId: live.activeVoiceChannelId,
@@ -1516,13 +1620,16 @@ export default function App() {
     adminUserByUid,
     hubRolesMap,
     livePresenceMap,
+    memberDecorationsMap,
     presenceSynced,
     selfUid,
     authUser?.email,
     userProfile?.banner,
+    userProfile?.avatarDecoration,
     userProfile?.status,
     userProfile?.customStatus,
     userProfile?.hubRole,
+    questState.equippedDecorationId,
     activeVoice,
     isMuted,
     isDeafened,
@@ -1701,6 +1808,9 @@ export default function App() {
         ),
       avatar: userProfile?.avatar ?? CARTOON_AVATAR_PRESETS[0].image,
       banner: userProfile?.banner,
+      avatarDecoration: normalizeDecorationId(
+        questState.equippedDecorationId ?? userProfile?.avatarDecoration
+      ),
       status: userProfile?.status ?? 'online',
       customStatus: userProfile?.customStatus ?? '',
       isDirectoryListed: true,
@@ -1719,6 +1829,7 @@ export default function App() {
     isSelfOwner,
     selfHubRole,
     userProfile,
+    questState.equippedDecorationId,
     authUser,
     activeVoice,
     isMuted,
@@ -1760,15 +1871,37 @@ export default function App() {
 
   const dmPeers = useMemo(() => {
     const peerIds = new Set<string>();
+    const lastMessageAtByPeer = new Map<string, number>();
+
     dmMessages.forEach((m) => {
-      peerIds.add(m.fromUid === selfUid ? m.toUid : m.fromUid);
+      const peerUid = m.fromUid === selfUid ? m.toUid : m.fromUid;
+      peerIds.add(peerUid);
+      const prevLatest = lastMessageAtByPeer.get(peerUid) ?? 0;
+      if (m.createdAtMs > prevLatest) {
+        lastMessageAtByPeer.set(peerUid, m.createdAtMs);
+      }
     });
     friendRelations
       .filter((r) => r.status === 'accepted')
       .forEach((r) => {
         peerIds.add(r.fromUid === selfUid ? r.toUid : r.fromUid);
       });
-    return allMembersWithSelf.filter((m) => m.uid !== selfUid && peerIds.has(m.uid));
+
+    return allMembersWithSelf
+      .filter((m) => m.uid !== selfUid && peerIds.has(m.uid))
+      .sort((a, b) => {
+        const aTime = lastMessageAtByPeer.get(a.uid) ?? 0;
+        const bTime = lastMessageAtByPeer.get(b.uid) ?? 0;
+        if (bTime !== aTime) {
+          return bTime - aTime;
+        }
+        const aOnline = a.status !== 'offline' ? 1 : 0;
+        const bOnline = b.status !== 'offline' ? 1 : 0;
+        if (bOnline !== aOnline) {
+          return bOnline - aOnline;
+        }
+        return a.displayName.localeCompare(b.displayName);
+      });
   }, [dmMessages, friendRelations, allMembersWithSelf, selfUid]);
 
   // Mark currently viewed channel or DM as read
@@ -1859,7 +1992,19 @@ export default function App() {
         if (cancelled) return;
         lastRemoteQuestSnapshotRef.current = JSON.stringify(remote);
         setQuestState((prev) => {
-          const base = prev.vcoinBalance > 0 || prev.lastDailyClaimAtMs > 0 ? prev : loadQuestState(uid);
+          const base =
+            prev.vcoinBalance > 0 ||
+            prev.lastDailyClaimAtMs > 0 ||
+            (prev.ownedDecorations?.length ?? 0) > 0
+              ? prev
+              : loadQuestState(uid);
+          const mergedOwned = sanitizeOwnedDecorations([
+            ...(base.ownedDecorations ?? []),
+            ...(remote.ownedDecorations ?? []),
+          ]);
+          const mergedEquipped = normalizeDecorationId(
+            remote.equippedDecorationId ?? base.equippedDecorationId
+          );
           const merged: UserQuestState = {
             vcoinBalance: Math.max(base.vcoinBalance, remote.vcoinBalance),
             lastDailyClaimAtMs: Math.max(
@@ -1875,6 +2020,11 @@ export default function App() {
               base.voiceQuestsClaimedCount,
               remote.voiceQuestsClaimedCount
             ),
+            ownedDecorations: mergedOwned,
+            equippedDecorationId:
+              mergedEquipped && mergedOwned.includes(mergedEquipped)
+                ? mergedEquipped
+                : null,
           };
           saveQuestStateLocal(uid, merged);
           return merged;
@@ -1976,6 +2126,347 @@ export default function App() {
     playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
   };
 
+  // Poll pending Vcoin gifts from Supabase
+  useEffect(() => {
+    claimedGiftIdsRef.current = new Set(loadClaimedGiftIds(selfUid));
+    if (!authReady || !authUser) {
+      setPendingGifts([]);
+      autoOpenedGiftBatchRef.current = false;
+      return;
+    }
+
+    const uid = authUser.uid;
+    let cancelled = false;
+
+    const refreshPendingGifts = () => {
+      void supabaseDb
+        .listPendingVcoinGifts(uid)
+        .then((gifts) => {
+          if (cancelled) return;
+          const unclaimed = gifts.filter(
+            (g) => !claimedGiftIdsRef.current.has(g.id)
+          );
+          setPendingGifts(unclaimed);
+          if (unclaimed.length > 0 && !autoOpenedGiftBatchRef.current) {
+            autoOpenedGiftBatchRef.current = true;
+            setIsGiftModalOpen(true);
+            playEveryoneMentionCue(
+              isDeafened || userProfile?.soundEnabled === false
+            );
+          }
+        })
+        .catch(() => undefined);
+    };
+
+    refreshPendingGifts();
+    const timer = window.setInterval(refreshPendingGifts, 10000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [authReady, authUser?.uid, selfUid]);
+
+  const handleClaimVcoinGift = async (gift: UserVcoinGift) => {
+    if (claimedGiftIdsRef.current.has(gift.id)) return;
+    claimedGiftIdsRef.current.add(gift.id);
+    saveClaimedGiftIds(selfUid, Array.from(claimedGiftIdsRef.current));
+    setPendingGifts((prev) => prev.filter((g) => g.id !== gift.id));
+
+    const cur = questStateRef.current;
+    const nextState: UserQuestState = {
+      ...cur,
+      vcoinBalance: cur.vcoinBalance + Math.max(0, Math.floor(gift.amount)),
+    };
+    setQuestState(nextState);
+    saveQuestStateLocal(selfUid, nextState);
+    if (authUser) {
+      lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+      void supabaseDb.saveUserQuestState(authUser.uid, nextState).catch(() => undefined);
+      await supabaseDb.claimVcoinGift(authUser.uid, gift.id).catch(() => undefined);
+    }
+    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+  };
+
+  const handleSendVcoinGift = async (
+    targetUid: string,
+    amount: number,
+    note?: string
+  ) => {
+    const cleanAmount = Math.max(1, Math.floor(amount));
+    const gift: UserVcoinGift = {
+      id: `gift-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      fromUid: selfUid,
+      fromName: selfMember.displayName,
+      fromAvatar: selfMember.avatar,
+      toUid: targetUid,
+      amount: cleanAmount,
+      note: note?.trim() || undefined,
+      createdAtMs: Date.now(),
+    };
+
+    if (authUser) {
+      await supabaseDb.sendVcoinGift(gift);
+    }
+
+    presenceRef.current?.sendChatSignal({
+      kind: 'vcoin_gift',
+      gift,
+    });
+
+    if (targetUid === selfUid && !claimedGiftIdsRef.current.has(gift.id)) {
+      setPendingGifts((prev) =>
+        prev.some((x) => x.id === gift.id) ? prev : [...prev, gift]
+      );
+      setIsGiftModalOpen(true);
+    }
+  };
+
+  const handleSendDmVcoinGift = async (
+    recipient: MemberPresence,
+    amount: number,
+    note?: string
+  ) => {
+    const cleanAmount = Math.max(1, Math.floor(amount));
+    const cur = questStateRef.current;
+    if (cleanAmount > cur.vcoinBalance) {
+      throw new Error(
+        `You only have ${cur.vcoinBalance.toLocaleString()} Vcoin available.`
+      );
+    }
+
+    const nextState: UserQuestState = {
+      ...cur,
+      vcoinBalance: Math.max(0, cur.vcoinBalance - cleanAmount),
+    };
+    setQuestState(nextState);
+    saveQuestStateLocal(selfUid, nextState);
+    if (authUser) {
+      lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+      void supabaseDb.saveUserQuestState(authUser.uid, nextState).catch(() => undefined);
+    }
+
+    const gift: UserVcoinGift = {
+      id: `gift-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      fromUid: selfUid,
+      fromName: selfMember.displayName,
+      fromAvatar: selfMember.avatar,
+      toUid: recipient.uid,
+      amount: cleanAmount,
+      note: note?.trim() || undefined,
+      createdAtMs: Date.now(),
+    };
+
+    if (authUser) {
+      await supabaseDb.sendVcoinGift(gift);
+    }
+
+    presenceRef.current?.sendChatSignal({
+      kind: 'vcoin_gift',
+      gift,
+    });
+
+    if (recipient.uid === selfUid && !claimedGiftIdsRef.current.has(gift.id)) {
+      setPendingGifts((prev) =>
+        prev.some((x) => x.id === gift.id) ? prev : [...prev, gift]
+      );
+      setIsGiftModalOpen(true);
+    }
+
+    const receiptPayload = encodeRichMessage({
+      replyTo: null,
+      giftReceipt: {
+        id: gift.id,
+        amount: cleanAmount,
+        toName: recipient.displayName,
+        note: gift.note,
+      },
+      body: '',
+    });
+    handleSendDm(recipient.uid, receiptPayload);
+    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+  };
+
+  const handleBuyDecoration = async (item: AvatarDecorationItem) => {
+    const cur = questStateRef.current;
+    const owned = sanitizeOwnedDecorations(cur.ownedDecorations);
+    if (owned.includes(item.id)) return;
+    if (cur.vcoinBalance < item.price) {
+      throw new Error(
+        `You need ${(item.price - cur.vcoinBalance).toLocaleString()} more Vcoin to unlock ${item.name}.`
+      );
+    }
+
+    const nextOwned = [...owned, item.id];
+    const nextState: UserQuestState = {
+      ...cur,
+      vcoinBalance: Math.max(0, cur.vcoinBalance - item.price),
+      ownedDecorations: nextOwned,
+      equippedDecorationId: item.id,
+    };
+
+    setQuestState(nextState);
+    saveQuestStateLocal(selfUid, nextState);
+    setUserProfile((prev) =>
+      prev ? { ...prev, avatarDecoration: item.id } : prev
+    );
+    setMemberDecorationsMap((prev) => ({ ...prev, [selfUid]: item.id }));
+
+    if (authUser) {
+      lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+      await Promise.all([
+        supabaseDb.saveUserQuestState(authUser.uid, nextState).catch(() => undefined),
+        supabaseDb
+          .saveUserAvatarDecoration(authUser.uid, item.id)
+          .catch(() => undefined),
+      ]);
+    }
+
+    presenceRef.current?.sendChatSignal({
+      kind: 'avatar_decoration_update',
+      uid: selfUid,
+      decorationId: item.id,
+    });
+    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+  };
+
+  const handleEquipDecoration = async (decorationId: string | null) => {
+    const cur = questStateRef.current;
+    const owned = sanitizeOwnedDecorations(cur.ownedDecorations);
+    const normalized = normalizeDecorationId(decorationId);
+    if (normalized && !owned.includes(normalized)) return;
+
+    const nextState: UserQuestState = {
+      ...cur,
+      ownedDecorations: owned,
+      equippedDecorationId: normalized,
+    };
+
+    setQuestState(nextState);
+    saveQuestStateLocal(selfUid, nextState);
+    setUserProfile((prev) =>
+      prev ? { ...prev, avatarDecoration: normalized } : prev
+    );
+    setMemberDecorationsMap((prev) => {
+      const next = { ...prev };
+      if (normalized) {
+        next[selfUid] = normalized;
+      } else {
+        delete next[selfUid];
+      }
+      return next;
+    });
+
+    if (authUser) {
+      lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+      await Promise.all([
+        supabaseDb.saveUserQuestState(authUser.uid, nextState).catch(() => undefined),
+        supabaseDb
+          .saveUserAvatarDecoration(authUser.uid, normalized)
+          .catch(() => undefined),
+      ]);
+    }
+
+    presenceRef.current?.sendChatSignal({
+      kind: 'avatar_decoration_update',
+      uid: selfUid,
+      decorationId: normalized,
+    });
+  };
+
+  const handleRootOwnerAddVcoin = async (amount: number) => {
+    if (!isOwnerEmail(authUser?.email)) return;
+    const cleanAmount = Math.max(1, Math.floor(amount));
+    const cur = questStateRef.current;
+    const nextState: UserQuestState = {
+      ...cur,
+      vcoinBalance: cur.vcoinBalance + cleanAmount,
+    };
+    setQuestState(nextState);
+    saveQuestStateLocal(selfUid, nextState);
+    if (authUser) {
+      lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+      await supabaseDb
+        .saveUserQuestState(authUser.uid, nextState)
+        .catch(() => undefined);
+    }
+    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+  };
+
+  const handleSetSummonedVoiceBot = (
+    serverId: string,
+    channelId: string,
+    botKind: MusicChannelKind | null
+  ) => {
+    const voiceKey = `${serverId}::${channelId}`;
+    setSummonedBotByVoiceKey((prev) => {
+      const next = { ...prev };
+      if (botKind) {
+        next[voiceKey] = botKind;
+      } else {
+        delete next[voiceKey];
+      }
+      return next;
+    });
+
+    if (
+      activeVoice &&
+      activeVoice.serverId === serverId &&
+      activeVoice.channelId === channelId
+    ) {
+      if (botKind) {
+        lofiPlayer.start(MUSIC_STATION_BY_KIND[botKind].id);
+        lofiPlayer.setMuted(isDeafened);
+      } else {
+        lofiPlayer.stop();
+      }
+    }
+
+    presenceRef.current?.sendChatSignal({
+      kind: 'voice_bot_summon',
+      serverId,
+      channelId,
+      botKind,
+      summonedByName: selfMember.displayName,
+    });
+  };
+
+  const handleExecuteSlashBotCommand = (
+    _serverId: string,
+    action: 'join' | 'leave',
+    botKind?: MusicChannelKind
+  ): string | null => {
+    if (!activeVoice) {
+      return 'Join a voice channel first, then select a bot and run /join.';
+    }
+    const targetSrv = servers.find((s) => s.id === activeVoice.serverId);
+    const targetVc = targetSrv?.voiceChannels.find(
+      (v) => v.id === activeVoice.channelId
+    );
+    const isPermanentMusicRoom =
+      activeVoice.serverId === DEFAULT_COMMUNITY_SERVER.id &&
+      isChillingChannel(targetVc ?? { id: activeVoice.channelId });
+
+    if (isPermanentMusicRoom) {
+      return action === 'join'
+        ? 'You are already in a 24/7 Music channel! Join a regular voice room like General to summon bots.'
+        : 'Permanent 24/7 bots stay in dedicated Music channels.';
+    }
+
+    if (action === 'join') {
+      const chosenKind: MusicChannelKind = botKind ?? 'lofi';
+      handleSetSummonedVoiceBot(
+        activeVoice.serverId,
+        activeVoice.channelId,
+        chosenKind
+      );
+      return null;
+    }
+
+    handleSetSummonedVoiceBot(activeVoice.serverId, activeVoice.channelId, null);
+    return null;
+  };
+
   // Realtime chat signal receiver for instant messages & notifications
   handleIncomingChatSignalRef.current = (signal: ChatRealtimeSignal) => {
     if (signal.kind === 'channel_message') {
@@ -1998,17 +2489,63 @@ export default function App() {
           mentionedHandles: hasUserMention(m.content, selfMember.username)
             ? [selfMember.username.toLowerCase()]
             : [],
-          snippet: m.content.slice(0, 120),
+          snippet: summarizeMessageForSearch(m.content).slice(0, 120),
           createdAtMs: m.createdAtMs,
         };
         return [stub, ...prev];
       });
+    } else if (signal.kind === 'channel_message_edit') {
+      setChannelMessages((prev) =>
+        prev.map((m) =>
+          m.id === signal.messageId ? { ...m, content: signal.content } : m
+        )
+      );
     } else if (signal.kind === 'dm_message') {
       const dm = signal.dm;
       if (dm.toUid !== selfUid && dm.fromUid !== selfUid) return;
       setDmMessages((prev) =>
         prev.some((x) => x.id === dm.id) ? prev : [...prev, dm]
       );
+    } else if (signal.kind === 'dm_message_edit') {
+      setDmMessages((prev) =>
+        prev.map((m) =>
+          m.id === signal.messageId ? { ...m, content: signal.content } : m
+        )
+      );
+    } else if (signal.kind === 'vcoin_gift') {
+      const incoming = signal.gift;
+      if (
+        incoming.toUid !== selfUid ||
+        claimedGiftIdsRef.current.has(incoming.id)
+      ) {
+        return;
+      }
+      setPendingGifts((prev) =>
+        prev.some((x) => x.id === incoming.id) ? prev : [...prev, incoming]
+      );
+      setIsGiftModalOpen(true);
+      playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+    } else if (signal.kind === 'voice_bot_summon') {
+      const key = `${signal.serverId}::${signal.channelId}`;
+      setSummonedBotByVoiceKey((prev) => {
+        const next = { ...prev };
+        if (signal.botKind) {
+          next[key] = signal.botKind;
+        } else {
+          delete next[key];
+        }
+        return next;
+      });
+    } else if (signal.kind === 'avatar_decoration_update') {
+      setMemberDecorationsMap((prev) => {
+        const next = { ...prev };
+        if (signal.decorationId) {
+          next[signal.uid] = signal.decorationId;
+        } else {
+          delete next[signal.uid];
+        }
+        return next;
+      });
     }
   };
 
@@ -2022,7 +2559,7 @@ export default function App() {
     }
 
     if (!initialGlobalSyncedRef.current) {
-      if (channelMessageStubs.length === 0 && dmMessages.length === 0) return;
+      if (globalSyncUid !== authUser.uid) return;
       channelMessageStubs.forEach((s) => knownStubIdsRef.current.add(s.id));
       dmMessages.forEach((d) => knownDmIdsRef.current.add(d.id));
       initialGlobalSyncedRef.current = true;
@@ -2046,7 +2583,8 @@ export default function App() {
     }
 
     let newMentionStub: ChannelMessageStub | null = null;
-    let newNormalStub: ChannelMessageStub | null = null;
+    let newBackgroundStub: ChannelMessageStub | null = null;
+    let newActiveChatStub: ChannelMessageStub | null = null;
 
     const activeTextKey =
       isChatViewVisible &&
@@ -2070,7 +2608,9 @@ export default function App() {
       } else {
         const chKey = `${stub.serverId}::${stub.channelId}`;
         if (chKey !== activeTextKey || document.hidden) {
-          newNormalStub = stub;
+          newBackgroundStub = stub;
+        } else {
+          newActiveChatStub = stub;
         }
       }
     });
@@ -2100,12 +2640,15 @@ export default function App() {
           ? `(@everyone) ${srv?.name ?? 'Voskchat'}`
           : `(@${selfMember.username}) ${srv?.name ?? 'Voskchat'}`;
       }
-    } else if (newNormalStub) {
-      playChatMessageCue(audioMuted);
+    } else if (newBackgroundStub) {
+      playChatMessageCue(audioMuted, false);
+    } else if (newActiveChatStub) {
+      playChatMessageCue(audioMuted, true);
     }
   }, [
     authReady,
     authUser,
+    globalSyncUid,
     channelMessageStubs,
     dmMessages,
     selfUid,
@@ -2322,7 +2865,13 @@ export default function App() {
     try {
       const uid = authUser?.uid ?? 'local_preview';
       const email = authUser?.email ?? 'member@cadence.chat';
-      const payload = buildUserProfilePayload(uid, email, draft);
+      const payload: UserProfile = {
+        ...buildUserProfilePayload(uid, email, draft),
+        avatarDecoration:
+          userProfile?.avatarDecoration ??
+          questStateRef.current.equippedDecorationId ??
+          null,
+      };
 
       if (authUser) {
         try {
@@ -3252,6 +3801,39 @@ export default function App() {
     }
   };
 
+  const handleEditServerMessage = (
+    serverId: string,
+    messageId: string,
+    nextContent: string
+  ) => {
+    const clean = nextContent.trim();
+    if (!clean) return;
+    const target = channelMessages.find((m) => m.id === messageId);
+    const channelId =
+      target?.channelId ??
+      (destination.kind === 'text' || destination.kind === 'voice'
+        ? destination.channelId
+        : '');
+    setChannelMessages((prev) =>
+      prev.map((m) => (m.id === messageId ? { ...m, content: clean } : m))
+    );
+    presenceRef.current?.sendChatSignal({
+      kind: 'channel_message_edit',
+      serverId,
+      channelId,
+      messageId,
+      content: clean,
+    });
+    if (authUser) {
+      void supabaseDb
+        .updateServerMessageContent(messageId, clean)
+        .catch((err) => {
+          if (err instanceof MissingSchemaError) setSchemaMissing(true);
+          else console.error('Failed to edit message:', err);
+        });
+    }
+  };
+
   const handleDeleteServerMessage = (_serverId: string, messageId: string) => {
     setChannelMessages((prev) => prev.filter((m) => m.id !== messageId));
     if (authUser) {
@@ -3353,6 +3935,39 @@ export default function App() {
         if (err instanceof MissingSchemaError) setSchemaMissing(true);
         else console.error('Failed to send DM:', err);
       });
+    }
+  };
+
+  const handleEditDmMessage = (messageId: string, nextContent: string) => {
+    const clean = nextContent.trim();
+    if (!clean) return;
+    const target = dmMessages.find((m) => m.id === messageId);
+    const peerUid = target
+      ? target.fromUid === selfUid
+        ? target.toUid
+        : target.fromUid
+      : destination.kind === 'dm'
+      ? destination.peerUid
+      : '';
+    const dmKey = target?.dmKey ?? (peerUid ? makeDmKey(selfUid, peerUid) : '');
+    setDmMessages((prev) =>
+      prev.map((m) => (m.id === messageId ? { ...m, content: clean } : m))
+    );
+    presenceRef.current?.sendChatSignal({
+      kind: 'dm_message_edit',
+      dmKey,
+      fromUid: selfUid,
+      toUid: peerUid,
+      messageId,
+      content: clean,
+    });
+    if (authUser) {
+      void supabaseDb
+        .updateDmMessageContent(messageId, clean)
+        .catch((err) => {
+          if (err instanceof MissingSchemaError) setSchemaMissing(true);
+          else console.error('Failed to edit DM:', err);
+        });
     }
   };
 
@@ -3682,6 +4297,11 @@ export default function App() {
             }
           }}
           onSetHubRole={handleSetHubRole}
+          onSendVcoinGift={handleSendVcoinGift}
+          selfVcoinBalance={questState.vcoinBalance}
+          onRootOwnerAddVcoin={
+            isOwnerEmail(authUser?.email) ? handleRootOwnerAddVcoin : undefined
+          }
           onCreateServer={() => setIsCreateServerOpen(true)}
           onDeleteServer={handleDeleteServer}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
@@ -3693,10 +4313,30 @@ export default function App() {
       return (
         <QuestsView
           questState={questState}
+          pendingGifts={pendingGifts}
           isInVoiceChannel={Boolean(activeVoice)}
           activeVoiceChannelName={activeVoiceChannel?.name ?? null}
           onClaimDaily={handleClaimDailyQuest}
           onClaimVoiceHour={handleClaimVoiceHourQuest}
+          onClaimGift={(gift) => void handleClaimVcoinGift(gift)}
+          onOpenShop={() => {
+            setNavMode('home');
+            setDestination({ kind: 'shop' });
+          }}
+          onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+          isRightPanelOpen={isRightPanelOpen}
+          onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
+        />
+      );
+    }
+
+    if (destination.kind === 'shop') {
+      return (
+        <ShopView
+          selfMember={selfMember}
+          questState={questState}
+          onBuyDecoration={handleBuyDecoration}
+          onEquipDecoration={handleEquipDecoration}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           isRightPanelOpen={isRightPanelOpen}
           onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
@@ -3761,6 +4401,7 @@ export default function App() {
           selfUsername={selfMember.username}
           allMembers={allMembersWithSelf}
           onSendMessage={(content) => handleSendDm(destination.peerUid, content)}
+          onEditMessage={handleEditDmMessage}
           onDeleteMessage={handleDeleteDmMessage}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           isRightPanelOpen={isRightPanelOpen}
@@ -3776,6 +4417,10 @@ export default function App() {
           onToggleDmCallMute={handleToggleDmCallMute}
           onEndDmCall={handleEndDmCall}
           onJoinInvite={handleJoinServerByInvite}
+          onOpenSendGift={
+            peer ? () => setDmGiftPeerUid(destination.peerUid) : undefined
+          }
+          selfVcoinBalance={questState.vcoinBalance}
         />
       );
     }
@@ -3788,6 +4433,20 @@ export default function App() {
           ? getMusicChannelKind(vc ?? { id: destination.channelId })
           : null;
       const isRoomChilling = Boolean(roomMusicKind);
+      const roomVoiceKey = `${destination.serverId}::${destination.channelId}`;
+      const roomSummonedKind = !isRoomChilling
+        ? summonedBotByVoiceKey[roomVoiceKey] ?? null
+        : null;
+      const roomSummonedBot = roomSummonedKind
+        ? {
+            kind: roomSummonedKind,
+            member: buildSummonedBotPresence(
+              roomSummonedKind,
+              destination.serverId,
+              destination.channelId
+            ),
+          }
+        : null;
       const roomSpeakBlockedReason = getVoiceSpeakBlockedReason(
         srv,
         vc ?? { id: destination.channelId }
@@ -3805,6 +4464,8 @@ export default function App() {
             ),
             ...humanConnected,
           ]
+        : roomSummonedBot
+        ? [roomSummonedBot.member, ...humanConnected]
         : humanConnected;
       const remoteScreenShares = Object.entries(remoteScreenStreams).map(
         ([uid, stream]) => ({
@@ -3883,6 +4544,17 @@ export default function App() {
             onChangeLofiVolume={(vol) => lofiPlayer.setVolume(vol)}
             onSelectLofiStation={(stationId) => lofiPlayer.selectStation(stationId)}
             onStepLofiStation={(delta) => lofiPlayer.stepStation(delta)}
+            summonedBot={roomSummonedBot}
+            onDismissSummonedBot={
+              roomSummonedBot
+                ? () =>
+                    handleSetSummonedVoiceBot(
+                      destination.serverId,
+                      destination.channelId,
+                      null
+                    )
+                : undefined
+            }
           />
           {isVoiceChatOpen && (
             <div className="hidden h-full w-80 shrink-0 border-l-2 border-[#11131C] dark:border-[#323958] md:flex md:flex-col">
@@ -3905,6 +4577,13 @@ export default function App() {
                     content
                   )
                 }
+                onEditMessage={(msgId, nextContent) =>
+                  handleEditServerMessage(
+                    destination.serverId,
+                    msgId,
+                    nextContent
+                  )
+                }
                 onDeleteMessage={(msgId) =>
                   handleDeleteServerMessage(destination.serverId, msgId)
                 }
@@ -3917,6 +4596,16 @@ export default function App() {
                 }
                 onInspectAuthor={(uid) => setInspectedMemberUid(uid)}
                 onJoinInvite={handleJoinServerByInvite}
+                isInVoiceChannel={Boolean(activeVoice)}
+                activeVoiceChannelName={activeVoiceChannel?.name ?? null}
+                activeVoiceSummonedBot={activeVoiceSummonedBot}
+                onExecuteSlashBotCommand={(action, botKind) =>
+                  handleExecuteSlashBotCommand(
+                    destination.serverId,
+                    action,
+                    botKind
+                  )
+                }
               />
             </div>
           )}
@@ -3972,6 +4661,9 @@ export default function App() {
             content
           )
         }
+        onEditMessage={(msgId, nextContent) =>
+          handleEditServerMessage(destination.serverId, msgId, nextContent)
+        }
         onDeleteMessage={(msgId) =>
           handleDeleteServerMessage(destination.serverId, msgId)
         }
@@ -3983,6 +4675,12 @@ export default function App() {
         onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
         onInspectAuthor={(uid) => setInspectedMemberUid(uid)}
         onJoinInvite={handleJoinServerByInvite}
+        isInVoiceChannel={Boolean(activeVoice)}
+        activeVoiceChannelName={activeVoiceChannel?.name ?? null}
+        activeVoiceSummonedBot={activeVoiceSummonedBot}
+        onExecuteSlashBotCommand={(action, botKind) =>
+          handleExecuteSlashBotCommand(destination.serverId, action, botKind)
+        }
       />
     );
   };
@@ -4052,8 +4750,16 @@ export default function App() {
             setNavMode('home');
             setDestination({ kind: 'quests' });
           }}
+          onSelectShop={() => {
+            setNavMode('home');
+            setDestination({ kind: 'shop' });
+          }}
+          ownedDecorationsCount={questState.ownedDecorations?.length ?? 0}
           questsClaimableCount={questsClaimableCount}
           vcoinBalance={questState.vcoinBalance}
+          pendingGiftCount={pendingGifts.length}
+          onOpenGifts={() => setIsGiftModalOpen(true)}
+          summonedBotByVoiceKey={summonedBotByVoiceKey}
           onSelectDm={(peerUid) => {
             setNavMode('home');
             setDestination({ kind: 'dm', peerUid });
@@ -4162,8 +4868,20 @@ export default function App() {
                 setDestination({ kind: 'quests' });
                 setIsMobileSidebarOpen(false);
               }}
+              onSelectShop={() => {
+                setNavMode('home');
+                setDestination({ kind: 'shop' });
+                setIsMobileSidebarOpen(false);
+              }}
+              ownedDecorationsCount={questState.ownedDecorations?.length ?? 0}
               questsClaimableCount={questsClaimableCount}
               vcoinBalance={questState.vcoinBalance}
+              pendingGiftCount={pendingGifts.length}
+              onOpenGifts={() => {
+                setIsMobileSidebarOpen(false);
+                setIsGiftModalOpen(true);
+              }}
+              summonedBotByVoiceKey={summonedBotByVoiceKey}
               onSelectDm={(peerUid) => {
                 setNavMode('home');
                 setDestination({ kind: 'dm', peerUid });
@@ -4514,6 +5232,35 @@ export default function App() {
               kind={editingChannelTarget.kind}
               onSaveServer={handleSaveServerConfig}
               onClose={() => setEditingChannelTarget(null)}
+            />
+          );
+        })()}
+
+      {isGiftModalOpen && (
+        <VcoinGiftModal
+          gifts={pendingGifts}
+          vcoinBalance={questState.vcoinBalance}
+          onClaimGift={handleClaimVcoinGift}
+          onClose={() => setIsGiftModalOpen(false)}
+        />
+      )}
+
+      {dmGiftPeerUid &&
+        (() => {
+          const recipient = allMembersWithSelf.find(
+            (m) => m.uid === dmGiftPeerUid
+          );
+          if (!recipient) return null;
+          return (
+            <SendVcoinGiftModal
+              recipient={recipient}
+              senderName={selfMember.displayName}
+              senderAvatar={selfMember.avatar}
+              selfVcoinBalance={questState.vcoinBalance}
+              onSendGift={(amount, note) =>
+                handleSendDmVcoinGift(recipient, amount, note)
+              }
+              onClose={() => setDmGiftPeerUid(null)}
             />
           );
         })()}
