@@ -23,6 +23,8 @@ export interface LivePresenceState {
 interface RawPresenceMeta extends Partial<LivePresenceState> {
   phx_ref?: string;
   seq?: number;
+  sessionId?: string;
+  updatedAt?: number;
 }
 
 interface RawPresenceBucket {
@@ -61,7 +63,7 @@ export type ChatRealtimeSignal =
       kind: 'voice_bot_summon';
       serverId: string;
       channelId: string;
-      botKind: 'lofi' | 'hiphop' | 'rock' | 'pop' | null;
+      botKind: 'lofi' | 'hiphop' | 'rock' | 'pop' | 'metal' | null;
       summonedByName: string;
     }
   | {
@@ -73,7 +75,7 @@ export type ChatRealtimeSignal =
       kind: 'voice_moderation';
       serverId: string;
       targetUid: string;
-      action: 'voice_state' | 'timeout' | 'kick' | 'ban';
+      action: 'voice_state' | 'disconnect' | 'timeout' | 'kick' | 'ban';
       muted?: boolean;
       deafened?: boolean;
       timeoutUntil?: number;
@@ -83,16 +85,20 @@ type PresenceBroadcastPayload =
   | {
       kind: 'presence_hello';
       fromUid: string;
+      sessionId: string;
     }
   | {
       kind: 'presence_sync';
       fromUid: string;
+      sessionId: string;
       seq: number;
+      updatedAt: number;
       state: LivePresenceState;
     }
   | {
       kind: 'presence_leave';
       fromUid: string;
+      sessionId: string;
     }
   | {
       kind: 'chat_signal';
@@ -113,6 +119,9 @@ function getRealtimeWsUrl(): string {
 export class RealtimePresenceClient {
   private readonly topic = 'realtime:cadence_global_presence';
   private readonly selfUid: string;
+  private readonly sessionId = `${Date.now().toString(36)}-${Math.random()
+    .toString(36)
+    .slice(2, 8)}`;
   private readonly onSnapshot: (
     snapshot: Record<string, LivePresenceState>,
     synced: boolean
@@ -127,14 +136,23 @@ export class RealtimePresenceClient {
   private refCounter = 1;
   private localSeq = 0;
   private heartbeatTimer: number | null = null;
+  private keepaliveSyncTimer: number | null = null;
+  private joinResyncTimer: number | null = null;
+  private syncFallbackTimer: number | null = null;
   private reconnectTimer: number | null = null;
   private syncResendTimer: number | null = null;
+  private lifecycleBound = false;
 
   private currentTrack: LivePresenceState;
   private metasByUid = new Map<string, Map<string, LivePresenceState>>();
   private broadcastByUid = new Map<
     string,
-    { seq: number; state: LivePresenceState }
+    {
+      sessionId: string;
+      seq: number;
+      lastSeenAt: number;
+      state: LivePresenceState;
+    }
   >();
 
   constructor(options: {
@@ -150,6 +168,7 @@ export class RealtimePresenceClient {
     this.currentTrack = options.initialState;
     this.onSnapshot = options.onSnapshot;
     this.onChatSignal = options.onChatSignal;
+    this.bindLifecycleListeners();
     this.connect();
   }
 
@@ -158,41 +177,102 @@ export class RealtimePresenceClient {
     return String(this.refCounter);
   }
 
+  private handleWakeUp = () => {
+    if (this.destroyed) return;
+    if (
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'hidden'
+    ) {
+      return;
+    }
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      this.connect();
+      return;
+    }
+    if (this.joined) {
+      this.sendTrackAndBroadcast();
+      this.sendBroadcast({
+        kind: 'presence_hello',
+        fromUid: this.selfUid,
+        sessionId: this.sessionId,
+      });
+    }
+  };
+
+  private bindLifecycleListeners(): void {
+    if (this.lifecycleBound || typeof window === 'undefined') return;
+    this.lifecycleBound = true;
+    window.addEventListener('focus', this.handleWakeUp);
+    window.addEventListener('online', this.handleWakeUp);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleWakeUp);
+    }
+  }
+
+  private unbindLifecycleListeners(): void {
+    if (!this.lifecycleBound || typeof window === 'undefined') return;
+    this.lifecycleBound = false;
+    window.removeEventListener('focus', this.handleWakeUp);
+    window.removeEventListener('online', this.handleWakeUp);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleWakeUp);
+    }
+  }
+
+  private sendJoinFrame(ws: WebSocket, accessToken?: string): void {
+    if (this.destroyed || this.ws !== ws || ws.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    const ref = this.nextRef();
+    this.joinRef = ref;
+
+    ws.send(
+      JSON.stringify({
+        topic: this.topic,
+        event: 'phx_join',
+        payload: {
+          config: {
+            broadcast: { ack: false, self: false },
+            presence: { key: this.selfUid },
+          },
+          ...(accessToken ? { access_token: accessToken } : {}),
+        },
+        ref,
+      })
+    );
+  }
+
   private connect(): void {
     if (this.destroyed || typeof WebSocket === 'undefined') return;
     this.clearTimers();
+    if (this.ws) {
+      const oldWs = this.ws;
+      this.ws = null;
+      try {
+        oldWs.close();
+      } catch {
+        // Ignore stale close error
+      }
+    }
 
     const ws = new WebSocket(getRealtimeWsUrl());
     this.ws = ws;
     this.joined = false;
     this.joinRef = null;
 
-    ws.onopen = async () => {
-      if (this.destroyed || this.ws !== ws) return;
-      const session = await supabaseAuth.ensureFreshSession();
+    ws.onopen = () => {
       if (this.destroyed || this.ws !== ws || ws.readyState !== WebSocket.OPEN) {
         return;
       }
 
-      const ref = this.nextRef();
-      this.joinRef = ref;
+      // Join synchronously with current cached token for sub-second connection setup
+      const cachedSession = supabaseAuth.getSession();
+      this.sendJoinFrame(ws, cachedSession?.access_token);
 
-      ws.send(
-        JSON.stringify({
-          topic: this.topic,
-          event: 'phx_join',
-          payload: {
-            config: {
-              broadcast: { ack: false, self: false },
-              presence: { key: this.selfUid },
-            },
-            ...(session?.access_token
-              ? { access_token: session.access_token }
-              : {}),
-          },
-          ref,
-        })
-      );
+      // Keep token fresh quietly for subsequent joins
+      if (!cachedSession?.access_token) {
+        void supabaseAuth.ensureFreshSession();
+      }
 
       this.heartbeatTimer = window.setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {
@@ -206,6 +286,19 @@ export class RealtimePresenceClient {
           );
         }
       }, 20000);
+
+      this.keepaliveSyncTimer = window.setInterval(() => {
+        if (
+          this.destroyed ||
+          this.ws !== ws ||
+          ws.readyState !== WebSocket.OPEN ||
+          !this.joined
+        ) {
+          return;
+        }
+        this.sendTrackAndBroadcast();
+        this.pruneStaleBroadcasts();
+      }, 10000);
     };
 
     ws.onmessage = (evt) => {
@@ -219,17 +312,51 @@ export class RealtimePresenceClient {
         };
         if (msg.topic !== this.topic) return;
 
-        if (
-          msg.event === 'phx_reply' &&
-          msg.payload?.status === 'ok' &&
-          (!this.joined || msg.ref === this.joinRef)
-        ) {
-          if (!this.joined) {
-            this.joined = true;
-            this.sendTrackAndBroadcast();
-            this.sendBroadcast({
-              kind: 'presence_hello',
-              fromUid: this.selfUid,
+        if (msg.event === 'phx_reply' && msg.ref === this.joinRef) {
+          if (msg.payload?.status === 'ok') {
+            if (!this.joined) {
+              this.joined = true;
+              this.sendTrackAndBroadcast();
+              this.sendBroadcast({
+                kind: 'presence_hello',
+                fromUid: this.selfUid,
+                sessionId: this.sessionId,
+              });
+
+              if (this.joinResyncTimer !== null) {
+                window.clearTimeout(this.joinResyncTimer);
+              }
+              this.joinResyncTimer = window.setTimeout(() => {
+                this.joinResyncTimer = null;
+                if (this.destroyed || !this.joined) return;
+                this.sendTrackAndBroadcast();
+                this.sendBroadcast({
+                  kind: 'presence_hello',
+                  fromUid: this.selfUid,
+                  sessionId: this.sessionId,
+                });
+              }, 200);
+
+              if (this.syncFallbackTimer !== null) {
+                window.clearTimeout(this.syncFallbackTimer);
+              }
+              this.syncFallbackTimer = window.setTimeout(() => {
+                this.syncFallbackTimer = null;
+                if (this.destroyed || !this.joined || this.hasSynced) return;
+                this.hasSynced = true;
+                this.emitSnapshot();
+              }, 350);
+            }
+          } else {
+            // Token may be expired; refresh and force rapid reconnect
+            void supabaseAuth.ensureFreshSession().finally(() => {
+              if (!this.destroyed && this.ws === ws) {
+                try {
+                  ws.close();
+                } catch {
+                  // Ignore close error
+                }
+              }
             });
           }
           return;
@@ -246,18 +373,31 @@ export class RealtimePresenceClient {
             this.sendBroadcast({
               kind: 'presence_sync',
               fromUid: this.selfUid,
+              sessionId: this.sessionId,
               seq: this.localSeq,
+              updatedAt: Date.now(),
               state: this.currentTrack,
             });
+            this.sendTrack();
             return;
           }
 
           if (inner.kind === 'presence_sync' && inner.state) {
             const existing = this.broadcastByUid.get(inner.fromUid);
             const incomingSeq = Number(inner.seq ?? 0);
-            if (!existing || incomingSeq >= existing.seq) {
+            const incomingSessionId =
+              typeof inner.sessionId === 'string' ? inner.sessionId : '';
+            const shouldAccept =
+              !existing ||
+              (incomingSessionId !== '' &&
+                existing.sessionId !== incomingSessionId) ||
+              incomingSeq >= existing.seq;
+
+            if (shouldAccept) {
               this.broadcastByUid.set(inner.fromUid, {
+                sessionId: incomingSessionId || existing?.sessionId || '',
                 seq: incomingSeq,
+                lastSeenAt: Date.now(),
                 state: this.normalizeMeta(inner.fromUid, inner.state),
               });
               this.hasSynced = true;
@@ -267,10 +407,20 @@ export class RealtimePresenceClient {
           }
 
           if (inner.kind === 'presence_leave') {
-            this.broadcastByUid.delete(inner.fromUid);
-            this.metasByUid.delete(inner.fromUid);
-            this.hasSynced = true;
-            this.emitSnapshot();
+            const existing = this.broadcastByUid.get(inner.fromUid);
+            const incomingSessionId =
+              typeof inner.sessionId === 'string' ? inner.sessionId : '';
+            if (
+              !existing ||
+              !incomingSessionId ||
+              !existing.sessionId ||
+              existing.sessionId === incomingSessionId
+            ) {
+              this.broadcastByUid.delete(inner.fromUid);
+              this.metasByUid.delete(inner.fromUid);
+              this.hasSynced = true;
+              this.emitSnapshot();
+            }
             return;
           }
 
@@ -308,16 +458,17 @@ export class RealtimePresenceClient {
     };
 
     ws.onclose = () => {
-      if (this.ws === ws) {
+      const wasActive = this.ws === ws;
+      if (wasActive) {
         this.ws = null;
         this.joined = false;
         this.joinRef = null;
-      }
-      this.clearTimers();
-      if (!this.destroyed) {
-        this.reconnectTimer = window.setTimeout(() => {
-          this.connect();
-        }, 900);
+        this.clearTimers();
+        if (!this.destroyed) {
+          this.reconnectTimer = window.setTimeout(() => {
+            this.connect();
+          }, 250);
+        }
       }
     };
 
@@ -331,6 +482,18 @@ export class RealtimePresenceClient {
       window.clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
     }
+    if (this.keepaliveSyncTimer !== null) {
+      window.clearInterval(this.keepaliveSyncTimer);
+      this.keepaliveSyncTimer = null;
+    }
+    if (this.joinResyncTimer !== null) {
+      window.clearTimeout(this.joinResyncTimer);
+      this.joinResyncTimer = null;
+    }
+    if (this.syncFallbackTimer !== null) {
+      window.clearTimeout(this.syncFallbackTimer);
+      this.syncFallbackTimer = null;
+    }
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -338,6 +501,22 @@ export class RealtimePresenceClient {
     if (this.syncResendTimer !== null) {
       window.clearTimeout(this.syncResendTimer);
       this.syncResendTimer = null;
+    }
+  }
+
+  private pruneStaleBroadcasts(): void {
+    const now = Date.now();
+    let changed = false;
+    this.broadcastByUid.forEach((entry, uid) => {
+      if (uid === this.selfUid) return;
+      if (this.metasByUid.has(uid)) return;
+      if (now - entry.lastSeenAt > 32000) {
+        this.broadcastByUid.delete(uid);
+        changed = true;
+      }
+    });
+    if (changed) {
+      this.emitSnapshot();
     }
   }
 
@@ -383,6 +562,8 @@ export class RealtimePresenceClient {
           payload: {
             ...this.currentTrack,
             seq: this.localSeq,
+            sessionId: this.sessionId,
+            updatedAt: Date.now(),
           },
         },
         ref: this.nextRef(),
@@ -395,7 +576,9 @@ export class RealtimePresenceClient {
     this.sendBroadcast({
       kind: 'presence_sync',
       fromUid: this.selfUid,
+      sessionId: this.sessionId,
       seq: this.localSeq,
+      updatedAt: Date.now(),
       state: this.currentTrack,
     });
     this.sendTrack();
@@ -411,11 +594,13 @@ export class RealtimePresenceClient {
         : 'online';
 
     const hubRole: HubRole | undefined =
-      raw.hubRole === 'owner' || raw.hubRole === 'manager' || raw.hubRole === 'member'
+      raw.hubRole === 'owner' ||
+      raw.hubRole === 'manager' ||
+      raw.hubRole === 'member'
         ? raw.hubRole
         : raw.isOwner
-          ? 'owner'
-          : undefined;
+        ? 'owner'
+        : undefined;
 
     return {
       uid: raw.uid || uid,
@@ -462,7 +647,6 @@ export class RealtimePresenceClient {
         });
         if (refMap.size === 0) {
           this.metasByUid.delete(uid);
-          // Only clear broadcast entry when user has no live join in the same diff frame
           if (!joins[uid]?.metas?.length) {
             this.broadcastByUid.delete(uid);
           }
@@ -484,10 +668,19 @@ export class RealtimePresenceClient {
         refMap!.set(refKey, normalized);
 
         const incomingSeq = Number(m.seq ?? 0);
+        const incomingSessionId =
+          typeof m.sessionId === 'string' ? m.sessionId : '';
         const existingBroadcast = this.broadcastByUid.get(uid);
-        if (existingBroadcast && incomingSeq >= existingBroadcast.seq) {
+        if (
+          !existingBroadcast ||
+          (incomingSessionId !== '' &&
+            existingBroadcast.sessionId !== incomingSessionId) ||
+          incomingSeq >= existingBroadcast.seq
+        ) {
           this.broadcastByUid.set(uid, {
+            sessionId: incomingSessionId || existingBroadcast?.sessionId || '',
             seq: incomingSeq,
+            lastSeenAt: Date.now(),
             state: normalized,
           });
         }
@@ -518,18 +711,19 @@ export class RealtimePresenceClient {
     if (this.syncResendTimer !== null) {
       window.clearTimeout(this.syncResendTimer);
     }
-    // Redundant fast re-broadcast 120ms later in case socket join just completed
     this.syncResendTimer = window.setTimeout(() => {
       this.syncResendTimer = null;
       if (!this.destroyed && this.joined) {
         this.sendBroadcast({
           kind: 'presence_sync',
           fromUid: this.selfUid,
+          sessionId: this.sessionId,
           seq: this.localSeq,
+          updatedAt: Date.now(),
           state: this.currentTrack,
         });
       }
-    }, 120);
+    }, 100);
   }
 
   public sendChatSignal(signal: ChatRealtimeSignal): void {
@@ -547,6 +741,7 @@ export class RealtimePresenceClient {
         this.sendBroadcast({
           kind: 'presence_leave',
           fromUid: this.selfUid,
+          sessionId: this.sessionId,
         });
         this.ws.send(
           JSON.stringify({
@@ -561,6 +756,7 @@ export class RealtimePresenceClient {
       }
     }
     this.destroyed = true;
+    this.unbindLifecycleListeners();
     this.clearTimers();
     if (this.ws) {
       try {

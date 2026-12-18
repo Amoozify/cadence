@@ -39,11 +39,13 @@ import { SUPABASE_ANON_KEY, SUPABASE_URL } from '../lib/supabase';
 import {
   DEFAULT_COMMUNITY_SERVER,
   HIPHOP_BOT_UID,
+  METAL_BOT_UID,
   MusicChannelKind,
   POP_BOT_UID,
   ROCK_BOT_UID,
   createHipHopBotPresence,
   createLofiBotPresence,
+  createMetalBotPresence,
   createMusicBotPresence,
   createPopBotPresence,
   createRockBotPresence,
@@ -117,6 +119,7 @@ interface ChannelSidebarProps {
   isInChillingChannel?: boolean;
   themeMode?: ThemeMode;
   onToggleTheme?: () => void;
+  onInspectMember?: (member: MemberPresence) => void;
   onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
 }
 
@@ -239,6 +242,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   isInChillingChannel = false,
   themeMode = 'light',
   onToggleTheme,
+  onInspectMember,
   onContextMenuMember,
 }) => {
   type SidebarDragItem =
@@ -812,6 +816,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 ? createRockBotPresence(server.id, vc.id)
                 : summonedKind === 'pop'
                 ? createPopBotPresence(server.id, vc.id)
+                : summonedKind === 'metal'
+                ? createMetalBotPresence(server.id, vc.id)
                 : null;
               const connectedMembers = botMember
                 ? [botMember, ...humanMembers]
@@ -1017,13 +1023,27 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                       {connectedMembers.map((member) => (
                         <li
                           key={member.uid}
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onInspectMember?.(member);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              onInspectMember?.(member);
+                            }
+                          }}
                           onContextMenu={(e) => {
-                            if (member.isBot || !onContextMenuMember) return;
+                            if (!onContextMenuMember) return;
                             e.preventDefault();
                             e.stopPropagation();
                             onContextMenuMember(member, e);
                           }}
-                          className="flex items-center justify-between rounded-md px-2 py-1 text-xs"
+                          title={`Click to view ${member.displayName}'s profile`}
+                          className="group/member flex cursor-pointer items-center justify-between rounded-md px-2 py-1 text-xs transition-colors hover:bg-white/85 hover:ring-1 hover:ring-[#11131C]/15 active:bg-white dark:hover:bg-[#242A42] dark:hover:ring-[#8B95FF]/35 dark:active:bg-[#2C3352]"
                         >
                           <div className="flex min-w-0 items-center gap-2">
                             <DecoratedAvatar
@@ -1039,11 +1059,13 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                                     ? 'border-[#FB7185] bg-white ring-2 ring-[#FB7185]/45 dark:bg-[#242A42]'
                                     : member.uid === POP_BOT_UID
                                     ? 'border-[#C084FC] bg-white ring-2 ring-[#C084FC]/45 dark:bg-[#242A42]'
+                                    : member.uid === METAL_BOT_UID
+                                    ? 'border-[#F59E0B] bg-white ring-2 ring-[#F59E0B]/45 dark:bg-[#242A42]'
                                     : 'border-[#48E58B] bg-white ring-2 ring-[#48E58B]/40 dark:bg-[#242A42]'
                                   : 'border-[#11131C] dark:border-[#07090E]'
                               }`}
                             />
-                            <span className="truncate font-semibold text-[#11131C] dark:text-[#F1F4FF]">
+                            <span className="truncate font-semibold text-[#11131C] transition-colors group-hover/member:text-[#4B55F6] dark:text-[#F1F4FF] dark:group-hover/member:text-[#A5B4FC]">
                               {member.displayName}
                             </span>
                             {member.isBot && (
@@ -1068,6 +1090,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                                     ? 'bg-[#FB7185]'
                                     : member.uid === POP_BOT_UID
                                     ? 'bg-[#C084FC]'
+                                    : member.uid === METAL_BOT_UID
+                                    ? 'bg-[#F59E0B]'
                                     : 'bg-[#48E58B]'
                                 }`}
                               >
@@ -1077,6 +1101,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                                   ? 'ROCK'
                                   : member.uid === POP_BOT_UID
                                   ? 'POP'
+                                  : member.uid === METAL_BOT_UID
+                                  ? 'METAL'
                                   : 'LOFI'}
                               </span>
                             ) : (

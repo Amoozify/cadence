@@ -169,6 +169,14 @@ const SLASH_MUSIC_BOTS: Array<{
     accentClass: 'bg-[#C084FC] text-[#11131C]',
     tagLabel: 'POP',
   },
+  {
+    kind: 'metal',
+    name: 'Vosk Metal Bot',
+    handle: 'metal',
+    subtitle: '80s Metal FM - BESTNETRADiO',
+    accentClass: 'bg-[#F59E0B] text-[#11131C]',
+    tagLabel: 'METAL',
+  },
 ];
 
 type SlashMenuOption =
@@ -760,26 +768,24 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     };
   };
 
-  const knownMentionUsernames = useMemo(() => {
+  const { knownMentionUsernames, memberUidByUsername } = useMemo(() => {
     const set = new Set<string>();
-    if (selfUsername) set.add(selfUsername.toLowerCase());
-    mentionCandidates.forEach((m) => {
-      if (!m.isBot && m.username) {
-        set.add(m.username.toLowerCase());
+    const uidByUsername = new Map<string, string>();
+    const register = (username?: string, uid?: string, isBot?: boolean) => {
+      if (isBot || !username) return;
+      const lower = username.toLowerCase();
+      set.add(lower);
+      if (uid && !uidByUsername.has(lower)) {
+        uidByUsername.set(lower, uid);
       }
-    });
-    allMembers.forEach((m) => {
-      if (!m.isBot && m.username) {
-        set.add(m.username.toLowerCase());
-      }
-    });
-    messages.forEach((msg) => {
-      if (msg.authorUsername) {
-        set.add(msg.authorUsername.toLowerCase());
-      }
-    });
-    return set;
-  }, [selfUsername, mentionCandidates, allMembers, messages]);
+    };
+    register(selfUsername, selfUid);
+    mentionCandidates.forEach((m) => register(m.username, m.uid, m.isBot));
+    allMembers.forEach((m) => register(m.username, m.uid, m.isBot));
+    if (peer) register(peer.username, peer.uid, peer.isBot);
+    messages.forEach((msg) => register(msg.authorUsername, msg.authorUid));
+    return { knownMentionUsernames: set, memberUidByUsername: uidByUsername };
+  }, [selfUsername, selfUid, mentionCandidates, allMembers, peer, messages]);
 
   const activeMentionTrigger = useMemo(() => {
     if (mode !== 'channel' || disableInputReason) return null;
@@ -1078,6 +1084,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       if (token.startsWith('hip')) return 'hiphop';
       if (token.startsWith('ro')) return 'rock';
       if (token.startsWith('po')) return 'pop';
+      if (token.startsWith('me')) return 'metal';
       return undefined;
     };
 
@@ -1126,14 +1133,43 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         );
       }
 
-      nodes.push(
-        <span
-          key={`m-${idx}-${handle}`}
-          className="mx-0.5 inline-flex items-center rounded-md border border-[#CA8A04]/70 bg-[#FDE047] px-1.5 py-0.2 font-extrabold text-[#11131C] shadow-[1px_1px_0px_#11131C]/40"
-        >
-          {fullTag}
-        </span>
-      );
+      const targetUid =
+        handle === 'everyone' ? undefined : memberUidByUsername.get(handle);
+      const targetMember = targetUid
+        ? memberLookupByUid.get(targetUid)?.member
+        : undefined;
+
+      if (targetUid && onInspectAuthor) {
+        nodes.push(
+          <button
+            key={`m-${idx}-${handle}`}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onInspectAuthor(targetUid);
+            }}
+            onContextMenu={(e) => {
+              if (!onContextMenuMember || !targetMember) return;
+              e.preventDefault();
+              e.stopPropagation();
+              onContextMenuMember(targetMember, e);
+            }}
+            aria-label={`Inspect ${fullTag} profile`}
+            className="mx-0.5 inline-flex cursor-pointer items-center rounded-md border border-[#CA8A04]/70 bg-[#FDE047] px-1.5 py-0.2 font-extrabold text-[#11131C] shadow-[1px_1px_0px_#11131C]/40 transition-colors hover:bg-[#FEF08A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6]"
+          >
+            {fullTag}
+          </button>
+        );
+      } else {
+        nodes.push(
+          <span
+            key={`m-${idx}-${handle}`}
+            className="mx-0.5 inline-flex items-center rounded-md border border-[#CA8A04]/70 bg-[#FDE047] px-1.5 py-0.2 font-extrabold text-[#11131C] shadow-[1px_1px_0px_#11131C]/40"
+          >
+            {fullTag}
+          </span>
+        );
+      }
       lastIndex = idx + fullTag.length;
     }
 

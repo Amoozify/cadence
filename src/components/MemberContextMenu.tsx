@@ -9,6 +9,7 @@ import {
   MicOff,
   MonitorOff,
   PhoneCall,
+  PhoneOff,
   ShieldAlert,
   User,
   UserCheck,
@@ -47,6 +48,7 @@ export interface MemberContextMenuProps {
   onToggleBlock: (member: MemberPresence, currentlyBlocked: boolean) => void;
   onToggleServerVoiceMute?: (member: MemberPresence) => void;
   onToggleServerVoiceMuteDeafen?: (member: MemberPresence) => void;
+  onDisconnectMember?: (member: MemberPresence) => void;
   onTimeoutMember?: (member: MemberPresence, minutes: number | null) => void;
   onKickMember?: (member: MemberPresence) => void;
   onBanMember?: (member: MemberPresence) => void;
@@ -87,6 +89,7 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
   onToggleBlock,
   onToggleServerVoiceMute,
   onToggleServerVoiceMuteDeafen,
+  onDisconnectMember,
   onTimeoutMember,
   onKickMember,
   onBanMember,
@@ -161,7 +164,7 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
           <User className="h-3.5 w-3.5 opacity-80" />
         </button>
 
-        {!isSelf && (
+        {!isSelf && !member.isBot && (
           <>
             <button
               type="button"
@@ -244,7 +247,7 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
         <>
           <div className="my-1.5 h-[1px] bg-[#11131C]/15 dark:bg-white/10" />
 
-          {/* User Volume Slider */}
+          {/* User / Bot Volume Slider */}
           <div className="px-2.5 py-1.5">
             <div className="mb-1.5 flex items-center justify-between text-xs font-bold">
               <span className="flex items-center gap-1.5">
@@ -253,7 +256,7 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
                 ) : (
                   <Volume2 className="h-3.5 w-3.5 text-[#4B55F6] dark:text-[#8B95FF]" />
                 )}
-                <span>User Volume</span>
+                <span>{member.isBot ? 'Bot Volume' : 'User Volume'}</span>
               </span>
               <span className="font-mono text-[11px] font-extrabold text-[#4B5270] tabular-nums dark:text-[#CBD3F2]">
                 {localMuted ? 0 : localVolume}%
@@ -262,7 +265,7 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
             <input
               type="range"
               min={0}
-              max={200}
+              max={member.isBot ? 100 : 200}
               step={5}
               value={localMuted ? 0 : localVolume}
               onChange={(e) =>
@@ -286,7 +289,7 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
             >
               <span className="flex items-center gap-2">
                 <MicOff className="h-3.5 w-3.5 opacity-80" />
-                <span>Mute</span>
+                <span>{member.isBot ? 'Mute Bot' : 'Mute'}</span>
               </span>
               <span
                 className={`flex h-4 w-4 items-center justify-center rounded border-[1.5px] transition-colors ${
@@ -299,27 +302,29 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
               </span>
             </button>
 
-            <button
-              type="button"
-              role="menuitemcheckbox"
-              aria-checked={streamDisabled}
-              onClick={() => onToggleDisableStream(member.uid)}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition-colors hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
-            >
-              <span className="flex items-center gap-2">
-                <MonitorOff className="h-3.5 w-3.5 opacity-80" />
-                <span>Disable Stream</span>
-              </span>
-              <span
-                className={`flex h-4 w-4 items-center justify-center rounded border-[1.5px] transition-colors ${
-                  streamDisabled
-                    ? 'border-[#4B55F6] bg-[#4B55F6] text-white'
-                    : 'border-[#4B5270]/60 bg-transparent dark:border-[#8E98C2]/60'
-                }`}
+            {!member.isBot && (
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={streamDisabled}
+                onClick={() => onToggleDisableStream(member.uid)}
+                className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition-colors hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
               >
-                {streamDisabled && <Check className="h-3 w-3 stroke-[3]" />}
-              </span>
-            </button>
+                <span className="flex items-center gap-2">
+                  <MonitorOff className="h-3.5 w-3.5 opacity-80" />
+                  <span>Disable Stream</span>
+                </span>
+                <span
+                  className={`flex h-4 w-4 items-center justify-center rounded border-[1.5px] transition-colors ${
+                    streamDisabled
+                      ? 'border-[#4B55F6] bg-[#4B55F6] text-white'
+                      : 'border-[#4B5270]/60 bg-transparent dark:border-[#8E98C2]/60'
+                  }`}
+                >
+                  {streamDisabled && <Check className="h-3 w-3 stroke-[3]" />}
+                </span>
+              </button>
+            )}
           </div>
 
           {/* Moderation Section (only when caller holds role permissions) */}
@@ -378,6 +383,32 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
                         <Check className="h-3 w-3 stroke-[3]" />
                       )}
                     </span>
+                  </button>
+                )}
+
+                {onDisconnectMember && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={!member.activeVoiceChannelId}
+                    onClick={() => {
+                      if (!member.activeVoiceChannelId) return;
+                      onDisconnectMember(member);
+                      onClose();
+                    }}
+                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition-colors ${
+                      member.activeVoiceChannelId
+                        ? 'text-[#E11D48] hover:bg-[#FFE4E8] dark:text-[#FB7185] dark:hover:bg-[#3A1924]'
+                        : 'cursor-not-allowed text-[#4B5270]/50 dark:text-[#8E98C2]/45'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <PhoneOff className="h-3.5 w-3.5" />
+                      <span>Disconnect</span>
+                    </span>
+                    {!member.activeVoiceChannelId && (
+                      <span className="font-mono text-[10px]">Offline</span>
+                    )}
                   </button>
                 )}
 
@@ -476,29 +507,33 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
             </>
           )}
 
-          <div className="my-1.5 h-[1px] bg-[#11131C]/15 dark:bg-white/10" />
+          {!member.isBot && (
+            <>
+              <div className="my-1.5 h-[1px] bg-[#11131C]/15 dark:bg-white/10" />
 
-          {/* Block / Unblock */}
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              onToggleBlock(member, isBlocked);
-              onClose();
-            }}
-            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-extrabold transition-colors ${
-              isBlocked
-                ? 'text-[#15803D] hover:bg-[#DCFCE7] dark:text-[#48E58B] dark:hover:bg-[#132E22]'
-                : 'text-[#E11D48] hover:bg-[#FFE4E8] dark:text-[#FB7185] dark:hover:bg-[#3A1924]'
-            }`}
-          >
-            <span>{isBlocked ? 'Unblock' : 'Block'}</span>
-            {isBlocked ? (
-              <ShieldAlert className="h-3.5 w-3.5" />
-            ) : (
-              <Ban className="h-3.5 w-3.5" />
-            )}
-          </button>
+              {/* Block / Unblock */}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onToggleBlock(member, isBlocked);
+                  onClose();
+                }}
+                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-extrabold transition-colors ${
+                  isBlocked
+                    ? 'text-[#15803D] hover:bg-[#DCFCE7] dark:text-[#48E58B] dark:hover:bg-[#132E22]'
+                    : 'text-[#E11D48] hover:bg-[#FFE4E8] dark:text-[#FB7185] dark:hover:bg-[#3A1924]'
+                }`}
+              >
+                <span>{isBlocked ? 'Unblock' : 'Block'}</span>
+                {isBlocked ? (
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                ) : (
+                  <Ban className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </>
+          )}
         </>
       )}
     </div>

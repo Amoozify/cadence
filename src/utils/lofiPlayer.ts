@@ -13,6 +13,7 @@ export interface LofiPlayerState {
   isPlaying: boolean;
   isBlocked: boolean;
   isConnecting: boolean;
+  isMuted: boolean;
   trackTitle: string;
   station: LofiStation;
   stations: LofiStation[];
@@ -26,6 +27,8 @@ const LIVE_ROCK_STREAM_URL = 'https://listen.181fm.com/181-hardrock_128k.mp3';
 const LIVE_ROCK_FALLBACK_URL = 'https://ice6.somafm.com/seventies-320-mp3';
 const LIVE_POP_STREAM_URL = 'https://listen.181fm.com/181-themix_128k.mp3';
 const LIVE_POP_FALLBACK_URL = 'https://ice6.somafm.com/poptron-128-mp3';
+const LIVE_METAL_STREAM_URL = 'https://bigrradio.cdnstream1.com/5146_128';
+const LIVE_METAL_FALLBACK_URL = 'https://ais-edge81-bigr-dal03.cdnstream.com/5257_128';
 
 export const VOSK_LOFI_BOT_STATION: LofiStation = {
   id: 'live-lofi-radio',
@@ -70,14 +73,26 @@ export const VOSK_POP_BOT_STATION: LofiStation = {
   externalUrl: 'https://worldradio24.com/united-states/',
 };
 
+export const VOSK_METAL_BOT_STATION: LofiStation = {
+  id: 'live-metal-bestnetradio',
+  name: '80s Metal FM - BESTNETRADiO',
+  subtitle: 'United States of America · worldradio24.com',
+  sourceType: 'audio',
+  streamUrl: LIVE_METAL_STREAM_URL,
+  fallbackStreamUrl: LIVE_METAL_FALLBACK_URL,
+  bitrateLabel: '128 KBPS',
+  externalUrl: 'https://worldradio24.com/united-states/',
+};
+
 export const MUSIC_STATION_BY_KIND: Record<
-  'lofi' | 'hiphop' | 'rock' | 'pop',
+  'lofi' | 'hiphop' | 'rock' | 'pop' | 'metal',
   LofiStation
 > = {
   lofi: VOSK_LOFI_BOT_STATION,
   hiphop: VOSK_HIPHOP_BOT_STATION,
   rock: VOSK_ROCK_BOT_STATION,
   pop: VOSK_POP_BOT_STATION,
+  metal: VOSK_METAL_BOT_STATION,
 };
 
 export const LOFI_STATIONS: LofiStation[] = [
@@ -85,6 +100,7 @@ export const LOFI_STATIONS: LofiStation[] = [
   VOSK_HIPHOP_BOT_STATION,
   VOSK_ROCK_BOT_STATION,
   VOSK_POP_BOT_STATION,
+  VOSK_METAL_BOT_STATION,
 ];
 
 const LOFI_VOLUME_STORAGE_KEY = 'voskchat_lofi_volume';
@@ -129,6 +145,7 @@ class LofiMusicEngine {
       isPlaying: this.active && this.playingConfirmed && !this.blocked && !this.muted,
       isBlocked: this.active && this.blocked,
       isConnecting: this.active && this.connecting,
+      isMuted: this.muted,
       trackTitle: this.trackTitle,
       station: this.station,
       stations: LOFI_STATIONS,

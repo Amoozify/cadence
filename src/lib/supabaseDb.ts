@@ -396,6 +396,13 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
       kind: 'chilling',
     });
   }
+  if (isDefaultCommunity && !rawVoice.some((vc) => vc.id === 'vc-metal')) {
+    rawVoice.push({
+      id: 'vc-metal',
+      name: 'Metal 24/7',
+      kind: 'chilling',
+    });
+  }
 
   const metaIconUrl =
     typeof metaRaw?.iconUrl === 'string' && metaRaw.iconUrl.trim()

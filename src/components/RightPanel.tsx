@@ -19,6 +19,7 @@ import {
 } from '../types/voice';
 import {
   HIPHOP_BOT_UID,
+  METAL_BOT_UID,
   POP_BOT_UID,
   ROCK_BOT_UID,
   computeMutualServers,
@@ -633,12 +634,15 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 const isHipHop = bot.uid === HIPHOP_BOT_UID;
                 const isRock = bot.uid === ROCK_BOT_UID;
                 const isPop = bot.uid === POP_BOT_UID;
+                const isMetal = bot.uid === METAL_BOT_UID;
                 const ringClass = isHipHop
                   ? 'border-[#FF9F68] ring-[#FF9F68]/40'
                   : isRock
                   ? 'border-[#FB7185] ring-[#FB7185]/40'
                   : isPop
                   ? 'border-[#C084FC] ring-[#C084FC]/40'
+                  : isMetal
+                  ? 'border-[#F59E0B] ring-[#F59E0B]/40'
                   : 'border-[#48E58B] ring-[#48E58B]/40';
                 const badgeClass = isHipHop
                   ? 'bg-[#FF9F68]'
@@ -646,6 +650,8 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   ? 'bg-[#FB7185]'
                   : isPop
                   ? 'bg-[#C084FC]'
+                  : isMetal
+                  ? 'bg-[#F59E0B]'
                   : 'bg-[#48E58B]';
                 const badgeLabel = isHipHop
                   ? 'HIPHOP'
@@ -653,12 +659,20 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   ? 'ROCK'
                   : isPop
                   ? 'POP'
+                  : isMetal
+                  ? 'METAL'
                   : 'LOFI';
                 return (
                   <li key={bot.uid}>
                     <button
                       type="button"
                       onClick={() => onInspectMember(bot)}
+                      onContextMenu={(e) => {
+                        if (!onContextMenuMember) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onContextMenuMember(bot, e);
+                      }}
                       title={`View ${bot.displayName} profile`}
                       className="group flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                     >

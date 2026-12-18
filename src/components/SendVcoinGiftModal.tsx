@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, Check, Gift, Sparkles, X } from 'lucide-react';
+import { ArrowRight, Check, Gift, X } from 'lucide-react';
 import { MemberPresence } from '../types/voice';
 import { VcoinLogoIcon } from './QuestsView';
 
@@ -105,12 +105,7 @@ export const SendVcoinGiftModal: React.FC<SendVcoinGiftModalProps> = ({
               <Check className="h-10 w-10 stroke-[3]" />
             </div>
 
-            <span className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-[#11131C] bg-[#FEF9C3] px-3 py-0.5 font-mono text-[10px] font-extrabold text-[#92400E] uppercase">
-              <Sparkles className="h-3 w-3" />
-              Gift Delivered
-            </span>
-
-            <h2 className="mt-3 font-display text-2xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+            <h2 className="mt-2 font-display text-2xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
               Sent {sentAmount.toLocaleString()} Vcoin!
             </h2>
             <p className="mt-1.5 text-xs font-semibold text-[#3B4260] dark:text-[#B8C1E6]">

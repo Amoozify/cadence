@@ -136,8 +136,7 @@ export const VcoinGiftModal: React.FC<VcoinGiftModalProps> = ({
                 </div>
               </div>
 
-              <span className="relative inline-flex items-center gap-1.5 rounded-full border-2 border-[#11131C] bg-white px-3 py-0.5 font-mono text-[10px] font-extrabold tracking-wider text-[#11131C] uppercase shadow-[2px_2px_0px_#11131C]">
-                <Sparkles className="h-3 w-3 text-[#4B55F6]" />
+              <span className="relative inline-flex items-center rounded-full border-2 border-[#11131C] bg-white px-3 py-0.5 font-mono text-[10px] font-extrabold tracking-wider text-[#11131C] uppercase shadow-[2px_2px_0px_#11131C]">
                 Gift Claimed
               </span>
 
@@ -261,14 +260,7 @@ export const VcoinGiftModal: React.FC<VcoinGiftModalProps> = ({
                   </div>
                 </div>
 
-                <span className="relative inline-flex items-center gap-1.5 rounded-full border-2 border-[#11131C] bg-white px-3 py-0.5 font-mono text-[10px] font-extrabold tracking-wider text-[#11131C] uppercase shadow-[2px_2px_0px_#11131C]">
-                  <Sparkles className="h-3 w-3 text-[#4B55F6]" />
-                  {gifts.length > 1
-                    ? `${gifts.length} Mystery Gifts`
-                    : 'Special Vcoin Drop'}
-                </span>
-
-                <h2 className="relative mt-2.5 font-display text-2xl font-extrabold tracking-tight text-[#11131C]">
+                <h2 className="relative mt-1 font-display text-2xl font-extrabold tracking-tight text-[#11131C]">
                   You Received a Gift!
                 </h2>
                 <p className="relative mt-1 text-xs font-bold text-[#451A03]/85">

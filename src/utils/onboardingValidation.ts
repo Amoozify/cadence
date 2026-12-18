@@ -55,8 +55,9 @@ export const LOFI_CHILL_BOT_UID = 'bot-lofi-247';
 export const HIPHOP_BOT_UID = 'bot-hiphop-247';
 export const ROCK_BOT_UID = 'bot-rock-247';
 export const POP_BOT_UID = 'bot-pop-247';
+export const METAL_BOT_UID = 'bot-metal-247';
 
-export type MusicChannelKind = 'lofi' | 'hiphop' | 'rock' | 'pop';
+export type MusicChannelKind = 'lofi' | 'hiphop' | 'rock' | 'pop' | 'metal';
 
 export function isHipHopChannel(
   channel?: { id?: string; name?: string } | null
@@ -82,6 +83,14 @@ export function isPopChannel(
   return id === 'vc-pop' || id.startsWith('vc-pop-');
 }
 
+export function isMetalChannel(
+  channel?: { id?: string; name?: string } | null
+): boolean {
+  if (!channel) return false;
+  const id = String(channel.id ?? '');
+  return id === 'vc-metal' || id.startsWith('vc-metal-');
+}
+
 export function getMusicChannelKind(
   channel?: { id?: string; kind?: 'voice' | 'chilling' } | null
 ): MusicChannelKind | null {
@@ -89,6 +98,7 @@ export function getMusicChannelKind(
   if (isHipHopChannel(channel)) return 'hiphop';
   if (isRockChannel(channel)) return 'rock';
   if (isPopChannel(channel)) return 'pop';
+  if (isMetalChannel(channel)) return 'metal';
   if (isChillingChannel(channel)) return 'lofi';
   return null;
 }
@@ -107,7 +117,9 @@ export function isChillingChannel(
     id === 'vc-rock' ||
     id.startsWith('vc-rock-') ||
     id === 'vc-pop' ||
-    id.startsWith('vc-pop-')
+    id.startsWith('vc-pop-') ||
+    id === 'vc-metal' ||
+    id.startsWith('vc-metal-')
   );
 }
 
@@ -195,6 +207,27 @@ export function createPopBotPresence(
   };
 }
 
+export function createMetalBotPresence(
+  serverId: string,
+  channelId: string
+): MemberPresence {
+  return {
+    uid: METAL_BOT_UID,
+    displayName: 'Vosk Metal Bot',
+    username: 'metal_247',
+    avatar: VOSKCHAT_SERVER_LOGO,
+    status: 'online',
+    customStatus: '80s Metal FM - BESTNETRADiO · 128 KBPS',
+    isDirectoryListed: false,
+    activeVoiceServerId: serverId,
+    activeVoiceChannelId: channelId,
+    isMuted: false,
+    isDeafened: false,
+    isSharingScreen: false,
+    isBot: true,
+  };
+}
+
 export function createMusicBotPresence(
   serverId: string,
   channel: { id: string; kind?: 'voice' | 'chilling' }
@@ -203,6 +236,7 @@ export function createMusicBotPresence(
   if (kind === 'hiphop') return createHipHopBotPresence(serverId, channel.id);
   if (kind === 'rock') return createRockBotPresence(serverId, channel.id);
   if (kind === 'pop') return createPopBotPresence(serverId, channel.id);
+  if (kind === 'metal') return createMetalBotPresence(serverId, channel.id);
   return createLofiBotPresence(serverId, channel.id);
 }
 
@@ -228,6 +262,7 @@ export const DEFAULT_COMMUNITY_SERVER: DiscordServer = {
     { id: 'vc-hiphop', name: 'Hip Hop 24/7', kind: 'chilling' },
     { id: 'vc-rock', name: 'Rock 24/7', kind: 'chilling' },
     { id: 'vc-pop', name: 'Pop 24/7', kind: 'chilling' },
+    { id: 'vc-metal', name: 'Metal 24/7', kind: 'chilling' },
   ],
 };
 

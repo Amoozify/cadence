@@ -251,11 +251,12 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   const hiddenSet = new Set(hiddenStreamUids);
   const isStreamBlockedForUid = (uid: string) =>
     hiddenSet.has(uid) || Boolean(disabledStreamUids[uid]);
-  const visibleRemoteShares = remoteScreenShares.filter(
-    (share) => !isStreamBlockedForUid(share.uid)
-  );
+  const visibleRemoteShares = isChillingChannel
+    ? []
+    : remoteScreenShares.filter((share) => !isStreamBlockedForUid(share.uid));
   const hasVisibleScreenShare =
-    (isSharingScreen && Boolean(screenStream)) || visibleRemoteShares.length > 0;
+    !isChillingChannel &&
+    ((isSharingScreen && Boolean(screenStream)) || visibleRemoteShares.length > 0);
 
   const handleHideStream = (uid: string) => {
     setHiddenStreamUids((prev) => (prev.includes(uid) ? prev : [...prev, uid]));
@@ -403,7 +404,15 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
         )}
 
         {summonedBot && !isChillingChannel && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#11131C] bg-gradient-to-r from-[#ECEEFF] via-[#E0E7FF] to-[#D1FAE5]/70 px-4 py-3 shadow-[3px_3px_0px_#11131C] dark:border-[#4B55F6] dark:from-[#242A42] dark:via-[#1F253E] dark:to-[#132A24] dark:shadow-[3px_3px_0px_#06070C]">
+          <div
+            onContextMenu={(e) => {
+              if (!onContextMenuMember) return;
+              e.preventDefault();
+              e.stopPropagation();
+              onContextMenuMember(summonedBot.member, e);
+            }}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#11131C] bg-gradient-to-r from-[#ECEEFF] via-[#E0E7FF] to-[#D1FAE5]/70 px-4 py-3 shadow-[3px_3px_0px_#11131C] dark:border-[#4B55F6] dark:from-[#242A42] dark:via-[#1F253E] dark:to-[#132A24] dark:shadow-[3px_3px_0px_#06070C]"
+          >
             <div className="flex min-w-0 items-center gap-3">
               <div className="relative h-11 w-11 shrink-0">
                 <img
@@ -592,6 +601,11 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                 videoSrc="/assets/aistudio/animate_this_now_5db53223_47c74014_3128354d.mp4"
                 ariaLabel="Rock 24/7 ambient loop"
               />
+            ) : musicKind === 'metal' ? (
+              <LofiChillScene
+                videoSrc="/assets/aistudio/animate_this_now_5db53223_47c74014_3128354d.mp4"
+                ariaLabel="Metal 24/7 ambient loop"
+              />
             ) : (
               <LofiChillScene />
             )}
@@ -678,7 +692,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                       onInspectMember?.(member);
                     }
                   }}
-                  className={`relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[3px_3px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C] ${
+                  className={`relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[3px_3px_0px_#11131C] transition-all hover:-translate-y-0.5 hover:bg-[#F5F6FF] hover:ring-2 hover:ring-[#4B55F6]/45 dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C] dark:hover:bg-[#2B3350] ${
                     speaking ? 'ring-4 ring-[#48E58B]' : ''
                   }`}
                 >
@@ -831,17 +845,32 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           <button
             type="button"
             onClick={onToggleScreenShare}
-            aria-pressed={isSharingScreen}
+            disabled={isChillingChannel}
+            aria-pressed={isSharingScreen && !isChillingChannel}
+            title={
+              isChillingChannel
+                ? 'Screen sharing is disabled in 24/7 Music channels'
+                : isSharingScreen
+                ? 'Stop Share'
+                : 'Share Screen'
+            }
             className={`ink-btn flex h-11 items-center gap-2 rounded-full px-4 text-xs font-extrabold ${
-              isSharingScreen
+              isChillingChannel
+                ? 'cursor-not-allowed bg-[#ECEEFF]/60 text-[#4B5270] opacity-75 dark:bg-[#242A42]/60 dark:text-[#8E98C2]'
+                : isSharingScreen
                 ? 'bg-[#48E58B] text-[#11131C]'
                 : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
             }`}
           >
             <MonitorUp className="h-4 w-4" />
             <span className="hidden sm:inline">
-              {isSharingScreen ? 'Stop Share' : 'Share Screen'}
+              {isChillingChannel
+                ? 'Share Disabled'
+                : isSharingScreen
+                ? 'Stop Share'
+                : 'Share Screen'}
             </span>
+            {isChillingChannel && <Lock className="h-3.5 w-3.5 opacity-85" />}
           </button>
 
           <button

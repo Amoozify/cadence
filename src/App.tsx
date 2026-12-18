@@ -43,6 +43,7 @@ import {
   buildUserProfilePayload,
   createHipHopBotPresence,
   createLofiBotPresence,
+  createMetalBotPresence,
   createMusicBotPresence,
   createPopBotPresence,
   createRockBotPresence,
@@ -309,6 +310,7 @@ function buildSummonedBotPresence(
   if (kind === 'hiphop') return createHipHopBotPresence(serverId, channelId);
   if (kind === 'rock') return createRockBotPresence(serverId, channelId);
   if (kind === 'pop') return createPopBotPresence(serverId, channelId);
+  if (kind === 'metal') return createMetalBotPresence(serverId, channelId);
   return createLofiBotPresence(serverId, channelId);
 }
 
@@ -2661,6 +2663,48 @@ export default function App() {
         return next;
       });
     } else if (signal.kind === 'voice_moderation') {
+      if (signal.action === 'disconnect') {
+        setLivePresenceMap((prev) => {
+          const existing = prev[signal.targetUid];
+          if (!existing || existing.activeVoiceServerId !== signal.serverId) {
+            return prev;
+          }
+          return {
+            ...prev,
+            [signal.targetUid]: {
+              ...existing,
+              activeVoiceServerId: '',
+              activeVoiceChannelId: '',
+              isSharingScreen: false,
+            },
+          };
+        });
+        setMembers((prev) =>
+          prev.map((m) =>
+            m.uid === signal.targetUid &&
+            m.activeVoiceServerId === signal.serverId
+              ? {
+                  ...m,
+                  activeVoiceServerId: '',
+                  activeVoiceChannelId: '',
+                  isSharingScreen: false,
+                }
+              : m
+          )
+        );
+        if (
+          signal.targetUid === selfUid &&
+          activeVoice?.serverId === signal.serverId
+        ) {
+          handleDisconnectVoice();
+          setVoiceDisconnectToast({
+            id: `${Date.now()}`,
+            message: 'You were disconnected from voice by a moderator',
+          });
+        }
+        return;
+      }
+
       const applyModToList = (list: DiscordServer[]) =>
         list.map((s) => {
           if (s.id !== signal.serverId) return s;
@@ -3247,6 +3291,14 @@ export default function App() {
       isSelfPrivileged
     );
 
+    let nextSharingScreen = isSharingScreen;
+    if (enteringChilling && (isSharingScreen || screenStream)) {
+      screenStream?.getTracks().forEach((t) => t.stop());
+      setScreenStream(null);
+      setIsSharingScreen(false);
+      nextSharingScreen = false;
+    }
+
     let nextMuted = isMuted;
     if (enteringChilling || !canSpeakHere) {
       if (!isMuted) {
@@ -3281,7 +3333,7 @@ export default function App() {
         activeVoiceChannelId: channelId,
         isMuted: nextMuted,
         isDeafened,
-        isSharingScreen,
+        isSharingScreen: nextSharingScreen,
         status: userProfile?.status ?? 'online',
         isOwner: isSelfOwner, hubRole: selfHubRole,
       });
@@ -3289,6 +3341,7 @@ export default function App() {
         activeVoiceServerId: serverId,
         activeVoiceChannelId: channelId,
         isMuted: nextMuted,
+        ...(enteringChilling ? { isSharingScreen: false } : {}),
       });
     }
   };
@@ -3517,6 +3570,9 @@ export default function App() {
   }, [activeVoice, isSettingsOpen, voiceSettings]);
 
   const handleToggleScreenShare = async () => {
+    if (!isSharingScreen && isActiveVoiceChilling) {
+      return;
+    }
     if (isSharingScreen) {
       screenStream?.getTracks().forEach((t) => t.stop());
       setScreenStream(null);
@@ -4194,7 +4250,6 @@ export default function App() {
     member: MemberPresence,
     event: React.MouseEvent
   ) => {
-    if (member.isBot) return;
     setMemberMenuState({
       member,
       x: event.clientX,
@@ -4416,6 +4471,42 @@ export default function App() {
       serverId: srv.id,
       targetUid: target.uid,
       action: 'ban',
+    });
+  };
+
+  const handleDisconnectVoiceMember = (target: MemberPresence) => {
+    const srv = moderationContextServer;
+    if (!srv || !canCallerModerateTarget(srv, target)) return;
+    setLivePresenceMap((prev) => {
+      const existing = prev[target.uid];
+      if (!existing) return prev;
+      return {
+        ...prev,
+        [target.uid]: {
+          ...existing,
+          activeVoiceServerId: '',
+          activeVoiceChannelId: '',
+          isSharingScreen: false,
+        },
+      };
+    });
+    setMembers((prev) =>
+      prev.map((m) =>
+        m.uid === target.uid
+          ? {
+              ...m,
+              activeVoiceServerId: '',
+              activeVoiceChannelId: '',
+              isSharingScreen: false,
+            }
+          : m
+      )
+    );
+    presenceRef.current?.sendChatSignal({
+      kind: 'voice_moderation',
+      serverId: srv.id,
+      targetUid: target.uid,
+      action: 'disconnect',
     });
   };
 
@@ -4748,6 +4839,7 @@ export default function App() {
     createHipHopBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-hiphop'),
     createRockBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-rock'),
     createPopBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-pop'),
+    createMetalBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-metal'),
   ];
   const inspectedMember = inspectedMemberUid
     ? allMembersWithSelf.find((m) => m.uid === inspectedMemberUid) ??
@@ -5224,6 +5316,7 @@ export default function App() {
           createHipHopBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-hiphop'),
           createRockBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-rock'),
           createPopBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-pop'),
+          createMetalBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-metal'),
         ]
       : serverMembers;
 
@@ -5330,6 +5423,7 @@ export default function App() {
           isInChillingChannel={isActiveVoiceChilling}
           themeMode={themeMode}
           onToggleTheme={handleToggleTheme}
+          onInspectMember={(member) => setInspectedMemberUid(member.uid)}
           onContextMenuMember={handleOpenMemberContextMenu}
         />
       </div>
@@ -5474,6 +5568,10 @@ export default function App() {
               isInChillingChannel={isActiveVoiceChilling}
               themeMode={themeMode}
               onToggleTheme={handleToggleTheme}
+              onInspectMember={(member) => {
+                setIsMobileSidebarOpen(false);
+                setInspectedMemberUid(member.uid);
+              }}
               onContextMenuMember={(member, e) => {
                 setIsMobileSidebarOpen(false);
                 handleOpenMemberContextMenu(member, e);
@@ -5817,6 +5915,9 @@ export default function App() {
             muted: false,
             volume: 100,
           };
+          const isBotTarget = Boolean(liveMember.isBot);
+          const botVolumePct = Math.round((lofiState?.volume ?? 0.6) * 100);
+          const botMuted = Boolean(lofiState?.isMuted);
           const canMod = canCallerModerateTarget(
             moderationContextServer,
             liveMember
@@ -5834,8 +5935,8 @@ export default function App() {
               isSelf={liveMember.uid === selfUid}
               relation={rel ?? null}
               isBlocked={blockedUidSet.has(liveMember.uid)}
-              localVolume={audioPref.volume}
-              localMuted={audioPref.muted}
+              localVolume={isBotTarget ? botVolumePct : audioPref.volume}
+              localMuted={isBotTarget ? botMuted : audioPref.muted}
               streamDisabled={Boolean(disabledStreamUids[liveMember.uid])}
               canModerateTarget={canMod}
               serverName={moderationContextServer?.name ?? null}
@@ -5856,12 +5957,31 @@ export default function App() {
               onSendFriendRequest={handleSendFriendRequest}
               onAcceptFriend={handleAcceptFriend}
               onRemoveRelation={handleRemoveRelation}
-              onChangeLocalVolume={handleChangePeerLocalVolume}
-              onToggleLocalMute={handleTogglePeerLocalMute}
+              onChangeLocalVolume={
+                isBotTarget
+                  ? (_uid, vol) => {
+                      const clamped = Math.max(0, Math.min(100, Math.round(vol)));
+                      lofiPlayer.setVolume(clamped / 100);
+                      lofiPlayer.setMuted(clamped === 0);
+                    }
+                  : handleChangePeerLocalVolume
+              }
+              onToggleLocalMute={
+                isBotTarget
+                  ? () => {
+                      const nextMuted = !Boolean(lofiState?.isMuted);
+                      lofiPlayer.setMuted(nextMuted);
+                      if (!nextMuted && (lofiState?.volume ?? 0) === 0) {
+                        lofiPlayer.setVolume(0.6);
+                      }
+                    }
+                  : handleTogglePeerLocalMute
+              }
               onToggleDisableStream={handleToggleDisableStream}
               onToggleBlock={handleToggleBlockUser}
               onToggleServerVoiceMute={handleToggleServerVoiceMute}
               onToggleServerVoiceMuteDeafen={handleToggleServerVoiceMuteDeafen}
+              onDisconnectMember={handleDisconnectVoiceMember}
               onTimeoutMember={handleTimeoutMember}
               onKickMember={handleKickMember}
               onBanMember={handleBanMember}
