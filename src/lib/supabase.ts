@@ -104,11 +104,20 @@ function persistSession(session: SupabaseSession | null, event: string): void {
   });
 }
 
-async function safeFetch(url: string, init: RequestInit): Promise<Response> {
+async function safeFetch(url: string, init: RequestInit, timeoutMs = 10000): Promise<Response> {
   const fn = typeof window !== 'undefined' && typeof window.fetch === 'function'
     ? window.fetch.bind(window)
     : fetch;
-  return fn(url, init);
+  if (typeof AbortController === 'undefined' || init.signal) {
+    return fn(url, init);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fn(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function extractAuthError(data: Record<string, unknown>, fallback: string): string {
@@ -137,14 +146,14 @@ function decodeJwtExp(token: string): number | null {
   }
 }
 
-function isSessionExpiredOrSoon(session: SupabaseSession): boolean {
+function isSessionExpiredOrSoon(session: SupabaseSession, bufferSec = 15): boolean {
   const exp =
     typeof session.expires_at === 'number'
       ? session.expires_at
       : decodeJwtExp(session.access_token);
   if (!exp) return false;
   const nowSec = Math.floor(Date.now() / 1000);
-  return exp <= nowSec + 60;
+  return exp <= nowSec + bufferSec;
 }
 
 export const supabaseAuth = {

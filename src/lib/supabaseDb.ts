@@ -42,6 +42,32 @@ export class MissingSchemaError extends Error {
   }
 }
 
+export class TransientNetworkError extends Error {
+  constructor(message = 'Temporary network or database connection issue.') {
+    super(message);
+    this.name = 'TransientNetworkError';
+  }
+}
+
+export function isTransientNetworkError(err: unknown): boolean {
+  if (!err) return false;
+  if (err instanceof TransientNetworkError) return true;
+  if (err instanceof DOMException && err.name === 'AbortError') return true;
+  if (err instanceof TypeError) return true;
+  const msg = err instanceof Error ? err.message : String(err);
+  return /failed to fetch|networkerror|load failed|aborted|timed out|timeout|gateway timeout|service unavailable|bad gateway|supabase rest error \((500|502|503|504|52\d)\)/i.test(
+    msg
+  );
+}
+
+function isMissingColumnError(err: unknown): boolean {
+  if (!err || isTransientNetworkError(err)) return false;
+  const msg = err instanceof Error ? err.message : String(err);
+  return /column .* does not exist|could not find the .* column|42703|pgrst204/i.test(
+    msg
+  );
+}
+
 export interface ChannelMessageStub {
   id: string;
   serverId: string;
@@ -54,12 +80,21 @@ export interface ChannelMessageStub {
   createdAtMs: number;
 }
 
-async function safeFetch(url: string, init: RequestInit): Promise<Response> {
+async function safeFetch(url: string, init: RequestInit, timeoutMs = 8000): Promise<Response> {
   const fn =
     typeof window !== 'undefined' && typeof window.fetch === 'function'
       ? window.fetch.bind(window)
       : fetch;
-  return fn(url, init);
+  if (typeof AbortController === 'undefined' || init.signal) {
+    return fn(url, init);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fn(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function buildHeaders(
@@ -86,19 +121,34 @@ async function restRequest<T>(
   } = {},
   hasRetried = false
 ): Promise<T> {
-  const session = await supabaseAuth.ensureFreshSession();
+  const session = await supabaseAuth.ensureFreshSession().catch(() => null);
   const headers = buildHeaders(
     session?.access_token,
     options.prefer ? { Prefer: options.prefer } : {}
   );
-  const res = await safeFetch(`${SUPABASE_URL}/rest/v1/${path}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
+  let res: Response;
+  try {
+    res = await safeFetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
+  } catch (err) {
+    const msg =
+      err instanceof DOMException && err.name === 'AbortError'
+        ? 'Request timed out'
+        : err instanceof Error
+          ? err.message
+          : 'Failed to fetch';
+    throw new TransientNetworkError(msg);
+  }
 
   if (res.status === 204) {
     return undefined as T;
+  }
+
+  if (res.status >= 500) {
+    throw new TransientNetworkError(`Supabase REST error (${res.status})`);
   }
 
   const text = await res.text();
@@ -128,7 +178,7 @@ async function restRequest<T>(
       msg.toLowerCase().includes('jwt expired');
 
     if (isJwtExpired && !hasRetried) {
-      const refreshed = await supabaseAuth.refreshSession(true);
+      const refreshed = await supabaseAuth.refreshSession(true).catch(() => null);
       if (refreshed?.access_token) {
         return restRequest<T>(path, options, true);
       }
@@ -237,6 +287,23 @@ function getGiftRowId(toUid: string, giftId: string): string {
   return `__gift__${toUid}__${giftId}`;
 }
 
+function getGiftClaimRowId(toUid: string, giftId: string): string {
+  return `__gift_claim__${toUid}__${giftId}`;
+}
+
+export function sanitizeClaimedGiftIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const id = typeof item === 'string' ? item.trim() : '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out.slice(-200);
+}
+
 function getDmReactionRowId(dmKey: string, messageId: string, uid: string): string {
   return `__dm_rx__${dmKey}::${messageId}::${uid}`;
 }
@@ -299,6 +366,7 @@ export const DEFAULT_USER_QUEST_STATE: UserQuestState = {
   ownedDecorations: [],
   equippedDecorationId: null,
   purchaseInvoices: [],
+  claimedGiftIds: [],
 };
 
 export function sanitizeCursorMap(raw: unknown): Record<string, number> {
@@ -607,11 +675,29 @@ function mapDmMessageRow(raw: Record<string, unknown>): DirectMessage {
 
 export const supabaseDb = {
   async getUserProfile(uid: string, fallbackEmail: string): Promise<UserProfile | null> {
-    const rows = await restRequest<Record<string, unknown>[]>(
-      `users?uid=eq.${encodeURIComponent(uid)}&select=*&limit=1`
-    );
+    let rows: Record<string, unknown>[];
+    try {
+      rows = await restRequest<Record<string, unknown>[]>(
+        `users?uid=eq.${encodeURIComponent(
+          uid
+        )}&select=uid,email,display_name,username,avatar,status,custom_status,hub_role,about_me,accent_color,profile_effect,theme,sound_enabled,developer_mode,onboarding_completed&limit=1`
+      );
+    } catch (err) {
+      if (!isMissingColumnError(err)) throw err;
+      rows = await restRequest<Record<string, unknown>[]>(
+        `users?uid=eq.${encodeURIComponent(uid)}&select=*&limit=1`
+      );
+    }
     if (!rows.length) return null;
     return mapUserRow(rows[0], fallbackEmail);
+  },
+
+  async getUserBanner(uid: string): Promise<string> {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `users?uid=eq.${encodeURIComponent(uid)}&select=banner&limit=1`
+    ).catch(() => [] as Record<string, unknown>[]);
+    if (!rows.length) return '';
+    return typeof rows[0].banner === 'string' ? rows[0].banner : '';
   },
 
   async upsertUserProfile(profile: UserProfile): Promise<void> {
@@ -691,7 +777,8 @@ export const supabaseDb = {
           banner: member.banner ?? '',
         },
       });
-    } catch {
+    } catch (err) {
+      if (!isMissingColumnError(err)) throw err;
       await restRequest<unknown>('members?on_conflict=uid', {
         method: 'POST',
         prefer: 'resolution=merge-duplicates,return=minimal',
@@ -729,9 +816,17 @@ export const supabaseDb = {
   },
 
   async listMembers(): Promise<MemberPresence[]> {
-    const rows = await restRequest<Record<string, unknown>[]>(
-      'members?is_directory_listed=eq.true&select=*&limit=250'
-    );
+    let rows: Record<string, unknown>[];
+    try {
+      rows = await restRequest<Record<string, unknown>[]>(
+        'members?is_directory_listed=eq.true&select=uid,display_name,username,avatar,status,custom_status,is_directory_listed,active_voice_server_id,active_voice_channel_id,is_muted,is_deafened,is_sharing_screen,updated_at&limit=250'
+      );
+    } catch (err) {
+      if (!isMissingColumnError(err)) throw err;
+      rows = await restRequest<Record<string, unknown>[]>(
+        'members?is_directory_listed=eq.true&select=*&limit=250'
+      );
+    }
     return rows.map(mapMemberRow);
   },
 
@@ -1209,11 +1304,12 @@ export const supabaseDb = {
         serverId
       )}&channel_id=neq.${encodeURIComponent(
         DECORATION_META_CHANNEL_ID
-      )}&order=created_at_ms.asc&limit=150`
+      )}&order=created_at_ms.desc&limit=120`
     );
     return rows
       .filter((r) => String(r.channel_id ?? '') !== DECORATION_META_CHANNEL_ID)
-      .map(mapChannelMessageRow);
+      .map(mapChannelMessageRow)
+      .reverse();
   },
 
   async listServerMessagesSince(
@@ -1242,7 +1338,7 @@ export const supabaseDb = {
         serverId
       )}&channel_id=neq.${encodeURIComponent(
         DECORATION_META_CHANNEL_ID
-      )}&select=id,reactions&order=created_at_ms.asc&limit=200`
+      )}&select=id,reactions&order=created_at_ms.desc&limit=160`
     );
     return rows.map((r) => ({
       id: String(r.id ?? ''),
@@ -1256,7 +1352,35 @@ export const supabaseDb = {
     const rows = await restRequest<Record<string, unknown>[]>(
       `server_messages?channel_id=neq.${encodeURIComponent(
         DECORATION_META_CHANNEL_ID
-      )}&select=id,server_id,channel_id,author_id,author_name,content,created_at_ms&order=created_at_ms.desc&limit=250`
+      )}&select=id,server_id,channel_id,author_id,author_name,content,created_at_ms&order=created_at_ms.desc&limit=100`
+    );
+    return rows
+      .filter((r) => String(r.channel_id ?? '') !== DECORATION_META_CHANNEL_ID)
+      .map((r) => {
+        const rawContent = String(r.content ?? '');
+        return {
+          id: String(r.id ?? ''),
+          serverId: String(r.server_id ?? ''),
+          channelId: String(r.channel_id ?? ''),
+          authorId: String(r.author_id ?? ''),
+          authorName: typeof r.author_name === 'string' ? r.author_name : undefined,
+          hasEveryone: hasEveryoneMention(rawContent),
+          mentionedHandles: extractMentionedHandles(rawContent),
+          snippet: summarizeMessageForSearch(rawContent).slice(0, 120),
+          createdAtMs: Number(r.created_at_ms ?? 0),
+        };
+      });
+  },
+
+  async listVisibleChannelMessageStubsSince(
+    afterCreatedAtMs: number
+  ): Promise<ChannelMessageStub[]> {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `server_messages?channel_id=neq.${encodeURIComponent(
+        DECORATION_META_CHANNEL_ID
+      )}&created_at_ms=gt.${Math.floor(
+        afterCreatedAtMs
+      )}&select=id,server_id,channel_id,author_id,author_name,content,created_at_ms&order=created_at_ms.desc&limit=60`
     );
     return rows
       .filter((r) => String(r.channel_id ?? '') !== DECORATION_META_CHANNEL_ID)
@@ -1392,7 +1516,7 @@ export const supabaseDb = {
         uid
       )})&dm_key=neq.${encodeURIComponent(
         READ_CURSOR_DM_KEY
-      )}&order=created_at_ms.asc&limit=160`
+      )}&order=created_at_ms.desc&limit=120`
     );
     return rows
       .filter(
@@ -1404,7 +1528,8 @@ export const supabaseDb = {
           !String(r.id ?? '').startsWith('__gift__') &&
           !String(r.id ?? '').startsWith('__dm_rx__')
       )
-      .map(mapDmMessageRow);
+      .map(mapDmMessageRow)
+      .reverse();
   },
 
   async listDmMessagesSince(
@@ -1704,6 +1829,7 @@ export const supabaseDb = {
           ownedDecorations: sanitizeOwnedDecorations(parsed.ownedDecorations),
           equippedDecorationId: normalizeDecorationId(parsed.equippedDecorationId),
           purchaseInvoices: sanitizePurchaseInvoices(parsed.purchaseInvoices),
+          claimedGiftIds: sanitizeClaimedGiftIds(parsed.claimedGiftIds),
         };
       } catch {
         // Ignore malformed quest payload
@@ -1716,6 +1842,7 @@ export const supabaseDb = {
     const owned = sanitizeOwnedDecorations(state.ownedDecorations);
     const equipped = normalizeDecorationId(state.equippedDecorationId);
     const invoices = sanitizePurchaseInvoices(state.purchaseInvoices);
+    const claimedGiftIds = sanitizeClaimedGiftIds(state.claimedGiftIds);
     const clean: UserQuestState = {
       vcoinBalance: Math.max(0, Math.floor(Number(state.vcoinBalance) || 0)),
       lastDailyClaimAtMs: Math.max(
@@ -1734,6 +1861,7 @@ export const supabaseDb = {
       ownedDecorations: owned,
       equippedDecorationId: equipped,
       purchaseInvoices: invoices,
+      claimedGiftIds,
     };
 
     const rowId = getQuestRowId(uid);
@@ -1881,11 +2009,37 @@ export const supabaseDb = {
   },
 
   async listPendingVcoinGifts(uid: string): Promise<UserVcoinGift[]> {
-    const rows = await restRequest<Record<string, unknown>[]>(
-      `dm_messages?to_uid=eq.${encodeURIComponent(
-        uid
-      )}&author_name=eq.__sys_vcoin_gift__&order=created_at_ms.asc&limit=50`
-    ).catch(() => [] as Record<string, unknown>[]);
+    const [rows, claimRows] = await Promise.all([
+      restRequest<Record<string, unknown>[]>(
+        `dm_messages?to_uid=eq.${encodeURIComponent(
+          uid
+        )}&author_name=eq.__sys_vcoin_gift__&order=created_at_ms.asc&limit=50`
+      ).catch(() => [] as Record<string, unknown>[]),
+      restRequest<Record<string, unknown>[]>(
+        `dm_messages?to_uid=eq.${encodeURIComponent(
+          uid
+        )}&author_name=eq.__sys_vcoin_gift_claim__&select=content&limit=250`
+      ).catch(() => [] as Record<string, unknown>[]),
+    ]);
+
+    const claimedIds = new Set<string>();
+    for (const row of claimRows) {
+      if (typeof row.content !== 'string') continue;
+      const raw = row.content.trim();
+      if (!raw) continue;
+      if (raw.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(raw) as { giftId?: unknown };
+          if (typeof parsed.giftId === 'string' && parsed.giftId.trim()) {
+            claimedIds.add(parsed.giftId.trim());
+          }
+        } catch {
+          // Ignore malformed claim record
+        }
+      } else {
+        claimedIds.add(raw);
+      }
+    }
 
     const out: UserVcoinGift[] = [];
     for (const row of rows) {
@@ -1893,15 +2047,17 @@ export const supabaseDb = {
       try {
         const parsed = JSON.parse(row.content) as Partial<UserVcoinGift>;
         const amount = Math.floor(Number(parsed.amount ?? 0));
+        const giftId = typeof parsed.id === 'string' ? parsed.id.trim() : '';
         if (
-          parsed.id &&
+          giftId &&
+          !claimedIds.has(giftId) &&
           parsed.toUid === uid &&
           Number.isFinite(amount) &&
           amount > 0 &&
           !parsed.openedAtMs
         ) {
           out.push({
-            id: String(parsed.id),
+            id: giftId,
             toUid: String(parsed.toUid),
             fromUid: String(parsed.fromUid || ''),
             fromName: String(parsed.fromName || 'Admin'),
@@ -1940,10 +2096,32 @@ export const supabaseDb = {
   },
 
   async claimVcoinGift(toUid: string, giftId: string): Promise<void> {
-    const rowId = getGiftRowId(toUid, giftId);
+    const cleanGiftId = giftId.trim();
+    if (!toUid || !cleanGiftId) return;
+
+    const claimRowId = getGiftClaimRowId(toUid, cleanGiftId);
+    const giftRowId = getGiftRowId(toUid, cleanGiftId);
+
+    // Record a recipient-owned claim receipt so RLS always persists the claim across sessions/devices
+    await restRequest<unknown>('dm_messages?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: {
+        id: claimRowId,
+        dm_key: READ_CURSOR_DM_KEY,
+        from_uid: toUid,
+        to_uid: toUid,
+        author_name: '__sys_vcoin_gift_claim__',
+        author_avatar: '',
+        content: cleanGiftId,
+        timestamp_label: '',
+        created_at_ms: Date.now(),
+      },
+    });
+
     await restRequest<unknown>(
-      `dm_messages?id=eq.${encodeURIComponent(rowId)}`,
+      `dm_messages?id=eq.${encodeURIComponent(giftRowId)}`,
       { method: 'DELETE', prefer: 'return=minimal' }
-    );
+    ).catch(() => undefined);
   },
 };

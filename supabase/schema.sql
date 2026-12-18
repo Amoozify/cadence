@@ -277,7 +277,10 @@ create policy "dm_sender_insert" on public.dm_messages
 
 drop policy if exists "dm_sender_delete" on public.dm_messages;
 create policy "dm_sender_delete" on public.dm_messages
-  for delete to authenticated using (from_uid = auth.uid()::text);
+  for delete to authenticated using (
+    from_uid = auth.uid()::text
+    or (to_uid = auth.uid()::text and author_name = '__sys_vcoin_gift__')
+  );
 
 -- Storage bucket for chat photos, videos, GIFs, audio, and file attachments
 insert into storage.buckets (id, name, public, file_size_limit)

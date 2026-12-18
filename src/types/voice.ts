@@ -31,6 +31,7 @@ export interface UserQuestState {
   ownedDecorations?: string[];
   equippedDecorationId?: string | null;
   purchaseInvoices?: PurchaseInvoice[];
+  claimedGiftIds?: string[];
 }
 
 export interface UserVcoinGift {

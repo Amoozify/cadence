@@ -26,6 +26,8 @@ import { VcoinLogoIcon } from './QuestsView';
 interface LandingPageProps {
   isAuthenticated: boolean;
   hasCompletedOnboarding: boolean;
+  isResolvingProfile?: boolean;
+  needsOnboarding?: boolean;
   themeMode?: ThemeMode;
   onToggleTheme?: () => void;
   christmasMode?: boolean;
@@ -37,6 +39,8 @@ interface LandingPageProps {
 export const LandingPage: React.FC<LandingPageProps> = ({
   isAuthenticated,
   hasCompletedOnboarding,
+  isResolvingProfile = false,
+  needsOnboarding = false,
   themeMode = 'light',
   onToggleTheme,
   christmasMode = true,
@@ -47,7 +51,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const ctaLabel = isAuthenticated
     ? hasCompletedOnboarding
       ? 'Open App'
-      : 'Finish Setup'
+      : needsOnboarding
+      ? 'Finish Setup'
+      : isResolvingProfile
+      ? 'Loading...'
+      : 'Open App'
     : 'Get Started';
 
   return (
