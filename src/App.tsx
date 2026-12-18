@@ -451,6 +451,7 @@ interface WorkspaceSnapshotCache {
   members?: MemberPresence[];
   friendRelations?: FriendRelation[];
   memberDecorationsMap?: Record<string, string>;
+  memberVoskPlusMap?: Record<string, { tier: VoskPlusTier; expiresAtMs: number }>;
   memberJoinedAtMap?: Record<string, string>;
 }
 
@@ -508,6 +509,7 @@ function saveCachedWorkspaceSnapshot(
         members: compactMembers,
         friendRelations: (snapshot.friendRelations ?? []).slice(0, 100),
         memberDecorationsMap: snapshot.memberDecorationsMap ?? {},
+        memberVoskPlusMap: snapshot.memberVoskPlusMap ?? {},
         memberJoinedAtMap: snapshot.memberJoinedAtMap ?? {},
       })
     );
@@ -679,6 +681,9 @@ export default function App() {
   const [memberDecorationsMap, setMemberDecorationsMap] = useState<
     Record<string, string>
   >(() => initialWorkspaceRef.current?.memberDecorationsMap ?? {});
+  const [memberVoskPlusMap, setMemberVoskPlusMap] = useState<
+    Record<string, { tier: VoskPlusTier; expiresAtMs: number }>
+  >(() => initialWorkspaceRef.current?.memberVoskPlusMap ?? {});
   const [memberBannersMap, setMemberBannersMap] = useState<
     Record<string, string>
   >({});
@@ -860,6 +865,7 @@ export default function App() {
   questStateRef.current = questState;
   const [questHydratedUid, setQuestHydratedUid] = useState<string | null>(null);
   const lastRemoteQuestSnapshotRef = useRef<string>('');
+  const lastSyncedPublicVoskPlusKeyRef = useRef<string>('');
   const [pendingGifts, setPendingGifts] = useState<UserVcoinGift[]>([]);
   const claimedGiftIdsRef = useRef<Set<string>>(new Set());
   const [isGiftModalOpen, setIsGiftModalOpen] = useState(false);
@@ -1115,6 +1121,13 @@ export default function App() {
               : prev
           );
         }
+        if (cachedWorkspace.memberVoskPlusMap) {
+          setMemberVoskPlusMap((prev) =>
+            Object.keys(prev).length === 0
+              ? cachedWorkspace.memberVoskPlusMap!
+              : prev
+          );
+        }
         if (cachedWorkspace.memberJoinedAtMap) {
           setMemberJoinedAtMap((prev) =>
             Object.keys(prev).length === 0
@@ -1338,6 +1351,10 @@ export default function App() {
     let latestMembersSnapshot: MemberPresence[] = [];
     let latestFriendsSnapshot: FriendRelation[] = [];
     let latestDecosSnapshot: Record<string, string> = {};
+    let latestVoskPlusSnapshot: Record<
+      string,
+      { tier: VoskPlusTier; expiresAtMs: number }
+    > = {};
     let latestJoinedAtSnapshot: Record<string, string> = {};
 
     const persistSnapshot = () => {
@@ -1347,6 +1364,7 @@ export default function App() {
         members: latestMembersSnapshot,
         friendRelations: latestFriendsSnapshot,
         memberDecorationsMap: latestDecosSnapshot,
+        memberVoskPlusMap: latestVoskPlusSnapshot,
         memberJoinedAtMap: latestJoinedAtSnapshot,
       });
     };
@@ -1744,6 +1762,14 @@ export default function App() {
                   if (cancelled) return;
                   latestDecosSnapshot = decoMap;
                   setMemberDecorationsMap(decoMap);
+                })
+                .catch(() => undefined),
+              supabaseDb
+                .listUserVoskPlusBadges()
+                .then((voskMap) => {
+                  if (cancelled) return;
+                  latestVoskPlusSnapshot = voskMap;
+                  setMemberVoskPlusMap(voskMap);
                 })
                 .catch(() => undefined),
               supabaseDb
@@ -3358,6 +3384,18 @@ export default function App() {
 
   const effectiveMembers: MemberPresence[] = useMemo(() => {
     const knownUids = new Set<string>();
+    const nowMs = Date.now();
+    const resolveRemoteVoskPlusTier = (
+      uid: string,
+      liveTier?: VoskPlusTier | null
+    ): VoskPlusTier | null => {
+      if (liveTier === 'basic' || liveTier === 'plus') return liveTier;
+      const publicEntry = memberVoskPlusMap[uid];
+      if (publicEntry && publicEntry.expiresAtMs > nowMs) {
+        return publicEntry.tier;
+      }
+      return null;
+    };
     const mapped = members.map((m) => {
       knownUids.add(m.uid);
       const adminRec = adminUserByUid.get(m.uid);
@@ -3455,7 +3493,7 @@ export default function App() {
             isDeafened: m.isDeafened || Boolean(dbSrvVoiceMod?.deafened),
             isOwner: ownerAccount,
             hubRole: memberRole,
-            voskPlusTier: null,
+            voskPlusTier: resolveRemoteVoskPlusTier(m.uid, live?.voskPlusTier),
             email: adminRec?.email,
             createdAt: resolvedCreatedAt,
           };
@@ -3473,7 +3511,7 @@ export default function App() {
           isSharingScreen: false,
           isOwner: ownerAccount,
           hubRole: memberRole,
-          voskPlusTier: null,
+          voskPlusTier: resolveRemoteVoskPlusTier(m.uid, null),
           email: adminRec?.email,
           createdAt: resolvedCreatedAt,
         };
@@ -3499,7 +3537,7 @@ export default function App() {
         isSharingScreen: live.isSharingScreen,
         isOwner: ownerAccount,
         hubRole: memberRole,
-        voskPlusTier: live.voskPlusTier ?? null,
+        voskPlusTier: resolveRemoteVoskPlusTier(m.uid, live.voskPlusTier),
         email: adminRec?.email,
         createdAt: resolvedCreatedAt,
       };
@@ -3543,7 +3581,7 @@ export default function App() {
         isSharingScreen: live.isSharingScreen,
         isOwner: memberRole === 'owner',
         hubRole: memberRole,
-        voskPlusTier: live.voskPlusTier ?? null,
+        voskPlusTier: resolveRemoteVoskPlusTier(live.uid, live.voskPlusTier),
         email: adminRec?.email,
         createdAt: adminRec?.createdAt ?? memberJoinedAtMap[live.uid],
       });
@@ -3557,6 +3595,7 @@ export default function App() {
     hubRolesMap,
     livePresenceMap,
     memberDecorationsMap,
+    memberVoskPlusMap,
     memberBannersMap,
     memberJoinedAtMap,
     presenceSynced,
@@ -4224,6 +4263,60 @@ export default function App() {
     [questState.voskPlus]
   );
 
+  // Ensure the user's active Vosk+ badge is published publicly (covers existing subscribers & claimed gifts)
+  useEffect(() => {
+    if (!authReady || !authUser || questHydratedUid !== authUser.uid) return;
+    const uid = authUser.uid;
+    const sub = sanitizeVoskPlusSubscription(questState.voskPlus);
+    const activeTier = getActiveVoskPlusTier(sub);
+    const activeExpiresAtMs = activeTier && sub ? sub.expiresAtMs : 0;
+
+    if (activeTier && activeExpiresAtMs > Date.now()) {
+      const syncKey = `${uid}:${activeTier}:${activeExpiresAtMs}`;
+      if (lastSyncedPublicVoskPlusKeyRef.current === syncKey) return;
+      lastSyncedPublicVoskPlusKeyRef.current = syncKey;
+      setMemberVoskPlusMap((prev) => {
+        const cur = prev[uid];
+        if (cur && cur.tier === activeTier && cur.expiresAtMs === activeExpiresAtMs) {
+          return prev;
+        }
+        return {
+          ...prev,
+          [uid]: { tier: activeTier, expiresAtMs: activeExpiresAtMs },
+        };
+      });
+      void supabaseDb
+        .saveUserVoskPlusBadge(uid, activeTier, activeExpiresAtMs)
+        .catch(() => undefined);
+      presenceRef.current?.sendChatSignal({
+        kind: 'vosk_plus_update',
+        uid,
+        tier: activeTier,
+        expiresAtMs: activeExpiresAtMs,
+      });
+      return;
+    }
+
+    if (memberVoskPlusMap[uid]) {
+      const clearKey = `${uid}:none:0`;
+      if (lastSyncedPublicVoskPlusKeyRef.current === clearKey) return;
+      lastSyncedPublicVoskPlusKeyRef.current = clearKey;
+      setMemberVoskPlusMap((prev) => {
+        if (!prev[uid]) return prev;
+        const next = { ...prev };
+        delete next[uid];
+        return next;
+      });
+      void supabaseDb.saveUserVoskPlusBadge(uid, null, 0).catch(() => undefined);
+      presenceRef.current?.sendChatSignal({
+        kind: 'vosk_plus_update',
+        uid,
+        tier: null,
+        expiresAtMs: 0,
+      });
+    }
+  }, [authReady, authUser?.uid, questHydratedUid, questState.voskPlus, memberVoskPlusMap]);
+
   const activeWorldThemeId: AppWorldThemeId = useMemo(() => {
     if (!activeVoskPlusTier) return 'default';
     if (isValidAppWorldThemeId(questState.voskPlus?.themeAccent)) {
@@ -4447,13 +4540,35 @@ export default function App() {
       };
       setQuestState(nextState);
       saveQuestStateLocal(selfUid, nextState);
+      setMemberVoskPlusMap((prev) => ({
+        ...prev,
+        [selfUid]: {
+          tier: nextSubscription.tier,
+          expiresAtMs: nextSubscription.expiresAtMs,
+        },
+      }));
+      pushSelfLiveTrack({ voskPlusTier: nextSubscription.tier });
       if (authUser) {
         lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+        lastSyncedPublicVoskPlusKeyRef.current = `${authUser.uid}:${nextSubscription.tier}:${nextSubscription.expiresAtMs}`;
         await Promise.all([
           supabaseDb.saveUserQuestState(authUser.uid, nextState).catch(() => undefined),
           supabaseDb.claimVcoinGift(authUser.uid, gift.id).catch(() => undefined),
+          supabaseDb
+            .saveUserVoskPlusBadge(
+              authUser.uid,
+              nextSubscription.tier,
+              nextSubscription.expiresAtMs
+            )
+            .catch(() => undefined),
         ]);
       }
+      presenceRef.current?.sendChatSignal({
+        kind: 'vosk_plus_update',
+        uid: selfUid,
+        tier: nextSubscription.tier,
+        expiresAtMs: nextSubscription.expiresAtMs,
+      });
       playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
       return;
     }
@@ -4806,13 +4921,36 @@ export default function App() {
 
     setQuestState(nextState);
     saveQuestStateLocal(selfUid, nextState);
+    setMemberVoskPlusMap((prev) => ({
+      ...prev,
+      [selfUid]: {
+        tier: nextSubscription.tier,
+        expiresAtMs: nextSubscription.expiresAtMs,
+      },
+    }));
     pushSelfLiveTrack({ voskPlusTier: nextSubscription.tier });
     if (authUser) {
       lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
-      await supabaseDb
-        .saveUserQuestState(authUser.uid, nextState)
-        .catch(() => undefined);
+      lastSyncedPublicVoskPlusKeyRef.current = `${authUser.uid}:${nextSubscription.tier}:${nextSubscription.expiresAtMs}`;
+      await Promise.all([
+        supabaseDb
+          .saveUserQuestState(authUser.uid, nextState)
+          .catch(() => undefined),
+        supabaseDb
+          .saveUserVoskPlusBadge(
+            authUser.uid,
+            nextSubscription.tier,
+            nextSubscription.expiresAtMs
+          )
+          .catch(() => undefined),
+      ]);
     }
+    presenceRef.current?.sendChatSignal({
+      kind: 'vosk_plus_update',
+      uid: selfUid,
+      tier: nextSubscription.tier,
+      expiresAtMs: nextSubscription.expiresAtMs,
+    });
 
     playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
     return invoice;
@@ -5702,6 +5840,22 @@ export default function App() {
         const next = { ...prev };
         if (signal.decorationId) {
           next[signal.uid] = signal.decorationId;
+        } else {
+          delete next[signal.uid];
+        }
+        return next;
+      });
+    } else if (signal.kind === 'vosk_plus_update') {
+      setMemberVoskPlusMap((prev) => {
+        const next = { ...prev };
+        if (
+          (signal.tier === 'basic' || signal.tier === 'plus') &&
+          signal.expiresAtMs > Date.now()
+        ) {
+          next[signal.uid] = {
+            tier: signal.tier,
+            expiresAtMs: signal.expiresAtMs,
+          };
         } else {
           delete next[signal.uid];
         }

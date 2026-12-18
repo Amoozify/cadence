@@ -15,6 +15,7 @@ import {
   UserQuestState,
   UserVcoinGift,
   VoiceChannel,
+  VoskPlusTier,
 } from '../types/voice';
 import {
   ACCOUNT_LIMITS,
@@ -341,6 +342,10 @@ function getDmReactionRowId(dmKey: string, messageId: string, uid: string): stri
 
 function getBannerRowId(uid: string): string {
   return `__banner__${uid}`;
+}
+
+function getVoskPlusRowId(uid: string): string {
+  return `__voskplus__${uid}`;
 }
 
 function getJoinedAtRowId(uid: string): string {
@@ -2086,6 +2091,80 @@ export const supabaseDb = {
       );
       if (uid && clean) {
         map[uid] = clean;
+      }
+    }
+    return map;
+  },
+
+  async saveUserVoskPlusBadge(
+    uid: string,
+    tier: VoskPlusTier | null,
+    expiresAtMs: number
+  ): Promise<void> {
+    if (!uid) return;
+    const rowId = getVoskPlusRowId(uid);
+    const validExpiry = Math.max(0, Math.floor(Number(expiresAtMs) || 0));
+    const isActive =
+      (tier === 'basic' || tier === 'plus') && validExpiry > Date.now();
+    const content = isActive
+      ? JSON.stringify({ tier, expiresAtMs: validExpiry })
+      : '';
+
+    await restRequest<unknown>('server_messages?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: {
+        id: rowId,
+        server_id: DEFAULT_COMMUNITY_SERVER.id,
+        channel_id: DECORATION_META_CHANNEL_ID,
+        author_id: uid,
+        author_name: '__sys_voskplus__',
+        author_username: 'sys',
+        author_avatar: '',
+        content,
+        timestamp_label: '',
+        reactions: [],
+        created_at_ms: 0,
+      },
+    });
+  },
+
+  async listUserVoskPlusBadges(): Promise<
+    Record<string, { tier: VoskPlusTier; expiresAtMs: number }>
+  > {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `server_messages?server_id=eq.${encodeURIComponent(
+        DEFAULT_COMMUNITY_SERVER.id
+      )}&channel_id=eq.${encodeURIComponent(
+        DECORATION_META_CHANNEL_ID
+      )}&author_name=eq.__sys_voskplus__&select=author_id,content&limit=500`
+    );
+
+    const nowMs = Date.now();
+    const map: Record<string, { tier: VoskPlusTier; expiresAtMs: number }> = {};
+    for (const row of rows) {
+      const uid = String(row.author_id ?? '');
+      if (!uid || typeof row.content !== 'string') continue;
+      const raw = row.content.trim();
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw) as {
+          tier?: unknown;
+          expiresAtMs?: unknown;
+        };
+        const tier =
+          parsed.tier === 'basic' || parsed.tier === 'plus'
+            ? parsed.tier
+            : null;
+        const expiresAtMs = Math.max(
+          0,
+          Math.floor(Number(parsed.expiresAtMs ?? 0)) || 0
+        );
+        if (tier && expiresAtMs > nowMs) {
+          map[uid] = { tier, expiresAtMs };
+        }
+      } catch {
+        // Ignore malformed voskplus metadata row
       }
     }
     return map;

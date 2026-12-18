@@ -122,6 +122,12 @@ export type ChatRealtimeSignal =
       decorationId: string | null;
     }
   | {
+      kind: 'vosk_plus_update';
+      uid: string;
+      tier: VoskPlusTier | null;
+      expiresAtMs: number;
+    }
+  | {
       kind: 'voice_moderation';
       serverId: string;
       targetUid: string;
@@ -1379,6 +1385,11 @@ export class RealtimePresenceClient {
           }
         : null;
 
+    const voskPlusTier: VoskPlusTier | null =
+      raw.voskPlusTier === 'basic' || raw.voskPlusTier === 'plus'
+        ? raw.voskPlusTier
+        : null;
+
     const rawUpdated = Number(raw.updatedAt);
 
     return {
@@ -1395,6 +1406,7 @@ export class RealtimePresenceClient {
         typeof raw.avatarDecoration === 'string' && raw.avatarDecoration.trim()
           ? raw.avatarDecoration.trim()
           : null,
+      voskPlusTier,
       summonedBot: validBotKind,
       updatedAt:
         Number.isFinite(rawUpdated) && rawUpdated > 0 ? rawUpdated : Date.now(),
