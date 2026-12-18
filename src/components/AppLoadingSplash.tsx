@@ -62,16 +62,23 @@ function pickDifferentTipIndex(excludeIndex?: number): number {
 interface AppLoadingSplashProps {
   onComplete: () => void;
   durationMs?: number;
+  maxWaitMs?: number;
+  readyToComplete?: boolean;
   christmasMode?: boolean;
 }
 
 export const AppLoadingSplash: React.FC<AppLoadingSplashProps> = ({
   onComplete,
   durationMs = 2600,
+  maxWaitMs = 4500,
+  readyToComplete = true,
   christmasMode = true,
 }) => {
   const [tipIndex, setTipIndex] = useState<number>(() => pickDifferentTipIndex());
+  const [minElapsed, setMinElapsed] = useState(durationMs <= 0);
+  const [maxElapsed, setMaxElapsed] = useState(false);
   const [fadingOut, setFadingOut] = useState(false);
+  const completedRef = useRef(false);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
@@ -80,20 +87,36 @@ export const AppLoadingSplash: React.FC<AppLoadingSplashProps> = ({
       setTipIndex((prev) => pickDifferentTipIndex(prev));
     }, 1500);
 
-    const fadeTimer = window.setTimeout(() => {
-      setFadingOut(true);
-    }, Math.max(400, durationMs - 260));
+    const minTimer =
+      durationMs > 0
+        ? window.setTimeout(() => {
+            setMinElapsed(true);
+          }, durationMs)
+        : null;
 
-    const doneTimer = window.setTimeout(() => {
-      onCompleteRef.current();
-    }, durationMs);
+    const maxTimer = window.setTimeout(() => {
+      setMaxElapsed(true);
+    }, Math.max(durationMs, maxWaitMs));
 
     return () => {
       window.clearInterval(tipTimer);
-      window.clearTimeout(fadeTimer);
+      if (minTimer !== null) window.clearTimeout(minTimer);
+      window.clearTimeout(maxTimer);
+    };
+  }, [durationMs, maxWaitMs]);
+
+  useEffect(() => {
+    if (completedRef.current) return;
+    if (!((minElapsed && readyToComplete) || maxElapsed)) return;
+    completedRef.current = true;
+    setFadingOut(true);
+    const doneTimer = window.setTimeout(() => {
+      onCompleteRef.current();
+    }, 200);
+    return () => {
       window.clearTimeout(doneTimer);
     };
-  }, [durationMs]);
+  }, [minElapsed, readyToComplete, maxElapsed]);
 
   return (
     <div

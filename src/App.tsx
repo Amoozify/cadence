@@ -432,13 +432,31 @@ interface WorkspaceSnapshotCache {
   memberDecorationsMap?: Record<string, string>;
 }
 
+function stripEphemeralMemberPresence(m: MemberPresence): MemberPresence {
+  return {
+    ...m,
+    status: 'offline',
+    activeVoiceServerId: '',
+    activeVoiceChannelId: '',
+    isMuted: false,
+    isDeafened: false,
+    isSharingScreen: false,
+  };
+}
+
 function loadCachedWorkspaceSnapshot(uid: string): WorkspaceSnapshotCache | null {
   if (typeof window === 'undefined' || !uid) return null;
   try {
     const raw = window.localStorage.getItem(`${WORKSPACE_CACHE_PREFIX}${uid}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as WorkspaceSnapshotCache;
-    return parsed && typeof parsed === 'object' ? parsed : null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      ...parsed,
+      members: Array.isArray(parsed.members)
+        ? parsed.members.map(stripEphemeralMemberPresence)
+        : undefined,
+    };
   } catch {
     return null;
   }
@@ -450,11 +468,13 @@ function saveCachedWorkspaceSnapshot(
 ): void {
   if (typeof window === 'undefined' || !uid) return;
   try {
-    const compactMembers = (snapshot.members ?? []).slice(0, 120).map((m) => ({
-      ...m,
-      avatar: trimOversizedInlineMedia(m.avatar, 48_000) || CARTOON_AVATAR_PRESETS[0].image,
-      banner: '',
-    }));
+    const compactMembers = (snapshot.members ?? []).slice(0, 120).map((m) =>
+      stripEphemeralMemberPresence({
+        ...m,
+        avatar: trimOversizedInlineMedia(m.avatar, 48_000) || CARTOON_AVATAR_PRESETS[0].image,
+        banner: '',
+      })
+    );
     const compactServers = (snapshot.servers ?? []).slice(0, 30).map((s) => ({
       ...s,
       iconUrl: trimOversizedInlineMedia(s.iconUrl, 48_000) || undefined,
@@ -627,7 +647,9 @@ export default function App() {
     Record<string, string>
   >({});
   const [globalSyncUid, setGlobalSyncUid] = useState<string | null>(null);
+  const [membersDbSyncedUid, setMembersDbSyncedUid] = useState<string | null>(null);
   const [presenceSynced, setPresenceSynced] = useState(false);
+  const [initialAppGatePassed, setInitialAppGatePassed] = useState(false);
   const [channelMessages, setChannelMessages] = useState<ChannelMessage[]>([]);
   const [channelMessageStubs, setChannelMessageStubs] = useState<
     ChannelMessageStub[]
@@ -952,6 +974,8 @@ export default function App() {
         setUserProfile(null);
         setIsCheckingProfile(false);
         setProfileLookupState('idle');
+        setMembersDbSyncedUid(null);
+        setInitialAppGatePassed(false);
         setSyncedServerIds([DEFAULT_COMMUNITY_SERVER.id]);
         setMembers([]);
         setChannelMessages([]);
@@ -1061,23 +1085,53 @@ export default function App() {
               .saveUserProfileBanner(adapted.uid, bannerUrl)
               .catch(() => undefined);
           });
-          void supabaseDb
-            .upsertMember({
-              uid: adapted.uid,
-              displayName: mergedProfile.displayName,
-              username: mergedProfile.username,
-              avatar: mergedProfile.avatar,
-              banner: mergedProfile.banner ?? '',
-              status: mergedProfile.status,
-              customStatus: mergedProfile.customStatus,
-              isDirectoryListed: true,
-              activeVoiceServerId: activeVoice?.serverId ?? '',
-              activeVoiceChannelId: activeVoice?.channelId ?? '',
-              isMuted,
-              isDeafened,
-              isSharingScreen,
-            })
-            .catch(() => undefined);
+          let otherTabHoldsVoice = false;
+          try {
+            const rawLock = window.localStorage.getItem(
+              `voskchat_active_voice_tab_${adapted.uid}`
+            );
+            if (rawLock) {
+              const parsed = JSON.parse(rawLock) as { tabId?: string; at?: number };
+              otherTabHoldsVoice =
+                typeof parsed.tabId === 'string' &&
+                parsed.tabId !== tabInstanceIdRef.current &&
+                typeof parsed.at === 'number' &&
+                Date.now() - parsed.at < 90_000;
+            }
+          } catch {
+            // Ignore storage access errors
+          }
+
+          if (otherTabHoldsVoice && !activeVoice?.serverId) {
+            void supabaseDb
+              .updateMemberPresence(adapted.uid, {
+                displayName: mergedProfile.displayName,
+                username: mergedProfile.username,
+                avatar: mergedProfile.avatar,
+                banner: mergedProfile.banner ?? '',
+                status: mergedProfile.status,
+                customStatus: mergedProfile.customStatus,
+              })
+              .catch(() => undefined);
+          } else {
+            void supabaseDb
+              .upsertMember({
+                uid: adapted.uid,
+                displayName: mergedProfile.displayName,
+                username: mergedProfile.username,
+                avatar: mergedProfile.avatar,
+                banner: mergedProfile.banner ?? '',
+                status: mergedProfile.status,
+                customStatus: mergedProfile.customStatus,
+                isDirectoryListed: true,
+                activeVoiceServerId: activeVoice?.serverId ?? '',
+                activeVoiceChannelId: activeVoice?.channelId ?? '',
+                isMuted,
+                isDeafened,
+                isSharingScreen,
+              })
+              .catch(() => undefined);
+          }
         } else {
           saveCachedUserProfile(adapted.uid, null);
           setUserProfile(null);
@@ -1168,6 +1222,7 @@ export default function App() {
       dmHydratedUidRef.current = null;
       dmServerMaxMsRef.current = 0;
       setGlobalSyncUid(null);
+      setMembersDbSyncedUid(null);
       setMemberDecorationsMap({});
       return;
     }
@@ -1339,6 +1394,7 @@ export default function App() {
               hadSuccess = true;
               latestMembersSnapshot = memberList;
               setMembers(memberList);
+              setMembersDbSyncedUid(uid);
             })
             .catch((error) => handleSyncError('Members sync error:', error))
         );
@@ -1360,6 +1416,7 @@ export default function App() {
                 lastMembersSyncAt = Date.now();
                 latestMembersSnapshot = fullList;
                 setMembers(fullList);
+                setMembersDbSyncedUid(uid);
                 return;
               }
               const byUid = new Map(states.map((s) => [s.uid, s]));
@@ -1379,6 +1436,7 @@ export default function App() {
                   };
                 })
               );
+              setMembersDbSyncedUid(uid);
             })
             .catch((error) =>
               handleSyncError('Member presence sync error:', error)
@@ -2167,6 +2225,7 @@ export default function App() {
     const pushDbHeartbeat = () => {
       updateVoiceTabLock();
       if (document.visibilityState !== 'visible' && !activeVoice) return;
+      void supabaseAuth.ensureFreshSession();
       if (isOtherTabHoldingVoice()) return;
       void supabaseDb
         .updateMemberPresence(uid, {
@@ -3042,33 +3101,61 @@ export default function App() {
       );
       const resolvedBanner = memberBannersMap[m.uid] ?? m.banner ?? '';
       const updatedMs = m.updatedAt ? Date.parse(m.updatedAt) : NaN;
+      const isDbSynced = membersDbSyncedUid === selfUid;
       const isDbFresh =
+        isDbSynced &&
         Number.isFinite(updatedMs) &&
         getServerNowMs() - updatedMs < 95_000 &&
         (m.status !== 'offline' || m.activeVoiceChannelId !== '');
       const dbChangedAt = dbMemberChangeAtRef.current[m.uid] ?? 0;
       const liveReceivedAt = live?.receivedAt ?? 0;
+      // Only fall back from live WebSocket to DB change if live presence hasn't updated recently
       const useDbChangeOverLive =
         Boolean(live) &&
         dbChangedAt > 0 &&
-        dbChangedAt > liveReceivedAt + 1_200 &&
-        Number.isFinite(updatedMs) &&
-        getServerNowMs() - updatedMs < 95_000;
+        dbChangedAt > liveReceivedAt + 2_000 &&
+        Date.now() - liveReceivedAt > 15_000 &&
+        isDbFresh;
 
       if (!live || useDbChangeOverLive) {
-        if (!presenceSynced && !useDbChangeOverLive) {
+        if (!presenceSynced) {
+          if (isDbFresh) {
+            const dbVoiceSrv = m.activeVoiceServerId
+              ? servers.find((s) => s.id === m.activeVoiceServerId)
+              : undefined;
+            const dbSrvVoiceMod = dbVoiceSrv?.voiceModerations?.[m.uid];
+            return {
+              ...m,
+              banner: resolvedBanner,
+              avatarDecoration: resolvedDecoration,
+              isMuted:
+                m.isMuted ||
+                Boolean(dbSrvVoiceMod?.muted) ||
+                Boolean(dbSrvVoiceMod?.deafened),
+              isDeafened: m.isDeafened || Boolean(dbSrvVoiceMod?.deafened),
+              isOwner: ownerAccount,
+              hubRole: memberRole,
+              email: adminRec?.email,
+              createdAt: adminRec?.createdAt,
+            };
+          }
           return {
             ...m,
             banner: resolvedBanner,
             avatarDecoration: resolvedDecoration,
+            status: 'offline' as PresenceStatus,
+            activeVoiceServerId: '',
+            activeVoiceChannelId: '',
+            isMuted: false,
+            isDeafened: false,
+            isSharingScreen: false,
             isOwner: ownerAccount,
             hubRole: memberRole,
             email: adminRec?.email,
             createdAt: adminRec?.createdAt,
           };
         }
-        // Fallback or newer Postgres change when heartbeat is fresh (< 95s server time)
-        if (isDbFresh) {
+        if (useDbChangeOverLive && isDbFresh) {
           const dbVoiceSrv = m.activeVoiceServerId
             ? servers.find((s) => s.id === m.activeVoiceServerId)
             : undefined;
@@ -3088,7 +3175,7 @@ export default function App() {
             createdAt: adminRec?.createdAt,
           };
         }
-        // User disconnected or closed their browser tab -> clear voice presence
+        // Presence synced and user has no active WebSocket session -> immediately offline & not in voice (zero ghosting)
         return {
           ...m,
           banner: resolvedBanner,
@@ -3096,6 +3183,8 @@ export default function App() {
           status: 'offline' as PresenceStatus,
           activeVoiceServerId: '',
           activeVoiceChannelId: '',
+          isMuted: false,
+          isDeafened: false,
           isSharingScreen: false,
           isOwner: ownerAccount,
           hubRole: memberRole,
@@ -3182,6 +3271,7 @@ export default function App() {
     memberDecorationsMap,
     memberBannersMap,
     presenceSynced,
+    membersDbSyncedUid,
     selfUid,
     authUser?.email,
     userProfile?.banner,
@@ -5744,7 +5834,8 @@ export default function App() {
         activeVoiceServerId: serverId,
         activeVoiceChannelId: channelId,
         isMuted: nextMuted,
-        ...(enteringChilling ? { isSharingScreen: false } : {}),
+        isDeafened,
+        isSharingScreen: nextSharingScreen,
       });
     }
   };
@@ -7525,13 +7616,42 @@ export default function App() {
     };
   }, [userProfile, authUser, themeMode]);
 
+  const isWorkspaceLiveSynced =
+    !authUser ||
+    (presenceSynced &&
+      globalSyncUid === authUser.uid &&
+      membersDbSyncedUid === authUser.uid);
+
   if (showAppSplash) {
     return (
       <AppLoadingSplash
         christmasMode={christmasMode}
+        readyToComplete={isWorkspaceLiveSynced}
+        maxWaitMs={4500}
         onComplete={() => {
+          setInitialAppGatePassed(true);
           setView('app');
           setShowAppSplash(false);
+        }}
+      />
+    );
+  }
+
+  if (
+    view === 'app' &&
+    authUser &&
+    userProfile?.onboardingCompleted &&
+    !initialAppGatePassed &&
+    !isWorkspaceLiveSynced
+  ) {
+    return (
+      <AppLoadingSplash
+        christmasMode={christmasMode}
+        durationMs={150}
+        maxWaitMs={3500}
+        readyToComplete={isWorkspaceLiveSynced}
+        onComplete={() => {
+          setInitialAppGatePassed(true);
         }}
       />
     );
@@ -7554,6 +7674,8 @@ export default function App() {
           } else if (profileLookupState === 'needs_onboarding') {
             setView('onboarding');
           } else {
+            refreshGlobalFnRef.current?.(true);
+            refreshMessagesFnRef.current?.(true);
             setShowAppSplash(true);
           }
         }}

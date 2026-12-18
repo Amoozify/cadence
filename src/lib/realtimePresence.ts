@@ -245,6 +245,7 @@ export class RealtimePresenceClient {
   private reconnectAttempts = 0;
   private lastTrackSentAt = 0;
   private lastServerMessageAt = 0;
+  private lastHeartbeatCheckAt = 0;
   private refCounter = 1;
   private localSeq = 0;
   private heartbeatTimer: number | null = null;
@@ -259,6 +260,7 @@ export class RealtimePresenceClient {
   private syncResendLateTimer: number | null = null;
   private postStateReconcileTimer: number | null = null;
   private disconnectCleanupTimer: number | null = null;
+  private pendingLeaveCleanupTimers = new Map<string, number>();
   private lifecycleBound = false;
   private pendingChatSignals: ChatRealtimeSignal[] = [];
 
@@ -504,7 +506,9 @@ export class RealtimePresenceClient {
       })
     );
 
-    this.sendDbJoinFrame(ws, accessToken);
+    if (accessToken) {
+      this.sendDbJoinFrame(ws, accessToken);
+    }
   }
 
   private connect(): void {
@@ -531,7 +535,9 @@ export class RealtimePresenceClient {
       if (this.destroyed || this.ws !== ws || ws.readyState !== WebSocket.OPEN) {
         return;
       }
-      this.lastServerMessageAt = Date.now();
+      const now = Date.now();
+      this.lastServerMessageAt = now;
+      this.lastHeartbeatCheckAt = now;
 
       if (this.authJoinFailed) {
         // Previous join rejected the JWT; join presence anonymously so live voice/online sync never stalls
@@ -542,7 +548,7 @@ export class RealtimePresenceClient {
           typeof cached?.expires_at === 'number'
             ? cached.expires_at
             : decodeTokenExp(cached?.access_token);
-        const nowSec = Math.floor(Date.now() / 1000);
+        const nowSec = Math.floor(now / 1000);
         const hasValidCachedToken =
           Boolean(cached?.access_token) && (!cachedExp || cachedExp > nowSec + 30);
 
@@ -551,6 +557,9 @@ export class RealtimePresenceClient {
           this.sendJoinFrame(ws, cached.access_token);
           void supabaseAuth.ensureFreshSession();
         } else {
+          // Join global presence immediately without waiting on HTTP token refresh,
+          // then refresh token in parallel for postgres_changes & access_token update.
+          this.sendJoinFrame(ws, undefined);
           void supabaseAuth.ensureFreshSession().then((freshSession) => {
             if (this.destroyed || this.ws !== ws || ws.readyState !== WebSocket.OPEN) {
               return;
@@ -562,10 +571,11 @@ export class RealtimePresenceClient {
             const isFreshValid =
               Boolean(freshSession?.access_token) &&
               (!freshExp || freshExp > Math.floor(Date.now() / 1000) + 5);
-            this.sendJoinFrame(
-              ws,
-              isFreshValid ? freshSession?.access_token : undefined
-            );
+            if (isFreshValid && freshSession?.access_token) {
+              this.pushUpdatedAccessToken(freshSession.access_token);
+            } else if (!this.dbJoined && this.dbJoinRef === null) {
+              this.sendDbJoinFrame(ws, undefined);
+            }
           });
         }
       }
@@ -574,7 +584,11 @@ export class RealtimePresenceClient {
         if (this.destroyed || this.ws !== ws || ws.readyState !== WebSocket.OPEN) {
           return;
         }
-        if (Date.now() - this.lastServerMessageAt > 30000) {
+        const tickNow = Date.now();
+        const tickDelta = tickNow - this.lastHeartbeatCheckAt;
+        this.lastHeartbeatCheckAt = tickNow;
+        // Only pre-close if timers were running normally (not throttled in a background tab)
+        if (tickDelta <= 18000 && tickNow - this.lastServerMessageAt > 32000) {
           try {
             ws.close();
           } catch {
@@ -582,7 +596,7 @@ export class RealtimePresenceClient {
           }
           return;
         }
-        const hbSentAt = Date.now();
+        const hbSentAt = tickNow;
         try {
           ws.send(
             JSON.stringify({
@@ -757,7 +771,7 @@ export class RealtimePresenceClient {
                 if (this.destroyed || !this.joined || this.hasSynced) return;
                 this.hasSynced = true;
                 this.emitSnapshot();
-              }, 1000);
+              }, 450);
             }
           } else {
             // Token may be expired or invalid; force-refresh and fall back cleanly on next join
@@ -798,7 +812,7 @@ export class RealtimePresenceClient {
             let pruned = false;
             this.broadcastBySession.forEach((entry, sKey) => {
               if (entry.uid === this.selfUid) return;
-              if (!this.metasByUid.has(entry.uid) && now - entry.lastSeenAt > 30000) {
+              if (!this.metasByUid.has(entry.uid) && now - entry.lastSeenAt > 8000) {
                 this.broadcastBySession.delete(sKey);
                 pruned = true;
               }
@@ -806,7 +820,7 @@ export class RealtimePresenceClient {
             if (pruned) {
               this.emitSnapshot();
             }
-          }, 5000);
+          }, 2500);
           return;
         }
 
@@ -1012,6 +1026,10 @@ export class RealtimePresenceClient {
       window.clearTimeout(this.postStateReconcileTimer);
       this.postStateReconcileTimer = null;
     }
+    this.pendingLeaveCleanupTimers.forEach((timerId) => {
+      window.clearTimeout(timerId);
+    });
+    this.pendingLeaveCleanupTimers.clear();
   }
 
   private pruneStaleBroadcasts(): void {
@@ -1019,8 +1037,16 @@ export class RealtimePresenceClient {
     let changed = false;
     this.broadcastBySession.forEach((entry, sKey) => {
       if (entry.uid === this.selfUid) return;
-      if (this.metasByUid.has(entry.uid) && now - entry.lastSeenAt < 45000) return;
-      // Background browser tabs throttle timers to ~60s; allow 95s before pruning
+      if (!this.metasByUid.has(entry.uid)) {
+        // User has no active Phoenix Presence session; prune any leftover broadcast promptly
+        if (now - entry.lastSeenAt > 12000) {
+          this.broadcastBySession.delete(sKey);
+          changed = true;
+        }
+        return;
+      }
+      if (now - entry.lastSeenAt < 45000) return;
+      // Background browser tabs throttle timers to ~60s; allow 95s before pruning active sessions
       if (now - entry.lastSeenAt > 95000) {
         this.broadcastBySession.delete(sKey);
         changed = true;
@@ -1186,6 +1212,11 @@ export class RealtimePresenceClient {
     Object.entries(state).forEach(([uid, bucket]) => {
       const metas = bucket.metas ?? [];
       if (metas.length === 0) return;
+      const pendingLeaveTimer = this.pendingLeaveCleanupTimers.get(uid);
+      if (pendingLeaveTimer !== undefined) {
+        window.clearTimeout(pendingLeaveTimer);
+        this.pendingLeaveCleanupTimers.delete(uid);
+      }
       const refMap = new Map<string, LivePresenceState>();
 
       metas.forEach((m, idx) => {
@@ -1215,10 +1246,10 @@ export class RealtimePresenceClient {
       this.metasByUid.set(uid, refMap);
     });
 
-    // Prune stale broadcast entries whose uid is no longer in presence_state and hasn't heartbeated recently
+    // Prune stale broadcast entries whose uid is no longer in presence_state
     this.broadcastBySession.forEach((entry, sKey) => {
       if (entry.uid === this.selfUid) return;
-      if (!this.metasByUid.has(entry.uid) && now - entry.lastSeenAt > 20000) {
+      if (!this.metasByUid.has(entry.uid) && now - entry.lastSeenAt > 8000) {
         this.broadcastBySession.delete(sKey);
       }
     });
@@ -1228,6 +1259,7 @@ export class RealtimePresenceClient {
     joins: Record<string, RawPresenceBucket>,
     leaves: Record<string, RawPresenceBucket>
   ): void {
+    const now = Date.now();
     Object.entries(leaves).forEach(([uid, bucket]) => {
       const refMap = this.metasByUid.get(uid);
       if (refMap) {
@@ -1244,17 +1276,42 @@ export class RealtimePresenceClient {
         const leavingSessionIds = (bucket.metas ?? [])
           .map((m) => (typeof m.sessionId === 'string' ? m.sessionId : ''))
           .filter(Boolean);
-        if (leavingSessionIds.length > 0) {
-          leavingSessionIds.forEach((sid) => {
-            this.broadcastBySession.delete(`${uid}::${sid}`);
-          });
-        } else if (!refMap || refMap.size === 0) {
-          const now = Date.now();
+        leavingSessionIds.forEach((sid) => {
+          this.broadcastBySession.delete(`${uid}::${sid}`);
+        });
+        (bucket.metas ?? []).forEach((m) => {
+          if (m.phx_ref) {
+            this.broadcastBySession.delete(`${uid}::meta-${m.phx_ref}`);
+          }
+        });
+
+        const hasRemainingMeta = Boolean(refMap && refMap.size > 0);
+        if (!hasRemainingMeta) {
+          // Delete broadcasts older than 400ms from before the leave event, and reconcile any leftover shortly after
           this.broadcastBySession.forEach((entry, sKey) => {
-            if (entry.uid === uid && now - entry.lastSeenAt > 2500) {
+            if (entry.uid === uid && now - entry.lastSeenAt > 400) {
               this.broadcastBySession.delete(sKey);
             }
           });
+          const prevTimer = this.pendingLeaveCleanupTimers.get(uid);
+          if (prevTimer !== undefined) {
+            window.clearTimeout(prevTimer);
+          }
+          const timerId = window.setTimeout(() => {
+            this.pendingLeaveCleanupTimers.delete(uid);
+            if (this.destroyed || this.metasByUid.has(uid)) return;
+            let removed = false;
+            this.broadcastBySession.forEach((entry, sKey) => {
+              if (entry.uid === uid) {
+                this.broadcastBySession.delete(sKey);
+                removed = true;
+              }
+            });
+            if (removed) {
+              this.emitSnapshot();
+            }
+          }, 1800);
+          this.pendingLeaveCleanupTimers.set(uid, timerId);
         }
       }
     });
@@ -1262,6 +1319,11 @@ export class RealtimePresenceClient {
     Object.entries(joins).forEach(([uid, bucket]) => {
       const metas = bucket.metas ?? [];
       if (metas.length === 0) return;
+      const pendingLeaveTimer = this.pendingLeaveCleanupTimers.get(uid);
+      if (pendingLeaveTimer !== undefined) {
+        window.clearTimeout(pendingLeaveTimer);
+        this.pendingLeaveCleanupTimers.delete(uid);
+      }
       let refMap = this.metasByUid.get(uid);
       if (!refMap) {
         refMap = new Map<string, LivePresenceState>();
