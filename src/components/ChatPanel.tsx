@@ -534,6 +534,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     Record<string, string>
   >({});
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
+  const messagesContentRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const slashPillInputRef = useRef<HTMLInputElement | null>(null);
@@ -548,7 +549,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const dragDepthRef = useRef(0);
   const lastConvKeyRef = useRef<string | null>(null);
   const lastMsgCountRef = useRef<number>(0);
-  const pendingInstantScrollRef = useRef<boolean>(true);
+  const lastTailMsgIdRef = useRef<string | null>(null);
+  const shouldAutoScrollRef = useRef<boolean>(true);
+  const initialSettleUntilRef = useRef<number>(0);
+  const lastKnownScrollHeightRef = useRef<number>(0);
+  const lastKnownScrollTopRef = useRef<number>(0);
 
   const emitTypingState = (nextTyping: boolean) => {
     if (typingIdleTimerRef.current !== null) {
@@ -710,36 +715,142 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     }
   }, [dmVideoStream]);
 
+  const snapToBottomInstant = () => {
+    const el = messagesScrollRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    lastKnownScrollHeightRef.current = el.scrollHeight;
+    lastKnownScrollTopRef.current = el.scrollTop;
+  };
+
+  const handleMessagesWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (e.deltaY < 0) {
+      initialSettleUntilRef.current = 0;
+      shouldAutoScrollRef.current = false;
+    }
+  };
+
+  const handleMessagesScroll = () => {
+    const el = messagesScrollRef.current;
+    if (!el) return;
+    const scrollHeight = el.scrollHeight;
+    const clientHeight = el.clientHeight;
+    const scrollTop = el.scrollTop;
+    const prevHeight = lastKnownScrollHeightRef.current;
+    const prevTop = lastKnownScrollTopRef.current;
+    const distanceFromBottom = scrollHeight - scrollTop - clientHeight;
+
+    if (scrollHeight !== prevHeight) {
+      if (shouldAutoScrollRef.current || Date.now() < initialSettleUntilRef.current) {
+        shouldAutoScrollRef.current = true;
+        el.scrollTop = el.scrollHeight;
+        lastKnownScrollHeightRef.current = el.scrollHeight;
+        lastKnownScrollTopRef.current = el.scrollTop;
+        return;
+      }
+      lastKnownScrollHeightRef.current = scrollHeight;
+      lastKnownScrollTopRef.current = scrollTop;
+      return;
+    }
+
+    if (scrollTop < prevTop - 2) {
+      initialSettleUntilRef.current = 0;
+      shouldAutoScrollRef.current = false;
+    } else if (distanceFromBottom <= 48) {
+      shouldAutoScrollRef.current = true;
+    } else if (Date.now() >= initialSettleUntilRef.current) {
+      shouldAutoScrollRef.current = false;
+    }
+
+    lastKnownScrollHeightRef.current = scrollHeight;
+    lastKnownScrollTopRef.current = scrollTop;
+  };
+
+  useEffect(() => {
+    const scrollEl = messagesScrollRef.current;
+    const contentEl = messagesContentRef.current;
+    if (!scrollEl) return;
+
+    const syncIfPinned = () => {
+      if (!shouldAutoScrollRef.current && Date.now() >= initialSettleUntilRef.current) {
+        return;
+      }
+      shouldAutoScrollRef.current = true;
+      snapToBottomInstant();
+    };
+
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            syncIfPinned();
+          })
+        : null;
+    resizeObserver?.observe(scrollEl);
+    if (contentEl) {
+      resizeObserver?.observe(contentEl);
+    }
+
+    const handleMediaLoad = () => {
+      if (!shouldAutoScrollRef.current && Date.now() >= initialSettleUntilRef.current) {
+        return;
+      }
+      window.requestAnimationFrame(() => {
+        syncIfPinned();
+      });
+    };
+
+    scrollEl.addEventListener('load', handleMediaLoad, true);
+    return () => {
+      resizeObserver?.disconnect();
+      scrollEl.removeEventListener('load', handleMediaLoad, true);
+    };
+  }, [activeConvId]);
+
+  const tailMsg = messages.length > 0 ? messages[messages.length - 1] : null;
+  const tailMsgId = tailMsg?.id ?? null;
+
   useLayoutEffect(() => {
-    const container = messagesScrollRef.current;
     const convChanged = lastConvKeyRef.current !== activeConvId;
 
     if (convChanged) {
       lastConvKeyRef.current = activeConvId;
       lastMsgCountRef.current = messages.length;
-      pendingInstantScrollRef.current = messages.length === 0;
-      if (container) {
-        container.scrollTop = container.scrollHeight;
-      }
-      return;
+      lastTailMsgIdRef.current = tailMsgId;
+      shouldAutoScrollRef.current = true;
+      initialSettleUntilRef.current = Date.now() + 2500;
+      snapToBottomInstant();
+      const raf1 = window.requestAnimationFrame(() => {
+        if (shouldAutoScrollRef.current) {
+          snapToBottomInstant();
+        }
+      });
+      return () => window.cancelAnimationFrame(raf1);
     }
 
-    if (pendingInstantScrollRef.current && messages.length > 0) {
-      pendingInstantScrollRef.current = false;
-      lastMsgCountRef.current = messages.length;
-      if (container) {
-        container.scrollTop = container.scrollHeight;
-      }
-      return;
-    }
+    const prevCount = lastMsgCountRef.current;
+    const prevTailId = lastTailMsgIdRef.current;
+    lastMsgCountRef.current = messages.length;
+    lastTailMsgIdRef.current = tailMsgId;
 
-    if (messages.length > lastMsgCountRef.current) {
-      lastMsgCountRef.current = messages.length;
-      endRef.current?.scrollIntoView({ behavior: 'smooth' });
-    } else {
-      lastMsgCountRef.current = messages.length;
+    const appendedNewMessage =
+      messages.length > prevCount || (tailMsgId !== null && tailMsgId !== prevTailId);
+    const inInitialSettle = Date.now() < initialSettleUntilRef.current;
+    const isSelfTail = tailMsg?.authorUid === selfUid;
+
+    if (inInitialSettle || (appendedNewMessage && (shouldAutoScrollRef.current || isSelfTail))) {
+      shouldAutoScrollRef.current = true;
+      snapToBottomInstant();
+      if (inInitialSettle) {
+        const raf = window.requestAnimationFrame(() => {
+          if (shouldAutoScrollRef.current) {
+            snapToBottomInstant();
+          }
+        });
+        return () => window.cancelAnimationFrame(raf);
+      }
     }
-  }, [activeConvId, messages.length]);
+    return undefined;
+  }, [activeConvId, messages.length, tailMsgId, tailMsg?.authorUid, selfUid]);
 
   const togglePinMessage = (msgId: string) => {
     setPinnedIds((prev) => {
@@ -821,6 +932,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       body: '',
     });
     if (!payload) return;
+    shouldAutoScrollRef.current = true;
     emitTypingState(false);
     onSendMessage(payload);
     setReplyingTo(null);
@@ -847,6 +959,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       body: '',
     });
     if (!payload) return;
+    shouldAutoScrollRef.current = true;
     emitTypingState(false);
     onSendMessage(payload);
     setReplyingTo(null);
@@ -1483,6 +1596,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       body: draft,
     });
     if (!payload) return;
+    shouldAutoScrollRef.current = true;
     emitTypingState(false);
     onSendMessage(payload);
     setDraft('');
@@ -1567,6 +1681,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     }
 
     const scrollToTarget = () => {
+      initialSettleUntilRef.current = 0;
+      shouldAutoScrollRef.current = false;
       const node = messageRowRefs.current[targetMsg.id];
       if (node) {
         node.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1935,8 +2051,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       {/* Messages */}
       <div
         ref={messagesScrollRef}
+        onScroll={handleMessagesScroll}
+        onWheel={handleMessagesWheel}
         className="flex-1 overflow-y-auto px-3 py-4 sm:px-4"
       >
+        <div
+          ref={messagesContentRef}
+          className={visibleMessages.length === 0 ? 'h-full' : undefined}
+        >
         {visibleMessages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center py-12 text-center">
             {mode === 'dm' && peer && !searchQuery && !showPinnedOnly ? (
@@ -2619,6 +2741,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </div>
         )}
         <div ref={endRef} />
+        </div>
       </div>
 
       {/* Message Composer */}
