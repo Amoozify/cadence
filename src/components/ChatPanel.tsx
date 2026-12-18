@@ -110,7 +110,7 @@ interface ChatPanelProps {
   onToggleRightPanel?: () => void;
   onInspectAuthor?: (uid: string) => void;
   hideHeader?: boolean;
-  activeDmCall?: { video: boolean; muted: boolean } | null;
+  activeDmCall?: { video: boolean; muted: boolean; status?: 'ringing' | 'connected' } | null;
   dmVideoStream?: MediaStream | null;
   onStartDmCall?: (withVideo: boolean) => void;
   onToggleDmCallMute?: () => void;
@@ -1630,21 +1630,29 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               {peer && (
-                <DecoratedAvatar
-                  src={peer.avatar}
-                  alt={peer.displayName}
-                  decorationId={peer.avatarDecoration}
-                  sizeClass="h-8 w-8"
-                  imgClassName="border-2 border-[#11131C] bg-white"
-                />
+                <div className="relative">
+                  <DecoratedAvatar
+                    src={peer.avatar}
+                    alt={peer.displayName}
+                    decorationId={peer.avatarDecoration}
+                    sizeClass="h-8 w-8"
+                    imgClassName="border-2 border-[#11131C] bg-white"
+                  />
+                  {activeDmCall.status === 'ringing' && (
+                    <span className="absolute -right-0.5 -bottom-0.5 h-3 w-3 animate-ping rounded-full bg-[#48E58B]" />
+                  )}
+                </div>
               )}
               <div>
                 <p className="text-xs font-extrabold">
-                  {activeDmCall.video ? 'Video Call' : 'Voice Call'} with{' '}
-                  {dmDisplayLabel}
+                  {activeDmCall.status === 'ringing'
+                    ? `Calling ${dmDisplayLabel}...`
+                    : `${activeDmCall.video ? 'Video Call' : 'Voice Call'} with ${dmDisplayLabel}`}
                 </p>
                 <p className="font-mono text-[10px] text-[#DCE0FF]">
-                  Mic {activeDmCall.muted ? 'Muted' : 'Live'}
+                  {activeDmCall.status === 'ringing'
+                    ? 'Ringing · Waiting for answer...'
+                    : `Mic ${activeDmCall.muted ? 'Muted' : 'Live'}`}
                 </p>
               </div>
             </div>
@@ -1688,11 +1696,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 <button
                   type="button"
                   onClick={onEndDmCall}
-                  aria-label="Leave call"
+                  aria-label={
+                    activeDmCall.status === 'ringing' ? 'Cancel call' : 'Leave call'
+                  }
                   className="flex h-8 items-center gap-1 rounded-lg border-[1.5px] border-[#11131C] bg-[#F43F5E] px-2.5 text-xs font-extrabold text-white"
                 >
                   <PhoneOff className="h-3.5 w-3.5" />
-                  <span>Leave</span>
+                  <span>{activeDmCall.status === 'ringing' ? 'Cancel' : 'Leave'}</span>
                 </button>
               )}
             </div>

@@ -143,6 +143,9 @@ create index if not exists idx_dm_messages_time
 create index if not exists idx_dm_messages_users
   on public.dm_messages (from_uid, to_uid, created_at_ms desc);
 
+create index if not exists idx_dm_messages_key_time
+  on public.dm_messages (dm_key, created_at_ms desc);
+
 -- Enable Row Level Security on all tables
 alter table public.users enable row level security;
 alter table public.members enable row level security;
@@ -286,6 +289,10 @@ create policy "dm_participant_select" on public.dm_messages
 drop policy if exists "dm_sender_insert" on public.dm_messages;
 create policy "dm_sender_insert" on public.dm_messages
   for insert to authenticated with check (from_uid = auth.uid()::text);
+
+drop policy if exists "dm_sender_update" on public.dm_messages;
+create policy "dm_sender_update" on public.dm_messages
+  for update to authenticated using (from_uid = auth.uid()::text) with check (from_uid = auth.uid()::text);
 
 drop policy if exists "dm_sender_delete" on public.dm_messages;
 create policy "dm_sender_delete" on public.dm_messages
@@ -461,3 +468,38 @@ end;
 $$;
 
 grant execute on function public.set_hub_role(text, text) to authenticated;
+
+-- Enable Supabase Realtime postgres_changes on core synced tables
+alter table public.members replica identity full;
+alter table public.servers replica identity full;
+alter table public.server_messages replica identity full;
+alter table public.dm_messages replica identity full;
+alter table public.friend_relations replica identity full;
+
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    begin
+      alter publication supabase_realtime add table public.members;
+    exception when duplicate_object then null;
+    end;
+    begin
+      alter publication supabase_realtime add table public.servers;
+    exception when duplicate_object then null;
+    end;
+    begin
+      alter publication supabase_realtime add table public.server_messages;
+    exception when duplicate_object then null;
+    end;
+    begin
+      alter publication supabase_realtime add table public.dm_messages;
+    exception when duplicate_object then null;
+    end;
+    begin
+      alter publication supabase_realtime add table public.friend_relations;
+    exception when duplicate_object then null;
+    end;
+  end if;
+end
+$$;
+

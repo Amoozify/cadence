@@ -428,3 +428,46 @@ export function playEveryoneMentionCue(mutedOrDisabled: boolean): void {
     });
   });
 }
+
+/**
+ * Classic warm dual-tone incoming DM call ringtone burst (triggered on interval while ringing).
+ */
+export function playIncomingCallRing(mutedOrDisabled: boolean): void {
+  if (mutedOrDisabled) return;
+  withAudioContext((ctx) => {
+    const notes = [
+      { startOffset: 0, duration: 0.18, freqStart: 783.99, peakGain: 0.85 },
+      { startOffset: 0.01, duration: 0.18, freqStart: 987.77, peakGain: 0.68 },
+      { startOffset: 0.22, duration: 0.22, freqStart: 1046.5, peakGain: 0.9 },
+      { startOffset: 0.23, duration: 0.22, freqStart: 1318.51, peakGain: 0.68 },
+      { startOffset: 0.5, duration: 0.22, freqStart: 987.77, peakGain: 0.82 },
+      { startOffset: 0.51, duration: 0.22, freqStart: 1174.66, peakGain: 0.6 },
+    ];
+    for (const n of notes) {
+      scheduleTone(ctx, { ...n, type: 'triangle' });
+    }
+  });
+}
+
+/**
+ * Gentle soft ringback pulse heard by the caller while waiting for the peer to answer.
+ */
+export function playOutgoingRingbackCue(mutedOrDisabled: boolean): void {
+  if (mutedOrDisabled) return;
+  withAudioContext((ctx) => {
+    scheduleTone(ctx, {
+      startOffset: 0,
+      duration: 0.26,
+      freqStart: 440,
+      peakGain: 0.34,
+      type: 'sine',
+    });
+    scheduleTone(ctx, {
+      startOffset: 0.02,
+      duration: 0.26,
+      freqStart: 554.37,
+      peakGain: 0.26,
+      type: 'sine',
+    });
+  });
+}

@@ -273,6 +273,9 @@ export class VoiceWebRtcManager {
     return String(this.refCounter);
   }
 
+  private authJoinFailed = false;
+  private reconnectAttempts = 0;
+
   private connectSocket(): void {
     if (this.destroyed || typeof WebSocket === 'undefined') return;
     this.clearSocketTimers();
@@ -283,7 +286,9 @@ export class VoiceWebRtcManager {
 
     ws.onopen = async () => {
       if (this.destroyed || this.ws !== ws) return;
-      const session = await supabaseAuth.ensureFreshSession();
+      const session = this.authJoinFailed
+        ? null
+        : await supabaseAuth.ensureFreshSession().catch(() => null);
       if (this.destroyed || this.ws !== ws || ws.readyState !== WebSocket.OPEN) {
         return;
       }
@@ -327,21 +332,32 @@ export class VoiceWebRtcManager {
           event?: string;
           payload?: Record<string, unknown>;
         };
-        if (
-          msg.topic === this.topic &&
-          msg.event === 'phx_reply' &&
-          msg.payload?.status === 'ok'
-        ) {
-          this.joined = true;
-          this.flushPendingBroadcasts();
-          this.sendSignal({ kind: 'hello', fromUid: this.selfUid });
+        if (msg.topic === this.topic && msg.event === 'phx_reply') {
+          if (msg.payload?.status === 'ok') {
+            this.authJoinFailed = false;
+            this.reconnectAttempts = 0;
+            this.joined = true;
+            this.flushPendingBroadcasts();
+            this.sendSignal({ kind: 'hello', fromUid: this.selfUid });
 
-          if (this.helloTimer === null) {
-            this.helloTimer = window.setInterval(() => {
-              if (!this.destroyed && this.joined) {
-                this.sendSignal({ kind: 'hello', fromUid: this.selfUid });
+            if (this.helloTimer === null) {
+              this.helloTimer = window.setInterval(() => {
+                if (!this.destroyed && this.joined) {
+                  this.sendSignal({ kind: 'hello', fromUid: this.selfUid });
+                }
+              }, 4000);
+            }
+          } else if (!this.joined && msg.payload?.status === 'error') {
+            this.authJoinFailed = true;
+            void supabaseAuth.refreshSession(true).finally(() => {
+              if (!this.destroyed && this.ws === ws) {
+                try {
+                  ws.close();
+                } catch {
+                  // Ignore close error
+                }
               }
-            }, 4000);
+            });
           }
           return;
         }
@@ -364,9 +380,11 @@ export class VoiceWebRtcManager {
       }
       this.clearSocketTimers();
       if (!this.destroyed) {
+        const delay = Math.min(8000, 600 * 2 ** Math.min(3, this.reconnectAttempts));
+        this.reconnectAttempts += 1;
         this.reconnectTimer = window.setTimeout(() => {
           this.connectSocket();
-        }, 1500);
+        }, delay);
       }
     };
 

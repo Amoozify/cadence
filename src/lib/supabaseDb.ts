@@ -80,6 +80,23 @@ export interface ChannelMessageStub {
   createdAtMs: number;
 }
 
+let serverClockOffsetMs = 0;
+let serverClockCalibrated = false;
+
+export function getServerNowMs(): number {
+  return Date.now() + serverClockOffsetMs;
+}
+
+function calibrateServerClock(serverTimeMs: number, rttMs = 0): void {
+  if (!Number.isFinite(serverTimeMs) || serverTimeMs <= 0) return;
+  const approxServerNow = serverTimeMs + Math.round(rttMs / 2);
+  const nextOffset = approxServerNow - Date.now();
+  if (!serverClockCalibrated || Math.abs(nextOffset - serverClockOffsetMs) > 1500) {
+    serverClockOffsetMs = nextOffset;
+    serverClockCalibrated = true;
+  }
+}
+
 async function safeFetch(url: string, init: RequestInit, timeoutMs = 8000): Promise<Response> {
   const fn =
     typeof window !== 'undefined' && typeof window.fetch === 'function'
@@ -126,6 +143,7 @@ async function restRequest<T>(
     session?.access_token,
     options.prefer ? { Prefer: options.prefer } : {}
   );
+  const reqStartedAt = Date.now();
   let res: Response;
   try {
     res = await safeFetch(`${SUPABASE_URL}/rest/v1/${path}`, {
@@ -141,6 +159,14 @@ async function restRequest<T>(
           ? err.message
           : 'Failed to fetch';
     throw new TransientNetworkError(msg);
+  }
+
+  const headerDate = res.headers?.get?.('date');
+  if (headerDate) {
+    const parsedHeaderMs = Date.parse(headerDate);
+    if (Number.isFinite(parsedHeaderMs) && parsedHeaderMs > 0) {
+      calibrateServerClock(parsedHeaderMs, Date.now() - reqStartedAt);
+    }
   }
 
   if (res.status === 204) {
@@ -632,7 +658,21 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
   };
 }
 
-function mapChannelMessageRow(raw: Record<string, unknown>): ChannelMessage {
+function resolveAuthoritativeMs(raw: Record<string, unknown>): number {
+  const serverCreatedMs =
+    typeof raw.created_at === 'string' ? Date.parse(raw.created_at) : NaN;
+  const rawClientMs = Number(raw.created_at_ms);
+  if (Number.isFinite(serverCreatedMs) && serverCreatedMs > 0) {
+    // Trust Postgres server timestamp whenever client clock differs by > 2.5s
+    if (Number.isFinite(rawClientMs) && Math.abs(rawClientMs - serverCreatedMs) <= 2500) {
+      return rawClientMs;
+    }
+    return serverCreatedMs;
+  }
+  return Number.isFinite(rawClientMs) && rawClientMs > 0 ? rawClientMs : getServerNowMs();
+}
+
+export function mapChannelMessageRow(raw: Record<string, unknown>): ChannelMessage {
   return {
     id: String(raw.id ?? ''),
     serverId: String(raw.server_id ?? ''),
@@ -646,7 +686,7 @@ function mapChannelMessageRow(raw: Record<string, unknown>): ChannelMessage {
     reactions: Array.isArray(raw.reactions)
       ? (raw.reactions as MessageReaction[])
       : [],
-    createdAtMs: Number(raw.created_at_ms ?? Date.now()),
+    createdAtMs: resolveAuthoritativeMs(raw),
   };
 }
 
@@ -659,7 +699,7 @@ function mapFriendRelationRow(raw: Record<string, unknown>): FriendRelation {
   };
 }
 
-function mapDmMessageRow(raw: Record<string, unknown>): DirectMessage {
+export function mapDmMessageRow(raw: Record<string, unknown>): DirectMessage {
   return {
     id: String(raw.id ?? ''),
     dmKey: String(raw.dm_key ?? ''),
@@ -669,7 +709,7 @@ function mapDmMessageRow(raw: Record<string, unknown>): DirectMessage {
     authorAvatar: String(raw.author_avatar ?? CARTOON_AVATAR_PRESETS[0].image),
     content: String(raw.content ?? ''),
     timestampLabel: String(raw.timestamp_label ?? ''),
-    createdAtMs: Number(raw.created_at_ms ?? Date.now()),
+    createdAtMs: resolveAuthoritativeMs(raw),
   };
 }
 
@@ -828,6 +868,38 @@ export const supabaseDb = {
       );
     }
     return rows.map(mapMemberRow);
+  },
+
+  async listMemberPresenceStates(): Promise<
+    Array<{
+      uid: string;
+      status: PresenceStatus;
+      activeVoiceServerId: string;
+      activeVoiceChannelId: string;
+      isMuted: boolean;
+      isDeafened: boolean;
+      isSharingScreen: boolean;
+      updatedAt?: string;
+    }>
+  > {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      'members?is_directory_listed=eq.true&select=uid,status,active_voice_server_id,active_voice_channel_id,is_muted,is_deafened,is_sharing_screen,updated_at&limit=250'
+    );
+    return rows.map((raw) => ({
+      uid: String(raw.uid ?? ''),
+      status: (raw.status === 'online' ||
+      raw.status === 'idle' ||
+      raw.status === 'dnd' ||
+      raw.status === 'offline'
+        ? raw.status
+        : 'online') as PresenceStatus,
+      activeVoiceServerId: String(raw.active_voice_server_id ?? ''),
+      activeVoiceChannelId: String(raw.active_voice_channel_id ?? ''),
+      isMuted: Boolean(raw.is_muted),
+      isDeafened: Boolean(raw.is_deafened),
+      isSharingScreen: Boolean(raw.is_sharing_screen),
+      updatedAt: typeof raw.updated_at === 'string' ? raw.updated_at : undefined,
+    }));
   },
 
   async listAllUsersForAdmin(): Promise<
@@ -1304,30 +1376,36 @@ export const supabaseDb = {
         serverId
       )}&channel_id=neq.${encodeURIComponent(
         DECORATION_META_CHANNEL_ID
-      )}&order=created_at_ms.desc&limit=120`
+      )}&order=created_at.desc&limit=120`
     );
     return rows
       .filter((r) => String(r.channel_id ?? '') !== DECORATION_META_CHANNEL_ID)
       .map(mapChannelMessageRow)
-      .reverse();
+      .sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id));
   },
 
   async listServerMessagesSince(
     serverId: string,
     afterCreatedAtMs: number
   ): Promise<ChannelMessage[]> {
+    const safeSinceIso = new Date(
+      Math.max(0, Math.floor(afterCreatedAtMs))
+    ).toISOString();
     const rows = await restRequest<Record<string, unknown>[]>(
       `server_messages?server_id=eq.${encodeURIComponent(
         serverId
       )}&channel_id=neq.${encodeURIComponent(
         DECORATION_META_CHANNEL_ID
-      )}&created_at_ms=gt.${Math.floor(
+      )}&or=(created_at.gt.${encodeURIComponent(
+        safeSinceIso
+      )},created_at_ms.gt.${Math.floor(
         afterCreatedAtMs
-      )}&order=created_at_ms.asc&limit=100`
+      )})&order=created_at.asc&limit=120`
     );
     return rows
       .filter((r) => String(r.channel_id ?? '') !== DECORATION_META_CHANNEL_ID)
-      .map(mapChannelMessageRow);
+      .map(mapChannelMessageRow)
+      .sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id));
   },
 
   async listServerMessageMeta(
@@ -1338,7 +1416,7 @@ export const supabaseDb = {
         serverId
       )}&channel_id=neq.${encodeURIComponent(
         DECORATION_META_CHANNEL_ID
-      )}&select=id,reactions&order=created_at_ms.desc&limit=160`
+      )}&select=id,reactions&order=created_at.desc&limit=160`
     );
     return rows.map((r) => ({
       id: String(r.id ?? ''),
@@ -1400,24 +1478,37 @@ export const supabaseDb = {
       });
   },
 
-  async sendServerMessage(msg: ChannelMessage): Promise<void> {
-    await restRequest<unknown>('server_messages', {
-      method: 'POST',
-      prefer: 'return=minimal',
-      body: {
-        id: msg.id,
-        server_id: msg.serverId,
-        channel_id: msg.channelId,
-        author_id: msg.authorId,
-        author_name: msg.authorName,
-        author_username: msg.authorUsername,
-        author_avatar: msg.authorAvatar,
-        content: msg.content,
-        timestamp_label: msg.timestampLabel,
-        reactions: msg.reactions,
-        created_at_ms: msg.createdAtMs,
-      },
-    });
+  async sendServerMessage(
+    msg: ChannelMessage
+  ): Promise<{ createdAtMs: number } | undefined> {
+    const reqStarted = Date.now();
+    const rows = await restRequest<Array<{ id?: string; created_at?: string }>>(
+      'server_messages?select=id,created_at',
+      {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          id: msg.id,
+          server_id: msg.serverId,
+          channel_id: msg.channelId,
+          author_id: msg.authorId,
+          author_name: msg.authorName,
+          author_username: msg.authorUsername,
+          author_avatar: msg.authorAvatar,
+          content: msg.content,
+          timestamp_label: msg.timestampLabel,
+          reactions: msg.reactions,
+          created_at_ms: msg.createdAtMs,
+        },
+      }
+    );
+    const createdIso = Array.isArray(rows) ? rows[0]?.created_at : undefined;
+    const serverMs = typeof createdIso === 'string' ? Date.parse(createdIso) : NaN;
+    if (Number.isFinite(serverMs) && serverMs > 0) {
+      calibrateServerClock(serverMs, Date.now() - reqStarted);
+      return { createdAtMs: serverMs };
+    }
+    return undefined;
   },
 
   async deleteServerMessage(messageId: string): Promise<void> {
@@ -1514,9 +1605,11 @@ export const supabaseDb = {
         uid
       )},to_uid.eq.${encodeURIComponent(
         uid
-      )})&dm_key=neq.${encodeURIComponent(
+      )})&dm_key=not.in.(${encodeURIComponent(
         READ_CURSOR_DM_KEY
-      )}&order=created_at_ms.desc&limit=120`
+      )},${encodeURIComponent(
+        DM_REACTION_DM_KEY
+      )})&order=created_at.desc&limit=140`
     );
     return rows
       .filter(
@@ -1529,23 +1622,30 @@ export const supabaseDb = {
           !String(r.id ?? '').startsWith('__dm_rx__')
       )
       .map(mapDmMessageRow)
-      .reverse();
+      .sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id));
   },
 
   async listDmMessagesSince(
     uid: string,
     afterCreatedAtMs: number
   ): Promise<DirectMessage[]> {
+    const safeSinceIso = new Date(
+      Math.max(0, Math.floor(afterCreatedAtMs))
+    ).toISOString();
     const rows = await restRequest<Record<string, unknown>[]>(
       `dm_messages?or=(from_uid.eq.${encodeURIComponent(
         uid
       )},to_uid.eq.${encodeURIComponent(
         uid
-      )})&dm_key=neq.${encodeURIComponent(
+      )})&dm_key=not.in.(${encodeURIComponent(
         READ_CURSOR_DM_KEY
-      )}&created_at_ms=gt.${Math.floor(
+      )},${encodeURIComponent(
+        DM_REACTION_DM_KEY
+      )})&or=(created_at.gt.${encodeURIComponent(
+        safeSinceIso
+      )},created_at_ms.gt.${Math.floor(
         afterCreatedAtMs
-      )}&order=created_at_ms.asc&limit=100`
+      )})&order=created_at.asc&limit=120`
     );
     return rows
       .filter(
@@ -1557,7 +1657,26 @@ export const supabaseDb = {
           !String(r.id ?? '').startsWith('__gift__') &&
           !String(r.id ?? '').startsWith('__dm_rx__')
       )
-      .map(mapDmMessageRow);
+      .map(mapDmMessageRow)
+      .sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id));
+  },
+
+  async listDmMessagesForKey(dmKey: string, limit = 80): Promise<DirectMessage[]> {
+    if (!dmKey) return [];
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `dm_messages?dm_key=eq.${encodeURIComponent(
+        dmKey
+      )}&order=created_at.desc&limit=${Math.max(10, Math.min(200, limit))}`
+    );
+    return rows
+      .filter(
+        (r) =>
+          String(r.dm_key ?? '') !== READ_CURSOR_DM_KEY &&
+          String(r.dm_key ?? '') !== DM_REACTION_DM_KEY &&
+          !String(r.id ?? '').startsWith('__')
+      )
+      .map(mapDmMessageRow)
+      .sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id));
   },
 
   async listDmMessageIds(uid: string): Promise<string[]> {
@@ -1566,9 +1685,11 @@ export const supabaseDb = {
         uid
       )},to_uid.eq.${encodeURIComponent(
         uid
-      )})&dm_key=neq.${encodeURIComponent(
+      )})&dm_key=not.in.(${encodeURIComponent(
         READ_CURSOR_DM_KEY
-      )}&select=id&limit=250`
+      )},${encodeURIComponent(
+        DM_REACTION_DM_KEY
+      )})&select=id&order=created_at.desc&limit=250`
     );
     return rows
       .map((r) => String(r.id ?? ''))
@@ -1765,22 +1886,35 @@ export const supabaseDb = {
     });
   },
 
-  async sendDmMessage(msg: DirectMessage): Promise<void> {
-    await restRequest<unknown>('dm_messages', {
-      method: 'POST',
-      prefer: 'return=minimal',
-      body: {
-        id: msg.id,
-        dm_key: msg.dmKey,
-        from_uid: msg.fromUid,
-        to_uid: msg.toUid,
-        author_name: msg.authorName,
-        author_avatar: msg.authorAvatar,
-        content: msg.content,
-        timestamp_label: msg.timestampLabel,
-        created_at_ms: msg.createdAtMs,
-      },
-    });
+  async sendDmMessage(
+    msg: DirectMessage
+  ): Promise<{ createdAtMs: number } | undefined> {
+    const reqStarted = Date.now();
+    const rows = await restRequest<Array<{ id?: string; created_at?: string }>>(
+      'dm_messages?select=id,created_at',
+      {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          id: msg.id,
+          dm_key: msg.dmKey,
+          from_uid: msg.fromUid,
+          to_uid: msg.toUid,
+          author_name: msg.authorName,
+          author_avatar: msg.authorAvatar,
+          content: msg.content,
+          timestamp_label: msg.timestampLabel,
+          created_at_ms: msg.createdAtMs,
+        },
+      }
+    );
+    const createdIso = Array.isArray(rows) ? rows[0]?.created_at : undefined;
+    const serverMs = typeof createdIso === 'string' ? Date.parse(createdIso) : NaN;
+    if (Number.isFinite(serverMs) && serverMs > 0) {
+      calibrateServerClock(serverMs, Date.now() - reqStarted);
+      return { createdAtMs: serverMs };
+    }
+    return undefined;
   },
 
   async deleteDmMessage(messageId: string): Promise<void> {
