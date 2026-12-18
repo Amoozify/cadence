@@ -1685,10 +1685,13 @@ export const supabaseDb = {
         `dm_messages?id=eq.${encodeURIComponent(
           getReadCursorRowId(uid)
         )}&select=content&limit=1`
-      ).catch(() => [] as Record<string, unknown>[]),
+      ),
       restRequest<Record<string, unknown>[]>(
         `users?uid=eq.${encodeURIComponent(uid)}&select=read_cursors&limit=1`
-      ).catch(() => [] as Record<string, unknown>[]),
+      ).catch((err) => {
+        if (isMissingColumnError(err)) return [] as Record<string, unknown>[];
+        throw err;
+      }),
     ]);
 
     if (dmSyncRows.length > 0 && typeof dmSyncRows[0].content === 'string') {
@@ -1806,7 +1809,7 @@ export const supabaseDb = {
       `dm_messages?id=eq.${encodeURIComponent(
         getQuestRowId(uid)
       )}&select=content&limit=1`
-    ).catch(() => [] as Record<string, unknown>[]);
+    );
 
     if (rows.length > 0 && typeof rows[0].content === 'string') {
       try {

@@ -1033,7 +1033,10 @@ export default function App() {
           saveCachedUserProfile(adapted.uid, null);
           setUserProfile(null);
           setProfileLookupState('needs_onboarding');
-          if (viewRef.current !== 'app') {
+          if (
+            viewRef.current !== 'landing' &&
+            !new URLSearchParams(window.location.search).has('autostart')
+          ) {
             setView('onboarding');
           }
         }
@@ -1043,7 +1046,10 @@ export default function App() {
           setSchemaMissing(true);
           setUserProfile(null);
           setProfileLookupState('needs_onboarding');
-          if (viewRef.current !== 'app') {
+          if (
+            viewRef.current !== 'landing' &&
+            !new URLSearchParams(window.location.search).has('autostart')
+          ) {
             setView('onboarding');
           }
           return;
@@ -1051,12 +1057,10 @@ export default function App() {
         if (isTransientNetworkError(error)) {
           const hasLocal = Boolean(cachedProfile || userProfileRef.current?.uid === adapted.uid);
           setProfileLookupState(hasLocal ? 'onboarded' : 'network_error');
-          if (attempt < 5) {
-            const delayMs = Math.min(20_000, 4_000 * 2 ** attempt);
-            profileRetryTimer = window.setTimeout(() => {
-              void handleSessionUser(sessionUser, attempt + 1);
-            }, delayMs);
-          }
+          const delayMs = Math.min(25_000, 4_000 * 2 ** Math.min(3, attempt));
+          profileRetryTimer = window.setTimeout(() => {
+            void handleSessionUser(sessionUser, attempt + 1);
+          }, delayMs);
           return;
         }
         console.error('Failed to load Supabase user profile:', error);
@@ -2116,19 +2120,35 @@ export default function App() {
   const isSelfOwner = selfHubRole === 'owner';
   const isSelfPrivileged = isHubPrivilegedRole(selfHubRole);
 
-  const refreshAdminData = async () => {
+  const refreshAdminData = async (full = true) => {
     if (!authUser || !isSelfPrivileged) return;
     const startEpoch = serverMutationEpochRef.current;
     setIsLoadingAdminData(true);
     try {
-      const [usersRows, srvList, memberList, msgStubs] = await Promise.all([
+      if (!full) {
+        const usersRows = await supabaseDb.listAllUsersForAdmin();
+        if (usersRows.length > 0) {
+          setAdminUsers(usersRows);
+        }
+        return;
+      }
+
+      const [usersRes, srvRes, memberRes, stubsRes] = await Promise.allSettled([
         supabaseDb.listAllUsersForAdmin(),
         supabaseDb.listVisibleServers(),
         supabaseDb.listMembers(),
         supabaseDb.listVisibleChannelMessageStubs(),
       ]);
-      setAdminUsers(usersRows);
-      if (srvList.length > 0 && serverMutationEpochRef.current === startEpoch) {
+
+      if (usersRes.status === 'fulfilled') {
+        setAdminUsers(usersRes.value);
+      }
+      if (
+        srvRes.status === 'fulfilled' &&
+        srvRes.value.length > 0 &&
+        serverMutationEpochRef.current === startEpoch
+      ) {
+        const srvList = srvRes.value;
         const byId = new Map<string, DiscordServer>();
         byId.set(DEFAULT_COMMUNITY_SERVER.id, DEFAULT_COMMUNITY_SERVER);
         srvList.forEach((s) => byId.set(s.id, s));
@@ -2149,9 +2169,37 @@ export default function App() {
         setServers(railServers);
         setSyncedServerIds(railServers.map((s) => s.id));
       }
-      setMembers(memberList);
-      setChannelMessageStubs(msgStubs);
-      setAdminLastSyncedAt(Date.now());
+      if (memberRes.status === 'fulfilled') {
+        setMembers(memberRes.value);
+      }
+      if (stubsRes.status === 'fulfilled') {
+        setChannelMessageStubs(stubsRes.value);
+      }
+      if (
+        usersRes.status === 'fulfilled' ||
+        srvRes.status === 'fulfilled' ||
+        memberRes.status === 'fulfilled' ||
+        stubsRes.status === 'fulfilled'
+      ) {
+        setAdminLastSyncedAt(Date.now());
+      }
+
+      const rejected = [usersRes, srvRes, memberRes, stubsRes].find(
+        (r): r is PromiseRejectedResult => r.status === 'rejected'
+      );
+      if (rejected) {
+        if (rejected.reason instanceof MissingSchemaError) {
+          setSchemaMissing(true);
+        } else if (!isTransientNetworkError(rejected.reason)) {
+          console.error('Failed to refresh admin data:', rejected.reason);
+        }
+      }
+    } catch (error) {
+      if (error instanceof MissingSchemaError) {
+        setSchemaMissing(true);
+      } else if (!isTransientNetworkError(error)) {
+        console.error('Failed to refresh admin data:', error);
+      }
     } finally {
       setIsLoadingAdminData(false);
     }
@@ -2162,7 +2210,7 @@ export default function App() {
       setAdminUsers([]);
       return;
     }
-    void refreshAdminData();
+    void refreshAdminData(destination.kind === 'admin');
   }, [authReady, authUser?.uid, isSelfPrivileged, destination.kind === 'admin']);
 
   const handleSetHubRole = async (targetUid: string, nextRole: HubRole) => {
@@ -2350,32 +2398,42 @@ export default function App() {
 
     const uid = authUser.uid;
     let cancelled = false;
+    let retryTimer: number | null = null;
 
-    void supabaseDb
-      .getReadCursors(uid)
-      .then((remote) => {
-        if (cancelled) return;
-        lastRemoteCursorSnapshotRef.current = JSON.stringify(remote);
-        setReadCursors((prev) => {
-          const base = prev.uid === uid ? prev : loadReadCursors(uid);
-          const mergedChannels = mergeCursorMaps(base.channels, remote.channels);
-          const mergedDms = mergeCursorMaps(base.dms, remote.dms);
-          return {
-            uid,
-            channels: mergedChannels,
-            dms: mergedDms,
-          };
-        });
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (!cancelled) {
+    const loadCursors = (attempt = 0) => {
+      void supabaseDb
+        .getReadCursors(uid)
+        .then((remote) => {
+          if (cancelled) return;
+          lastRemoteCursorSnapshotRef.current = JSON.stringify(remote);
+          setReadCursors((prev) => {
+            const base = prev.uid === uid ? prev : loadReadCursors(uid);
+            const mergedChannels = mergeCursorMaps(base.channels, remote.channels);
+            const mergedDms = mergeCursorMaps(base.dms, remote.dms);
+            return {
+              uid,
+              channels: mergedChannels,
+              dms: mergedDms,
+            };
+          });
           setReadCursorsHydratedUid(uid);
-        }
-      });
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          if (isTransientNetworkError(err)) {
+            const delayMs = Math.min(25_000, 4_000 * 2 ** Math.min(3, attempt));
+            retryTimer = window.setTimeout(() => loadCursors(attempt + 1), delayMs);
+          }
+        });
+    };
+
+    loadCursors(0);
 
     return () => {
       cancelled = true;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+      }
     };
   }, [authReady, authUser?.uid, selfUid]);
 
@@ -3068,78 +3126,88 @@ export default function App() {
 
     const uid = authUser.uid;
     let cancelled = false;
+    let retryTimer: number | null = null;
 
-    void supabaseDb
-      .getUserQuestState(uid)
-      .then((remote) => {
-        if (cancelled) return;
-        lastRemoteQuestSnapshotRef.current = JSON.stringify(remote);
-        setQuestState((prev) => {
-          const base =
-            prev.vcoinBalance > 0 ||
-            prev.lastDailyClaimAtMs > 0 ||
-            (prev.ownedDecorations?.length ?? 0) > 0 ||
-            (prev.purchaseInvoices?.length ?? 0) > 0
-              ? prev
-              : loadQuestState(uid);
-          const mergedOwned = sanitizeOwnedDecorations([
-            ...(base.ownedDecorations ?? []),
-            ...(remote.ownedDecorations ?? []),
-          ]);
-          const mergedEquipped = normalizeDecorationId(
-            remote.equippedDecorationId ?? base.equippedDecorationId
-          );
-          const mergedClaimedGifts = Array.from(
-            new Set([
-              ...(base.claimedGiftIds ?? []),
-              ...(remote.claimedGiftIds ?? []),
-              ...loadClaimedGiftIds(uid),
-            ])
-          ).slice(-200);
-          mergedClaimedGifts.forEach((id) => claimedGiftIdsRef.current.add(id));
-          saveClaimedGiftIds(uid, Array.from(claimedGiftIdsRef.current));
-          const merged: UserQuestState = {
-            vcoinBalance: Math.max(base.vcoinBalance, remote.vcoinBalance),
-            lastDailyClaimAtMs: Math.max(
-              base.lastDailyClaimAtMs,
-              remote.lastDailyClaimAtMs
-            ),
-            dailyStreak: Math.max(base.dailyStreak, remote.dailyStreak),
-            voiceSecondsProgress: Math.max(
-              base.voiceSecondsProgress,
-              remote.voiceSecondsProgress
-            ),
-            voiceQuestsClaimedCount: Math.max(
-              base.voiceQuestsClaimedCount,
-              remote.voiceQuestsClaimedCount
-            ),
-            ownedDecorations: mergedOwned,
-            equippedDecorationId:
-              mergedEquipped && mergedOwned.includes(mergedEquipped)
-                ? mergedEquipped
-                : null,
-            purchaseInvoices: mergePurchaseInvoices(
-              base.purchaseInvoices,
-              remote.purchaseInvoices
-            ),
-            claimedGiftIds: mergedClaimedGifts,
-          };
-          saveQuestStateLocal(uid, merged);
-          setPendingGifts((current) =>
-            current.filter((g) => !claimedGiftIdsRef.current.has(g.id))
-          );
-          return merged;
-        });
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (!cancelled) {
+    const loadQuests = (attempt = 0) => {
+      void supabaseDb
+        .getUserQuestState(uid)
+        .then((remote) => {
+          if (cancelled) return;
+          lastRemoteQuestSnapshotRef.current = JSON.stringify(remote);
+          setQuestState((prev) => {
+            const base =
+              prev.vcoinBalance > 0 ||
+              prev.lastDailyClaimAtMs > 0 ||
+              (prev.ownedDecorations?.length ?? 0) > 0 ||
+              (prev.purchaseInvoices?.length ?? 0) > 0
+                ? prev
+                : loadQuestState(uid);
+            const mergedOwned = sanitizeOwnedDecorations([
+              ...(base.ownedDecorations ?? []),
+              ...(remote.ownedDecorations ?? []),
+            ]);
+            const mergedEquipped = normalizeDecorationId(
+              remote.equippedDecorationId ?? base.equippedDecorationId
+            );
+            const mergedClaimedGifts = Array.from(
+              new Set([
+                ...(base.claimedGiftIds ?? []),
+                ...(remote.claimedGiftIds ?? []),
+                ...loadClaimedGiftIds(uid),
+              ])
+            ).slice(-200);
+            mergedClaimedGifts.forEach((id) => claimedGiftIdsRef.current.add(id));
+            saveClaimedGiftIds(uid, Array.from(claimedGiftIdsRef.current));
+            const merged: UserQuestState = {
+              vcoinBalance: Math.max(base.vcoinBalance, remote.vcoinBalance),
+              lastDailyClaimAtMs: Math.max(
+                base.lastDailyClaimAtMs,
+                remote.lastDailyClaimAtMs
+              ),
+              dailyStreak: Math.max(base.dailyStreak, remote.dailyStreak),
+              voiceSecondsProgress: Math.max(
+                base.voiceSecondsProgress,
+                remote.voiceSecondsProgress
+              ),
+              voiceQuestsClaimedCount: Math.max(
+                base.voiceQuestsClaimedCount,
+                remote.voiceQuestsClaimedCount
+              ),
+              ownedDecorations: mergedOwned,
+              equippedDecorationId:
+                mergedEquipped && mergedOwned.includes(mergedEquipped)
+                  ? mergedEquipped
+                  : null,
+              purchaseInvoices: mergePurchaseInvoices(
+                base.purchaseInvoices,
+                remote.purchaseInvoices
+              ),
+              claimedGiftIds: mergedClaimedGifts,
+            };
+            saveQuestStateLocal(uid, merged);
+            setPendingGifts((current) =>
+              current.filter((g) => !claimedGiftIdsRef.current.has(g.id))
+            );
+            return merged;
+          });
           setQuestHydratedUid(uid);
-        }
-      });
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          if (isTransientNetworkError(err)) {
+            const delayMs = Math.min(25_000, 4_000 * 2 ** Math.min(3, attempt));
+            retryTimer = window.setTimeout(() => loadQuests(attempt + 1), delayMs);
+          }
+        });
+    };
+
+    loadQuests(0);
 
     return () => {
       cancelled = true;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+      }
     };
   }, [authReady, authUser?.uid, selfUid]);
 

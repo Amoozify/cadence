@@ -49,12 +49,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onSignInAction,
 }) => {
   const ctaLabel = isAuthenticated
-    ? hasCompletedOnboarding
-      ? 'Open App'
-      : needsOnboarding
+    ? needsOnboarding && !hasCompletedOnboarding
       ? 'Finish Setup'
-      : isResolvingProfile
-      ? 'Loading...'
       : 'Open App'
     : 'Get Started';
 
