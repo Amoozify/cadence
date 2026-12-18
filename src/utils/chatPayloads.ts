@@ -24,9 +24,11 @@ export interface VcoinGiftReceiptPayload {
   amount: number;
   toName: string;
   note?: string;
-  giftKind?: 'vcoin' | 'decoration';
+  giftKind?: 'vcoin' | 'decoration' | 'voskplus';
   decorationId?: string;
   decorationName?: string;
+  voskPlusTier?: 'basic' | 'plus';
+  voskPlusBilling?: 'monthly' | 'yearly';
 }
 
 export interface ParsedRichMessage {
@@ -134,6 +136,40 @@ export function isProxiedGifCdnUrl(rawUrl: string): boolean {
   );
 }
 
+export function isAllowedCustomEmojiUrl(rawUrl: string): boolean {
+  return /^https:\/\/([a-z0-9-]+\.)?(emoji\.gg|7tv\.app|giphy\.(com|io))\//i.test(
+    rawUrl.trim()
+  );
+}
+
+export function encodeCustomEmojiToken(name: string, url: string): string {
+  const cleanName =
+    name.replace(/[|\]]/g, '').trim().slice(0, 40) || 'emoji';
+  const cleanUrl = url.replace(/[\]\s]/g, '').trim();
+  return `[[ce:${cleanName}|${cleanUrl}]]`;
+}
+
+export function parseCustomEmojiToken(
+  token: string
+): { name: string; url: string } | null {
+  const trimmed = token.trim();
+  if (!trimmed.startsWith('[[ce:') || !trimmed.endsWith(']]')) return null;
+  const inner = trimmed.slice(5, -2);
+  const sepIdx = inner.indexOf('|');
+  if (sepIdx <= 0) return null;
+  const name = inner.slice(0, sepIdx).trim();
+  const url = inner.slice(sepIdx + 1).trim();
+  if (!name || !isAllowedCustomEmojiUrl(url)) return null;
+  return { name, url };
+}
+
+export function stripCustomEmojiTokensForDisplay(text: string): string {
+  return text.replace(
+    /\[\[ce:([^|\]]+)\|(https:\/\/[^\]\s]+)\]\]/g,
+    (_m, name: string) => `:${name.trim()}:`
+  );
+}
+
 export function toProxiedMediaUrl(rawUrl: string): string {
   return `/api/giphy/media?url=${encodeURIComponent(rawUrl.trim())}`;
 }
@@ -187,7 +223,11 @@ function parseGiftReceiptJson(jsonRaw: string): VcoinGiftReceiptPayload | null {
     const amount = Number(parsed.amount);
     if (!Number.isFinite(amount) || amount <= 0) return null;
     const giftKind =
-      parsed.giftKind === 'decoration' ? 'decoration' : 'vcoin';
+      parsed.giftKind === 'decoration'
+        ? 'decoration'
+        : parsed.giftKind === 'voskplus'
+          ? 'voskplus'
+          : 'vcoin';
     return {
       id: String(parsed.id || `gift-${Math.random().toString(36).slice(2, 8)}`),
       amount: Math.floor(amount),
@@ -205,6 +245,15 @@ function parseGiftReceiptJson(jsonRaw: string): VcoinGiftReceiptPayload | null {
         typeof parsed.decorationName === 'string' &&
         parsed.decorationName.trim()
           ? parsed.decorationName.trim()
+          : undefined,
+      voskPlusTier:
+        parsed.voskPlusTier === 'basic' || parsed.voskPlusTier === 'plus'
+          ? parsed.voskPlusTier
+          : undefined,
+      voskPlusBilling:
+        parsed.voskPlusBilling === 'yearly' ||
+        parsed.voskPlusBilling === 'monthly'
+          ? parsed.voskPlusBilling
           : undefined,
     };
   } catch {
@@ -292,12 +341,14 @@ export function encodeRichMessage(options: {
   if (options.replyTo) {
     const parsedTarget = parseRichMessage(options.replyTo.content);
     const targetSnippetBase =
-      parsedTarget.body.trim() ||
+      stripCustomEmojiTokensForDisplay(parsedTarget.body.trim()) ||
       (parsedTarget.giftReceipt
-        ? parsedTarget.giftReceipt.giftKind === 'decoration' &&
-          parsedTarget.giftReceipt.decorationName
-          ? `Avatar Gift (${parsedTarget.giftReceipt.decorationName})`
-          : `Vcoin Gift (+${parsedTarget.giftReceipt.amount})`
+        ? parsedTarget.giftReceipt.giftKind === 'voskplus'
+          ? `Vosk+ Membership Gift`
+          : parsedTarget.giftReceipt.giftKind === 'decoration' &&
+              parsedTarget.giftReceipt.decorationName
+            ? `Avatar Gift (${parsedTarget.giftReceipt.decorationName})`
+            : `Vcoin Gift (+${parsedTarget.giftReceipt.amount})`
         : parsedTarget.attachments.length > 0
         ? `[${parsedTarget.attachments[0].name}]`
         : 'Attachment');
@@ -362,5 +413,5 @@ export function summarizeMessageForSearch(rawContent: string): string {
   const giftText = parsed.giftReceipt
     ? `Vcoin gift ${parsed.giftReceipt.amount} ${parsed.giftReceipt.decorationName ?? ''} ${parsed.giftReceipt.toName} ${parsed.giftReceipt.note ?? ''}`
     : '';
-  return `${parsed.body} ${attNames} ${giftText}`.trim();
+  return `${stripCustomEmojiTokensForDisplay(parsed.body)} ${attNames} ${giftText}`.trim();
 }

@@ -12,7 +12,7 @@ import {
 import { MemberPresence, PresenceStatus } from '../types/voice';
 import { ACCOUNT_LIMITS } from '../utils/onboardingValidation';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
-import { HubRoleBadge } from './OwnerBadge';
+import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
 
 interface UserProfilePopoverProps {
   selfMember: MemberPresence;
@@ -236,6 +236,7 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
               {selfMember.displayName}
             </h3>
             <HubRoleBadge role={selfMember.hubRole} isOwner={selfMember.isOwner} size="sm" />
+            <VoskPlusBadge tier={selfMember.voskPlusTier} size="sm" />
           </div>
           <p className="truncate font-mono text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">
             @{selfMember.username}

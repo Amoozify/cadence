@@ -27,7 +27,7 @@ import { LofiPlayerState } from '../utils/lofiPlayer';
 import { MusicChannelKind } from '../utils/onboardingValidation';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { LofiChillScene } from './LofiChillScene';
-import { HubRoleBadge } from './OwnerBadge';
+import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
 
 export interface RemoteScreenShareItem {
   uid: string;
@@ -733,6 +733,9 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                             {isSelf ? ' (You)' : ''}
                           </span>
                           <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
+                          {!member.isBot && (
+                            <VoskPlusBadge tier={member.voskPlusTier} size="xs" />
+                          )}
                         </button>
                       );
                     })}
@@ -822,6 +825,9 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                       {isSelf ? ' (You)' : ''}
                     </p>
                     <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
+                    {!member.isBot && (
+                      <VoskPlusBadge tier={member.voskPlusTier} size="xs" />
+                    )}
                   </div>
                   <p className="font-mono text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
                     @{member.username}

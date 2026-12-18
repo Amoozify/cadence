@@ -41,6 +41,9 @@ import {
   UserProfile,
   UserQuestState,
   UserVcoinGift,
+  VoskPlusBilling,
+  VoskPlusSubscription,
+  VoskPlusTier,
 } from './types/voice';
 import {
   ACCOUNT_LIMITS,
@@ -161,7 +164,24 @@ import { EditChannelModal } from './components/EditChannelModal';
 import { VcoinGiftModal } from './components/VcoinGiftModal';
 import { SendVcoinGiftModal } from './components/SendVcoinGiftModal';
 import { ShopView } from './components/ShopView';
+import { VoskPlusView } from './components/VoskPlusView';
+import { AppWorldThemeOverlay } from './components/AppWorldThemeOverlay';
 import { MemberContextMenu } from './components/MemberContextMenu';
+import {
+  AppWorldThemeId,
+  VOSK_PLUS_PLANS,
+  VoskPlusThemePreset,
+  applyAppWorldTheme,
+  getActiveVoskPlusTier,
+  getSavedAppWorldTheme,
+  getVcoinWithMultiplier,
+  getVoskPlusDurationMs,
+  getVoskPlusPrice,
+  getVoskPlusUpgradePrice,
+  isValidAppWorldThemeId,
+  mergeVoskPlusSubscriptions,
+  sanitizeVoskPlusSubscription,
+} from './utils/voskPlus';
 
 const PENDING_INVITE_STORAGE_KEY = 'cadence_pending_invite';
 
@@ -285,6 +305,7 @@ function loadQuestState(uid: string): UserQuestState {
             .filter(Boolean)
             .slice(-200)
         : [],
+      voskPlus: sanitizeVoskPlusSubscription(parsed.voskPlus),
     };
   } catch {
     return { ...DEFAULT_USER_QUEST_STATE };
@@ -1891,6 +1912,7 @@ export default function App() {
         status: userProfile?.status ?? 'online',
         isOwner: initialRole === 'owner',
         hubRole: initialRole,
+        voskPlusTier: getActiveVoskPlusTier(questStateRef.current.voskPlus),
         avatarDecoration: normalizeDecorationId(
           questStateRef.current.equippedDecorationId ??
             userProfile?.avatarDecoration
@@ -2319,6 +2341,7 @@ export default function App() {
       status: userProfile?.status ?? 'online',
       isOwner: currentRole === 'owner',
       hubRole: currentRole,
+      voskPlusTier: getActiveVoskPlusTier(questState.voskPlus),
       avatarDecoration: normalizeDecorationId(
         questState.equippedDecorationId ?? userProfile?.avatarDecoration
       ),
@@ -2348,6 +2371,7 @@ export default function App() {
     userProfile?.hubRole,
     userProfile?.avatarDecoration,
     questState.equippedDecorationId,
+    questState.voskPlus,
     servers,
     adminServers,
   ]);
@@ -3381,6 +3405,7 @@ export default function App() {
           isSharingScreen,
           isOwner: ownerAccount,
           hubRole: memberRole,
+          voskPlusTier: getActiveVoskPlusTier(questState.voskPlus),
           email: authUser?.email,
           createdAt: resolvedCreatedAt,
         };
@@ -3430,6 +3455,7 @@ export default function App() {
             isDeafened: m.isDeafened || Boolean(dbSrvVoiceMod?.deafened),
             isOwner: ownerAccount,
             hubRole: memberRole,
+            voskPlusTier: null,
             email: adminRec?.email,
             createdAt: resolvedCreatedAt,
           };
@@ -3447,6 +3473,7 @@ export default function App() {
           isSharingScreen: false,
           isOwner: ownerAccount,
           hubRole: memberRole,
+          voskPlusTier: null,
           email: adminRec?.email,
           createdAt: resolvedCreatedAt,
         };
@@ -3472,6 +3499,7 @@ export default function App() {
         isSharingScreen: live.isSharingScreen,
         isOwner: ownerAccount,
         hubRole: memberRole,
+        voskPlusTier: live.voskPlusTier ?? null,
         email: adminRec?.email,
         createdAt: resolvedCreatedAt,
       };
@@ -3515,6 +3543,7 @@ export default function App() {
         isSharingScreen: live.isSharingScreen,
         isOwner: memberRole === 'owner',
         hubRole: memberRole,
+        voskPlusTier: live.voskPlusTier ?? null,
         email: adminRec?.email,
         createdAt: adminRec?.createdAt ?? memberJoinedAtMap[live.uid],
       });
@@ -3542,6 +3571,7 @@ export default function App() {
     userProfile?.hubRole,
     userProfile?.createdAt,
     questState.equippedDecorationId,
+    questState.voskPlus,
     activeVoice,
     isMuted,
     isDeafened,
@@ -3896,6 +3926,7 @@ export default function App() {
       isSharingScreen,
       isOwner: isSelfOwner,
       hubRole: selfHubRole,
+      voskPlusTier: getActiveVoskPlusTier(questState.voskPlus),
       email: authUser?.email,
       createdAt:
         adminUserByUid.get(selfUid)?.createdAt ??
@@ -3910,6 +3941,7 @@ export default function App() {
     selfHubRole,
     userProfile,
     questState.equippedDecorationId,
+    questState.voskPlus,
     authUser,
     activeVoice,
     isMuted,
@@ -4082,7 +4114,8 @@ export default function App() {
               prev.vcoinBalance > 0 ||
               prev.lastDailyClaimAtMs > 0 ||
               (prev.ownedDecorations?.length ?? 0) > 0 ||
-              (prev.purchaseInvoices?.length ?? 0) > 0
+              (prev.purchaseInvoices?.length ?? 0) > 0 ||
+              Boolean(prev.voskPlus)
                 ? prev
                 : loadQuestState(uid);
             const mergedOwned = sanitizeOwnedDecorations([
@@ -4126,6 +4159,10 @@ export default function App() {
                 remote.purchaseInvoices
               ),
               claimedGiftIds: mergedClaimedGifts,
+              voskPlus: mergeVoskPlusSubscriptions(
+                base.voskPlus,
+                remote.voskPlus
+              ),
             };
             saveQuestStateLocal(uid, merged);
             setPendingGifts((current) =>
@@ -4182,6 +4219,24 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [activeVoice?.serverId, activeVoice?.channelId]);
 
+  const activeVoskPlusTier = useMemo(
+    () => getActiveVoskPlusTier(questState.voskPlus),
+    [questState.voskPlus]
+  );
+
+  const activeWorldThemeId: AppWorldThemeId = useMemo(() => {
+    if (!activeVoskPlusTier) return 'default';
+    if (isValidAppWorldThemeId(questState.voskPlus?.themeAccent)) {
+      return questState.voskPlus.themeAccent;
+    }
+    const saved = getSavedAppWorldTheme();
+    return isValidAppWorldThemeId(saved) ? saved : 'default';
+  }, [activeVoskPlusTier, questState.voskPlus?.themeAccent]);
+
+  useEffect(() => {
+    applyAppWorldTheme(activeWorldThemeId, Boolean(activeVoskPlusTier));
+  }, [activeWorldThemeId, activeVoskPlusTier]);
+
   const questsClaimableCount = useMemo(() => {
     const dailyReady =
       questState.lastDailyClaimAtMs <= 0 ||
@@ -4202,9 +4257,13 @@ export default function App() {
     const withinStreakWindow =
       cur.lastDailyClaimAtMs > 0 &&
       now - cur.lastDailyClaimAtMs <= DAILY_CLAIM_COOLDOWN_MS * 2;
+    const rewardAmount = getVcoinWithMultiplier(
+      DAILY_CLAIM_REWARD_VCOIN,
+      getActiveVoskPlusTier(cur.voskPlus)
+    );
     const nextState: UserQuestState = {
       ...cur,
-      vcoinBalance: cur.vcoinBalance + DAILY_CLAIM_REWARD_VCOIN,
+      vcoinBalance: cur.vcoinBalance + rewardAmount,
       lastDailyClaimAtMs: now,
       dailyStreak: withinStreakWindow ? cur.dailyStreak + 1 : 1,
     };
@@ -4220,9 +4279,13 @@ export default function App() {
   const handleClaimVoiceHourQuest = () => {
     const cur = questStateRef.current;
     if (cur.voiceSecondsProgress < VOICE_HOUR_GOAL_SECONDS) return;
+    const rewardAmount = getVcoinWithMultiplier(
+      VOICE_HOUR_REWARD_VCOIN,
+      getActiveVoskPlusTier(cur.voskPlus)
+    );
     const nextState: UserQuestState = {
       ...cur,
-      vcoinBalance: cur.vcoinBalance + VOICE_HOUR_REWARD_VCOIN,
+      vcoinBalance: cur.vcoinBalance + rewardAmount,
       voiceSecondsProgress: Math.max(
         0,
         cur.voiceSecondsProgress - VOICE_HOUR_GOAL_SECONDS
@@ -4353,6 +4416,44 @@ export default function App() {
         uid: selfUid,
         decorationId: decoId,
       });
+      playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+      return;
+    }
+
+    if (gift.giftKind === 'voskplus') {
+      const giftedTier: VoskPlusTier =
+        gift.voskPlusTier === 'basic' ? 'basic' : 'plus';
+      const giftedBilling: VoskPlusBilling =
+        gift.voskPlusBilling === 'yearly' ? 'yearly' : 'monthly';
+      const nowMs = Date.now();
+      const durationMs = getVoskPlusDurationMs(giftedBilling);
+      const existing = sanitizeVoskPlusSubscription(cur.voskPlus);
+      const isExistingActive = Boolean(existing && existing.expiresAtMs > nowMs);
+      const baseExpiryMs = isExistingActive && existing ? existing.expiresAtMs : nowMs;
+      const nextTier: VoskPlusTier =
+        isExistingActive && existing?.tier === 'plus' ? 'plus' : giftedTier;
+      const nextSubscription: VoskPlusSubscription = {
+        tier: nextTier,
+        billing: giftedBilling,
+        startedAtMs:
+          isExistingActive && existing ? existing.startedAtMs : nowMs,
+        expiresAtMs: baseExpiryMs + durationMs,
+        ...(existing?.themeAccent ? { themeAccent: existing.themeAccent } : {}),
+      };
+      const nextState: UserQuestState = {
+        ...cur,
+        voskPlus: nextSubscription,
+        claimedGiftIds: mergedClaimedIds,
+      };
+      setQuestState(nextState);
+      saveQuestStateLocal(selfUid, nextState);
+      if (authUser) {
+        lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+        await Promise.all([
+          supabaseDb.saveUserQuestState(authUser.uid, nextState).catch(() => undefined),
+          supabaseDb.claimVcoinGift(authUser.uid, gift.id).catch(() => undefined),
+        ]);
+      }
       playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
       return;
     }
@@ -4635,6 +4736,223 @@ export default function App() {
     return invoice;
   };
 
+  const handleSubscribeVoskPlus = async (
+    tier: VoskPlusTier,
+    billing: VoskPlusBilling
+  ): Promise<PurchaseInvoice | null> => {
+    const cur = questStateRef.current;
+    const plan = VOSK_PLUS_PLANS[tier];
+    const nowMs = Date.now();
+    const upgradeInfo = getVoskPlusUpgradePrice(cur.voskPlus, tier, billing, nowMs);
+    if (upgradeInfo.isAlreadyCovered) {
+      const currentTier = getActiveVoskPlusTier(cur.voskPlus, nowMs);
+      throw new Error(
+        `You already have an active ${
+          currentTier === 'plus' ? 'Vosk+' : 'Vosk+ Core'
+        } membership.`
+      );
+    }
+
+    const price = upgradeInfo.price;
+    if (cur.vcoinBalance < price) {
+      throw new Error(
+        `You need ${(price - cur.vcoinBalance).toLocaleString()} more Vcoin for ${plan.name}.`
+      );
+    }
+
+    const durationMs = getVoskPlusDurationMs(billing);
+    const existing = sanitizeVoskPlusSubscription(cur.voskPlus);
+    const isExistingActive = Boolean(existing && existing.expiresAtMs > nowMs);
+    const nextExpiryMs =
+      upgradeInfo.isUpgrade && isExistingActive && existing
+        ? Math.max(existing.expiresAtMs, nowMs + durationMs)
+        : nowMs + durationMs;
+
+    const nextSubscription: VoskPlusSubscription = {
+      tier,
+      billing,
+      startedAtMs: isExistingActive && existing ? existing.startedAtMs : nowMs,
+      expiresAtMs: nextExpiryMs,
+      ...(existing?.themeAccent ? { themeAccent: existing.themeAccent } : {}),
+    };
+
+    const billingLabel = billing === 'yearly' ? 'Yearly' : 'Monthly';
+    const invoice: PurchaseInvoice = {
+      invoiceId: `INV-VPL-${nowMs.toString(36).toUpperCase().slice(-4)}-${Math.random()
+        .toString(36)
+        .slice(2, 6)
+        .toUpperCase()}`,
+      itemId: `voskplus_${tier}_${billing}`,
+      itemName: upgradeInfo.isUpgrade
+        ? `${plan.name} Upgrade (${billingLabel})`
+        : `${plan.name} (${billingLabel})`,
+      itemCategory: 'Membership',
+      price,
+      currency: 'Vcoin',
+      purchasedAtMs: nowMs,
+      accentColor: plan.accentColor,
+    };
+
+    const nextInvoices = sanitizePurchaseInvoices([
+      invoice,
+      ...(cur.purchaseInvoices ?? []),
+    ]);
+    const nextState: UserQuestState = {
+      ...cur,
+      vcoinBalance: Math.max(0, cur.vcoinBalance - price),
+      voskPlus: nextSubscription,
+      purchaseInvoices: nextInvoices,
+    };
+
+    setQuestState(nextState);
+    saveQuestStateLocal(selfUid, nextState);
+    pushSelfLiveTrack({ voskPlusTier: nextSubscription.tier });
+    if (authUser) {
+      lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+      await supabaseDb
+        .saveUserQuestState(authUser.uid, nextState)
+        .catch(() => undefined);
+    }
+
+    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+    return invoice;
+  };
+
+  const handleGiftVoskPlus = async (
+    tier: VoskPlusTier,
+    billing: VoskPlusBilling,
+    recipient: MemberPresence,
+    note?: string
+  ): Promise<PurchaseInvoice | null> => {
+    const cur = questStateRef.current;
+    const plan = VOSK_PLUS_PLANS[tier];
+    const price = getVoskPlusPrice(tier, billing);
+    if (cur.vcoinBalance < price) {
+      throw new Error(
+        `You need ${(price - cur.vcoinBalance).toLocaleString()} more Vcoin to gift ${plan.name}.`
+      );
+    }
+
+    const nowMs = Date.now();
+    const billingLabel = billing === 'yearly' ? 'Yearly' : 'Monthly';
+    const invoice: PurchaseInvoice = {
+      invoiceId: `INV-VPG-${nowMs.toString(36).toUpperCase().slice(-4)}-${Math.random()
+        .toString(36)
+        .slice(2, 6)
+        .toUpperCase()}`,
+      itemId: `voskplus_gift_${tier}_${billing}`,
+      itemName: `${plan.name} ${billingLabel} (Gift for ${recipient.displayName})`,
+      itemCategory: 'Membership Gift',
+      price,
+      currency: 'Vcoin',
+      purchasedAtMs: nowMs,
+      accentColor: plan.accentColor,
+    };
+
+    const nextInvoices = sanitizePurchaseInvoices([
+      invoice,
+      ...(cur.purchaseInvoices ?? []),
+    ]);
+    const nextState: UserQuestState = {
+      ...cur,
+      vcoinBalance: Math.max(0, cur.vcoinBalance - price),
+      purchaseInvoices: nextInvoices,
+    };
+
+    setQuestState(nextState);
+    saveQuestStateLocal(selfUid, nextState);
+    if (authUser) {
+      lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+      void supabaseDb
+        .saveUserQuestState(authUser.uid, nextState)
+        .catch(() => undefined);
+    }
+
+    const gift: UserVcoinGift = {
+      id: `gift-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
+      fromUid: selfUid,
+      fromName: selfMember.displayName,
+      fromAvatar: selfMember.avatar,
+      toUid: recipient.uid,
+      amount: price,
+      giftKind: 'voskplus',
+      voskPlusTier: tier,
+      voskPlusBilling: billing,
+      note: note?.trim() || undefined,
+      createdAtMs: nowMs,
+    };
+
+    if (authUser) {
+      await supabaseDb.sendVcoinGift(gift);
+    }
+
+    presenceRef.current?.sendChatSignal({
+      kind: 'vcoin_gift',
+      gift,
+    });
+
+    if (recipient.uid === selfUid && !claimedGiftIdsRef.current.has(gift.id)) {
+      setPendingGifts((prev) =>
+        prev.some((x) => x.id === gift.id) ? prev : [...prev, gift]
+      );
+      setIsGiftModalOpen(true);
+    }
+
+    const receiptPayload = encodeRichMessage({
+      replyTo: null,
+      giftReceipt: {
+        id: gift.id,
+        amount: price,
+        toName: recipient.displayName,
+        giftKind: 'voskplus',
+        voskPlusTier: tier,
+        voskPlusBilling: billing,
+        note: gift.note,
+      },
+      body: '',
+    });
+    handleSendDm(recipient.uid, receiptPayload);
+    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+    return invoice;
+  };
+
+  const handleApplyVoskTheme = (preset: VoskPlusThemePreset) => {
+    const cur = questStateRef.current;
+    const activeTier = getActiveVoskPlusTier(cur.voskPlus);
+    if (preset.requiresVoskPlus && !activeTier) {
+      return;
+    }
+
+    const appliedThemeId = applyAppWorldTheme(preset.id, Boolean(activeTier));
+    const nextProfileTheme = modeToProfileTheme(preset.mode);
+    setThemeMode(preset.mode);
+    setUserProfile((prev) =>
+      prev ? { ...prev, theme: nextProfileTheme } : prev
+    );
+    if (authUser && userProfile) {
+      void supabaseDb
+        .updateUserFields(authUser.uid, { theme: nextProfileTheme })
+        .catch(() => undefined);
+    }
+    if (cur.voskPlus) {
+      const nextState: UserQuestState = {
+        ...cur,
+        voskPlus: {
+          ...cur.voskPlus,
+          themeAccent: appliedThemeId,
+        },
+      };
+      setQuestState(nextState);
+      saveQuestStateLocal(selfUid, nextState);
+      if (authUser) {
+        lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+        void supabaseDb
+          .saveUserQuestState(authUser.uid, nextState)
+          .catch(() => undefined);
+      }
+    }
+  };
+
   const handleEquipDecoration = async (decorationId: string | null) => {
     const cur = questStateRef.current;
     const owned = sanitizeOwnedDecorations(cur.ownedDecorations);
@@ -4770,6 +5088,7 @@ export default function App() {
           status: userProfile?.status ?? 'online',
           isOwner: isSelfOwner,
           hubRole: selfHubRole,
+          voskPlusTier: getActiveVoskPlusTier(questStateRef.current.voskPlus),
           avatarDecoration: normalizeDecorationId(
             questState.equippedDecorationId ?? userProfile?.avatarDecoration
           ),
@@ -6235,6 +6554,10 @@ export default function App() {
       status: overrides.status ?? userProfile?.status ?? 'online',
       isOwner: isSelfOwner,
       hubRole: selfHubRole,
+      voskPlusTier:
+        overrides.voskPlusTier !== undefined
+          ? overrides.voskPlusTier
+          : getActiveVoskPlusTier(questStateRef.current.voskPlus),
       avatarDecoration:
         overrides.avatarDecoration !== undefined
           ? overrides.avatarDecoration
@@ -8312,6 +8635,7 @@ export default function App() {
       return (
         <QuestsView
           questState={questState}
+          activeVoskPlusTier={activeVoskPlusTier}
           pendingGifts={pendingGifts}
           isInVoiceChannel={Boolean(activeVoice)}
           activeVoiceChannelName={activeVoiceChannel?.name ?? null}
@@ -8321,6 +8645,10 @@ export default function App() {
           onOpenShop={() => {
             setNavMode('home');
             setDestination({ kind: 'shop' });
+          }}
+          onOpenVoskPlus={() => {
+            setNavMode('home');
+            setDestination({ kind: 'voskplus' });
           }}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           isRightPanelOpen={isRightPanelOpen}
@@ -8343,10 +8671,57 @@ export default function App() {
         <ShopView
           selfMember={selfMember}
           questState={questState}
+          activeVoskPlusTier={activeVoskPlusTier}
           giftRecipients={giftRecipients}
           onBuyDecoration={handleBuyDecoration}
           onGiftDecoration={handleGiftDecoration}
           onEquipDecoration={handleEquipDecoration}
+          onOpenPurchaseInvoices={() => {
+            setSettingsInitialTab('invoices');
+            setIsSettingsOpen(true);
+          }}
+          onOpenVoskPlus={() => {
+            setNavMode('home');
+            setDestination({ kind: 'voskplus' });
+          }}
+          onOpenQuests={() => {
+            setNavMode('home');
+            setDestination({ kind: 'quests' });
+          }}
+          onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+          isRightPanelOpen={isRightPanelOpen}
+          onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
+        />
+      );
+    }
+
+    if (destination.kind === 'voskplus') {
+      const friendSet = new Set(acceptedFriends);
+      const giftRecipients = allMembersWithSelf
+        .filter((m) => !m.isBot && m.uid !== selfUid)
+        .sort((a, b) => {
+          const af = friendSet.has(a.uid) ? 0 : 1;
+          const bf = friendSet.has(b.uid) ? 0 : 1;
+          if (af !== bf) return af - bf;
+          return a.displayName.localeCompare(b.displayName);
+        });
+      return (
+        <VoskPlusView
+          selfMember={selfMember}
+          questState={questState}
+          giftRecipients={giftRecipients}
+          themeMode={themeMode}
+          onSubscribeVoskPlus={handleSubscribeVoskPlus}
+          onGiftVoskPlus={handleGiftVoskPlus}
+          onApplyThemePreset={handleApplyVoskTheme}
+          onOpenShop={() => {
+            setNavMode('home');
+            setDestination({ kind: 'shop' });
+          }}
+          onOpenQuests={() => {
+            setNavMode('home');
+            setDestination({ kind: 'quests' });
+          }}
           onOpenPurchaseInvoices={() => {
             setSettingsInitialTab('invoices');
             setIsSettingsOpen(true);
@@ -8797,6 +9172,7 @@ export default function App() {
           <SnowfallOverlay zIndexClass="z-20" />
         </>
       )}
+      <AppWorldThemeOverlay themeId={activeWorldThemeId} />
       {/* Desktop Left Rail + Sidebar (stays visible on medium/narrow desktop like Discord) */}
       <div className="hidden h-full md:flex">
         <ServerRail
@@ -8855,6 +9231,11 @@ export default function App() {
             setNavMode('home');
             setDestination({ kind: 'shop' });
           }}
+          onSelectVoskPlus={() => {
+            setNavMode('home');
+            setDestination({ kind: 'voskplus' });
+          }}
+          activeVoskPlusTier={getActiveVoskPlusTier(questState.voskPlus)}
           ownedDecorationsCount={questState.ownedDecorations?.length ?? 0}
           questsClaimableCount={questsClaimableCount}
           vcoinBalance={questState.vcoinBalance}
@@ -8982,6 +9363,12 @@ export default function App() {
                 setDestination({ kind: 'shop' });
                 setIsMobileSidebarOpen(false);
               }}
+              onSelectVoskPlus={() => {
+                setNavMode('home');
+                setDestination({ kind: 'voskplus' });
+                setIsMobileSidebarOpen(false);
+              }}
+              activeVoskPlusTier={getActiveVoskPlusTier(questState.voskPlus)}
               ownedDecorationsCount={questState.ownedDecorations?.length ?? 0}
               questsClaimableCount={questsClaimableCount}
               vcoinBalance={questState.vcoinBalance}
@@ -9196,7 +9583,9 @@ export default function App() {
       </main>
 
       {/* Right Active Now / DM Profile / Members Sidebar */}
-      {isRightPanelOpen && destination.kind !== 'admin' && (
+      {isRightPanelOpen &&
+        destination.kind !== 'admin' &&
+        destination.kind !== 'voskplus' && (
         <div className="fixed inset-y-0 right-0 z-30 flex lg:static lg:z-auto">
           <RightPanel
             mode={

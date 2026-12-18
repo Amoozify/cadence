@@ -8,8 +8,8 @@ interface BadgeProps {
 }
 
 const SIZE_MAP: Record<NonNullable<BadgeProps['size']>, string> = {
-  xs: 'h-5 w-5',
-  sm: 'h-7 w-7',
+  xs: 'h-[18px] w-[18px]',
+  sm: 'h-6 w-6',
   md: 'h-8 w-8',
 };
 
@@ -243,4 +243,133 @@ export const HubRoleBadge: React.FC<HubRoleBadgeProps> = ({
     );
   }
   return null;
+};
+
+export const VoskPlusIcon: React.FC<{ className?: string }> = ({
+  className = 'h-4 w-4',
+}) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+    className={className}
+  >
+    {/* Faceted Hexagonal Prism */}
+    <path
+      d="M12 2L20.5 6.9V17.1L12 22L3.5 17.1V6.9L12 2Z"
+      stroke="currentColor"
+      strokeWidth="2.1"
+      strokeLinejoin="round"
+    />
+    {/* Star-Prism Plus Core */}
+    <path
+      d="M12 6.8L13.45 10.55L17.2 12L13.45 13.45L12 17.2L10.55 13.45L6.8 12L10.55 10.55L12 6.8Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+export const VoskPlusBadge: React.FC<
+  BadgeProps & { tier?: 'basic' | 'plus' | null }
+> = ({
+  tier,
+  size = 'sm',
+  tooltipSide = 'top',
+  className = '',
+}) => {
+  if (!tier) return null;
+  const iconSize = SIZE_MAP[size];
+  const uid = useId().replace(/:/g, '');
+  const hexGradId = `voskplus-hex-${uid}`;
+  const innerGradId = `voskplus-inner-${uid}`;
+  const label = tier === 'plus' ? 'Vosk+ Studio Pass' : 'Vosk+ Core Pass';
+
+  return (
+    <span
+      tabIndex={0}
+      role="img"
+      aria-label={label}
+      title={label}
+      className={`group/vplus-badge relative inline-flex shrink-0 cursor-help items-center justify-center align-middle focus:outline-none ${className}`}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
+        className={`${iconSize} drop-shadow-[0_1.5px_2px_rgba(17,19,28,0.55)] transition-transform duration-150 group-hover/vplus-badge:scale-110`}
+      >
+        <defs>
+          <linearGradient
+            id={hexGradId}
+            x1="3"
+            y1="2"
+            x2="21"
+            y2="22"
+            gradientUnits="userSpaceOnUse"
+          >
+            <stop
+              offset="0%"
+              stopColor={tier === 'plus' ? '#22D3EE' : '#818CF8'}
+            />
+            <stop
+              offset="52%"
+              stopColor={tier === 'plus' ? '#4B55F6' : '#4F46E5'}
+            />
+            <stop
+              offset="100%"
+              stopColor={tier === 'plus' ? '#48E58B' : '#38BDF8'}
+            />
+          </linearGradient>
+          <linearGradient
+            id={innerGradId}
+            x1="7"
+            y1="6"
+            x2="17"
+            y2="18"
+            gradientUnits="userSpaceOnUse"
+          >
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="100%" stopColor="#E0F2FE" />
+          </linearGradient>
+        </defs>
+        {/* Outer Tactile Hex Crest */}
+        <path
+          d="M12 1.8L20.8 6.8V17.2L12 22.2L3.2 17.2V6.8L12 1.8Z"
+          fill={`url(#${hexGradId})`}
+          stroke="#11131C"
+          strokeWidth="1.75"
+          strokeLinejoin="round"
+        />
+        {/* Inner Facet Bevel */}
+        <path
+          d="M12 4.1L18.8 8V16L12 19.9L5.2 16V8L12 4.1Z"
+          stroke="#FFFFFF"
+          strokeOpacity="0.45"
+          strokeWidth="0.9"
+          strokeLinejoin="round"
+        />
+        {/* Voskchat Star-Plus Spark */}
+        <path
+          d="M12 6.4L13.55 10.45L17.6 12L13.55 13.55L12 17.6L10.45 13.55L6.4 12L10.45 10.45L12 6.4Z"
+          fill={`url(#${innerGradId})`}
+          stroke="#11131C"
+          strokeWidth="1.15"
+          strokeLinejoin="round"
+        />
+      </svg>
+
+      <span
+        role="tooltip"
+        className={`pointer-events-none absolute left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-lg border-2 border-[#11131C] bg-[#11131C] px-2.5 py-1 font-display text-[11px] font-extrabold tracking-tight text-[#48E58B] opacity-0 shadow-[2px_2px_0px_#4B55F6] transition-all duration-150 group-hover/vplus-badge:opacity-100 group-focus-within/vplus-badge:opacity-100 dark:border-[#22D3EE]/70 dark:bg-[#0B0E17] ${
+          tooltipSide === 'bottom'
+            ? 'top-full mt-1.5 translate-y-0.5 group-hover/vplus-badge:translate-y-0'
+            : 'bottom-full mb-1.5 -translate-y-0.5 group-hover/vplus-badge:translate-y-0'
+        }`}
+      >
+        {label}
+      </span>
+    </span>
+  );
 };

@@ -177,6 +177,270 @@ async function startServer() {
     }
   });
 
+  interface CustomEmojiItem {
+    id: string;
+    name: string;
+    url: string;
+    animated: boolean;
+    category: string;
+    source: 'emoji.gg' | '7tv';
+    faves: number;
+    author: string;
+  }
+
+  const EMOJI_GG_CATEGORIES: Record<number, string> = {
+    1: 'Original Style',
+    2: 'TV / Movie',
+    3: 'Meme',
+    4: 'Anime',
+    5: 'Celebrity',
+    6: 'Blobs',
+    7: 'Thinking',
+    8: 'Animated',
+    10: 'Gaming',
+    11: 'Letters',
+    12: 'Other',
+    13: 'Pepe',
+    14: 'Logos',
+    15: 'Cute',
+    16: 'Utility',
+    17: 'Animals',
+    18: 'Recolors',
+    19: 'Flags',
+    20: 'Hearts',
+    21: 'Pixel Art',
+    22: 'Reactions',
+    23: 'Aesthetic',
+  };
+
+  let customEmojiCache: {
+    items: CustomEmojiItem[];
+    categories: string[];
+    fetchedAt: number;
+  } | null = null;
+  let customEmojiLoadPromise: Promise<{
+    items: CustomEmojiItem[];
+    categories: string[];
+    fetchedAt: number;
+  }> | null = null;
+
+  async function fetch7tvPage(
+    query: string,
+    page: number,
+    limit: number
+  ): Promise<CustomEmojiItem[]> {
+    try {
+      const gql = `query($q: String!, $page: Int!, $limit: Int!) {
+        emotes(query: $q, limit: $limit, page: $page, sort: { value: "popularity", order: DESCENDING }) {
+          items {
+            id
+            name
+            animated
+            owner { username }
+            host { url files { name format } }
+          }
+        }
+      }`;
+      const res = await fetch('https://7tv.io/v3/gql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query: gql, variables: { q: query, page, limit } }),
+        signal: AbortSignal.timeout(9000),
+      });
+      if (!res.ok) return [];
+      const json = (await res.json()) as {
+        data?: {
+          emotes?: {
+            items?: Array<{
+              id?: string;
+              name?: string;
+              animated?: boolean;
+              owner?: { username?: string };
+              host?: { url?: string; files?: Array<{ name?: string; format?: string }> };
+            }>;
+          };
+        };
+      };
+      const rawItems = json.data?.emotes?.items ?? [];
+      const out: CustomEmojiItem[] = [];
+      for (const item of rawItems) {
+        if (!item?.id || !item?.name || !item.host?.url) continue;
+        const baseUrl = item.host.url.startsWith('//')
+          ? `https:${item.host.url}`
+          : item.host.url;
+        const files = item.host.files ?? [];
+        const chosen =
+          files.find((f) => f.name === '2x.webp') ??
+          files.find((f) => f.name === '2x.gif') ??
+          files.find((f) => f.name === '1x.webp') ??
+          files.find((f) => f.name?.startsWith('2x')) ??
+          files[0];
+        const fileName = chosen?.name || (item.animated ? '2x.gif' : '2x.webp');
+        out.push({
+          id: `7tv_${item.id}`,
+          name: item.name.replace(/[^\w.-]/g, '_').slice(0, 40) || 'emote',
+          url: `${baseUrl}/${fileName}`,
+          animated: Boolean(item.animated),
+          category: item.animated ? 'Animated' : 'Reactions',
+          source: '7tv',
+          faves: 500,
+          author: item.owner?.username || '7TV Creator',
+        });
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  async function loadCustomEmojiCatalog(): Promise<{
+    items: CustomEmojiItem[];
+    categories: string[];
+    fetchedAt: number;
+  }> {
+    if (customEmojiCache && Date.now() - customEmojiCache.fetchedAt < 30 * 60 * 1000) {
+      return customEmojiCache;
+    }
+    if (customEmojiLoadPromise) return customEmojiLoadPromise;
+
+    customEmojiLoadPromise = (async () => {
+      const emojiGgPromise = fetch('https://emoji.gg/api', {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(12000),
+      })
+        .then(async (r) => (r.ok ? ((await r.json()) as Array<Record<string, unknown>>) : []))
+        .catch(() => [] as Array<Record<string, unknown>>);
+
+      // Fetch 10 pages x 500 = 5,000 popular 7TV emotes + ~5,300 SFW emoji.gg = 10,000+ custom emojis!
+      const pageNumbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+      const stvPromise = Promise.all(pageNumbers.map((p) => fetch7tvPage('', p, 500)));
+
+      const [rawGg, stvPages] = await Promise.all([emojiGgPromise, stvPromise]);
+      const items: CustomEmojiItem[] = [];
+      const seenUrls = new Set<string>();
+
+      for (const rec of rawGg) {
+        const catNum = Number(rec.category ?? 12);
+        if (catNum === 9) continue; // Exclude NSFW
+        const url = typeof rec.image === 'string' ? rec.image.trim() : '';
+        if (!url || !url.startsWith('https://') || seenUrls.has(url)) continue;
+        seenUrls.add(url);
+        const title =
+          typeof rec.title === 'string' && rec.title.trim()
+            ? rec.title.trim()
+            : 'emoji';
+        items.push({
+          id: `gg_${String(rec.id ?? title)}`,
+          name: title,
+          url,
+          animated: url.toLowerCase().endsWith('.gif') || catNum === 8,
+          category: EMOJI_GG_CATEGORIES[catNum] || 'Other',
+          source: 'emoji.gg',
+          faves: Number(rec.faves ?? 0) || 0,
+          author:
+            typeof rec.submitted_by === 'string' && rec.submitted_by.trim()
+              ? rec.submitted_by.trim()
+              : 'Community',
+        });
+      }
+
+      for (const page of stvPages) {
+        for (const item of page) {
+          if (seenUrls.has(item.url)) continue;
+          seenUrls.add(item.url);
+          items.push(item);
+        }
+      }
+
+      const catSet = new Set<string>();
+      for (const item of items) {
+        catSet.add(item.category);
+      }
+      const categories = Array.from(catSet).sort((a, b) => a.localeCompare(b));
+      const next = { items, categories, fetchedAt: Date.now() };
+      if (items.length > 0) {
+        customEmojiCache = next;
+      }
+      customEmojiLoadPromise = null;
+      return next;
+    })();
+
+    return customEmojiLoadPromise;
+  }
+
+  // Warm the 10,000+ Super Emoji catalog in background
+  void loadCustomEmojiCatalog().catch(() => undefined);
+
+  app.get('/api/custom-emojis', async (req: Request, res: Response) => {
+    try {
+      const q = String(req.query.q ?? '').trim();
+      const category = String(req.query.category ?? '').trim();
+      const sort = String(req.query.sort ?? 'featured').trim();
+      const limit = Math.min(
+        96,
+        Math.max(12, Number.parseInt(String(req.query.limit ?? '48'), 10) || 48)
+      );
+      const offset = Math.max(
+        0,
+        Number.parseInt(String(req.query.offset ?? '0'), 10) || 0
+      );
+
+      const catalog = await loadCustomEmojiCatalog();
+      let pool = catalog.items;
+
+      if (category && category !== 'All') {
+        if (category === 'Animated') {
+          pool = pool.filter((e) => e.animated);
+        } else {
+          pool = pool.filter((e) => e.category === category);
+        }
+      }
+
+      if (q) {
+        const lowerQ = q.toLowerCase();
+        const localMatches = pool.filter(
+          (e) =>
+            e.name.toLowerCase().includes(lowerQ) ||
+            e.category.toLowerCase().includes(lowerQ) ||
+            e.author.toLowerCase().includes(lowerQ)
+        );
+        if (localMatches.length < 36 && (!category || category === 'All' || category === 'Animated')) {
+          const liveStv = await fetch7tvPage(q, 1, 60);
+          const filteredStv =
+            category === 'Animated' ? liveStv.filter((e) => e.animated) : liveStv;
+          const seen = new Set(localMatches.map((m) => m.url));
+          pool = [
+            ...localMatches,
+            ...filteredStv.filter((s) => !seen.has(s.url)),
+          ];
+        } else {
+          pool = localMatches;
+        }
+      }
+
+      if (sort === 'popular') {
+        pool = pool.slice().sort((a, b) => b.faves - a.faves);
+      } else if (sort === 'animated') {
+        pool = pool
+          .slice()
+          .sort((a, b) => Number(b.animated) - Number(a.animated) || b.faves - a.faves);
+      }
+
+      const slice = pool.slice(offset, offset + limit);
+      res.json({
+        items: slice,
+        totalCount: pool.length,
+        catalogSize: catalog.items.length,
+        categories: catalog.categories,
+      });
+    } catch (err) {
+      res.status(502).json({
+        error:
+          err instanceof Error ? err.message : 'Failed to load custom emojis',
+      });
+    }
+  });
+
   app.get('/api/giphy/media', async (req: Request, res: Response) => {
     try {
       const rawUrl = String(req.query.url ?? '').trim();
@@ -191,7 +455,11 @@ async function startServer() {
             host === 'giphy.io' ||
             host.endsWith('.giphy.io') ||
             host === 'tenor.com' ||
-            host.endsWith('.tenor.com'))
+            host.endsWith('.tenor.com') ||
+            host === 'emoji.gg' ||
+            host.endsWith('.emoji.gg') ||
+            host === '7tv.app' ||
+            host.endsWith('.7tv.app'))
         ) {
           parsed = u;
         }

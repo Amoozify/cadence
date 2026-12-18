@@ -2,10 +2,22 @@ export type AppView = 'landing' | 'auth' | 'onboarding' | 'app';
 export type PresenceStatus = 'online' | 'idle' | 'dnd' | 'offline';
 export type FriendsTab = 'online' | 'all' | 'pending' | 'blocked';
 
+export type VoskPlusTier = 'basic' | 'plus';
+export type VoskPlusBilling = 'monthly' | 'yearly';
+
+export interface VoskPlusSubscription {
+  tier: VoskPlusTier;
+  billing: VoskPlusBilling;
+  startedAtMs: number;
+  expiresAtMs: number;
+  themeAccent?: string;
+}
+
 export type CenterDestination =
   | { kind: 'friends' }
   | { kind: 'quests' }
   | { kind: 'shop' }
+  | { kind: 'voskplus' }
   | { kind: 'admin' }
   | { kind: 'dm'; peerUid: string }
   | { kind: 'text'; serverId: string; channelId: string }
@@ -32,6 +44,7 @@ export interface UserQuestState {
   equippedDecorationId?: string | null;
   purchaseInvoices?: PurchaseInvoice[];
   claimedGiftIds?: string[];
+  voskPlus?: VoskPlusSubscription | null;
 }
 
 export interface UserVcoinGift {
@@ -41,11 +54,13 @@ export interface UserVcoinGift {
   fromName: string;
   fromAvatar?: string;
   amount: number;
-  giftKind?: 'vcoin' | 'decoration';
+  giftKind?: 'vcoin' | 'decoration' | 'voskplus';
   decorationId?: string;
   decorationName?: string;
   decorationCategory?: string;
   decorationAccentColor?: string;
+  voskPlusTier?: VoskPlusTier;
+  voskPlusBilling?: VoskPlusBilling;
   note?: string;
   createdAtMs: number;
   openedAtMs?: number;
@@ -97,6 +112,7 @@ export interface MemberPresence {
   isSharingScreen: boolean;
   isOwner?: boolean;
   hubRole?: HubRole;
+  voskPlusTier?: VoskPlusTier | null;
   isBot?: boolean;
   email?: string;
   createdAt?: string;

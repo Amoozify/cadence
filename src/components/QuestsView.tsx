@@ -11,7 +11,14 @@ import {
   Sparkles,
   Trophy,
 } from 'lucide-react';
-import { UserQuestState, UserVcoinGift } from '../types/voice';
+import { UserQuestState, UserVcoinGift, VoskPlusTier } from '../types/voice';
+import {
+  VOSK_PLUS_QUEST_MULTIPLIER,
+  getActiveVoskPlusTier,
+  getVcoinWithMultiplier,
+} from '../utils/voskPlus';
+import { VoskPlusBadge } from './OwnerBadge';
+import { VcoinBalanceButton } from './VcoinBalancePopover';
 
 export const DAILY_CLAIM_REWARD_VCOIN = 200;
 export const VOICE_HOUR_REWARD_VCOIN = 100;
@@ -87,6 +94,7 @@ function formatVoiceDuration(seconds: number): string {
 
 interface QuestsViewProps {
   questState: UserQuestState;
+  activeVoskPlusTier?: VoskPlusTier | null;
   pendingGifts?: UserVcoinGift[];
   isInVoiceChannel: boolean;
   activeVoiceChannelName?: string | null;
@@ -94,6 +102,7 @@ interface QuestsViewProps {
   onClaimVoiceHour: () => void;
   onClaimGift?: (gift: UserVcoinGift) => void;
   onOpenShop?: () => void;
+  onOpenVoskPlus?: () => void;
   onOpenMobileSidebar: () => void;
   isRightPanelOpen: boolean;
   onToggleRightPanel: () => void;
@@ -101,6 +110,7 @@ interface QuestsViewProps {
 
 export const QuestsView: React.FC<QuestsViewProps> = ({
   questState,
+  activeVoskPlusTier = null,
   pendingGifts = [],
   isInVoiceChannel,
   activeVoiceChannelName,
@@ -108,11 +118,22 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
   onClaimVoiceHour,
   onClaimGift,
   onOpenShop,
+  onOpenVoskPlus,
   onOpenMobileSidebar,
   isRightPanelOpen,
   onToggleRightPanel,
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const resolvedVoskPlusTier =
+    activeVoskPlusTier ?? getActiveVoskPlusTier(questState.voskPlus) ?? null;
+  const dailyRewardAmount = getVcoinWithMultiplier(
+    DAILY_CLAIM_REWARD_VCOIN,
+    resolvedVoskPlusTier
+  );
+  const voiceRewardAmount = getVcoinWithMultiplier(
+    VOICE_HOUR_REWARD_VCOIN,
+    resolvedVoskPlusTier
+  );
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -173,20 +194,14 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
 
         {/* Top-Right Vcoin Balance & Right Panel Toggle */}
         <div className="flex shrink-0 items-center gap-2">
-          <div
-            aria-label={`Your Vcoin balance: ${questState.vcoinBalance}`}
-            className="flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#FFFBEB] px-3 py-1.5 shadow-[2.5px_2.5px_0px_#11131C] dark:border-[#FACC15]/70 dark:bg-[#2B2410] dark:shadow-[2.5px_2.5px_0px_#06070C]"
-          >
-            <VcoinLogoIcon className="h-6 w-6 shrink-0" />
-            <div className="leading-none">
-              <span className="block font-mono text-[9px] font-extrabold tracking-wider text-[#92400E] uppercase dark:text-[#FDE68A]">
-                Vcoin
-              </span>
-              <span className="font-display text-sm font-extrabold text-[#11131C] tabular-nums dark:text-[#FDE047]">
-                {questState.vcoinBalance.toLocaleString()}
-              </span>
-            </div>
-          </div>
+          <VcoinBalanceButton
+            questState={questState}
+            activeVoskPlusTier={resolvedVoskPlusTier}
+            onOpenVoskPlus={onOpenVoskPlus}
+            onOpenShop={onOpenShop}
+            variant="labeled"
+            labelText="Vcoin"
+          />
 
           <button
             type="button"
@@ -299,11 +314,19 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
               </div>
 
               <div className="flex shrink-0 flex-col items-start gap-2.5 sm:items-end">
-                <div className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-3 py-1.5 shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:bg-[#171B2A]">
-                  <VcoinLogoIcon className="h-5 w-5" />
-                  <span className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#FDE047]">
-                    +{DAILY_CLAIM_REWARD_VCOIN} Vcoin
-                  </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {resolvedVoskPlusTier && (
+                    <span className="inline-flex items-center gap-1 rounded-lg border-2 border-[#11131C] bg-[#48E58B] px-2 py-1 font-mono text-[10px] font-extrabold text-[#11131C]">
+                      <VoskPlusBadge tier={resolvedVoskPlusTier} size="xs" />
+                      <span>{VOSK_PLUS_QUEST_MULTIPLIER}x Boost</span>
+                    </span>
+                  )}
+                  <div className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-3 py-1.5 shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:bg-[#171B2A]">
+                    <VcoinLogoIcon className="h-5 w-5" />
+                    <span className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#FDE047]">
+                      +{dailyRewardAmount} Vcoin
+                    </span>
+                  </div>
                 </div>
 
                 {dailyReady ? (
@@ -313,7 +336,7 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
                     className="ink-btn inline-flex items-center gap-2 rounded-xl bg-[#48E58B] px-5 py-2.5 text-xs font-extrabold text-[#11131C]"
                   >
                     <Sparkles className="h-4 w-4" />
-                    <span>Claim {DAILY_CLAIM_REWARD_VCOIN} Vcoin</span>
+                    <span>Claim {dailyRewardAmount} Vcoin</span>
                   </button>
                 ) : (
                   <div className="inline-flex items-center gap-2 rounded-xl border-2 border-[#11131C]/35 bg-white/80 px-4 py-2 font-mono text-xs font-extrabold text-[#4B5270] dark:border-white/15 dark:bg-[#171B2A]/90 dark:text-[#CBD3F2]">
@@ -357,11 +380,18 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border-[1.5px] border-[#11131C] bg-[#FFFBEB] px-2 py-1 shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E] dark:bg-[#2B2410]">
-                      <VcoinLogoIcon className="h-4 w-4" />
-                      <span className="font-mono text-[11px] font-extrabold text-[#11131C] dark:text-[#FDE047]">
-                        +{VOICE_HOUR_REWARD_VCOIN}
-                      </span>
+                    <div className="flex flex-col items-end gap-1">
+                      <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border-[1.5px] border-[#11131C] bg-[#FFFBEB] px-2 py-1 shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E] dark:bg-[#2B2410]">
+                        <VcoinLogoIcon className="h-4 w-4" />
+                        <span className="font-mono text-[11px] font-extrabold text-[#11131C] dark:text-[#FDE047]">
+                          +{voiceRewardAmount}
+                        </span>
+                      </div>
+                      {resolvedVoskPlusTier && (
+                        <span className="font-mono text-[9px] font-extrabold text-[#15803D] dark:text-[#48E58B]">
+                          {VOSK_PLUS_QUEST_MULTIPLIER}x Vosk+
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -370,7 +400,7 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
                     <span className="font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                       1 hour (60 minutes)
                     </span>{' '}
-                    to earn {VOICE_HOUR_REWARD_VCOIN} Vcoin.
+                    to earn {voiceRewardAmount} Vcoin.
                   </p>
 
                   {isInVoiceChannel && (
@@ -418,7 +448,7 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
                       className="ink-btn inline-flex items-center gap-1.5 rounded-xl bg-[#48E58B] px-4 py-2 text-xs font-extrabold text-[#11131C]"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>Claim {VOICE_HOUR_REWARD_VCOIN} Vcoin</span>
+                      <span>Claim {voiceRewardAmount} Vcoin</span>
                     </button>
                   ) : (
                     <span className="rounded-xl border border-[#11131C]/20 bg-white/70 px-3 py-1.5 font-mono text-[11px] font-bold text-[#4B5270] dark:border-white/10 dark:bg-[#171B2A] dark:text-[#8E98C2]">

@@ -25,7 +25,7 @@ import {
   computeMutualServers,
 } from '../utils/onboardingValidation';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
-import { HubRoleBadge } from './OwnerBadge';
+import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
 
 interface RightPanelProps {
   mode: 'friends' | 'dm' | 'server';
@@ -293,6 +293,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   {dmPeer.displayName}
                 </h2>
                 <HubRoleBadge role={dmPeer.hubRole} isOwner={dmPeer.isOwner} size="sm" />
+                <VoskPlusBadge tier={dmPeer.voskPlusTier} size="sm" />
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                 <span className="font-mono text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">
@@ -510,6 +511,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                           {member.displayName}
                         </p>
                         <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
+                        <VoskPlusBadge tier={member.voskPlusTier} size="xs" />
                       </div>
                       <p className="text-[11px] font-medium text-[#3B4260] dark:text-[#B8C1E6]">
                         In a Voice Channel
@@ -653,6 +655,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                           {member.uid === selfUid ? ' (You)' : ''}
                         </span>
                         <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
+                        <VoskPlusBadge tier={member.voskPlusTier} size="xs" />
                         {member.isSharingScreen && (
                           <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[#11131C] bg-[#F43F5E] px-1 py-0.5 font-mono text-[8px] font-extrabold leading-none text-white dark:border-[#07090E]">
                             <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
@@ -795,6 +798,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                         {member.displayName}
                       </span>
                       <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
+                      <VoskPlusBadge tier={member.voskPlusTier} size="xs" />
                     </span>
                   </button>
                 </li>

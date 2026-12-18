@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Clock,
   Film,
+  Flame,
   Link2,
   Loader2,
   RefreshCw,
@@ -10,6 +11,7 @@ import {
   Sparkles,
   Upload,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   ALL_EMOJIS,
@@ -18,7 +20,12 @@ import {
   EmojiEntry,
   ReactionSticker,
 } from '../utils/discordEmojiPack';
-import { isProxiedGifCdnUrl, toProxiedMediaUrl } from '../utils/chatPayloads';
+import {
+  encodeCustomEmojiToken,
+  isProxiedGifCdnUrl,
+  parseCustomEmojiToken,
+  toProxiedMediaUrl,
+} from '../utils/chatPayloads';
 import { TwemojiIcon } from './Twemoji';
 
 const RECENT_STORAGE_KEY = 'cadence_recent_emojis';
@@ -45,6 +52,19 @@ interface GiphyGifItem {
   width: number;
   height: number;
 }
+
+export interface SuperEmojiItem {
+  id: string;
+  name: string;
+  url: string;
+  animated: boolean;
+  category: string;
+  source: 'emoji.gg' | '7tv';
+  faves: number;
+  author: string;
+}
+
+type SuperSortMode = 'featured' | 'popular' | 'animated';
 
 function loadRecentEmojis(): string[] {
   if (typeof window === 'undefined') return DEFAULT_RECENTS;
@@ -126,8 +146,41 @@ const GiphyPreviewThumb: React.FC<{
   );
 };
 
+const SuperEmojiThumb: React.FC<{
+  url: string;
+  name: string;
+  className?: string;
+}> = ({ url, name, className = 'h-7 w-7' }) => {
+  const [stage, setStage] = useState<'direct' | 'proxy' | 'failed'>('direct');
+
+  useEffect(() => {
+    setStage('direct');
+  }, [url]);
+
+  if (stage === 'failed') {
+    return (
+      <span className="truncate font-mono text-[9px] font-bold text-[#64748B] dark:text-[#94A3B8]">
+        :{name}:
+      </span>
+    );
+  }
+
+  return (
+    <img
+      src={stage === 'proxy' ? toProxiedMediaUrl(url) : url}
+      alt={`:${name}:`}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      onError={() =>
+        setStage((cur) => (cur === 'direct' ? 'proxy' : 'failed'))
+      }
+      className={`object-contain select-none ${className}`}
+    />
+  );
+};
+
 interface EmojiGifPickerProps {
-  initialTab?: 'emoji' | 'gif' | 'sticker';
+  initialTab?: 'emoji' | 'super' | 'gif' | 'sticker';
   reactionMode?: boolean;
   onSelectEmoji: (emoji: string) => void;
   onSelectSticker?: (sticker: ReactionSticker) => void;
@@ -145,8 +198,10 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
   onUploadGifFile,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'emoji' | 'gif' | 'sticker'>(
-    reactionMode ? 'emoji' : initialTab
+  const [tab, setTab] = useState<'emoji' | 'super' | 'gif' | 'sticker'>(
+    reactionMode && (initialTab === 'gif' || initialTab === 'sticker')
+      ? 'emoji'
+      : initialTab
   );
   const [query, setQuery] = useState('');
   const [gifUrlInput, setGifUrlInput] = useState('');
@@ -165,15 +220,34 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
   const [activeGifChip, setActiveGifChip] = useState<string>('trending');
   const [gifHasMore, setGifHasMore] = useState(false);
 
+  // 10,000+ Super Emojis Vault state
+  const [superEmojis, setSuperEmojis] = useState<SuperEmojiItem[]>([]);
+  const [superCategories, setSuperCategories] = useState<string[]>([]);
+  const [superTotalCount, setSuperTotalCount] = useState(0);
+  const [superCatalogSize, setSuperCatalogSize] = useState(0);
+  const [superCategory, setSuperCategory] = useState<string>('All');
+  const [superSort, setSuperSort] = useState<SuperSortMode>('featured');
+  const [superLoading, setSuperLoading] = useState(false);
+  const [superLoadingMore, setSuperLoadingMore] = useState(false);
+  const [superError, setSuperError] = useState<string | null>(null);
+  const [hoveredSuperEmoji, setHoveredSuperEmoji] =
+    useState<SuperEmojiItem | null>(null);
+
   const rootRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const gifScrollRef = useRef<HTMLDivElement | null>(null);
+  const superScrollRef = useRef<HTMLDivElement | null>(null);
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const gifInputRef = useRef<HTMLInputElement | null>(null);
   const gifFetchControllerRef = useRef<AbortController | null>(null);
+  const superFetchControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    setTab(reactionMode ? 'emoji' : initialTab);
+    setTab(
+      reactionMode && (initialTab === 'gif' || initialTab === 'sticker')
+        ? 'emoji'
+        : initialTab
+    );
   }, [initialTab, reactionMode]);
 
   useEffect(() => {
@@ -271,6 +345,88 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
     []
   );
 
+  const loadSuperEmojis = useCallback(
+    async (
+      searchTerm: string,
+      category: string,
+      sortMode: SuperSortMode,
+      offset = 0,
+      append = false
+    ) => {
+      if (!append) {
+        superFetchControllerRef.current?.abort();
+      }
+      const controller = new AbortController();
+      if (!append) {
+        superFetchControllerRef.current = controller;
+        setSuperLoading(true);
+        setSuperError(null);
+      } else {
+        setSuperLoadingMore(true);
+      }
+
+      try {
+        const limit = 64;
+        const params = new URLSearchParams({
+          q: searchTerm.trim(),
+          category,
+          sort: sortMode,
+          offset: String(offset),
+          limit: String(limit),
+        });
+        const res = await fetch(`/api/custom-emojis?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        const data = (await res.json().catch(() => null)) as {
+          items?: SuperEmojiItem[];
+          totalCount?: number;
+          catalogSize?: number;
+          categories?: string[];
+          error?: string;
+        } | null;
+
+        if (!res.ok || !data || !Array.isArray(data.items)) {
+          throw new Error(
+            data?.error || 'Could not load the Super Emoji Vault right now.'
+          );
+        }
+
+        setSuperTotalCount(data.totalCount ?? data.items.length);
+        setSuperCatalogSize(data.catalogSize ?? data.totalCount ?? data.items.length);
+        if (Array.isArray(data.categories) && data.categories.length > 0) {
+          setSuperCategories(data.categories);
+        }
+
+        if (append) {
+          setSuperEmojis((prev) => {
+            const seen = new Set(prev.map((e) => e.id));
+            return [...prev, ...data.items!.filter((e) => !seen.has(e.id))];
+          });
+        } else {
+          setSuperEmojis(data.items);
+          setHoveredSuperEmoji(data.items[0] ?? null);
+          superScrollRef.current?.scrollTo({ top: 0 });
+        }
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        if (!append) {
+          setSuperError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load 10,000+ Super Emojis.'
+          );
+        }
+      } finally {
+        if (!append) {
+          setSuperLoading(false);
+        } else {
+          setSuperLoadingMore(false);
+        }
+      }
+    },
+    []
+  );
+
   useEffect(() => {
     if (tab !== 'gif' || reactionMode) return;
     const trimmed = query.trim();
@@ -286,8 +442,23 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
   }, [tab, query, reactionMode, loadGiphyGifs]);
 
   useEffect(() => {
+    if (tab !== 'super') return;
+    const trimmed = query.trim();
+    const timer = window.setTimeout(
+      () => {
+        void loadSuperEmojis(trimmed, superCategory, superSort, 0, false);
+      },
+      trimmed ? 220 : 0
+    );
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [tab, query, superCategory, superSort, loadSuperEmojis]);
+
+  useEffect(() => {
     return () => {
       gifFetchControllerRef.current?.abort();
+      superFetchControllerRef.current?.abort();
     };
   }, []);
 
@@ -299,6 +470,12 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
   const handlePickRecent = (emoji: string) => {
     setRecentEmojis(saveRecentEmoji(emoji));
     onSelectEmoji(emoji);
+  };
+
+  const handlePickSuperEmoji = (item: SuperEmojiItem) => {
+    const token = encodeCustomEmojiToken(item.name, item.url);
+    setRecentEmojis(saveRecentEmoji(token));
+    onSelectEmoji(token);
   };
 
   const filteredEmojis = useMemo(() => {
@@ -354,16 +531,16 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
       ref={rootRef}
       role="dialog"
       aria-label="Emoji and GIF picker"
-      className="flex h-[435px] w-[350px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] shadow-[5px_5px_0px_#11131C] dark:border-[#323958] dark:bg-[#1E2336] dark:shadow-[5px_5px_0px_#06070C] sm:w-[410px]"
+      className="flex h-[445px] w-[360px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] shadow-[5px_5px_0px_#11131C] dark:border-[#323958] dark:bg-[#1E2336] dark:shadow-[5px_5px_0px_#06070C] sm:w-[432px]"
     >
       {/* Top Tabs + Search Header */}
       <div className="shrink-0 border-b-2 border-[#11131C] bg-[#D8DCFF] px-3 pt-2.5 pb-2 dark:border-[#323958] dark:bg-[#171B2A]">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-0.5 dark:border-[#353D5E] dark:bg-[#242A42]">
+          <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-0.5 dark:border-[#353D5E] dark:bg-[#242A42]">
             <button
               type="button"
               onClick={() => setTab('emoji')}
-              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-extrabold transition-colors ${
+              className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-extrabold transition-colors ${
                 tab === 'emoji'
                   ? 'bg-[#4B55F6] text-white'
                   : 'text-[#11131C] hover:bg-[#DCE0FF] dark:text-[#CBD3F2] dark:hover:bg-[#2C3352]'
@@ -372,12 +549,27 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
               <Smile className="h-3.5 w-3.5" />
               <span>Emoji</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setTab('super')}
+              className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-extrabold transition-colors ${
+                tab === 'super'
+                  ? 'bg-gradient-to-r from-[#6D28D9] to-[#EC4899] text-white'
+                  : 'text-[#11131C] hover:bg-[#DCE0FF] dark:text-[#CBD3F2] dark:hover:bg-[#2C3352]'
+              }`}
+            >
+              <Zap className="h-3.5 w-3.5" />
+              <span>Super</span>
+              <span className="rounded bg-black/20 px-1 font-mono text-[9px] font-extrabold leading-tight">
+                10K+
+              </span>
+            </button>
             {!reactionMode && (
               <>
                 <button
                   type="button"
                   onClick={() => setTab('gif')}
-                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-extrabold transition-colors ${
+                  className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-extrabold transition-colors ${
                     tab === 'gif'
                       ? 'bg-[#4B55F6] text-white'
                       : 'text-[#11131C] hover:bg-[#DCE0FF] dark:text-[#CBD3F2] dark:hover:bg-[#2C3352]'
@@ -389,7 +581,7 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
                 <button
                   type="button"
                   onClick={() => setTab('sticker')}
-                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-extrabold transition-colors ${
+                  className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-extrabold transition-colors ${
                     tab === 'sticker'
                       ? 'bg-[#4B55F6] text-white'
                       : 'text-[#11131C] hover:bg-[#DCE0FF] dark:text-[#CBD3F2] dark:hover:bg-[#2C3352]'
@@ -406,7 +598,7 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close picker"
-            className="flex h-7 w-7 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#3A1924]"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#3A1924]"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -428,6 +620,8 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
             placeholder={
               tab === 'emoji'
                 ? 'Search emojis (e.g. fire, heart, laugh, iran)...'
+                : tab === 'super'
+                ? 'Search 10,000+ Super Emojis (pepe, cat, hype, gg)...'
                 : tab === 'gif'
                 ? 'Search GIPHY (e.g. cat, gg, dance, laugh)...'
                 : 'Search animated stickers...'
@@ -501,9 +695,19 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
                     Search Results · {filteredEmojis.length}
                   </p>
                   {filteredEmojis.length === 0 ? (
-                    <p className="py-8 text-center text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
-                      No matching emojis found.
-                    </p>
+                    <div className="py-8 text-center">
+                      <p className="text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
+                        No standard emoji matches found.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setTab('super')}
+                        className="mt-2 inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#EC4899] px-3 py-1.5 text-[11px] font-extrabold text-white"
+                      >
+                        <Zap className="h-3 w-3" />
+                        <span>Search &ldquo;{query.trim()}&rdquo; in Super (10K+)</span>
+                      </button>
+                    </div>
                   ) : (
                     <div className="grid grid-cols-8 gap-1">
                       {filteredEmojis.map((item) => (
@@ -534,17 +738,23 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
                     </p>
                     <div className="grid grid-cols-8 gap-1">
                       {recentEmojis.map((emoji) => {
-                        const found = ALL_EMOJIS.find((e) => e.emoji === emoji);
+                        const custom = parseCustomEmojiToken(emoji);
+                        const found = custom
+                          ? null
+                          : ALL_EMOJIS.find((e) => e.emoji === emoji);
                         return (
                           <button
                             key={`recent-${emoji}`}
                             type="button"
                             onMouseEnter={() =>
                               setHoveredEmoji(
-                                found ?? { emoji, name: 'emoji', keywords: '' }
+                                custom
+                                  ? { emoji, name: custom.name, keywords: '' }
+                                  : found ?? { emoji, name: 'emoji', keywords: '' }
                               )
                             }
                             onClick={() => handlePickRecent(emoji)}
+                            title={custom ? `:${custom.name}:` : found ? `:${found.name}:` : undefined}
                             className="flex h-9 w-9 items-center justify-center rounded-lg transition-transform hover:scale-110 hover:bg-[#D8DCFF] dark:hover:bg-[#2C3352]"
                           >
                             <TwemojiIcon emoji={emoji} className="h-6 w-6" />
@@ -586,15 +796,237 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
             </div>
 
             {/* Discord-style Bottom Preview Bar */}
-            <div className="flex h-10 shrink-0 items-center gap-2 border-t-2 border-[#11131C]/15 bg-[#D8DCFF] px-3 dark:border-[#323958] dark:bg-[#171B2A]">
-              <TwemojiIcon
-                emoji={hoveredEmoji?.emoji ?? '😀'}
-                className="h-6 w-6"
-              />
-              <span className="truncate font-mono text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                :{hoveredEmoji?.name ?? 'grinning'}:
-              </span>
+            <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-t-2 border-[#11131C]/15 bg-[#D8DCFF] px-3 dark:border-[#323958] dark:bg-[#171B2A]">
+              <div className="flex min-w-0 items-center gap-2">
+                <TwemojiIcon
+                  emoji={hoveredEmoji?.emoji ?? '😀'}
+                  className="h-6 w-6"
+                />
+                <span className="truncate font-mono text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                  :{hoveredEmoji?.name ?? 'grinning'}:
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab('super')}
+                className="shrink-0 rounded-md border border-[#11131C]/30 bg-white/80 px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#6D28D9] hover:bg-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#C4B5FD]"
+              >
+                +10,000 Super
+              </button>
             </div>
+          </div>
+        </div>
+      ) : tab === 'super' ? (
+        /* 10,000+ Super Emojis Vault Tab (Works for Chat & Reactions!) */
+        <div className="flex min-h-0 flex-1 flex-col">
+          {/* Sort Chips + Category Selector */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-[#11131C]/12 bg-[#E4E7FF] px-2.5 py-2 dark:border-[#323958] dark:bg-[#191E30]">
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  { id: 'featured', label: 'Featured', Icon: Sparkles },
+                  { id: 'popular', label: 'Popular', Icon: Flame },
+                  { id: 'animated', label: 'Animated', Icon: Zap },
+                ] as const
+              ).map((chip) => {
+                const active = superSort === chip.id;
+                const Icon = chip.Icon;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setSuperSort(chip.id)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-extrabold transition-colors ${
+                      active
+                        ? 'border-[#11131C] bg-gradient-to-r from-[#6D28D9] to-[#EC4899] text-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#A78BFA] dark:shadow-none'
+                        : 'border-[#11131C]/20 bg-white/85 text-[#2E344D] hover:bg-white dark:border-[#353D5E] dark:bg-[#232940] dark:text-[#CBD3F2] dark:hover:bg-[#2D3553]'
+                    }`}
+                  >
+                    <Icon className="h-3 w-3" />
+                    <span>{chip.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <select
+              aria-label="Filter Super Emojis by category"
+              value={superCategory}
+              onChange={(e) => setSuperCategory(e.target.value)}
+              className="max-w-[138px] rounded-lg border-[1.5px] border-[#11131C]/25 bg-white px-2 py-1 text-[11px] font-bold text-[#11131C] focus:border-[#4B55F6] focus:outline-none dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF]"
+            >
+              <option value="All">All Categories</option>
+              <option value="Animated">Animated Only</option>
+              {superCategories
+                .filter((c) => c !== 'Animated')
+                .map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          {/* Super Emoji Grid */}
+          <div
+            ref={superScrollRef}
+            className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2"
+          >
+            {superLoading ? (
+              <div className="grid grid-cols-6 gap-1.5">
+                {Array.from({ length: 24 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="h-12 animate-pulse rounded-xl border border-[#11131C]/15 bg-[#D8DCFF] dark:border-[#323958] dark:bg-[#262C44]"
+                  />
+                ))}
+              </div>
+            ) : superError ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
+                <p className="text-xs font-bold text-[#E11D48] dark:text-[#FB7185]">
+                  {superError}
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void loadSuperEmojis(
+                      query.trim(),
+                      superCategory,
+                      superSort,
+                      0,
+                      false
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#4B55F6] px-3 py-1.5 text-xs font-extrabold text-white"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Retry</span>
+                </button>
+              </div>
+            ) : superEmojis.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center gap-1.5 px-4 text-center">
+                <Zap className="h-6 w-6 text-[#6D28D9] dark:text-[#C4B5FD]" />
+                <p className="text-xs font-bold text-[#3B4260] dark:text-[#CBD3F2]">
+                  No Super Emojis matched &ldquo;{query.trim()}&rdquo;
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery('');
+                    setSuperCategory('All');
+                    setSuperSort('featured');
+                  }}
+                  className="mt-1 rounded-lg bg-[#6D28D9] px-2.5 py-1 text-[11px] font-extrabold text-white"
+                >
+                  Reset Filters
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="mb-1.5 flex items-center justify-between px-0.5">
+                  <span className="font-mono text-[10px] font-extrabold uppercase tracking-wider text-[#3B4260] dark:text-[#8E98C2]">
+                    Showing {superEmojis.length.toLocaleString()} of{' '}
+                    {superTotalCount.toLocaleString()}
+                  </span>
+                  <span className="font-mono text-[10px] font-bold text-[#6D28D9] dark:text-[#C4B5FD]">
+                    {reactionMode ? 'Click to react' : 'Click to insert'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-6 gap-1.5">
+                  {superEmojis.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onMouseEnter={() => setHoveredSuperEmoji(item)}
+                      onClick={() => handlePickSuperEmoji(item)}
+                      title={`:${item.name}: (${item.category})`}
+                      className="group relative flex h-12 w-full items-center justify-center rounded-xl border border-transparent bg-white/60 p-1.5 transition-all hover:scale-105 hover:border-[#6D28D9] hover:bg-white dark:bg-[#242A42]/80 dark:hover:border-[#A78BFA] dark:hover:bg-[#2D3554]"
+                    >
+                      <SuperEmojiThumb
+                        url={item.url}
+                        name={item.name}
+                        className="h-8 w-8"
+                      />
+                      {item.animated && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#EC4899]"
+                        />
+                      )}
+                    </button>
+                  ))}
+                </div>
+
+                {superEmojis.length < superTotalCount && (
+                  <div className="mt-2.5 flex justify-center pb-1">
+                    <button
+                      type="button"
+                      disabled={superLoadingMore}
+                      onClick={() =>
+                        void loadSuperEmojis(
+                          query.trim(),
+                          superCategory,
+                          superSort,
+                          superEmojis.length,
+                          true
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-3 py-1 text-xs font-extrabold text-[#11131C] hover:bg-[#D8DCFF] disabled:opacity-60 dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#2E3654]"
+                    >
+                      {superLoadingMore ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <span>Loading...</span>
+                        </>
+                      ) : (
+                        <span>
+                          Load more ({(superTotalCount - superEmojis.length).toLocaleString()} left)
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Super Emoji Preview Footer */}
+          <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-t-2 border-[#11131C]/15 bg-[#D8DCFF] px-3 dark:border-[#323958] dark:bg-[#171B2A]">
+            {hoveredSuperEmoji ? (
+              <div className="flex min-w-0 items-center gap-2">
+                <SuperEmojiThumb
+                  url={hoveredSuperEmoji.url}
+                  name={hoveredSuperEmoji.name}
+                  className="h-7 w-7 shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate font-mono text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                      :{hoveredSuperEmoji.name}:
+                    </span>
+                    {hoveredSuperEmoji.animated && (
+                      <span className="shrink-0 rounded bg-[#EC4899] px-1 py-0.2 font-mono text-[8px] font-extrabold text-white">
+                        GIF
+                      </span>
+                    )}
+                  </div>
+                  <p className="truncate text-[10px] font-semibold text-[#4B5270] dark:text-[#8E98C2]">
+                    {hoveredSuperEmoji.category} · by {hoveredSuperEmoji.author}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <span className="text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">
+                Super Emoji Vault
+              </span>
+            )}
+
+            <span className="shrink-0 rounded-md border border-[#11131C]/20 bg-white/85 px-2 py-0.5 font-mono text-[9px] font-extrabold text-[#6D28D9] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#C4B5FD]">
+              {superCatalogSize > 0
+                ? `${superCatalogSize.toLocaleString()} Pack`
+                : '10,000+ Pack'}
+            </span>
           </div>
         </div>
       ) : tab === 'gif' ? (

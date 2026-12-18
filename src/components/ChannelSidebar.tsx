@@ -35,6 +35,7 @@ import {
   PresenceStatus,
   TextChannel,
   VoiceChannel,
+  VoskPlusTier,
 } from '../types/voice';
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from '../lib/supabase';
 import {
@@ -71,7 +72,7 @@ import {
 } from '../utils/sidebarReorder';
 import { ThemeMode } from '../utils/theme';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
-import { HubRoleBadge } from './OwnerBadge';
+import { HubRoleBadge, VoskPlusBadge, VoskPlusIcon } from './OwnerBadge';
 import { UserProfilePopover } from './UserProfilePopover';
 
 interface ChannelSidebarProps {
@@ -89,6 +90,8 @@ interface ChannelSidebarProps {
   onSelectFriends: () => void;
   onSelectQuests?: () => void;
   onSelectShop?: () => void;
+  onSelectVoskPlus?: () => void;
+  activeVoskPlusTier?: VoskPlusTier | null;
   questsClaimableCount?: number;
   vcoinBalance?: number;
   ownedDecorationsCount?: number;
@@ -220,6 +223,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   onSelectFriends,
   onSelectQuests,
   onSelectShop,
+  onSelectVoskPlus,
+  activeVoskPlusTier = null,
   questsClaimableCount = 0,
   vcoinBalance = 0,
   ownedDecorationsCount = 0,
@@ -513,6 +518,43 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 </button>
               )}
 
+              {onSelectVoskPlus && (
+                <button
+                  type="button"
+                  onClick={onSelectVoskPlus}
+                  aria-current={
+                    destination.kind === 'voskplus' ? 'page' : undefined
+                  }
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-bold transition-all ${
+                    destination.kind === 'voskplus'
+                      ? 'border-2 border-[#11131C] bg-gradient-to-r from-[#5B3DF5] via-[#7C3AED] to-[#A855F7] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#A855F7]/70 dark:shadow-[2px_2px_0px_#06070C]'
+                      : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <VoskPlusIcon
+                      className={`h-4 w-4 shrink-0 ${
+                        destination.kind === 'voskplus'
+                          ? 'text-[#FDE047]'
+                          : 'text-[#7C3AED] dark:text-[#C084FC]'
+                      }`}
+                    />
+                    <span className="truncate">Vosk+</span>
+                  </span>
+                  {activeVoskPlusTier ? (
+                    <span
+                      className={`font-mono text-[10px] font-extrabold tracking-wider uppercase ${
+                        destination.kind === 'voskplus'
+                          ? 'text-[#FEF08A]'
+                          : 'text-[#7C3AED] dark:text-[#C084FC]'
+                      }`}
+                    >
+                      {activeVoskPlusTier === 'plus' ? 'PLUS' : 'BASIC'}
+                    </span>
+                  ) : null}
+                </button>
+              )}
+
               {pendingGiftCount > 0 && onOpenGifts && (
                 <button
                   type="button"
@@ -593,6 +635,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                                 {peer.displayName}
                               </span>
                               <HubRoleBadge role={peer.hubRole} isOwner={peer.isOwner} size="xs" />
+                              <VoskPlusBadge tier={peer.voskPlusTier} size="xs" />
                             </span>
                             {peer.customStatus && (
                               <span
@@ -1168,6 +1211,9 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               isOwner={member.isOwner}
                               size="xs"
                             />
+                            {!member.isBot && (
+                              <VoskPlusBadge tier={member.voskPlusTier} size="xs" />
+                            )}
                             {isLiveSharing && (
                               <span
                                 title={`${member.displayName} is sharing their screen`}
@@ -1588,7 +1634,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
           />
         )}
 
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-1.5">
           <button
             type="button"
             data-user-dock-trigger="true"
@@ -1606,12 +1652,13 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               imgClassName="border-2 border-[#11131C] bg-white dark:border-[#07090E]"
               statusDotClass={STATUS_DOT[selfMember.status]}
             />
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <p className="truncate text-xs font-bold text-white">
+            <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 items-center gap-1">
+                <p className="min-w-0 truncate text-xs font-bold text-white">
                   {selfMember.displayName}
                 </p>
                 <HubRoleBadge role={selfMember.hubRole} isOwner={selfMember.isOwner} size="xs" />
+                <VoskPlusBadge tier={selfMember.voskPlusTier ?? activeVoskPlusTier} size="xs" />
                 {selfMember.isSharingScreen && (
                   <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[#11131C] bg-[#F43F5E] px-1 py-0.5 font-mono text-[8px] font-extrabold leading-none text-white dark:border-[#07090E]">
                     <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
@@ -1645,16 +1692,16 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   ? 'Unmute'
                   : 'Mute'
               }
-              className={`relative flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors dark:border-[#07090E] ${
+              className={`relative flex h-7 w-7 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors dark:border-[#07090E] ${
                 selfMember.isMuted || isInChillingChannel
                   ? 'bg-[#F43F5E] text-white'
                   : 'bg-white/15 text-white hover:bg-white/25'
               } ${isInChillingChannel ? 'cursor-not-allowed opacity-90' : ''}`}
             >
               {selfMember.isMuted || isInChillingChannel ? (
-                <MicOff className="h-4 w-4" />
+                <MicOff className="h-3.5 w-3.5" />
               ) : (
-                <Mic className="h-4 w-4" />
+                <Mic className="h-3.5 w-3.5" />
               )}
               {isInChillingChannel && (
                 <Lock className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-[#11131C] p-0.5 text-[#FEF08A]" />
@@ -1666,16 +1713,16 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               aria-label={selfMember.isDeafened ? 'Undeafen' : 'Deafen'}
               aria-pressed={selfMember.isDeafened}
               title={selfMember.isDeafened ? 'Undeafen' : 'Deafen'}
-              className={`flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors dark:border-[#07090E] ${
+              className={`flex h-7 w-7 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors dark:border-[#07090E] ${
                 selfMember.isDeafened
                   ? 'bg-[#F43F5E] text-white'
                   : 'bg-white/15 text-white hover:bg-white/25'
               }`}
             >
               {selfMember.isDeafened ? (
-                <HeadphoneOff className="h-4 w-4" />
+                <HeadphoneOff className="h-3.5 w-3.5" />
               ) : (
-                <Headphones className="h-4 w-4" />
+                <Headphones className="h-3.5 w-3.5" />
               )}
             </button>
             <button
@@ -1683,9 +1730,9 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               onClick={onOpenSettings}
               aria-label="User Settings"
               title="User Settings"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white/15 text-white hover:bg-white/25 dark:border-[#07090E]"
+              className="flex h-7 w-7 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white/15 text-white hover:bg-white/25 dark:border-[#07090E]"
             >
-              <Settings className="h-4 w-4" />
+              <Settings className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>

@@ -16,17 +16,19 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { MemberPresence, PurchaseInvoice, UserQuestState } from '../types/voice';
+import { MemberPresence, PurchaseInvoice, UserQuestState, VoskPlusTier } from '../types/voice';
 import {
   AVATAR_DECORATIONS,
   AvatarDecorationItem,
   DecorationCategory,
   normalizeDecorationId,
 } from '../utils/avatarDecorations';
+import { getActiveVoskPlusTier } from '../utils/voskPlus';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { GiftDecorationModal } from './GiftDecorationModal';
-import { HubRoleBadge } from './OwnerBadge';
+import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
 import { VcoinLogoIcon } from './QuestsView';
+import { VcoinBalanceButton } from './VcoinBalancePopover';
 
 const PURCHASE_CONFETTI = [
   { tx: '-115px', ty: '-72px', rot: '-140deg', color: '#48E58B', delay: '0ms', shape: 'rounded-full h-3 w-3' },
@@ -46,6 +48,7 @@ const PURCHASE_CONFETTI = [
 interface ShopViewProps {
   selfMember: MemberPresence;
   questState: UserQuestState;
+  activeVoskPlusTier?: VoskPlusTier | null;
   giftRecipients?: MemberPresence[];
   onBuyDecoration: (
     item: AvatarDecorationItem
@@ -57,6 +60,8 @@ interface ShopViewProps {
   ) => Promise<PurchaseInvoice | null | void> | PurchaseInvoice | null | void;
   onEquipDecoration: (decorationId: string | null) => Promise<void> | void;
   onOpenPurchaseInvoices?: () => void;
+  onOpenVoskPlus?: () => void;
+  onOpenQuests?: () => void;
   onOpenMobileSidebar: () => void;
   isRightPanelOpen: boolean;
   onToggleRightPanel: () => void;
@@ -67,15 +72,23 @@ type ShopFilterTab = 'All' | DecorationCategory | 'Owned';
 export const ShopView: React.FC<ShopViewProps> = ({
   selfMember,
   questState,
+  activeVoskPlusTier = null,
   giftRecipients = [],
   onBuyDecoration,
   onGiftDecoration,
   onEquipDecoration,
   onOpenPurchaseInvoices,
+  onOpenVoskPlus,
+  onOpenQuests,
   onOpenMobileSidebar,
   isRightPanelOpen,
   onToggleRightPanel,
 }) => {
+  const resolvedVoskPlusTier =
+    activeVoskPlusTier ??
+    getActiveVoskPlusTier(questState.voskPlus) ??
+    selfMember.voskPlusTier ??
+    null;
   const ownedSet = useMemo(
     () => new Set(questState.ownedDecorations ?? []),
     [questState.ownedDecorations]
@@ -233,20 +246,14 @@ export const ShopView: React.FC<ShopViewProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          <div
-            aria-label={`Your Vcoin balance: ${questState.vcoinBalance}`}
-            className="flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#FFFBEB] px-3 py-1.5 shadow-[2.5px_2.5px_0px_#11131C] dark:border-[#FACC15]/70 dark:bg-[#2B2410] dark:shadow-[2.5px_2.5px_0px_#06070C]"
-          >
-            <VcoinLogoIcon className="h-6 w-6 shrink-0" />
-            <div className="leading-none">
-              <span className="block font-mono text-[9px] font-extrabold tracking-wider text-[#92400E] uppercase dark:text-[#FDE68A]">
-                Balance
-              </span>
-              <span className="font-display text-sm font-extrabold text-[#11131C] tabular-nums dark:text-[#FDE047]">
-                {questState.vcoinBalance.toLocaleString()}
-              </span>
-            </div>
-          </div>
+          <VcoinBalanceButton
+            questState={questState}
+            activeVoskPlusTier={resolvedVoskPlusTier}
+            onOpenVoskPlus={onOpenVoskPlus}
+            onOpenQuests={onOpenQuests}
+            variant="labeled"
+            labelText="Balance"
+          />
 
           <button
             type="button"
@@ -802,6 +809,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
                             isOwner={selfMember.isOwner}
                             size="xs"
                           />
+                          <VoskPlusBadge tier={resolvedVoskPlusTier} size="xs" />
                         </div>
                         <p className="font-mono text-xs font-semibold text-[#A1A8C7]">
                           @{selfMember.username}

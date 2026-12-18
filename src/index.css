@@ -772,6 +772,141 @@ html.christmas.dark #root {
   animation: vosk-typing-dot 1.15s ease-in-out 320ms infinite;
 }
 
+/* ============================================================================
+   Vosk+ Exclusive Full-App World Themes (Subscriber-only atmospheric skins)
+   ============================================================================ */
+@keyframes vosk-world-bat {
+  0%, 100% { transform: translate3d(0px, 0px, 0) rotate(-4deg); }
+  50% { transform: translate3d(18px, -12px, 0) rotate(5deg); }
+}
+
+@keyframes vosk-world-ember {
+  0% { transform: translate3d(0px, 12px, 0) scale(0.8); opacity: 0; }
+  25% { opacity: 0.75; }
+  100% { transform: translate3d(-14px, -90px, 0) scale(1.15); opacity: 0; }
+}
+
+@keyframes vosk-world-scan {
+  0% { transform: translateY(-10%); }
+  100% { transform: translateY(110%); }
+}
+
+.vosk-world-bat {
+  animation: vosk-world-bat 5.5s ease-in-out infinite;
+}
+
+.vosk-world-ember {
+  animation: vosk-world-ember 4.6s ease-out infinite;
+}
+
+.vosk-world-scan {
+  animation: vosk-world-scan 8s linear infinite;
+}
+
+/* 1. Cyberpunk 2099 */
+html[data-vosk-theme="cyberpunk"],
+html[data-vosk-theme="cyberpunk"] body,
+html[data-vosk-theme="cyberpunk"] #root {
+  background-color: #060814 !important;
+  color: #e6fbff;
+}
+
+html[data-vosk-theme="cyberpunk"] aside,
+html[data-vosk-theme="cyberpunk"] header {
+  border-color: rgba(0, 240, 255, 0.35) !important;
+}
+
+html[data-vosk-theme="cyberpunk"] .ink-card {
+  border-color: #00f0ff !important;
+  box-shadow: 3px 3px 0px #ff0055 !important;
+}
+
+html[data-vosk-theme="cyberpunk"] .ink-btn:hover:not(:disabled) {
+  box-shadow: 3px 3px 0px #00f0ff !important;
+}
+
+html[data-vosk-theme="cyberpunk"] ::-webkit-scrollbar-thumb {
+  background: rgba(0, 240, 255, 0.4);
+}
+
+/* 2. Vice City VI (GTA VI Sunset) */
+html[data-vosk-theme="gtavi"],
+html[data-vosk-theme="gtavi"] body,
+html[data-vosk-theme="gtavi"] #root {
+  background-color: #160929 !important;
+  color: #fff2f8;
+}
+
+html[data-vosk-theme="gtavi"] aside,
+html[data-vosk-theme="gtavi"] header {
+  border-color: rgba(255, 77, 166, 0.42) !important;
+}
+
+html[data-vosk-theme="gtavi"] .ink-card {
+  border-color: #ff4da6 !important;
+  box-shadow: 3px 3px 0px #ff9f43 !important;
+}
+
+html[data-vosk-theme="gtavi"] .ink-btn:hover:not(:disabled) {
+  box-shadow: 3px 3px 0px #2ee6d6 !important;
+}
+
+html[data-vosk-theme="gtavi"] ::-webkit-scrollbar-thumb {
+  background: rgba(255, 77, 166, 0.45);
+}
+
+/* 3. Spooky Hollow (Halloween) */
+html[data-vosk-theme="halloween"],
+html[data-vosk-theme="halloween"] body,
+html[data-vosk-theme="halloween"] #root {
+  background-color: #120919 !important;
+  color: #fff3e6;
+}
+
+html[data-vosk-theme="halloween"] aside,
+html[data-vosk-theme="halloween"] header {
+  border-color: rgba(255, 107, 26, 0.42) !important;
+}
+
+html[data-vosk-theme="halloween"] .ink-card {
+  border-color: #ff6b1a !important;
+  box-shadow: 3px 3px 0px #9d4edd !important;
+}
+
+html[data-vosk-theme="halloween"] .ink-btn:hover:not(:disabled) {
+  box-shadow: 3px 3px 0px #ff6b1a !important;
+}
+
+html[data-vosk-theme="halloween"] ::-webkit-scrollbar-thumb {
+  background: rgba(255, 107, 26, 0.45);
+}
+
+/* 4. Synth Grid (Matrix) */
+html[data-vosk-theme="matrix"],
+html[data-vosk-theme="matrix"] body,
+html[data-vosk-theme="matrix"] #root {
+  background-color: #030e08 !important;
+  color: #d1fae5;
+}
+
+html[data-vosk-theme="matrix"] aside,
+html[data-vosk-theme="matrix"] header {
+  border-color: rgba(0, 255, 135, 0.36) !important;
+}
+
+html[data-vosk-theme="matrix"] .ink-card {
+  border-color: #00ff87 !important;
+  box-shadow: 3px 3px 0px #065f46 !important;
+}
+
+html[data-vosk-theme="matrix"] .ink-btn:hover:not(:disabled) {
+  box-shadow: 3px 3px 0px #00ff87 !important;
+}
+
+html[data-vosk-theme="matrix"] ::-webkit-scrollbar-thumb {
+  background: rgba(0, 255, 135, 0.4);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -781,3 +916,4 @@ html.christmas.dark #root {
     transition-duration: 0.01ms !important;
   }
 }
+

@@ -17,7 +17,7 @@ import {
 } from '../types/voice';
 import { filterMembersList } from '../utils/onboardingValidation';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
-import { HubRoleBadge } from './OwnerBadge';
+import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
 
 interface FriendsViewProps {
   selfUid: string;
@@ -289,6 +289,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                             {peer.displayName}
                           </span>
                           <HubRoleBadge role={peer.hubRole} isOwner={peer.isOwner} size="xs" />
+                          <VoskPlusBadge tier={peer.voskPlusTier} size="xs" />
                           <span className="truncate font-mono text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
                             @{peer.username}
                           </span>
@@ -364,6 +365,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                             {peer.displayName}
                           </span>
                           <HubRoleBadge role={peer.hubRole} isOwner={peer.isOwner} size="xs" />
+                          <VoskPlusBadge tier={peer.voskPlusTier} size="xs" />
                           <span className="font-mono text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
                             @{peer.username}
                           </span>
@@ -440,6 +442,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                           {peer.displayName}
                         </span>
                         <HubRoleBadge role={peer.hubRole} isOwner={peer.isOwner} size="xs" />
+                        <VoskPlusBadge tier={peer.voskPlusTier} size="xs" />
                       </div>
                     </div>
                     <button

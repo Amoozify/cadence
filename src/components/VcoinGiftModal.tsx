@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Gift, Sparkles, Star, X } from 'lucide-react';
 import { UserVcoinGift } from '../types/voice';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
+import { VoskPlusIcon } from './OwnerBadge';
 import { VcoinLogoIcon } from './QuestsView';
 
 interface VcoinGiftModalProps {
@@ -145,6 +146,10 @@ export const VcoinGiftModal: React.FC<VcoinGiftModalProps> = ({
                       imgClassName="border-2 border-[#232736] bg-[#2D3244]"
                     />
                   </div>
+                ) : revealedGift.giftKind === 'voskplus' ? (
+                  <div className="relative flex h-24 w-24 items-center justify-center rounded-[26px] border-[2.5px] border-[#11131C] bg-gradient-to-br from-[#6D28D9] via-[#7C3AED] to-[#EC4899] text-white shadow-[5px_5px_0px_#11131C]">
+                    <VoskPlusIcon className="h-12 w-12 animate-bounce" />
+                  </div>
                 ) : (
                   <div className="relative flex h-24 w-24 items-center justify-center rounded-[26px] border-[2.5px] border-[#11131C] bg-gradient-to-br from-[#FEF9C3] via-[#FDE047] to-[#F59E0B] shadow-[5px_5px_0px_#11131C]">
                     <VcoinLogoIcon className="h-14 w-14 animate-bounce" />
@@ -155,12 +160,21 @@ export const VcoinGiftModal: React.FC<VcoinGiftModalProps> = ({
               <span className="relative inline-flex items-center rounded-full border-2 border-[#11131C] bg-white px-3 py-0.5 font-mono text-[10px] font-extrabold tracking-wider text-[#11131C] uppercase shadow-[2px_2px_0px_#11131C]">
                 {revealedGift.giftKind === 'decoration'
                   ? 'Avatar Decoration Unlocked'
+                  : revealedGift.giftKind === 'voskplus'
+                  ? 'Vosk+ Membership Activated'
                   : 'Gift Claimed'}
               </span>
 
               {revealedGift.giftKind === 'decoration' ? (
                 <h2 className="relative mt-3 font-display text-2xl font-extrabold tracking-tight text-[#11131C]">
                   {revealedGift.decorationName || 'Avatar Decoration'}
+                </h2>
+              ) : revealedGift.giftKind === 'voskplus' ? (
+                <h2 className="relative mt-3 font-display text-2xl font-extrabold tracking-tight text-[#11131C]">
+                  {revealedGift.voskPlusTier === 'basic'
+                    ? 'Vosk+ Basic'
+                    : 'Vosk+'}{' '}
+                  ({revealedGift.voskPlusBilling === 'yearly' ? '1 Year' : '1 Month'})
                 </h2>
               ) : (
                 <h2 className="relative mt-3 font-display text-4xl font-extrabold tracking-tight text-[#11131C] tabular-nums">
@@ -287,11 +301,15 @@ export const VcoinGiftModal: React.FC<VcoinGiftModalProps> = ({
                 <h2 className="relative mt-1 font-display text-2xl font-extrabold tracking-tight text-[#11131C]">
                   {activeGift.giftKind === 'decoration'
                     ? 'You Received a Frame Gift!'
+                    : activeGift.giftKind === 'voskplus'
+                    ? 'You Received a Vosk+ Gift!'
                     : 'You Received a Gift!'}
                 </h2>
                 <p className="relative mt-1 text-xs font-bold text-[#451A03]/85">
                   {activeGift.giftKind === 'decoration'
                     ? 'Tap below to unbox and equip your avatar decoration.'
+                    : activeGift.giftKind === 'voskplus'
+                    ? 'Tap below to unbox and activate your Vosk+ membership.'
                     : 'Tap below to unbox and claim your Vcoin reward.'}
                 </p>
               </div>
@@ -330,6 +348,11 @@ export const VcoinGiftModal: React.FC<VcoinGiftModalProps> = ({
                       <>
                         <Sparkles className="h-4 w-4 shrink-0" />
                         <span className="font-mono tracking-wider">FRAME</span>
+                      </>
+                    ) : activeGift.giftKind === 'voskplus' ? (
+                      <>
+                        <VoskPlusIcon className="h-4 w-4 shrink-0" />
+                        <span className="font-mono tracking-wider">VOSK+</span>
                       </>
                     ) : (
                       <>

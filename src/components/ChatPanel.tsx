@@ -50,6 +50,7 @@ import {
   isProxiedGifCdnUrl,
   parseRichMessage,
   rebuildEditedMessageContent,
+  stripCustomEmojiTokensForDisplay,
   summarizeMessageForSearch,
   toProxiedMediaUrl,
 } from '../utils/chatPayloads';
@@ -63,7 +64,7 @@ import {
 import { downloadAttachmentFile, uploadChatFile } from '../lib/supabaseStorage';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { EmojiGifPicker, StickerMotionIcon } from './EmojiGifPicker';
-import { HubRoleBadge } from './OwnerBadge';
+import { HubRoleBadge, VoskPlusBadge, VoskPlusIcon } from './OwnerBadge';
 import { VcoinLogoIcon } from './QuestsView';
 import { TwemojiIcon, TwemojiText } from './Twemoji';
 
@@ -1811,6 +1812,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   size="xs"
                   tooltipSide="bottom"
                 />
+                <VoskPlusBadge
+                  tier={peer.voskPlusTier}
+                  size="xs"
+                  tooltipSide="bottom"
+                />
               </button>
             ) : (
               <>
@@ -2080,6 +2086,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     isOwner={peer.isOwner}
                     size="sm"
                   />
+                  <VoskPlusBadge tier={peer.voskPlusTier} size="sm" />
                 </div>
                 <p className="font-mono text-xs font-bold text-[#4B5270] dark:text-[#8E98C2]">
                   @{peer.username}
@@ -2267,6 +2274,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                               isOwner={msg.authorIsOwner}
                               size="xs"
                             />
+                            <VoskPlusBadge
+                              tier={memberLookupByUid.get(msg.authorUid)?.member?.voskPlusTier ?? null}
+                              size="xs"
+                            />
                           </span>
                           <span className="font-mono text-[11px] font-semibold text-[#4B5270] dark:text-[#8E98C2]">
                             {msg.timestampLabel}
@@ -2390,6 +2401,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                                         imgClassName="border border-[#232736] bg-[#2D3244]"
                                       />
                                     </div>
+                                  ) : parsed.giftReceipt.giftKind === 'voskplus' ? (
+                                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-gradient-to-br from-[#6D28D9] to-[#EC4899] text-white shadow-[1.5px_1.5px_0px_#11131C]">
+                                      <VoskPlusIcon className="h-5 w-5" />
+                                    </span>
                                   ) : (
                                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E] dark:bg-[#171B2A]">
                                       <VcoinLogoIcon className="h-6 w-6" />
@@ -2402,6 +2417,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                                         {parsed.giftReceipt.giftKind ===
                                         'decoration'
                                           ? 'Avatar Decoration Gift'
+                                          : parsed.giftReceipt.giftKind ===
+                                            'voskplus'
+                                          ? 'Vosk+ Membership Gift'
                                           : 'Vcoin Gift'}
                                       </span>
                                     </div>
@@ -2410,6 +2428,19 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                                       'decoration'
                                         ? parsed.giftReceipt.decorationName ||
                                           'Avatar Decoration'
+                                        : parsed.giftReceipt.giftKind ===
+                                          'voskplus'
+                                        ? `${
+                                            parsed.giftReceipt.voskPlusTier ===
+                                            'basic'
+                                              ? 'Vosk+ Basic'
+                                              : 'Vosk+'
+                                          } · ${
+                                            parsed.giftReceipt
+                                              .voskPlusBilling === 'yearly'
+                                              ? '1 Year'
+                                              : '1 Month'
+                                          }`
                                         : `+${parsed.giftReceipt.amount.toLocaleString()} Vcoin`}
                                     </p>
                                   </div>
@@ -3051,7 +3082,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               <span dir="auto" className="truncate text-[#4B5270] dark:text-[#8E98C2]">
                 {(() => {
                   const p = parseRichMessage(replyingTo.content);
-                  if (p.body) return p.body;
+                  if (p.body) return stripCustomEmojiTokensForDisplay(p.body);
                   if (p.giftReceipt) return `Vcoin Gift (+${p.giftReceipt.amount})`;
                   return p.attachments[0]?.name || 'Attachment';
                 })()}

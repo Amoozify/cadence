@@ -5,6 +5,7 @@ import {
   MessageReaction,
   PresenceStatus,
   UserVcoinGift,
+  VoskPlusTier,
 } from '../types/voice';
 import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseAuth } from './supabase';
 
@@ -25,6 +26,7 @@ export interface LivePresenceState {
   isOwner?: boolean;
   hubRole?: HubRole;
   avatarDecoration?: string | null;
+  voskPlusTier?: VoskPlusTier | null;
   summonedBot?: LiveSummonedBotState | null;
   updatedAt?: number;
   receivedAt?: number;

@@ -33,6 +33,7 @@ import {
   normalizeDecorationId,
   sanitizeOwnedDecorations,
 } from '../utils/avatarDecorations';
+import { sanitizeVoskPlusSubscription } from '../utils/voskPlus';
 import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseAuth } from './supabase';
 
 export class MissingSchemaError extends Error {
@@ -403,6 +404,7 @@ export const DEFAULT_USER_QUEST_STATE: UserQuestState = {
   equippedDecorationId: null,
   purchaseInvoices: [],
   claimedGiftIds: [],
+  voskPlus: null,
 };
 
 export function sanitizeCursorMap(raw: unknown): Record<string, number> {
@@ -1977,6 +1979,7 @@ export const supabaseDb = {
           equippedDecorationId: normalizeDecorationId(parsed.equippedDecorationId),
           purchaseInvoices: sanitizePurchaseInvoices(parsed.purchaseInvoices),
           claimedGiftIds: sanitizeClaimedGiftIds(parsed.claimedGiftIds),
+          voskPlus: sanitizeVoskPlusSubscription(parsed.voskPlus),
         };
       } catch {
         // Ignore malformed quest payload
@@ -1990,6 +1993,7 @@ export const supabaseDb = {
     const equipped = normalizeDecorationId(state.equippedDecorationId);
     const invoices = sanitizePurchaseInvoices(state.purchaseInvoices);
     const claimedGiftIds = sanitizeClaimedGiftIds(state.claimedGiftIds);
+    const voskPlus = sanitizeVoskPlusSubscription(state.voskPlus);
     const clean: UserQuestState = {
       vcoinBalance: Math.max(0, Math.floor(Number(state.vcoinBalance) || 0)),
       lastDailyClaimAtMs: Math.max(
@@ -2009,6 +2013,7 @@ export const supabaseDb = {
       equippedDecorationId: equipped,
       purchaseInvoices: invoices,
       claimedGiftIds,
+      voskPlus,
     };
 
     const rowId = getQuestRowId(uid);
@@ -2310,7 +2315,11 @@ export const supabaseDb = {
                 : undefined,
             amount,
             giftKind:
-              parsed.giftKind === 'decoration' ? 'decoration' : 'vcoin',
+              parsed.giftKind === 'decoration'
+                ? 'decoration'
+                : parsed.giftKind === 'voskplus'
+                ? 'voskplus'
+                : 'vcoin',
             decorationId:
               typeof parsed.decorationId === 'string'
                 ? parsed.decorationId
@@ -2326,6 +2335,15 @@ export const supabaseDb = {
             decorationAccentColor:
               typeof parsed.decorationAccentColor === 'string'
                 ? parsed.decorationAccentColor
+                : undefined,
+            voskPlusTier:
+              parsed.voskPlusTier === 'basic' || parsed.voskPlusTier === 'plus'
+                ? parsed.voskPlusTier
+                : undefined,
+            voskPlusBilling:
+              parsed.voskPlusBilling === 'yearly' ||
+              parsed.voskPlusBilling === 'monthly'
+                ? parsed.voskPlusBilling
                 : undefined,
             note: typeof parsed.note === 'string' ? parsed.note : undefined,
             createdAtMs: Number(parsed.createdAtMs || Date.now()),
