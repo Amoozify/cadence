@@ -85,6 +85,7 @@ async function fetchFromGiphy(
 
   const upstream = await fetch(url.toString(), {
     headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(10000),
   });
   if (!upstream.ok) {
     const err = new Error(`GIPHY upstream error (${upstream.status})`);
@@ -174,6 +175,10 @@ async function startServer() {
         error: err instanceof Error ? err.message : 'Failed to search GIFs',
       });
     }
+  });
+
+  app.all('/api/*', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API route not found.' });
   });
 
   if (process.env.NODE_ENV !== 'production') {

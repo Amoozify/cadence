@@ -182,14 +182,35 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
           ? `/api/giphy/search?q=${encodeURIComponent(clean)}&limit=${limit}&offset=${offset}`
           : `/api/giphy/trending?limit=${limit}&offset=${offset}`;
         const res = await fetch(endpoint, { signal: controller.signal });
-        const data = (await res.json()) as {
-          items?: GiphyGifItem[];
-          error?: string;
-        };
-        if (!res.ok) {
-          throw new Error(data.error || `Failed to load GIFs (${res.status})`);
+        const rawText = await res.text();
+        let data: { items?: GiphyGifItem[]; error?: string } | null = null;
+        if (rawText) {
+          try {
+            data = JSON.parse(rawText) as {
+              items?: GiphyGifItem[];
+              error?: string;
+            };
+          } catch {
+            data = null;
+          }
         }
-        const items = Array.isArray(data.items) ? data.items : [];
+        if (!res.ok) {
+          if (!data && res.status === 404) {
+            throw new Error(
+              'GIF search endpoint (/api/giphy) is unavailable. Make sure the server is running and GIPHY_API_KEY is configured.'
+            );
+          }
+          throw new Error(
+            data?.error ||
+              `GIF service returned an unexpected response (${res.status}).`
+          );
+        }
+        if (!data || !Array.isArray(data.items)) {
+          throw new Error(
+            'GIF service returned an invalid response. Please retry or check server GIPHY_API_KEY.'
+          );
+        }
+        const items = data.items;
         setGifHasMore(items.length >= limit);
         if (append) {
           setGifs((prev) => {
