@@ -274,6 +274,10 @@ function mapUserRow(raw: Record<string, unknown>, fallbackEmail: string): UserPr
     soundEnabled: typeof raw.sound_enabled === 'boolean' ? raw.sound_enabled : true,
     developerMode: typeof raw.developer_mode === 'boolean' ? raw.developer_mode : false,
     onboardingCompleted: true,
+    createdAt:
+      typeof raw.created_at === 'string' && raw.created_at.trim()
+        ? raw.created_at.trim()
+        : undefined,
   };
 }
 
@@ -337,6 +341,12 @@ function getDmReactionRowId(dmKey: string, messageId: string, uid: string): stri
 function getBannerRowId(uid: string): string {
   return `__banner__${uid}`;
 }
+
+function getJoinedAtRowId(uid: string): string {
+  return `__joined_at__${uid}`;
+}
+
+const JOINED_AT_DIR_ROW_ID = '__joined_dir__';
 
 export function sanitizePurchaseInvoices(raw: unknown): PurchaseInvoice[] {
   if (!Array.isArray(raw)) return [];
@@ -720,7 +730,7 @@ export const supabaseDb = {
       rows = await restRequest<Record<string, unknown>[]>(
         `users?uid=eq.${encodeURIComponent(
           uid
-        )}&select=uid,email,display_name,username,avatar,status,custom_status,hub_role,about_me,accent_color,profile_effect,theme,sound_enabled,developer_mode,onboarding_completed&limit=1`
+        )}&select=uid,email,display_name,username,avatar,status,custom_status,hub_role,about_me,accent_color,profile_effect,theme,sound_enabled,developer_mode,onboarding_completed,created_at&limit=1`
       );
     } catch (err) {
       if (!isMissingColumnError(err)) throw err;
@@ -2114,6 +2124,102 @@ export const supabaseDb = {
       const clean =
         typeof row.content === 'string' ? row.content.trim() : '';
       if (uid && clean) {
+        map[uid] = clean;
+      }
+    }
+    return map;
+  },
+
+  async saveUserJoinedAt(uid: string, createdAt: string): Promise<void> {
+    const clean = createdAt.trim();
+    if (!uid || !clean || Number.isNaN(Date.parse(clean))) return;
+    const rowId = getJoinedAtRowId(uid);
+
+    await restRequest<unknown>('server_messages?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: {
+        id: rowId,
+        server_id: DEFAULT_COMMUNITY_SERVER.id,
+        channel_id: DECORATION_META_CHANNEL_ID,
+        author_id: uid,
+        author_name: '__sys_joined_at__',
+        author_username: 'sys',
+        author_avatar: '',
+        content: clean,
+        timestamp_label: '',
+        reactions: [],
+        created_at_ms: 0,
+      },
+    });
+  },
+
+  async saveJoinedAtDirectorySnapshot(
+    actorUid: string,
+    map: Record<string, string>
+  ): Promise<void> {
+    if (!actorUid) return;
+    const cleanMap: Record<string, string> = {};
+    for (const [uid, iso] of Object.entries(map)) {
+      const clean = typeof iso === 'string' ? iso.trim() : '';
+      if (uid && clean && !Number.isNaN(Date.parse(clean))) {
+        cleanMap[uid] = clean;
+      }
+    }
+    if (Object.keys(cleanMap).length === 0) return;
+
+    await restRequest<unknown>('server_messages?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: {
+        id: JOINED_AT_DIR_ROW_ID,
+        server_id: DEFAULT_COMMUNITY_SERVER.id,
+        channel_id: DECORATION_META_CHANNEL_ID,
+        author_id: actorUid,
+        author_name: '__sys_joined_dir__',
+        author_username: 'sys',
+        author_avatar: '',
+        content: JSON.stringify(cleanMap),
+        timestamp_label: '',
+        reactions: [],
+        created_at_ms: 0,
+      },
+    });
+  },
+
+  async listUserJoinedAt(): Promise<Record<string, string>> {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `server_messages?server_id=eq.${encodeURIComponent(
+        DEFAULT_COMMUNITY_SERVER.id
+      )}&channel_id=eq.${encodeURIComponent(
+        DECORATION_META_CHANNEL_ID
+      )}&author_name=in.(__sys_joined_dir__,__sys_joined_at__)&select=author_id,author_name,content&limit=500`
+    );
+
+    const map: Record<string, string> = {};
+    for (const row of rows) {
+      if (row.author_name !== '__sys_joined_dir__' || typeof row.content !== 'string') {
+        continue;
+      }
+      try {
+        const parsed = JSON.parse(row.content) as Record<string, unknown>;
+        if (parsed && typeof parsed === 'object') {
+          for (const [uid, iso] of Object.entries(parsed)) {
+            const clean = typeof iso === 'string' ? iso.trim() : '';
+            if (uid && clean && !Number.isNaN(Date.parse(clean))) {
+              map[uid] = clean;
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed joined directory snapshot
+      }
+    }
+    for (const row of rows) {
+      if (row.author_name !== '__sys_joined_at__') continue;
+      const uid = String(row.author_id ?? '');
+      const clean = typeof row.content === 'string' ? row.content.trim() : '';
+      if (uid && clean && !Number.isNaN(Date.parse(clean))) {
         map[uid] = clean;
       }
     }

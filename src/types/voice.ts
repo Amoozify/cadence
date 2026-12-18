@@ -77,6 +77,7 @@ export interface UserProfile {
   theme?: string;
   soundEnabled?: boolean;
   developerMode?: boolean;
+  createdAt?: string;
 }
 
 export interface MemberPresence {

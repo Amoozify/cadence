@@ -42,6 +42,21 @@ const STATUS_META: Record<
   },
 };
 
+function formatMemberSince(createdAt?: string): string | null {
+  if (!createdAt) return null;
+  const ms = Date.parse(createdAt);
+  if (!Number.isFinite(ms)) return null;
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(new Date(ms));
+  } catch {
+    return null;
+  }
+}
+
 export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
   selfMember,
   banner,
@@ -105,6 +120,7 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
   };
 
   const activeStatus = STATUS_META[selfMember.status];
+  const memberSinceLabel = formatMemberSince(selfMember.createdAt);
 
   return (
     <div
@@ -225,6 +241,17 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
             @{selfMember.username}
           </p>
         </div>
+
+        {memberSinceLabel && (
+          <div className="mt-2.5 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
+            <p className="text-[11px] font-bold text-[#4B5270] dark:text-[#9CA6CF]">
+              Member Since
+            </p>
+            <p className="mt-0.5 text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+              {memberSinceLabel}
+            </p>
+          </div>
+        )}
 
         {/* Full-width Edit Profile Button */}
         <button

@@ -53,6 +53,21 @@ const STATUS_LABEL: Record<MemberPresence['status'], string> = {
   offline: 'Offline',
 };
 
+function formatMemberSince(createdAt?: string): string | null {
+  if (!createdAt) return null;
+  const ms = Date.parse(createdAt);
+  if (!Number.isFinite(ms)) return null;
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(new Date(ms));
+  } catch {
+    return null;
+  }
+}
+
 export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
   member,
   banner,
@@ -86,6 +101,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
   const mutualServers = isBot
     ? servers.filter((s) => s.id === member.activeVoiceServerId)
     : computeMutualServers(servers, selfUid, member.uid);
+  const memberSinceLabel = formatMemberSince(member.createdAt);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -323,6 +339,18 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
               @{member.username}
             </p>
           </div>
+
+          {/* Member Since */}
+          {memberSinceLabel && (
+            <div className="mt-3 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[2px_2px_0px_#06070C]">
+              <p className="text-[11px] font-bold text-[#4B5270] dark:text-[#9CA6CF]">
+                Member Since
+              </p>
+              <p className="mt-0.5 text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                {memberSinceLabel}
+              </p>
+            </div>
+          )}
 
           {/* Mutual Servers Bar */}
           <div className="mt-3 flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[2px_2px_0px_#06070C]">

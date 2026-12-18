@@ -1055,7 +1055,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   </div>
 
                   {connectedMembers.length > 0 && (
-                    <ul className="space-y-1.5 pl-3 pr-1 pt-1">
+                    <ul className="space-y-1 pl-5 pt-0.5">
                       {connectedMembers.map((member) => {
                         const isLiveSharing =
                           !member.isBot &&
@@ -1087,15 +1087,15 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             onContextMenuMember(member, e);
                           }}
                           title={`Click to view ${member.displayName}'s profile`}
-                          className="group/member flex cursor-pointer items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-[14px] transition-colors hover:bg-white/85 hover:ring-1 hover:ring-[#11131C]/15 active:bg-white dark:hover:bg-[#242A42] dark:hover:ring-[#8B95FF]/35 dark:active:bg-[#2C3352]"
+                          className="group/member flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs transition-colors hover:bg-white/80 hover:ring-1 hover:ring-[#11131C]/15 active:bg-white dark:hover:bg-[#242A42] dark:hover:ring-[#8B95FF]/35 dark:active:bg-[#2C3352]"
                         >
-                          <div className="flex min-w-0 items-center gap-3">
+                          <div className="flex min-w-0 items-center gap-2">
                             <DecoratedAvatar
                               src={member.avatar}
                               alt={member.displayName}
                               decorationId={member.isBot ? null : member.avatarDecoration}
-                              sizeClass="h-9 w-9"
-                              imgClassName={`border-2 ${
+                              sizeClass="h-6 w-6"
+                              imgClassName={`border-[1.5px] ${
                                 member.isBot
                                   ? member.uid === HIPHOP_BOT_UID
                                     ? 'border-[#FF9F68] bg-white ring-2 ring-[#FF9F68]/45 dark:bg-[#242A42]'
@@ -1109,12 +1109,12 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                                   : 'border-[#11131C] dark:border-[#07090E]'
                               }`}
                             />
-                            <span className="truncate text-[14px] font-extrabold text-[#11131C] transition-colors group-hover/member:text-[#4B55F6] dark:text-[#F1F4FF] dark:group-hover/member:text-[#A5B4FC]">
+                            <span className="truncate font-bold text-[#11131C] transition-colors group-hover/member:text-[#4B55F6] dark:text-[#F1F4FF] dark:group-hover/member:text-[#A5B4FC]">
                               {member.displayName}
                             </span>
                             {member.isBot && (
-                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[#11131C] bg-[#4B55F6] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white dark:border-[#07090E]">
-                                <Bot className="h-3 w-3" />
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[#11131C] bg-[#4B55F6] px-1 py-0.5 font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]">
+                                <Bot className="h-2.5 w-2.5" />
                                 BOT
                               </span>
                             )}
@@ -1126,17 +1126,17 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             {isLiveSharing && (
                               <span
                                 title={`${member.displayName} is sharing their screen`}
-                                className="inline-flex shrink-0 items-center gap-1 rounded border border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold leading-none text-white shadow-[1px_1px_0px_#11131C] dark:border-[#07090E]"
+                                className="inline-flex shrink-0 items-center gap-1 rounded border border-[#11131C] bg-[#F43F5E] px-1 py-0.5 font-mono text-[9px] font-extrabold leading-none text-white shadow-[1px_1px_0px_#11131C] dark:border-[#07090E]"
                               >
                                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
                                 LIVE
                               </span>
                             )}
                           </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
+                          <div className="flex shrink-0 items-center gap-1">
                             {member.isBot ? (
                               <span
-                                className={`inline-flex items-center gap-1 rounded border border-[#11131C] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E] ${
+                                className={`inline-flex items-center gap-1 rounded border border-[#11131C] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#11131C] dark:border-[#07090E] ${
                                   member.uid === HIPHOP_BOT_UID
                                     ? 'bg-[#FF9F68]'
                                     : member.uid === ROCK_BOT_UID
@@ -1161,10 +1161,10 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             ) : (
                               <>
                                 {(member.isMuted || isChill) && (
-                                  <MicOff className="h-4 w-4 text-[#E11D48] dark:text-[#FB7185]" />
+                                  <MicOff className="h-3.5 w-3.5 text-[#E11D48] dark:text-[#FB7185]" />
                                 )}
                                 {member.isDeafened && (
-                                  <HeadphoneOff className="h-4 w-4 text-[#E11D48] dark:text-[#FB7185]" />
+                                  <HeadphoneOff className="h-3.5 w-3.5 text-[#E11D48] dark:text-[#FB7185]" />
                                 )}
                               </>
                             )}

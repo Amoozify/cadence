@@ -141,6 +141,7 @@ export function createLofiBotPresence(
     isDeafened: false,
     isSharingScreen: false,
     isBot: true,
+    createdAt: '2025-01-01T00:00:00.000Z',
   };
 }
 
@@ -162,6 +163,7 @@ export function createHipHopBotPresence(
     isDeafened: false,
     isSharingScreen: false,
     isBot: true,
+    createdAt: '2025-01-01T00:00:00.000Z',
   };
 }
 
@@ -183,6 +185,7 @@ export function createRockBotPresence(
     isDeafened: false,
     isSharingScreen: false,
     isBot: true,
+    createdAt: '2025-01-01T00:00:00.000Z',
   };
 }
 
@@ -204,6 +207,7 @@ export function createPopBotPresence(
     isDeafened: false,
     isSharingScreen: false,
     isBot: true,
+    createdAt: '2025-01-01T00:00:00.000Z',
   };
 }
 
@@ -225,6 +229,7 @@ export function createMetalBotPresence(
     isDeafened: false,
     isSharingScreen: false,
     isBot: true,
+    createdAt: '2025-01-01T00:00:00.000Z',
   };
 }
 

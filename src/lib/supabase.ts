@@ -7,6 +7,7 @@ const memoryFallback = new Map<string, string>();
 export interface SupabaseUser {
   id: string;
   email: string;
+  created_at?: string;
   user_metadata?: {
     full_name?: string;
   };

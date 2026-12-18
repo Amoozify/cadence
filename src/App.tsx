@@ -430,6 +430,7 @@ interface WorkspaceSnapshotCache {
   members?: MemberPresence[];
   friendRelations?: FriendRelation[];
   memberDecorationsMap?: Record<string, string>;
+  memberJoinedAtMap?: Record<string, string>;
 }
 
 function stripEphemeralMemberPresence(m: MemberPresence): MemberPresence {
@@ -486,6 +487,7 @@ function saveCachedWorkspaceSnapshot(
         members: compactMembers,
         friendRelations: (snapshot.friendRelations ?? []).slice(0, 100),
         memberDecorationsMap: snapshot.memberDecorationsMap ?? {},
+        memberJoinedAtMap: snapshot.memberJoinedAtMap ?? {},
       })
     );
   } catch {
@@ -576,6 +578,7 @@ function readInitialAuthUserSync() {
   return {
     uid: session.user.id,
     email: session.user.email ?? '',
+    createdAt: session.user.created_at,
     displayName:
       session.user.user_metadata?.full_name ??
       session.user.email?.split('@')[0] ??
@@ -603,6 +606,7 @@ export default function App() {
     uid: string;
     email: string;
     displayName?: string;
+    createdAt?: string;
   } | null>(() => initialAuthRef.current);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(
     () => initialProfileRef.current
@@ -646,6 +650,9 @@ export default function App() {
   const [memberBannersMap, setMemberBannersMap] = useState<
     Record<string, string>
   >({});
+  const [memberJoinedAtMap, setMemberJoinedAtMap] = useState<
+    Record<string, string>
+  >(() => initialWorkspaceRef.current?.memberJoinedAtMap ?? {});
   const [globalSyncUid, setGlobalSyncUid] = useState<string | null>(null);
   const [membersDbSyncedUid, setMembersDbSyncedUid] = useState<string | null>(null);
   const [presenceSynced, setPresenceSynced] = useState(false);
@@ -799,6 +806,10 @@ export default function App() {
   const forceFriendsRefreshRef = useRef<boolean>(false);
   const checkedUnknownUidsRef = useRef<Map<string, number>>(new Map());
   const dbMemberChangeAtRef = useRef<Record<string, number>>({});
+  const liveLeftAtRef = useRef<Record<string, number>>({});
+  const prevLiveUidsRef = useRef<Set<string>>(new Set());
+  const lastDbHeartbeatAtRef = useRef<number>(0);
+  const pushDbHeartbeatRef = useRef<(() => void) | null>(null);
   const tabInstanceIdRef = useRef<string>(
     `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
   );
@@ -962,6 +973,7 @@ export default function App() {
       sessionUser: {
         id: string;
         email: string;
+        created_at?: string;
         user_metadata?: { full_name?: string };
       } | null,
       attempt = 0
@@ -998,6 +1010,7 @@ export default function App() {
       const adapted = {
         uid: sessionUser.id,
         email: sessionUser.email ?? '',
+        createdAt: sessionUser.created_at,
         displayName:
           sessionUser.user_metadata?.full_name ??
           sessionUser.email?.split('@')[0] ??
@@ -1007,6 +1020,13 @@ export default function App() {
       const cachedWorkspace = loadCachedWorkspaceSnapshot(adapted.uid);
       const cachedDms = loadCachedDmMessages(adapted.uid);
       setAuthUser(adapted);
+      if (adapted.createdAt) {
+        setMemberJoinedAtMap((prev) =>
+          prev[adapted.uid] === adapted.createdAt
+            ? prev
+            : { ...prev, [adapted.uid]: adapted.createdAt! }
+        );
+      }
       if (cachedProfile) {
         setUserProfile((prev) => (prev?.uid === adapted.uid ? prev : cachedProfile));
         setIsCheckingProfile(false);
@@ -1045,6 +1065,13 @@ export default function App() {
               : prev
           );
         }
+        if (cachedWorkspace.memberJoinedAtMap) {
+          setMemberJoinedAtMap((prev) =>
+            Object.keys(prev).length === 0
+              ? cachedWorkspace.memberJoinedAtMap!
+              : { ...cachedWorkspace.memberJoinedAtMap!, ...prev }
+          );
+        }
       }
 
       try {
@@ -1055,8 +1082,13 @@ export default function App() {
         setSchemaMissing(false);
         setIsCheckingProfile(false);
         if (profile) {
+          const joinedAt =
+            profile.createdAt ||
+            sessionUser.created_at ||
+            cachedProfile?.createdAt;
           const mergedProfile: UserProfile = {
             ...profile,
+            createdAt: joinedAt,
             banner:
               profile.banner ||
               (userProfileRef.current?.uid === adapted.uid
@@ -1066,6 +1098,16 @@ export default function App() {
           setUserProfile(mergedProfile);
           setProfileLookupState('onboarded');
           saveCachedUserProfile(adapted.uid, mergedProfile);
+          if (joinedAt) {
+            setMemberJoinedAtMap((prev) =>
+              prev[adapted.uid] === joinedAt
+                ? prev
+                : { ...prev, [adapted.uid]: joinedAt }
+            );
+            void supabaseDb
+              .saveUserJoinedAt(adapted.uid, joinedAt)
+              .catch(() => undefined);
+          }
           if (mergedProfile.theme) {
             setThemeMode(profileThemeToMode(mergedProfile.theme));
           }
@@ -1246,6 +1288,7 @@ export default function App() {
     let latestMembersSnapshot: MemberPresence[] = [];
     let latestFriendsSnapshot: FriendRelation[] = [];
     let latestDecosSnapshot: Record<string, string> = {};
+    let latestJoinedAtSnapshot: Record<string, string> = {};
 
     const persistSnapshot = () => {
       if (!latestServersSnapshot.length && !latestMembersSnapshot.length) return;
@@ -1254,6 +1297,7 @@ export default function App() {
         members: latestMembersSnapshot,
         friendRelations: latestFriendsSnapshot,
         memberDecorationsMap: latestDecosSnapshot,
+        memberJoinedAtMap: latestJoinedAtSnapshot,
       });
     };
 
@@ -1626,6 +1670,14 @@ export default function App() {
                   if (cancelled) return;
                   setMemberBannersMap(bannerMap);
                 })
+                .catch(() => undefined),
+              supabaseDb
+                .listUserJoinedAt()
+                .then((joinedMap) => {
+                  if (cancelled) return;
+                  latestJoinedAtSnapshot = joinedMap;
+                  setMemberJoinedAtMap((prev) => ({ ...prev, ...joinedMap }));
+                })
                 .catch(() => undefined)
             );
           }
@@ -1792,6 +1844,17 @@ export default function App() {
             : null,
       },
       onSnapshot: (snapshot, synced) => {
+        const nextUids = new Set(Object.keys(snapshot));
+        const now = Date.now();
+        nextUids.forEach((id) => {
+          delete liveLeftAtRef.current[id];
+        });
+        prevLiveUidsRef.current.forEach((id) => {
+          if (!nextUids.has(id)) {
+            liveLeftAtRef.current[id] = now;
+          }
+        });
+        prevLiveUidsRef.current = nextUids;
         setLivePresenceMap(snapshot);
         setPresenceSynced(synced);
       },
@@ -2042,6 +2105,9 @@ export default function App() {
         refreshGlobalFnRef.current?.(true);
         refreshMessagesFnRef.current?.(true);
         refreshGiftsFnRef.current?.();
+        if (Date.now() - lastDbHeartbeatAtRef.current > 20_000) {
+          pushDbHeartbeatRef.current?.();
+        }
       },
     });
     presenceRef.current = client;
@@ -2116,6 +2182,8 @@ export default function App() {
         presenceRef.current = null;
       }
       lastTrackedEffectKeyRef.current = '';
+      liveLeftAtRef.current = {};
+      prevLiveUidsRef.current = new Set();
       setLivePresenceMap({});
       setPresenceSynced(false);
     };
@@ -2227,6 +2295,7 @@ export default function App() {
       if (document.visibilityState !== 'visible' && !activeVoice) return;
       void supabaseAuth.ensureFreshSession();
       if (isOtherTabHoldingVoice()) return;
+      lastDbHeartbeatAtRef.current = Date.now();
       void supabaseDb
         .updateMemberPresence(uid, {
           status: userProfile.status,
@@ -2238,9 +2307,11 @@ export default function App() {
         })
         .catch(() => undefined);
     };
+    pushDbHeartbeatRef.current = pushDbHeartbeat;
     const lockKeepAliveTimer = window.setInterval(updateVoiceTabLock, 15_000);
-    const timer = window.setInterval(pushDbHeartbeat, 30_000);
+    const timer = window.setInterval(pushDbHeartbeat, 25_000);
     return () => {
+      pushDbHeartbeatRef.current = null;
       window.clearInterval(lockKeepAliveTimer);
       window.clearInterval(timer);
     };
@@ -2625,6 +2696,18 @@ export default function App() {
 
       if (usersRes.status === 'fulfilled') {
         setAdminUsers(usersRes.value);
+        const dirMap: Record<string, string> = {};
+        usersRes.value.forEach((u) => {
+          if (u.uid && u.createdAt) {
+            dirMap[u.uid] = u.createdAt;
+          }
+        });
+        if (Object.keys(dirMap).length > 0) {
+          setMemberJoinedAtMap((prev) => ({ ...prev, ...dirMap }));
+          void supabaseDb
+            .saveJoinedAtDirectorySnapshot(authUser.uid, dirMap)
+            .catch(() => undefined);
+        }
       }
       if (
         srvRes.status === 'fulfilled' &&
@@ -3067,6 +3150,14 @@ export default function App() {
       });
       const ownerAccount = memberRole === 'owner';
 
+      const resolvedCreatedAt =
+        adminRec?.createdAt ??
+        memberJoinedAtMap[m.uid] ??
+        (m.uid === selfUid
+          ? userProfile?.createdAt ?? authUser?.createdAt
+          : undefined) ??
+        m.createdAt;
+
       if (m.uid === selfUid) {
         return {
           ...m,
@@ -3091,7 +3182,7 @@ export default function App() {
           isOwner: ownerAccount,
           hubRole: memberRole,
           email: authUser?.email,
-          createdAt: adminRec?.createdAt,
+          createdAt: resolvedCreatedAt,
         };
       }
       const resolvedDecoration = normalizeDecorationId(
@@ -3101,61 +3192,29 @@ export default function App() {
       );
       const resolvedBanner = memberBannersMap[m.uid] ?? m.banner ?? '';
       const updatedMs = m.updatedAt ? Date.parse(m.updatedAt) : NaN;
-      const isDbSynced = membersDbSyncedUid === selfUid;
+      const dbChangedAt = dbMemberChangeAtRef.current[m.uid] ?? 0;
+      const leftAt = liveLeftAtRef.current[m.uid] ?? 0;
+      const isDbSynced = membersDbSyncedUid === selfUid || dbChangedAt > 0;
       const isDbFresh =
         isDbSynced &&
         Number.isFinite(updatedMs) &&
-        getServerNowMs() - updatedMs < 95_000 &&
-        (m.status !== 'offline' || m.activeVoiceChannelId !== '');
-      const dbChangedAt = dbMemberChangeAtRef.current[m.uid] ?? 0;
+        getServerNowMs() - updatedMs < 65_000 &&
+        m.status !== 'offline';
+      const leftAfterLatestDb =
+        leftAt > 0 &&
+        dbChangedAt <= leftAt + 500 &&
+        (!Number.isFinite(updatedMs) || updatedMs <= leftAt + 2_000);
       const liveReceivedAt = live?.receivedAt ?? 0;
-      // Only fall back from live WebSocket to DB change if live presence hasn't updated recently
+      // Fall back to live DB change if peer unloaded cleanly or live WS hasn't refreshed recently
       const useDbChangeOverLive =
         Boolean(live) &&
         dbChangedAt > 0 &&
-        dbChangedAt > liveReceivedAt + 2_000 &&
-        Date.now() - liveReceivedAt > 15_000 &&
-        isDbFresh;
+        dbChangedAt > liveReceivedAt + 1_500 &&
+        (m.status === 'offline' ||
+          (Date.now() - liveReceivedAt > 12_000 && isDbFresh));
 
       if (!live || useDbChangeOverLive) {
-        if (!presenceSynced) {
-          if (isDbFresh) {
-            const dbVoiceSrv = m.activeVoiceServerId
-              ? servers.find((s) => s.id === m.activeVoiceServerId)
-              : undefined;
-            const dbSrvVoiceMod = dbVoiceSrv?.voiceModerations?.[m.uid];
-            return {
-              ...m,
-              banner: resolvedBanner,
-              avatarDecoration: resolvedDecoration,
-              isMuted:
-                m.isMuted ||
-                Boolean(dbSrvVoiceMod?.muted) ||
-                Boolean(dbSrvVoiceMod?.deafened),
-              isDeafened: m.isDeafened || Boolean(dbSrvVoiceMod?.deafened),
-              isOwner: ownerAccount,
-              hubRole: memberRole,
-              email: adminRec?.email,
-              createdAt: adminRec?.createdAt,
-            };
-          }
-          return {
-            ...m,
-            banner: resolvedBanner,
-            avatarDecoration: resolvedDecoration,
-            status: 'offline' as PresenceStatus,
-            activeVoiceServerId: '',
-            activeVoiceChannelId: '',
-            isMuted: false,
-            isDeafened: false,
-            isSharingScreen: false,
-            isOwner: ownerAccount,
-            hubRole: memberRole,
-            email: adminRec?.email,
-            createdAt: adminRec?.createdAt,
-          };
-        }
-        if (useDbChangeOverLive && isDbFresh) {
+        if (isDbFresh && (useDbChangeOverLive || !presenceSynced || !leftAfterLatestDb)) {
           const dbVoiceSrv = m.activeVoiceServerId
             ? servers.find((s) => s.id === m.activeVoiceServerId)
             : undefined;
@@ -3172,10 +3231,10 @@ export default function App() {
             isOwner: ownerAccount,
             hubRole: memberRole,
             email: adminRec?.email,
-            createdAt: adminRec?.createdAt,
+            createdAt: resolvedCreatedAt,
           };
         }
-        // Presence synced and user has no active WebSocket session -> immediately offline & not in voice (zero ghosting)
+        // User has no active WebSocket session and no fresher Postgres heartbeat -> offline & not in voice (zero ghosting)
         return {
           ...m,
           banner: resolvedBanner,
@@ -3189,7 +3248,7 @@ export default function App() {
           isOwner: ownerAccount,
           hubRole: memberRole,
           email: adminRec?.email,
-          createdAt: adminRec?.createdAt,
+          createdAt: resolvedCreatedAt,
         };
       }
       const resolvedVoiceServerId = live.activeVoiceServerId;
@@ -3214,7 +3273,7 @@ export default function App() {
         isOwner: ownerAccount,
         hubRole: memberRole,
         email: adminRec?.email,
-        createdAt: adminRec?.createdAt,
+        createdAt: resolvedCreatedAt,
       };
     });
 
@@ -3257,7 +3316,7 @@ export default function App() {
         isOwner: memberRole === 'owner',
         hubRole: memberRole,
         email: adminRec?.email,
-        createdAt: adminRec?.createdAt,
+        createdAt: adminRec?.createdAt ?? memberJoinedAtMap[live.uid],
       });
     });
 
@@ -3270,15 +3329,18 @@ export default function App() {
     livePresenceMap,
     memberDecorationsMap,
     memberBannersMap,
+    memberJoinedAtMap,
     presenceSynced,
     membersDbSyncedUid,
     selfUid,
     authUser?.email,
+    authUser?.createdAt,
     userProfile?.banner,
     userProfile?.avatarDecoration,
     userProfile?.status,
     userProfile?.customStatus,
     userProfile?.hubRole,
+    userProfile?.createdAt,
     questState.equippedDecorationId,
     activeVoice,
     isMuted,
@@ -3635,6 +3697,11 @@ export default function App() {
       isOwner: isSelfOwner,
       hubRole: selfHubRole,
       email: authUser?.email,
+      createdAt:
+        adminUserByUid.get(selfUid)?.createdAt ??
+        memberJoinedAtMap[selfUid] ??
+        userProfile?.createdAt ??
+        authUser?.createdAt,
     };
   }, [
     effectiveMembers,
@@ -3648,6 +3715,8 @@ export default function App() {
     isMuted,
     isDeafened,
     isSharingScreen,
+    adminUserByUid,
+    memberJoinedAtMap,
   ]);
 
   const allMembersWithSelf = useMemo(() => {
@@ -5559,8 +5628,14 @@ export default function App() {
     try {
       const uid = authUser?.uid ?? 'local_preview';
       const email = authUser?.email ?? 'member@cadence.chat';
+      const resolvedJoinedAt =
+        userProfile?.createdAt ??
+        authUser?.createdAt ??
+        memberJoinedAtMap[uid] ??
+        new Date().toISOString();
       const payload: UserProfile = {
         ...buildUserProfilePayload(uid, email, draft),
+        createdAt: resolvedJoinedAt,
         avatarDecoration:
           userProfile?.avatarDecoration ??
           questStateRef.current.equippedDecorationId ??
@@ -5589,6 +5664,9 @@ export default function App() {
             supabaseDb
               .saveUserProfileBanner(uid, payload.banner ?? '')
               .catch(() => undefined),
+            supabaseDb
+              .saveUserJoinedAt(uid, resolvedJoinedAt)
+              .catch(() => undefined),
           ]);
           setSchemaMissing(false);
         } catch (err) {
@@ -5600,6 +5678,9 @@ export default function App() {
         }
       }
 
+      setMemberJoinedAtMap((prev) =>
+        prev[uid] === resolvedJoinedAt ? prev : { ...prev, [uid]: resolvedJoinedAt }
+      );
       setUserProfile(payload);
       saveCachedUserProfile(uid, payload);
       setIsCheckingProfile(false);

@@ -58,6 +58,21 @@ const STATUS_LABEL: Record<MemberPresence['status'], string> = {
   offline: 'Offline',
 };
 
+function formatMemberSince(createdAt?: string): string | null {
+  if (!createdAt) return null;
+  const ms = Date.parse(createdAt);
+  if (!Number.isFinite(ms)) return null;
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(new Date(ms));
+  } catch {
+    return null;
+  }
+}
+
 export const RightPanel: React.FC<RightPanelProps> = ({
   mode,
   members,
@@ -290,6 +305,21 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 )}
               </div>
             </div>
+
+            {(() => {
+              const memberSinceLabel = formatMemberSince(dmPeer.createdAt);
+              if (!memberSinceLabel) return null;
+              return (
+                <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
+                  <p className="text-[11px] font-bold text-[#4B5270] dark:text-[#9CA6CF]">
+                    Member Since
+                  </p>
+                  <p className="mt-0.5 text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                    {memberSinceLabel}
+                  </p>
+                </div>
+              );
+            })()}
 
             {/* Mutual Servers Card */}
             <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">

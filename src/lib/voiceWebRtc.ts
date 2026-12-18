@@ -300,7 +300,7 @@ export class VoiceWebRtcManager {
           payload: {
             config: {
               broadcast: { ack: false, self: false },
-              presence: { key: this.selfUid },
+              presence: { enabled: false, key: this.selfUid },
             },
             ...(session?.access_token
               ? { access_token: session.access_token }
@@ -312,14 +312,22 @@ export class VoiceWebRtcManager {
 
       this.heartbeatTimer = window.setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {
-          ws.send(
-            JSON.stringify({
-              topic: 'phoenix',
-              event: 'heartbeat',
-              payload: {},
-              ref: this.nextRef(),
-            })
-          );
+          try {
+            ws.send(
+              JSON.stringify({
+                topic: 'phoenix',
+                event: 'heartbeat',
+                payload: {},
+                ref: this.nextRef(),
+              })
+            );
+          } catch {
+            try {
+              ws.close();
+            } catch {
+              // Ignore close error
+            }
+          }
         }
       }, 25000);
     };
@@ -332,6 +340,24 @@ export class VoiceWebRtcManager {
           event?: string;
           payload?: Record<string, unknown>;
         };
+        if (
+          msg.topic === this.topic &&
+          (msg.event === 'phx_close' ||
+            msg.event === 'phx_error' ||
+            (msg.event === 'system' && msg.payload?.status === 'error'))
+        ) {
+          this.joined = false;
+          if (this.helloTimer !== null) {
+            window.clearInterval(this.helloTimer);
+            this.helloTimer = null;
+          }
+          try {
+            ws.close();
+          } catch {
+            // onclose will schedule reconnect
+          }
+          return;
+        }
         if (msg.topic === this.topic && msg.event === 'phx_reply') {
           if (msg.payload?.status === 'ok') {
             this.authJoinFailed = false;
