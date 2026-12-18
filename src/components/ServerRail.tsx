@@ -2,6 +2,7 @@ import React from 'react';
 import { Plus } from 'lucide-react';
 import { DiscordServer, MemberPresence } from '../types/voice';
 import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
+import { SantaHatSvg } from './ChristmasThemeOverlay';
 
 export interface UnreadDmNotification {
   peer: MemberPresence;
@@ -16,6 +17,7 @@ interface ServerRailProps {
   unreadByServer?: Record<string, number>;
   mentionUnreadByServer?: Record<string, number>;
   unreadDmNotifications?: UnreadDmNotification[];
+  christmasMode?: boolean;
   onSelectHome: () => void;
   onSelectDm?: (peerUid: string) => void;
   onSelectServer: (serverId: string) => void;
@@ -37,6 +39,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   unreadByServer = {},
   mentionUnreadByServer = {},
   unreadDmNotifications = [],
+  christmasMode = true,
   onSelectHome,
   onSelectDm,
   onSelectServer,
@@ -45,7 +48,11 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   return (
     <aside
       aria-label="Servers"
-      className="flex h-full w-[72px] shrink-0 flex-col items-center border-r-2 border-[#11131C] bg-[#C8CEFF] py-3.5 dark:border-[#323958] dark:bg-[#131622]"
+      className={`flex h-full w-[72px] shrink-0 flex-col items-center border-r-2 border-[#11131C] py-3.5 dark:border-[#323958] ${
+        christmasMode
+          ? 'bg-[#D3E8F6] dark:bg-[#0D1A21]'
+          : 'bg-[#C8CEFF] dark:bg-[#131622]'
+      }`}
     >
       {/* Home / Direct Messages */}
       <div className="relative flex items-center">
@@ -55,6 +62,9 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             className="absolute -left-3 h-7 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#F1F4FF]"
           />
         )}
+        {christmasMode && (
+          <SantaHatSvg className="pointer-events-none absolute -top-3.5 -right-1 z-20 h-6 w-7 rotate-[16deg]" />
+        )}
         <button
           type="button"
           onClick={onSelectHome}
@@ -62,7 +72,9 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           title="Direct Messages"
           className={`ink-btn flex h-11 w-11 items-center justify-center overflow-hidden bg-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:bg-[#242A42] dark:focus-visible:ring-[#8B95FF] ${
             isHomeActive
-              ? 'rounded-xl ring-2 ring-[#4B55F6] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#8B95FF] dark:ring-offset-[#131622]'
+              ? christmasMode
+                ? 'rounded-xl ring-2 ring-[#DC2626] ring-offset-2 ring-offset-[#D3E8F6] dark:ring-[#F87171] dark:ring-offset-[#0D1A21]'
+                : 'rounded-xl ring-2 ring-[#4B55F6] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#8B95FF] dark:ring-offset-[#131622]'
               : 'rounded-full'
           }`}
         >

@@ -633,6 +633,54 @@ input[type="range"].studio-slider:hover::-webkit-slider-thumb {
   animation: vosk-spark-burst 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* Christmas seasonal motion & winter backdrop accents */
+@keyframes vosk-snow-fall {
+  0% {
+    transform: translate3d(0px, -16px, 0);
+  }
+  50% {
+    transform: translate3d(14px, 50vh, 0);
+  }
+  100% {
+    transform: translate3d(-10px, 105vh, 0);
+  }
+}
+
+@keyframes vosk-light-twinkle {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+.vosk-snowflake {
+  animation-name: vosk-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+.vosk-xmas-bulb {
+  animation: vosk-light-twinkle 2.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+html.christmas,
+html.christmas body,
+html.christmas #root {
+  background-color: #e6f2fa;
+}
+
+html.christmas.dark,
+html.christmas.dark body,
+html.christmas.dark #root {
+  background-color: #0b151a;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

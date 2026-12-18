@@ -6,18 +6,26 @@ import {
   MessageSquare,
   MonitorUp,
   Moon,
+  Snowflake,
   Sun,
   Users,
 } from 'lucide-react';
 import { CARTOON_AVATAR_PRESETS } from '../utils/onboardingValidation';
 import { ThemeMode } from '../utils/theme';
 import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
+import {
+  ChristmasGarland,
+  SantaHatSvg,
+  SnowfallOverlay,
+} from './ChristmasThemeOverlay';
 
 interface LandingPageProps {
   isAuthenticated: boolean;
   hasCompletedOnboarding: boolean;
   themeMode?: ThemeMode;
   onToggleTheme?: () => void;
+  christmasMode?: boolean;
+  onToggleChristmas?: () => void;
   onPrimaryAction: () => void;
   onSignInAction: () => void;
 }
@@ -27,6 +35,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   hasCompletedOnboarding,
   themeMode = 'light',
   onToggleTheme,
+  christmasMode = true,
+  onToggleChristmas,
   onPrimaryAction,
   onSignInAction,
 }) => {
@@ -37,19 +47,41 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     : 'Get Started';
 
   return (
-    <div className="min-h-screen bg-[#DCE0FF] text-[#11131C] dark:bg-[#0F111A] dark:text-[#F1F4FF]">
+    <div
+      className={`relative min-h-screen text-[#11131C] dark:text-[#F1F4FF] ${
+        christmasMode
+          ? 'bg-[#E6F2FA] dark:bg-[#0B151A]'
+          : 'bg-[#DCE0FF] dark:bg-[#0F111A]'
+      }`}
+    >
+      {christmasMode && (
+        <>
+          <ChristmasGarland className="z-40" />
+          <SnowfallOverlay zIndexClass="z-20" />
+        </>
+      )}
+
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 border-b-2 border-[#11131C] bg-[#D0D6FF]/95 backdrop-blur-sm dark:border-[#323958] dark:bg-[#171B2A]/95">
+      <header
+        className={`sticky top-0 z-30 border-b-2 border-[#11131C] backdrop-blur-sm dark:border-[#323958] ${
+          christmasMode
+            ? 'bg-[#DCECF8]/95 dark:bg-[#101E26]/95'
+            : 'bg-[#D0D6FF]/95 dark:bg-[#171B2A]/95'
+        }`}
+      >
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <a
             href="#top"
             className="flex shrink-0 items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6]"
           >
-            <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
+            <span className="relative flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
+              {christmasMode && (
+                <SantaHatSvg className="pointer-events-none absolute -top-3 -right-1.5 z-10 h-5 w-6 rotate-[16deg]" />
+              )}
               <img
                 src={CADENCE_LOGO_SRC}
                 alt="Voskchat logo"
-                className="h-8 w-8 object-contain"
+                className="h-8 w-8 rounded-lg object-contain"
               />
             </span>
             <span className="font-display text-lg font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
@@ -82,6 +114,27 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </nav>
 
           <div className="flex shrink-0 items-center gap-3">
+            {onToggleChristmas && (
+              <button
+                type="button"
+                onClick={onToggleChristmas}
+                aria-label={
+                  christmasMode
+                    ? 'Disable Christmas theme'
+                    : 'Enable Christmas theme'
+                }
+                title={
+                  christmasMode ? 'Christmas theme: ON' : 'Christmas theme: OFF'
+                }
+                className={`flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#11131C] shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C] ${
+                  christmasMode
+                    ? 'bg-[#DC2626] text-white'
+                    : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#CBD3F2]'
+                }`}
+              >
+                <Snowflake className="h-4 w-4" />
+              </button>
+            )}
             {onToggleTheme && (
               <button
                 type="button"
@@ -176,12 +229,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             <div className="lg:col-span-6 flex items-center justify-center py-4">
               <div className="relative flex flex-col items-center justify-center">
+                {christmasMode && (
+                  <SantaHatSvg className="voskchat-hero-mascot pointer-events-none absolute -top-9 right-10 z-20 h-20 w-24 rotate-[14deg] drop-shadow-[0_6px_12px_rgba(0,0,0,0.3)] sm:-top-11 sm:right-12 sm:h-24 sm:w-28" />
+                )}
                 <img
                   src={CADENCE_LOGO_SRC}
                   alt="Voskchat mascot"
-                  className="voskchat-hero-mascot relative z-10 h-64 w-64 object-contain sm:h-80 sm:w-80 select-none filter drop-shadow-[0_16px_28px_rgba(75,85,246,0.3)]"
+                  className={`voskchat-hero-mascot relative z-10 h-64 w-64 object-contain sm:h-80 sm:w-80 select-none filter ${
+                    christmasMode
+                      ? 'drop-shadow-[0_16px_28px_rgba(220,38,38,0.28)]'
+                      : 'drop-shadow-[0_16px_28px_rgba(75,85,246,0.3)]'
+                  }`}
                 />
-                <div className="voskchat-mascot-shadow mt-2 h-4 w-48 rounded-full bg-[#11131C]/25 blur-[2px] dark:bg-[#4B55F6]/30" />
+                <div className="voskchat-mascot-shadow mt-2 h-4 w-48 rounded-full bg-[#11131C]/25 blur-[2px] dark:bg-[#22C55E]/25" />
               </div>
             </div>
           </div>

@@ -13,17 +13,24 @@ import { supabase } from '../lib/supabase';
 import { CARTOON_AVATAR_PRESETS } from '../utils/onboardingValidation';
 import { ThemeMode } from '../utils/theme';
 import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
+import {
+  ChristmasGarland,
+  SantaHatSvg,
+  SnowfallOverlay,
+} from './ChristmasThemeOverlay';
 
 interface AuthViewProps {
   onBackToLanding: () => void;
   themeMode?: ThemeMode;
   onToggleTheme?: () => void;
+  christmasMode?: boolean;
 }
 
 export const AuthView: React.FC<AuthViewProps> = ({
   onBackToLanding,
   themeMode = 'light',
   onToggleTheme,
+  christmasMode = true,
 }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -82,8 +89,26 @@ export const AuthView: React.FC<AuthViewProps> = ({
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#DCE0FF] text-[#11131C] dark:bg-[#0F111A] dark:text-[#F1F4FF]">
-      <header className="border-b-2 border-[#11131C] bg-[#D0D6FF] dark:border-[#323958] dark:bg-[#171B2A]">
+    <div
+      className={`relative flex min-h-screen flex-col text-[#11131C] dark:text-[#F1F4FF] ${
+        christmasMode
+          ? 'bg-[#E6F2FA] dark:bg-[#0B151A]'
+          : 'bg-[#DCE0FF] dark:bg-[#0F111A]'
+      }`}
+    >
+      {christmasMode && (
+        <>
+          <ChristmasGarland className="z-40" />
+          <SnowfallOverlay zIndexClass="z-0" />
+        </>
+      )}
+      <header
+        className={`relative z-10 border-b-2 border-[#11131C] dark:border-[#323958] ${
+          christmasMode
+            ? 'bg-[#DCECF8] dark:bg-[#101E26]'
+            : 'bg-[#D0D6FF] dark:bg-[#171B2A]'
+        }`}
+      >
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
           <button
             type="button"
@@ -119,11 +144,14 @@ export const AuthView: React.FC<AuthViewProps> = ({
               </button>
             )}
             <div className="flex items-center gap-2">
-              <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
+              <span className="relative flex h-8 w-8 items-center justify-center rounded-lg border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
+                {christmasMode && (
+                  <SantaHatSvg className="pointer-events-none absolute -top-2.5 -right-1.5 z-10 h-4 w-5 rotate-[16deg]" />
+                )}
                 <img
                   src={CADENCE_LOGO_SRC}
                   alt="Voskchat logo"
-                  className="h-7 w-7 object-contain"
+                  className="h-7 w-7 rounded object-contain"
                 />
               </span>
               <span className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
@@ -134,7 +162,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-5xl flex-1 items-center px-4 py-10 sm:px-6">
+      <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 items-center px-4 py-10 sm:px-6">
         <div className="grid w-full overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] shadow-[5px_5px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[5px_5px_0px_#06070C] lg:grid-cols-12">
           <div className="flex flex-col justify-center p-6 sm:p-10 lg:col-span-7">
             <p className="text-xs font-extrabold tracking-widest text-[#4B55F6] uppercase dark:text-[#8B95FF]">

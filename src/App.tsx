@@ -109,6 +109,12 @@ import {
   resolveHubRole,
 } from './utils/adminPermissions';
 import { AppLoadingSplash } from './components/AppLoadingSplash';
+import {
+  ChristmasGarland,
+  SnowfallOverlay,
+  applyChristmasMode,
+  getInitialChristmasMode,
+} from './components/ChristmasThemeOverlay';
 import { LandingPage } from './components/LandingPage';
 import { AuthView } from './components/AuthView';
 import { OnboardingFlow } from './components/OnboardingFlow';
@@ -354,6 +360,9 @@ function filterServersForUser(
 export default function App() {
   const [view, setView] = useState<AppView>(getInitialView);
   const [themeMode, setThemeMode] = useState<ThemeMode>(getInitialThemeMode);
+  const [christmasMode, setChristmasMode] = useState<boolean>(
+    getInitialChristmasMode
+  );
   const [showAppSplash, setShowAppSplash] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authUser, setAuthUser] = useState<{
@@ -506,6 +515,22 @@ export default function App() {
   const [summonedBotByVoiceKey, setSummonedBotByVoiceKey] = useState<
     Record<string, MusicChannelKind>
   >({});
+  const effectiveSummonedBotByVoiceKey = useMemo(() => {
+    const merged: Record<string, MusicChannelKind> = {
+      ...summonedBotByVoiceKey,
+    };
+    Object.values(livePresenceMap).forEach((live) => {
+      const bot = live.summonedBot;
+      if (
+        bot &&
+        live.activeVoiceServerId === bot.serverId &&
+        live.activeVoiceChannelId === bot.channelId
+      ) {
+        merged[`${bot.serverId}::${bot.channelId}`] = bot.botKind;
+      }
+    });
+    return merged;
+  }, [summonedBotByVoiceKey, livePresenceMap]);
   const [peerAudioPrefs, setPeerAudioPrefs] = useState<
     Record<string, { muted: boolean; volume: number }>
   >({});
@@ -535,10 +560,11 @@ export default function App() {
   const activeVoiceSummonedBot = useMemo(() => {
     if (!activeVoice || activeVoiceMusicKind) return null;
     return (
-      summonedBotByVoiceKey[`${activeVoice.serverId}::${activeVoice.channelId}`] ??
-      null
+      effectiveSummonedBotByVoiceKey[
+        `${activeVoice.serverId}::${activeVoice.channelId}`
+      ] ?? null
     );
-  }, [activeVoice, activeVoiceMusicKind, summonedBotByVoiceKey]);
+  }, [activeVoice, activeVoiceMusicKind, effectiveSummonedBotByVoiceKey]);
 
   const effectiveVoiceBotKind = activeVoiceMusicKind ?? activeVoiceSummonedBot;
   const isActiveVoiceChilling = Boolean(activeVoiceMusicKind);
@@ -561,6 +587,10 @@ export default function App() {
     applyThemeMode(themeMode);
     setAudioThemeMode(themeMode);
   }, [themeMode]);
+
+  useEffect(() => {
+    applyChristmasMode(christmasMode);
+  }, [christmasMode]);
 
   useEffect(() => {
     if (!authReady || servers.length === 0) return;
@@ -672,11 +702,11 @@ export default function App() {
             status: profile.status,
             customStatus: profile.customStatus,
             isDirectoryListed: true,
-            activeVoiceServerId: '',
-            activeVoiceChannelId: '',
-            isMuted: false,
-            isDeafened: false,
-            isSharingScreen: false,
+            activeVoiceServerId: activeVoice?.serverId ?? '',
+            activeVoiceChannelId: activeVoice?.channelId ?? '',
+            isMuted,
+            isDeafened,
+            isSharingScreen,
           });
         } else {
           setUserProfile(null);
@@ -887,6 +917,14 @@ export default function App() {
           questStateRef.current.equippedDecorationId ??
             userProfile?.avatarDecoration
         ),
+        summonedBot:
+          activeVoice && activeVoiceSummonedBot
+            ? {
+                serverId: activeVoice.serverId,
+                channelId: activeVoice.channelId,
+                botKind: activeVoiceSummonedBot,
+              }
+            : null,
       },
       onSnapshot: (snapshot, synced) => {
         setLivePresenceMap(snapshot);
@@ -968,12 +1006,21 @@ export default function App() {
       avatarDecoration: normalizeDecorationId(
         questState.equippedDecorationId ?? userProfile?.avatarDecoration
       ),
+      summonedBot:
+        activeVoice && activeVoiceSummonedBot
+          ? {
+              serverId: activeVoice.serverId,
+              channelId: activeVoice.channelId,
+              botKind: activeVoiceSummonedBot,
+            }
+          : null,
     });
   }, [
     authUser?.uid,
     authUser?.email,
     activeVoice?.serverId,
     activeVoice?.channelId,
+    activeVoiceSummonedBot,
     isMuted,
     isDeafened,
     isSharingScreen,
@@ -983,6 +1030,38 @@ export default function App() {
     questState.equippedDecorationId,
     servers,
     adminServers,
+  ]);
+
+  // Periodic Postgres heartbeat so DB presence stays fresh even if WebSocket presence is throttled or delayed
+  useEffect(() => {
+    if (!authReady || !authUser || !userProfile?.onboardingCompleted) return;
+    const uid = authUser.uid;
+    const pushDbHeartbeat = () => {
+      void supabaseDb
+        .updateMemberPresence(uid, {
+          status: userProfile.status,
+          activeVoiceServerId: activeVoice?.serverId ?? '',
+          activeVoiceChannelId: activeVoice?.channelId ?? '',
+          isMuted,
+          isDeafened,
+          isSharingScreen,
+        })
+        .catch(() => undefined);
+    };
+    const timer = window.setInterval(pushDbHeartbeat, 20000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [
+    authReady,
+    authUser?.uid,
+    userProfile?.onboardingCompleted,
+    userProfile?.status,
+    activeVoice?.serverId,
+    activeVoice?.channelId,
+    isMuted,
+    isDeafened,
+    isSharingScreen,
   ]);
 
   // Immediately refresh directory if a brand-new user joins live presence before the 2.5s poll
@@ -1647,7 +1726,32 @@ export default function App() {
         };
       }
       if (!live) {
-        // User disconnected or closed their browser tab -> immediately clear voice presence
+        // Fallback to Postgres member row if its heartbeat is fresh (< 60s), so peers still see online/voice if WS presence blips
+        const updatedMs = m.updatedAt ? Date.parse(m.updatedAt) : NaN;
+        const isDbFresh =
+          Number.isFinite(updatedMs) &&
+          Date.now() - updatedMs < 60_000 &&
+          m.status !== 'offline';
+        if (isDbFresh) {
+          const dbVoiceSrv = m.activeVoiceServerId
+            ? servers.find((s) => s.id === m.activeVoiceServerId)
+            : undefined;
+          const dbSrvVoiceMod = dbVoiceSrv?.voiceModerations?.[m.uid];
+          return {
+            ...m,
+            avatarDecoration: resolvedDecoration,
+            isMuted:
+              m.isMuted ||
+              Boolean(dbSrvVoiceMod?.muted) ||
+              Boolean(dbSrvVoiceMod?.deafened),
+            isDeafened: m.isDeafened || Boolean(dbSrvVoiceMod?.deafened),
+            isOwner: ownerAccount,
+            hubRole: memberRole,
+            email: adminRec?.email,
+            createdAt: adminRec?.createdAt,
+          };
+        }
+        // User disconnected or closed their browser tab -> clear voice presence
         return {
           ...m,
           avatarDecoration: resolvedDecoration,
@@ -2524,6 +2628,25 @@ export default function App() {
       }
       return next;
     });
+    if (!botKind) {
+      setLivePresenceMap((prev) => {
+        let changed = false;
+        const next: typeof prev = {};
+        for (const [uid, entry] of Object.entries(prev)) {
+          if (
+            entry.summonedBot &&
+            entry.summonedBot.serverId === serverId &&
+            entry.summonedBot.channelId === channelId
+          ) {
+            changed = true;
+            next[uid] = { ...entry, summonedBot: null };
+          } else {
+            next[uid] = entry;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }
 
     if (
       activeVoice &&
@@ -2535,6 +2658,29 @@ export default function App() {
         lofiPlayer.setMuted(isDeafened);
       } else {
         lofiPlayer.stop();
+      }
+      if (authUser) {
+        presenceRef.current?.updateTrack({
+          uid: authUser.uid,
+          activeVoiceServerId: activeVoice.serverId,
+          activeVoiceChannelId: activeVoice.channelId,
+          isMuted,
+          isDeafened,
+          isSharingScreen,
+          status: userProfile?.status ?? 'online',
+          isOwner: isSelfOwner,
+          hubRole: selfHubRole,
+          avatarDecoration: normalizeDecorationId(
+            questState.equippedDecorationId ?? userProfile?.avatarDecoration
+          ),
+          summonedBot: botKind
+            ? {
+                serverId: activeVoice.serverId,
+                channelId: activeVoice.channelId,
+                botKind,
+              }
+            : null,
+        });
       }
     }
 
@@ -2652,6 +2798,25 @@ export default function App() {
         }
         return next;
       });
+      if (!signal.botKind) {
+        setLivePresenceMap((prev) => {
+          let changed = false;
+          const next: typeof prev = {};
+          for (const [uid, entry] of Object.entries(prev)) {
+            if (
+              entry.summonedBot &&
+              entry.summonedBot.serverId === signal.serverId &&
+              entry.summonedBot.channelId === signal.channelId
+            ) {
+              changed = true;
+              next[uid] = { ...entry, summonedBot: null };
+            } else {
+              next[uid] = entry;
+            }
+          }
+          return changed ? next : prev;
+        });
+      }
     } else if (signal.kind === 'avatar_decoration_update') {
       setMemberDecorationsMap((prev) => {
         const next = { ...prev };
@@ -3327,6 +3492,9 @@ export default function App() {
     }
 
     if (authUser) {
+      const existingRoomBot = !enteringChilling
+        ? effectiveSummonedBotByVoiceKey[`${serverId}::${channelId}`] ?? null
+        : null;
       presenceRef.current?.updateTrack({
         uid: authUser.uid,
         activeVoiceServerId: serverId,
@@ -3335,7 +3503,14 @@ export default function App() {
         isDeafened,
         isSharingScreen: nextSharingScreen,
         status: userProfile?.status ?? 'online',
-        isOwner: isSelfOwner, hubRole: selfHubRole,
+        isOwner: isSelfOwner,
+        hubRole: selfHubRole,
+        avatarDecoration: normalizeDecorationId(
+          questState.equippedDecorationId ?? userProfile?.avatarDecoration
+        ),
+        summonedBot: existingRoomBot
+          ? { serverId, channelId, botKind: existingRoomBot }
+          : null,
       });
       void syncMemberPresence(authUser.uid, {
         activeVoiceServerId: serverId,
@@ -4736,6 +4911,10 @@ export default function App() {
     }
   };
 
+  const handleToggleChristmas = () => {
+    setChristmasMode((prev) => !prev);
+  };
+
   const initialDraft: OnboardingDraft = useMemo(() => {
     const defaultName =
       authUser?.displayName?.trim().slice(0, ACCOUNT_LIMITS.DISPLAY_NAME_MAX) ||
@@ -4755,6 +4934,7 @@ export default function App() {
   if (showAppSplash) {
     return (
       <AppLoadingSplash
+        christmasMode={christmasMode}
         onComplete={() => {
           setView('app');
           setShowAppSplash(false);
@@ -4770,6 +4950,8 @@ export default function App() {
         hasCompletedOnboarding={Boolean(userProfile?.onboardingCompleted)}
         themeMode={themeMode}
         onToggleTheme={handleToggleTheme}
+        christmasMode={christmasMode}
+        onToggleChristmas={handleToggleChristmas}
         onPrimaryAction={() => {
           if (!authUser) {
             setView('auth');
@@ -4789,6 +4971,7 @@ export default function App() {
       <AuthView
         themeMode={themeMode}
         onToggleTheme={handleToggleTheme}
+        christmasMode={christmasMode}
         onBackToLanding={() => setView('landing')}
       />
     );
@@ -5048,7 +5231,7 @@ export default function App() {
       const isRoomChilling = Boolean(roomMusicKind);
       const roomVoiceKey = `${destination.serverId}::${destination.channelId}`;
       const roomSummonedKind = !isRoomChilling
-        ? summonedBotByVoiceKey[roomVoiceKey] ?? null
+        ? effectiveSummonedBotByVoiceKey[roomVoiceKey] ?? null
         : null;
       const roomSummonedBot = roomSummonedKind
         ? {
@@ -5321,7 +5504,19 @@ export default function App() {
       : serverMembers;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#DCE0FF] text-[#11131C] dark:bg-[#0F111A] dark:text-[#F1F4FF]">
+    <div
+      className={`relative flex h-screen w-screen overflow-hidden text-[#11131C] dark:text-[#F1F4FF] ${
+        christmasMode
+          ? 'bg-[#E6F2FA] dark:bg-[#0B151A]'
+          : 'bg-[#DCE0FF] dark:bg-[#0F111A]'
+      }`}
+    >
+      {christmasMode && (
+        <>
+          <ChristmasGarland className="z-30" />
+          <SnowfallOverlay zIndexClass="z-20" />
+        </>
+      )}
       {/* Desktop Left Rail + Sidebar (stays visible on medium/narrow desktop like Discord) */}
       <div className="hidden h-full md:flex">
         <ServerRail
@@ -5332,6 +5527,7 @@ export default function App() {
           unreadByServer={unreadByServer}
           mentionUnreadByServer={mentionUnreadByServer}
           unreadDmNotifications={unreadDmNotifications}
+          christmasMode={christmasMode}
           onSelectHome={() => {
             setNavMode('home');
             setDestination({ kind: 'friends' });
@@ -5383,7 +5579,7 @@ export default function App() {
           vcoinBalance={questState.vcoinBalance}
           pendingGiftCount={pendingGifts.length}
           onOpenGifts={() => setIsGiftModalOpen(true)}
-          summonedBotByVoiceKey={summonedBotByVoiceKey}
+          summonedBotByVoiceKey={effectiveSummonedBotByVoiceKey}
           onSelectDm={(peerUid) => {
             setNavMode('home');
             setDestination({ kind: 'dm', peerUid });
@@ -5423,6 +5619,8 @@ export default function App() {
           isInChillingChannel={isActiveVoiceChilling}
           themeMode={themeMode}
           onToggleTheme={handleToggleTheme}
+          christmasMode={christmasMode}
+          onToggleChristmas={handleToggleChristmas}
           onInspectMember={(member) => setInspectedMemberUid(member.uid)}
           onContextMenuMember={handleOpenMemberContextMenu}
         />
@@ -5444,6 +5642,7 @@ export default function App() {
               unreadByServer={unreadByServer}
               mentionUnreadByServer={mentionUnreadByServer}
               unreadDmNotifications={unreadDmNotifications}
+              christmasMode={christmasMode}
               onSelectHome={() => {
                 setNavMode('home');
                 setDestination({ kind: 'friends' });
@@ -5507,7 +5706,7 @@ export default function App() {
                 setIsMobileSidebarOpen(false);
                 setIsGiftModalOpen(true);
               }}
-              summonedBotByVoiceKey={summonedBotByVoiceKey}
+              summonedBotByVoiceKey={effectiveSummonedBotByVoiceKey}
               onSelectDm={(peerUid) => {
                 setNavMode('home');
                 setDestination({ kind: 'dm', peerUid });
@@ -5568,6 +5767,8 @@ export default function App() {
               isInChillingChannel={isActiveVoiceChilling}
               themeMode={themeMode}
               onToggleTheme={handleToggleTheme}
+              christmasMode={christmasMode}
+              onToggleChristmas={handleToggleChristmas}
               onInspectMember={(member) => {
                 setIsMobileSidebarOpen(false);
                 setInspectedMemberUid(member.uid);

@@ -7,6 +7,12 @@ import {
 } from '../types/voice';
 import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseAuth } from './supabase';
 
+export interface LiveSummonedBotState {
+  serverId: string;
+  channelId: string;
+  botKind: 'lofi' | 'hiphop' | 'rock' | 'pop' | 'metal';
+}
+
 export interface LivePresenceState {
   uid: string;
   activeVoiceServerId: string;
@@ -18,6 +24,7 @@ export interface LivePresenceState {
   isOwner?: boolean;
   hubRole?: HubRole;
   avatarDecoration?: string | null;
+  summonedBot?: LiveSummonedBotState | null;
 }
 
 interface RawPresenceMeta extends Partial<LivePresenceState> {
@@ -265,14 +272,14 @@ export class RealtimePresenceClient {
         return;
       }
 
-      // Join synchronously with current cached token for sub-second connection setup
-      const cachedSession = supabaseAuth.getSession();
-      this.sendJoinFrame(ws, cachedSession?.access_token);
-
-      // Keep token fresh quietly for subsequent joins
-      if (!cachedSession?.access_token) {
-        void supabaseAuth.ensureFreshSession();
-      }
+      // Ensure access token is fresh before joining Phoenix presence/broadcast
+      void supabaseAuth.ensureFreshSession().then((freshSession) => {
+        if (this.destroyed || this.ws !== ws || ws.readyState !== WebSocket.OPEN) {
+          return;
+        }
+        const token = freshSession?.access_token ?? supabaseAuth.getSession()?.access_token;
+        this.sendJoinFrame(ws, token);
+      });
 
       this.heartbeatTimer = window.setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {
@@ -296,6 +303,7 @@ export class RealtimePresenceClient {
         ) {
           return;
         }
+        void supabaseAuth.ensureFreshSession();
         this.sendTrackAndBroadcast();
         this.pruneStaleBroadcasts();
       }, 10000);
@@ -510,7 +518,8 @@ export class RealtimePresenceClient {
     this.broadcastByUid.forEach((entry, uid) => {
       if (uid === this.selfUid) return;
       if (this.metasByUid.has(uid)) return;
-      if (now - entry.lastSeenAt > 32000) {
+      // Background browser tabs throttle timers to ~60s; allow 95s before pruning
+      if (now - entry.lastSeenAt > 95000) {
         this.broadcastByUid.delete(uid);
         changed = true;
       }
@@ -602,6 +611,26 @@ export class RealtimePresenceClient {
         ? 'owner'
         : undefined;
 
+    const rawBot = raw.summonedBot;
+    const validBotKind =
+      rawBot &&
+      typeof rawBot === 'object' &&
+      (rawBot.botKind === 'lofi' ||
+        rawBot.botKind === 'hiphop' ||
+        rawBot.botKind === 'rock' ||
+        rawBot.botKind === 'pop' ||
+        rawBot.botKind === 'metal') &&
+      typeof rawBot.serverId === 'string' &&
+      typeof rawBot.channelId === 'string' &&
+      rawBot.serverId &&
+      rawBot.channelId
+        ? {
+            serverId: rawBot.serverId,
+            channelId: rawBot.channelId,
+            botKind: rawBot.botKind,
+          }
+        : null;
+
     return {
       uid: raw.uid || uid,
       activeVoiceServerId: raw.activeVoiceServerId ?? '',
@@ -616,6 +645,7 @@ export class RealtimePresenceClient {
         typeof raw.avatarDecoration === 'string' && raw.avatarDecoration.trim()
           ? raw.avatarDecoration.trim()
           : null,
+      summonedBot: validBotKind,
     };
   }
 
@@ -648,7 +678,19 @@ export class RealtimePresenceClient {
         if (refMap.size === 0) {
           this.metasByUid.delete(uid);
           if (!joins[uid]?.metas?.length) {
-            this.broadcastByUid.delete(uid);
+            const existingBroadcast = this.broadcastByUid.get(uid);
+            const leavingSessionIds = (bucket.metas ?? [])
+              .map((m) => (typeof m.sessionId === 'string' ? m.sessionId : ''))
+              .filter(Boolean);
+            const matchesLeavingSession =
+              existingBroadcast?.sessionId &&
+              leavingSessionIds.includes(existingBroadcast.sessionId);
+            const isBroadcastOld =
+              existingBroadcast &&
+              Date.now() - existingBroadcast.lastSeenAt > 15000;
+            if (matchesLeavingSession || isBroadcastOld) {
+              this.broadcastByUid.delete(uid);
+            }
           }
         }
       }

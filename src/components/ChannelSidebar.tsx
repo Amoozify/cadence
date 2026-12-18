@@ -20,6 +20,7 @@ import {
   Settings,
   ShieldCheck,
   ShoppingBag,
+  Snowflake,
   Sun,
   Trophy,
   UserPlus,
@@ -119,6 +120,8 @@ interface ChannelSidebarProps {
   isInChillingChannel?: boolean;
   themeMode?: ThemeMode;
   onToggleTheme?: () => void;
+  christmasMode?: boolean;
+  onToggleChristmas?: () => void;
   onInspectMember?: (member: MemberPresence) => void;
   onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
 }
@@ -242,6 +245,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   isInChillingChannel = false,
   themeMode = 'light',
   onToggleTheme,
+  christmasMode = true,
+  onToggleChristmas,
   onInspectMember,
   onContextMenuMember,
 }) => {
@@ -283,7 +288,11 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   return (
     <aside
       aria-label="Channel and message navigation"
-      className="flex h-full w-56 shrink-0 flex-col border-r-2 border-[#11131C] bg-[#D0D6FF] dark:border-[#323958] dark:bg-[#171B2A] lg:w-64"
+      className={`flex h-full w-56 shrink-0 flex-col border-r-2 border-[#11131C] dark:border-[#323958] lg:w-64 ${
+        christmasMode
+          ? 'bg-[#DCECF8] dark:bg-[#101E26]'
+          : 'bg-[#D0D6FF] dark:bg-[#171B2A]'
+      }`}
     >
       {/* Top Search / Server Header */}
       <div className="border-b-2 border-[#11131C] p-3 dark:border-[#323958]">
@@ -332,6 +341,29 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 Voskchat
               </span>
               <div className="flex shrink-0 items-center gap-1.5">
+                {onToggleChristmas && (
+                  <button
+                    type="button"
+                    onClick={onToggleChristmas}
+                    aria-label={
+                      christmasMode
+                        ? 'Disable Christmas theme'
+                        : 'Enable Christmas theme'
+                    }
+                    title={
+                      christmasMode
+                        ? 'Christmas theme: ON'
+                        : 'Christmas theme: OFF'
+                    }
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-colors dark:border-[#353D5E] dark:shadow-[1.5px_1.5px_0px_#06070C] ${
+                      christmasMode
+                        ? 'bg-[#DC2626] text-white hover:bg-[#B91C1C]'
+                        : 'bg-[#ECEEFF] text-[#11131C] hover:bg-white dark:bg-[#242A42] dark:text-[#CBD3F2] dark:hover:bg-[#2C3352]'
+                    }`}
+                  >
+                    <Snowflake className="h-3.5 w-3.5" />
+                  </button>
+                )}
                 {onToggleTheme && (
                   <button
                     type="button"
