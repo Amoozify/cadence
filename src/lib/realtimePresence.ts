@@ -68,6 +68,15 @@ export type ChatRealtimeSignal =
       kind: 'avatar_decoration_update';
       uid: string;
       decorationId: string | null;
+    }
+  | {
+      kind: 'voice_moderation';
+      serverId: string;
+      targetUid: string;
+      action: 'voice_state' | 'timeout' | 'kick' | 'ban';
+      muted?: boolean;
+      deafened?: boolean;
+      timeoutUntil?: number;
     };
 
 type PresenceBroadcastPayload =

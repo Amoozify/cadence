@@ -126,6 +126,7 @@ interface ChatPanelProps {
     action: 'join' | 'leave',
     botKind?: MusicChannelKind
   ) => string | null;
+  onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
 }
 
 const SLASH_MUSIC_BOTS: Array<{
@@ -427,6 +428,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   activeVoiceChannelName = null,
   activeVoiceSummonedBot = null,
   onExecuteSlashBotCommand,
+  onContextMenuMember,
 }) => {
   const [draft, setDraft] = useState('');
   const [caretPos, setCaretPos] = useState<number>(0);
@@ -696,6 +698,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         username: string;
         avatar: string;
         avatarDecoration?: string | null;
+        member?: MemberPresence;
       }
     >();
     const addEntry = (m: {
@@ -704,6 +707,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       username?: string;
       avatar: string;
       avatarDecoration?: string | null;
+      member?: MemberPresence;
     }) => {
       if (!m.uid) return;
       const existing = map.get(m.uid);
@@ -716,11 +720,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           m.avatarDecoration !== undefined
             ? m.avatarDecoration
             : existing?.avatarDecoration,
+        member: m.member ?? existing?.member,
       });
     };
-    allMembers.forEach(addEntry);
-    mentionCandidates.forEach(addEntry);
-    if (peer) addEntry(peer);
+    allMembers.forEach((m) => addEntry({ ...m, member: m }));
+    mentionCandidates.forEach((m) => addEntry({ ...m, member: m }));
+    if (peer) addEntry({ ...peer, member: peer });
     messages.forEach((msg) => {
       if (!map.has(msg.authorUid)) {
         addEntry({
@@ -733,6 +738,27 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     });
     return map;
   }, [allMembers, mentionCandidates, peer, messages]);
+
+  const resolveAuthorMember = (msg: DisplayMessage): MemberPresence => {
+    const found = memberLookupByUid.get(msg.authorUid)?.member;
+    if (found) return found;
+    return {
+      uid: msg.authorUid,
+      displayName: msg.authorName,
+      username: msg.authorUsername || msg.authorName.toLowerCase().replace(/\s+/g, '_'),
+      avatar: msg.authorAvatar,
+      status: 'offline',
+      customStatus: '',
+      isDirectoryListed: true,
+      activeVoiceServerId: '',
+      activeVoiceChannelId: '',
+      isMuted: false,
+      isDeafened: false,
+      isSharingScreen: false,
+      isOwner: msg.authorIsOwner,
+      hubRole: msg.authorHubRole,
+    };
+  };
 
   const knownMentionUsernames = useMemo(() => {
     const set = new Set<string>();
@@ -1606,6 +1632,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => onInspectAuthor?.(msg.authorUid)}
+                        onContextMenu={(e) => {
+                          if (!onContextMenuMember) return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onContextMenuMember(resolveAuthorMember(msg), e);
+                        }}
                         className="mt-0.5 shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6]"
                         aria-label={`Inspect ${msg.authorName}`}
                       >
@@ -1626,6 +1658,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                             <button
                               type="button"
                               onClick={() => onInspectAuthor?.(msg.authorUid)}
+                              onContextMenu={(e) => {
+                                if (!onContextMenuMember) return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                onContextMenuMember(resolveAuthorMember(msg), e);
+                              }}
                               className="text-sm font-extrabold text-[#11131C] hover:underline dark:text-[#F1F4FF]"
                             >
                               {msg.authorName}

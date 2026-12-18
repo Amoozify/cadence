@@ -143,6 +143,7 @@ import { EditChannelModal } from './components/EditChannelModal';
 import { VcoinGiftModal } from './components/VcoinGiftModal';
 import { SendVcoinGiftModal } from './components/SendVcoinGiftModal';
 import { ShopView } from './components/ShopView';
+import { MemberContextMenu } from './components/MemberContextMenu';
 
 const PENDING_INVITE_STORAGE_KEY = 'cadence_pending_invite';
 
@@ -503,6 +504,17 @@ export default function App() {
   const [summonedBotByVoiceKey, setSummonedBotByVoiceKey] = useState<
     Record<string, MusicChannelKind>
   >({});
+  const [peerAudioPrefs, setPeerAudioPrefs] = useState<
+    Record<string, { muted: boolean; volume: number }>
+  >({});
+  const [disabledStreamUids, setDisabledStreamUids] = useState<
+    Record<string, boolean>
+  >({});
+  const [memberMenuState, setMemberMenuState] = useState<{
+    member: MemberPresence;
+    x: number;
+    y: number;
+  } | null>(null);
 
   const [lofiState, setLofiState] = useState<LofiPlayerState>(() =>
     lofiPlayer.getState()
@@ -1323,8 +1335,23 @@ export default function App() {
     saveVoiceKeybindSettings(selfUid, next);
   };
 
+  const activeVoiceServerVoiceMod = useMemo(() => {
+    if (!activeVoice) return undefined;
+    const srv = servers.find((s) => s.id === activeVoice.serverId);
+    return srv?.voiceModerations?.[selfUid];
+  }, [activeVoice, servers, selfUid]);
+
+  const isServerVoiceMuted = Boolean(activeVoiceServerVoiceMod?.muted);
+  const isServerVoiceDeafened = Boolean(activeVoiceServerVoiceMod?.deafened);
+
   const activeVoiceSpeakRestrictedReason = useMemo(() => {
     if (!activeVoice) return null;
+    if (isServerVoiceDeafened) {
+      return 'Server muted & deafened by a moderator.';
+    }
+    if (isServerVoiceMuted) {
+      return 'Server voice muted by a moderator.';
+    }
     const srv = servers.find((s) => s.id === activeVoice.serverId);
     const vc = srv?.voiceChannels.find((v) => v.id === activeVoice.channelId);
     if (!srv || !vc) return null;
@@ -1335,19 +1362,50 @@ export default function App() {
     return `Listen only · Only ${formatAllowedRolesSummary(
       vc.allowedSpeakRoles
     )} can speak here.`;
-  }, [activeVoice, servers, isActiveVoiceChilling, selfUid, isSelfPrivileged]);
+  }, [
+    activeVoice,
+    servers,
+    isActiveVoiceChilling,
+    selfUid,
+    isSelfPrivileged,
+    isServerVoiceMuted,
+    isServerVoiceDeafened,
+  ]);
 
   useEffect(() => {
-    if (!activeVoice || !activeVoiceSpeakRestrictedReason || isMuted) return;
-    setIsMuted(true);
-    if (authUser) {
-      void syncMemberPresence(authUser.uid, { isMuted: true });
+    if (!activeVoice) return;
+    if (isServerVoiceDeafened && (!isDeafened || !isMuted)) {
+      setIsDeafened(true);
+      setIsMuted(true);
+      if (authUser) {
+        void syncMemberPresence(authUser.uid, {
+          isMuted: true,
+          isDeafened: true,
+        });
+      }
+      return;
     }
-  }, [activeVoice, activeVoiceSpeakRestrictedReason, isMuted, authUser]);
+    if ((isServerVoiceMuted || activeVoiceSpeakRestrictedReason) && !isMuted) {
+      setIsMuted(true);
+      if (authUser) {
+        void syncMemberPresence(authUser.uid, { isMuted: true });
+      }
+    }
+  }, [
+    activeVoice,
+    activeVoiceSpeakRestrictedReason,
+    isServerVoiceMuted,
+    isServerVoiceDeafened,
+    isMuted,
+    isDeafened,
+    authUser,
+  ]);
+
+  const effectiveIsDeafened = isDeafened || isServerVoiceDeafened;
 
   isMutedOrDeafenedRef.current =
     isMuted ||
-    isDeafened ||
+    effectiveIsDeafened ||
     Boolean(activeVoiceSpeakRestrictedReason) ||
     (voiceSettings.inputMode === 'push_to_talk' && !isPttActive);
 
@@ -1355,7 +1413,7 @@ export default function App() {
   useEffect(() => {
     const enabled =
       !isMuted &&
-      !isDeafened &&
+      !effectiveIsDeafened &&
       !activeVoiceSpeakRestrictedReason &&
       (voiceSettings.inputMode === 'voice_activity' || isPttActive);
     micStreamRef.current?.getAudioTracks().forEach((track) => {
@@ -1364,11 +1422,11 @@ export default function App() {
     if (!enabled) {
       setSelfSpeaking(false);
     }
-    voiceRtcRef.current?.setDeafened(isDeafened);
+    voiceRtcRef.current?.setDeafened(effectiveIsDeafened);
     voiceRtcRef.current?.resumeAudioPlayback();
   }, [
     isMuted,
-    isDeafened,
+    effectiveIsDeafened,
     activeVoiceSpeakRestrictedReason,
     voiceSettings.inputMode,
     isPttActive,
@@ -1499,7 +1557,8 @@ export default function App() {
     });
 
     voiceRtcRef.current = manager;
-    manager.setDeafened(isDeafened);
+    manager.setDeafened(effectiveIsDeafened);
+    manager.setAllPeerAudioPrefs(peerAudioPrefs);
     if (micStreamRef.current) {
       manager.setLocalAudioStream(micStreamRef.current);
     }
@@ -1600,14 +1659,18 @@ export default function App() {
           createdAt: adminRec?.createdAt,
         };
       }
+      const voiceSrv = live.activeVoiceServerId
+        ? servers.find((s) => s.id === live.activeVoiceServerId)
+        : undefined;
+      const srvVoiceMod = voiceSrv?.voiceModerations?.[m.uid];
       return {
         ...m,
         avatarDecoration: resolvedDecoration,
         status: live.status,
         activeVoiceServerId: live.activeVoiceServerId,
         activeVoiceChannelId: live.activeVoiceChannelId,
-        isMuted: live.isMuted,
-        isDeafened: live.isDeafened,
+        isMuted: live.isMuted || Boolean(srvVoiceMod?.muted) || Boolean(srvVoiceMod?.deafened),
+        isDeafened: live.isDeafened || Boolean(srvVoiceMod?.deafened),
         isSharingScreen: live.isSharingScreen,
         isOwner: ownerAccount,
         hubRole: memberRole,
@@ -1617,6 +1680,7 @@ export default function App() {
     });
   }, [
     members,
+    servers,
     adminUserByUid,
     hubRolesMap,
     livePresenceMap,
@@ -1635,6 +1699,55 @@ export default function App() {
     isDeafened,
     isSharingScreen,
   ]);
+
+  // Persist & sync per-user local volume/mute and disabled streams
+  useEffect(() => {
+    try {
+      const rawAudio = window.localStorage.getItem(
+        `voskchat_peer_audio_${selfUid}`
+      );
+      const parsedAudio = rawAudio ? JSON.parse(rawAudio) : {};
+      setPeerAudioPrefs(
+        parsedAudio && typeof parsedAudio === 'object' ? parsedAudio : {}
+      );
+    } catch {
+      setPeerAudioPrefs({});
+    }
+    try {
+      const rawStreams = window.localStorage.getItem(
+        `voskchat_disabled_streams_${selfUid}`
+      );
+      const parsedStreams = rawStreams ? JSON.parse(rawStreams) : {};
+      setDisabledStreamUids(
+        parsedStreams && typeof parsedStreams === 'object' ? parsedStreams : {}
+      );
+    } catch {
+      setDisabledStreamUids({});
+    }
+  }, [selfUid]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        `voskchat_peer_audio_${selfUid}`,
+        JSON.stringify(peerAudioPrefs)
+      );
+    } catch {
+      // Ignore storage errors
+    }
+    voiceRtcRef.current?.setAllPeerAudioPrefs(peerAudioPrefs);
+  }, [peerAudioPrefs, selfUid]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        `voskchat_disabled_streams_${selfUid}`,
+        JSON.stringify(disabledStreamUids)
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [disabledStreamUids, selfUid]);
 
   // Keep WebRTC peer list synced immediately with live effective members
   useEffect(() => {
@@ -1725,6 +1838,7 @@ export default function App() {
           m.activeVoiceServerId === activeVoice.serverId &&
           m.activeVoiceChannelId === activeVoice.channelId &&
           m.isSharingScreen &&
+          !disabledStreamUids[m.uid] &&
           !remoteScreenStreams[m.uid]
       )
       .map((m) => m.uid);
@@ -2546,8 +2660,126 @@ export default function App() {
         }
         return next;
       });
+    } else if (signal.kind === 'voice_moderation') {
+      const applyModToList = (list: DiscordServer[]) =>
+        list.map((s) => {
+          if (s.id !== signal.serverId) return s;
+          if (signal.action === 'voice_state') {
+            const nextVoiceMods = { ...(s.voiceModerations ?? {}) };
+            if (!signal.muted && !signal.deafened) {
+              delete nextVoiceMods[signal.targetUid];
+            } else {
+              nextVoiceMods[signal.targetUid] = {
+                muted: Boolean(signal.muted),
+                deafened: Boolean(signal.deafened),
+              };
+            }
+            return { ...s, voiceModerations: nextVoiceMods };
+          }
+          if (signal.action === 'timeout') {
+            const nextTimeouts = { ...(s.timeouts ?? {}) };
+            if ((signal.timeoutUntil ?? 0) > Date.now()) {
+              nextTimeouts[signal.targetUid] = signal.timeoutUntil!;
+            } else {
+              delete nextTimeouts[signal.targetUid];
+            }
+            return { ...s, timeouts: nextTimeouts };
+          }
+          if (signal.action === 'kick') {
+            const nextRoles = { ...(s.memberRoles ?? {}) };
+            delete nextRoles[signal.targetUid];
+            const nextVoiceMods = { ...(s.voiceModerations ?? {}) };
+            delete nextVoiceMods[signal.targetUid];
+            return {
+              ...s,
+              memberIds: s.memberIds.filter((id) => id !== signal.targetUid),
+              memberRoles: nextRoles,
+              voiceModerations: nextVoiceMods,
+            };
+          }
+          const nextBanned = Array.from(
+            new Set([...(s.bannedIds ?? []), signal.targetUid])
+          );
+          const nextRoles = { ...(s.memberRoles ?? {}) };
+          delete nextRoles[signal.targetUid];
+          const nextTimeouts = { ...(s.timeouts ?? {}) };
+          delete nextTimeouts[signal.targetUid];
+          const nextVoiceMods = { ...(s.voiceModerations ?? {}) };
+          delete nextVoiceMods[signal.targetUid];
+          return {
+            ...s,
+            bannedIds: nextBanned,
+            memberIds: s.memberIds.filter((id) => id !== signal.targetUid),
+            memberRoles: nextRoles,
+            timeouts: nextTimeouts,
+            voiceModerations: nextVoiceMods,
+          };
+        });
+
+      setServers(applyModToList);
+      setAdminServers(applyModToList);
+
+      if (signal.targetUid === selfUid) {
+        if (
+          signal.action === 'voice_state' &&
+          activeVoice?.serverId === signal.serverId
+        ) {
+          setIsMuted(Boolean(signal.muted) || Boolean(signal.deafened));
+          setIsDeafened(Boolean(signal.deafened));
+        } else if (
+          signal.action === 'timeout' &&
+          (signal.timeoutUntil ?? 0) > Date.now() &&
+          activeVoice?.serverId === signal.serverId
+        ) {
+          handleDisconnectVoice();
+          setVoiceDisconnectToast({
+            id: `${Date.now()}`,
+            message: 'You were timed out by a moderator',
+          });
+        } else if (signal.action === 'kick') {
+          if (activeVoice?.serverId === signal.serverId) {
+            handleDisconnectVoice();
+          }
+          if (signal.serverId !== DEFAULT_COMMUNITY_SERVER.id) {
+            setServers((prev) => prev.filter((s) => s.id !== signal.serverId));
+            if (activeServerId === signal.serverId) {
+              setNavMode('home');
+              setDestination({ kind: 'friends' });
+            }
+          }
+          setVoiceDisconnectToast({
+            id: `${Date.now()}`,
+            message: 'You were kicked from the server by a moderator',
+          });
+        } else if (signal.action === 'ban') {
+          if (activeVoice?.serverId === signal.serverId) {
+            handleDisconnectVoice();
+          }
+          if (signal.serverId !== DEFAULT_COMMUNITY_SERVER.id) {
+            setServers((prev) => prev.filter((s) => s.id !== signal.serverId));
+            if (activeServerId === signal.serverId) {
+              setNavMode('home');
+              setDestination({ kind: 'friends' });
+            }
+          }
+          setVoiceDisconnectToast({
+            id: `${Date.now()}`,
+            message: 'You were banned from the server by a moderator',
+          });
+        }
+      }
     }
   };
+
+  const blockedUidSet = useMemo(() => {
+    const set = new Set<string>();
+    friendRelations.forEach((r) => {
+      if (r.status === 'blocked' && r.fromUid === selfUid) {
+        set.add(r.toUid);
+      }
+    });
+    return set;
+  }, [friendRelations, selfUid]);
 
   // Notification chimes, @everyone/@username banners, and tab title flash
   useEffect(() => {
@@ -2573,7 +2805,11 @@ export default function App() {
     dmMessages.forEach((dm) => {
       if (knownDmIdsRef.current.has(dm.id)) return;
       knownDmIdsRef.current.add(dm.id);
-      if (dm.fromUid !== selfUid && dm.toUid === selfUid) {
+      if (
+        dm.fromUid !== selfUid &&
+        dm.toUid === selfUid &&
+        !blockedUidSet.has(dm.fromUid)
+      ) {
         newDmFound = dm;
       }
     });
@@ -2804,6 +3040,7 @@ export default function App() {
 
     dmMessages.forEach((m) => {
       if (m.fromUid === selfUid || m.toUid !== selfUid) return;
+      if (blockedUidSet.has(m.fromUid)) return;
       if (m.fromUid === activeDmUid) return;
       const readAt = cursors[m.fromUid] ?? 0;
       if (m.createdAtMs > readAt) {
@@ -3118,8 +3355,16 @@ export default function App() {
   };
 
   const handleToggleMute = () => {
-    if (isActiveVoiceChilling || activeVoiceSpeakRestrictedReason) {
+    if (
+      isActiveVoiceChilling ||
+      activeVoiceSpeakRestrictedReason ||
+      isServerVoiceMuted ||
+      isServerVoiceDeafened
+    ) {
       setIsMuted(true);
+      if (isServerVoiceDeafened) {
+        setIsDeafened(true);
+      }
       return;
     }
     wasAutoMutedByChillingRef.current = false;
@@ -3141,9 +3386,16 @@ export default function App() {
   };
 
   const handleToggleDeafen = () => {
+    if (isServerVoiceDeafened) {
+      setIsDeafened(true);
+      setIsMuted(true);
+      return;
+    }
     const nextDeafen = !isDeafened;
     const nextMute =
-      isActiveVoiceChilling || activeVoiceSpeakRestrictedReason
+      isActiveVoiceChilling ||
+      activeVoiceSpeakRestrictedReason ||
+      isServerVoiceMuted
         ? true
         : nextDeafen
         ? true
@@ -3905,6 +4157,268 @@ export default function App() {
     });
   };
 
+  const handleToggleBlockUser = (
+    target: MemberPresence,
+    currentlyBlocked: boolean
+  ) => {
+    if (!authUser || target.uid === selfUid) return;
+    const existing = friendRelations.find(
+      (r) =>
+        (r.fromUid === selfUid && r.toUid === target.uid) ||
+        (r.toUid === selfUid && r.fromUid === target.uid)
+    );
+    if (currentlyBlocked) {
+      if (existing) {
+        handleRemoveRelation(existing.id);
+      }
+      return;
+    }
+
+    const relId = existing?.id ?? makeDmKey(authUser.uid, target.uid);
+    setFriendRelations((prev) => {
+      const filtered = prev.filter((r) => r.id !== relId);
+      return [
+        ...filtered,
+        { id: relId, fromUid: authUser.uid, toUid: target.uid, status: 'blocked' },
+      ];
+    });
+    void supabaseDb
+      .blockUser(relId, authUser.uid, target.uid)
+      .catch((err) => {
+        if (err instanceof MissingSchemaError) setSchemaMissing(true);
+        else console.error('Failed to block user:', err);
+      });
+  };
+
+  const handleOpenMemberContextMenu = (
+    member: MemberPresence,
+    event: React.MouseEvent
+  ) => {
+    if (member.isBot) return;
+    setMemberMenuState({
+      member,
+      x: event.clientX,
+      y: event.clientY,
+    });
+  };
+
+  const handleChangePeerLocalVolume = (peerUid: string, volume: number) => {
+    const clamped = Math.max(0, Math.min(200, Math.round(volume)));
+    setPeerAudioPrefs((prev) => ({
+      ...prev,
+      [peerUid]: {
+        muted: clamped === 0 ? true : false,
+        volume: clamped,
+      },
+    }));
+  };
+
+  const handleTogglePeerLocalMute = (peerUid: string) => {
+    setPeerAudioPrefs((prev) => {
+      const current = prev[peerUid] ?? { muted: false, volume: 100 };
+      const nextMuted = !current.muted;
+      return {
+        ...prev,
+        [peerUid]: {
+          muted: nextMuted,
+          volume:
+            !nextMuted && current.volume === 0 ? 100 : current.volume,
+        },
+      };
+    });
+  };
+
+  const handleSetStreamDisabled = (peerUid: string, disabled: boolean) => {
+    setDisabledStreamUids((prev) => {
+      const next = { ...prev };
+      if (disabled) {
+        next[peerUid] = true;
+      } else {
+        delete next[peerUid];
+      }
+      return next;
+    });
+    if (!disabled && activeVoice) {
+      voiceRtcRef.current?.requestScreenShare(peerUid);
+    }
+  };
+
+  const handleToggleDisableStream = (peerUid: string) => {
+    const nextDisabled = !Boolean(disabledStreamUids[peerUid]);
+    handleSetStreamDisabled(peerUid, nextDisabled);
+  };
+
+  const persistServerModerationUpdate = (nextSrv: DiscordServer) => {
+    serverMutationEpochRef.current += 1;
+    setServers((prev) =>
+      prev.map((s) => (s.id === nextSrv.id ? nextSrv : s))
+    );
+    setAdminServers((prev) =>
+      prev.map((s) => (s.id === nextSrv.id ? nextSrv : s))
+    );
+    if (authUser) {
+      void supabaseDb.updateServerConfig(nextSrv).catch((err) => {
+        if (err instanceof MissingSchemaError) setSchemaMissing(true);
+        else console.warn('Moderation state saved live; server persistence skipped:', err);
+      });
+    }
+  };
+
+  const moderationContextServer = useMemo(() => {
+    if (navMode === 'server' && activeServerId) {
+      const found = servers.find((s) => s.id === activeServerId);
+      if (found) return found;
+    }
+    if (activeVoice) {
+      const found = servers.find((s) => s.id === activeVoice.serverId);
+      if (found) return found;
+    }
+    return servers.find((s) => s.id === DEFAULT_COMMUNITY_SERVER.id) ?? null;
+  }, [navMode, activeServerId, activeVoice, servers]);
+
+  const canCallerModerateTarget = (
+    srv: DiscordServer | null | undefined,
+    target: MemberPresence
+  ): boolean => {
+    if (!srv || !canUserManageServer(srv)) return false;
+    if (target.uid === selfUid || target.isBot) return false;
+    if (isOwnerEmail(target.email) && !isOwnerEmail(authUser?.email)) {
+      return false;
+    }
+    if (target.hubRole === 'owner' && !isOwnerEmail(authUser?.email)) {
+      return false;
+    }
+    return true;
+  };
+
+  const handleToggleServerVoiceMute = (target: MemberPresence) => {
+    const srv = moderationContextServer;
+    if (!srv || !canCallerModerateTarget(srv, target)) return;
+    const prevMod = srv.voiceModerations?.[target.uid] ?? {};
+    const nextMuted = !Boolean(prevMod.muted);
+    const nextVoiceMods = { ...(srv.voiceModerations ?? {}) };
+    if (!nextMuted) {
+      delete nextVoiceMods[target.uid];
+    } else {
+      nextVoiceMods[target.uid] = {
+        muted: true,
+        deafened: Boolean(prevMod.deafened),
+      };
+    }
+    const nextSrv: DiscordServer = {
+      ...srv,
+      voiceModerations: nextVoiceMods,
+    };
+    persistServerModerationUpdate(nextSrv);
+    presenceRef.current?.sendChatSignal({
+      kind: 'voice_moderation',
+      serverId: srv.id,
+      targetUid: target.uid,
+      action: 'voice_state',
+      muted: nextMuted,
+      deafened: nextMuted ? Boolean(prevMod.deafened) : false,
+    });
+  };
+
+  const handleToggleServerVoiceMuteDeafen = (target: MemberPresence) => {
+    const srv = moderationContextServer;
+    if (!srv || !canCallerModerateTarget(srv, target)) return;
+    const prevMod = srv.voiceModerations?.[target.uid] ?? {};
+    const currentlyBoth = Boolean(prevMod.muted) && Boolean(prevMod.deafened);
+    const nextVoiceMods = { ...(srv.voiceModerations ?? {}) };
+    if (currentlyBoth) {
+      delete nextVoiceMods[target.uid];
+    } else {
+      nextVoiceMods[target.uid] = { muted: true, deafened: true };
+    }
+    const nextSrv: DiscordServer = {
+      ...srv,
+      voiceModerations: nextVoiceMods,
+    };
+    persistServerModerationUpdate(nextSrv);
+    presenceRef.current?.sendChatSignal({
+      kind: 'voice_moderation',
+      serverId: srv.id,
+      targetUid: target.uid,
+      action: 'voice_state',
+      muted: !currentlyBoth,
+      deafened: !currentlyBoth,
+    });
+  };
+
+  const handleTimeoutMember = (
+    target: MemberPresence,
+    minutes: number | null
+  ) => {
+    const srv = moderationContextServer;
+    if (!srv || !canCallerModerateTarget(srv, target)) return;
+    const nextTimeouts = { ...(srv.timeouts ?? {}) };
+    const timeoutUntil =
+      minutes === null ? 0 : Date.now() + minutes * 60_000;
+    if (minutes === null) {
+      delete nextTimeouts[target.uid];
+    } else {
+      nextTimeouts[target.uid] = timeoutUntil;
+    }
+    const nextSrv: DiscordServer = { ...srv, timeouts: nextTimeouts };
+    persistServerModerationUpdate(nextSrv);
+    presenceRef.current?.sendChatSignal({
+      kind: 'voice_moderation',
+      serverId: srv.id,
+      targetUid: target.uid,
+      action: 'timeout',
+      timeoutUntil,
+    });
+  };
+
+  const handleKickMember = (target: MemberPresence) => {
+    const srv = moderationContextServer;
+    if (!srv || !canCallerModerateTarget(srv, target)) return;
+    const nextRoles = { ...(srv.memberRoles ?? {}) };
+    delete nextRoles[target.uid];
+    const nextVoiceMods = { ...(srv.voiceModerations ?? {}) };
+    delete nextVoiceMods[target.uid];
+    const nextSrv: DiscordServer = {
+      ...srv,
+      memberIds: srv.memberIds.filter((id) => id !== target.uid),
+      memberRoles: nextRoles,
+      voiceModerations: nextVoiceMods,
+    };
+    persistServerModerationUpdate(nextSrv);
+    presenceRef.current?.sendChatSignal({
+      kind: 'voice_moderation',
+      serverId: srv.id,
+      targetUid: target.uid,
+      action: 'kick',
+    });
+  };
+
+  const handleBanMember = (target: MemberPresence) => {
+    const srv = moderationContextServer;
+    if (!srv || !canCallerModerateTarget(srv, target)) return;
+    const nextRoles = { ...(srv.memberRoles ?? {}) };
+    delete nextRoles[target.uid];
+    const nextTimeouts = { ...(srv.timeouts ?? {}) };
+    delete nextTimeouts[target.uid];
+    const nextVoiceMods = { ...(srv.voiceModerations ?? {}) };
+    delete nextVoiceMods[target.uid];
+    const nextSrv: DiscordServer = {
+      ...srv,
+      bannedIds: Array.from(new Set([...(srv.bannedIds ?? []), target.uid])),
+      memberIds: srv.memberIds.filter((id) => id !== target.uid),
+      memberRoles: nextRoles,
+      timeouts: nextTimeouts,
+      voiceModerations: nextVoiceMods,
+    };
+    persistServerModerationUpdate(nextSrv);
+    presenceRef.current?.sendChatSignal({
+      kind: 'voice_moderation',
+      serverId: srv.id,
+      targetUid: target.uid,
+      action: 'ban',
+    });
+  };
+
   const handleSendDm = (peerUid: string, content: string) => {
     const id = `dm-${Date.now()}`;
     const dmKey = makeDmKey(selfUid, peerUid);
@@ -4361,6 +4875,7 @@ export default function App() {
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           isRightPanelOpen={isRightPanelOpen}
           onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
+          onContextMenuMember={handleOpenMemberContextMenu}
         />
       );
     }
@@ -4421,6 +4936,12 @@ export default function App() {
             peer ? () => setDmGiftPeerUid(destination.peerUid) : undefined
           }
           selfVcoinBalance={questState.vcoinBalance}
+          disableInputReason={
+            blockedUidSet.has(destination.peerUid)
+              ? 'You blocked this user. Unblock from Friends or right-click menu to message.'
+              : null
+          }
+          onContextMenuMember={handleOpenMemberContextMenu}
         />
       );
     }
@@ -4538,7 +5059,12 @@ export default function App() {
             }}
             isChillingChannel={isRoomChilling}
             musicKind={roomMusicKind}
-            speakRestrictedReason={roomSpeakBlockedReason}
+            speakRestrictedReason={
+              activeVoice?.serverId === destination.serverId &&
+              (isServerVoiceDeafened || isServerVoiceMuted)
+                ? activeVoiceSpeakRestrictedReason
+                : roomSpeakBlockedReason
+            }
             lofiState={lofiState}
             onResumeLofi={() => lofiPlayer.resume()}
             onChangeLofiVolume={(vol) => lofiPlayer.setVolume(vol)}
@@ -4555,6 +5081,9 @@ export default function App() {
                     )
                 : undefined
             }
+            onContextMenuMember={handleOpenMemberContextMenu}
+            disabledStreamUids={disabledStreamUids}
+            onSetStreamDisabled={handleSetStreamDisabled}
           />
           {isVoiceChatOpen && (
             <div className="hidden h-full w-80 shrink-0 border-l-2 border-[#11131C] dark:border-[#323958] md:flex md:flex-col">
@@ -4606,6 +5135,7 @@ export default function App() {
                     botKind
                   )
                 }
+                onContextMenuMember={handleOpenMemberContextMenu}
               />
             </div>
           )}
@@ -4681,6 +5211,7 @@ export default function App() {
         onExecuteSlashBotCommand={(action, botKind) =>
           handleExecuteSlashBotCommand(destination.serverId, action, botKind)
         }
+        onContextMenuMember={handleOpenMemberContextMenu}
       />
     );
   };
@@ -4799,6 +5330,7 @@ export default function App() {
           isInChillingChannel={isActiveVoiceChilling}
           themeMode={themeMode}
           onToggleTheme={handleToggleTheme}
+          onContextMenuMember={handleOpenMemberContextMenu}
         />
       </div>
 
@@ -4942,6 +5474,10 @@ export default function App() {
               isInChillingChannel={isActiveVoiceChilling}
               themeMode={themeMode}
               onToggleTheme={handleToggleTheme}
+              onContextMenuMember={(member, e) => {
+                setIsMobileSidebarOpen(false);
+                handleOpenMemberContextMenu(member, e);
+              }}
             />
           </div>
         </div>
@@ -5046,6 +5582,7 @@ export default function App() {
             }}
             onJoinVoice={handleJoinVoice}
             onInspectMember={(member) => setInspectedMemberUid(member.uid)}
+            onContextMenuMember={handleOpenMemberContextMenu}
             onCloseMobile={() => setIsRightPanelOpen(false)}
           />
         </div>
@@ -5261,6 +5798,73 @@ export default function App() {
                 handleSendDmVcoinGift(recipient, amount, note)
               }
               onClose={() => setDmGiftPeerUid(null)}
+            />
+          );
+        })()}
+
+      {memberMenuState &&
+        (() => {
+          const liveMember =
+            allMembersWithSelf.find(
+              (m) => m.uid === memberMenuState.member.uid
+            ) ?? memberMenuState.member;
+          const rel = friendRelations.find(
+            (r) =>
+              (r.fromUid === selfUid && r.toUid === liveMember.uid) ||
+              (r.toUid === selfUid && r.fromUid === liveMember.uid)
+          );
+          const audioPref = peerAudioPrefs[liveMember.uid] ?? {
+            muted: false,
+            volume: 100,
+          };
+          const canMod = canCallerModerateTarget(
+            moderationContextServer,
+            liveMember
+          );
+          const srvVoiceMod =
+            moderationContextServer?.voiceModerations?.[liveMember.uid];
+          const timeoutUntilMs =
+            moderationContextServer?.timeouts?.[liveMember.uid] ?? 0;
+
+          return (
+            <MemberContextMenu
+              member={liveMember}
+              x={memberMenuState.x}
+              y={memberMenuState.y}
+              isSelf={liveMember.uid === selfUid}
+              relation={rel ?? null}
+              isBlocked={blockedUidSet.has(liveMember.uid)}
+              localVolume={audioPref.volume}
+              localMuted={audioPref.muted}
+              streamDisabled={Boolean(disabledStreamUids[liveMember.uid])}
+              canModerateTarget={canMod}
+              serverName={moderationContextServer?.name ?? null}
+              serverVoiceMuted={Boolean(srvVoiceMod?.muted)}
+              serverVoiceDeafened={Boolean(srvVoiceMod?.deafened)}
+              timeoutUntilMs={timeoutUntilMs}
+              onClose={() => setMemberMenuState(null)}
+              onInspectProfile={(m) => setInspectedMemberUid(m.uid)}
+              onOpenDm={(m) => {
+                setNavMode('home');
+                setDestination({ kind: 'dm', peerUid: m.uid });
+              }}
+              onStartCall={(m) => {
+                setNavMode('home');
+                setDestination({ kind: 'dm', peerUid: m.uid });
+                void handleStartDmCall(m.uid, false);
+              }}
+              onSendFriendRequest={handleSendFriendRequest}
+              onAcceptFriend={handleAcceptFriend}
+              onRemoveRelation={handleRemoveRelation}
+              onChangeLocalVolume={handleChangePeerLocalVolume}
+              onToggleLocalMute={handleTogglePeerLocalMute}
+              onToggleDisableStream={handleToggleDisableStream}
+              onToggleBlock={handleToggleBlockUser}
+              onToggleServerVoiceMute={handleToggleServerVoiceMute}
+              onToggleServerVoiceMuteDeafen={handleToggleServerVoiceMuteDeafen}
+              onTimeoutMember={handleTimeoutMember}
+              onKickMember={handleKickMember}
+              onBanMember={handleBanMember}
             />
           );
         })()}

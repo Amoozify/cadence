@@ -278,6 +278,7 @@ interface PackedServerMeta {
   sectionOrder?: string[];
   bannedIds?: string[];
   timeouts?: Record<string, number>;
+  voiceModerations?: Record<string, { muted?: boolean; deafened?: boolean }>;
   memberRoles?: Record<string, ServerRole>;
   hubRoles?: Record<string, HubRole>;
   slowmodeSeconds?: number;
@@ -295,6 +296,7 @@ function packTextChannelsWithMeta(srv: DiscordServer): Array<TextChannel | Packe
     Boolean(srv.sectionOrder?.length) ||
     Boolean(srv.bannedIds?.length) ||
     Boolean(srv.timeouts && Object.keys(srv.timeouts).length > 0) ||
+    Boolean(srv.voiceModerations && Object.keys(srv.voiceModerations).length > 0) ||
     Boolean(srv.memberRoles && Object.keys(srv.memberRoles).length > 0) ||
     Boolean(srv.hubRoles && Object.keys(srv.hubRoles).length > 0) ||
     Boolean(srv.slowmodeSeconds && srv.slowmodeSeconds > 0) ||
@@ -311,6 +313,10 @@ function packTextChannelsWithMeta(srv: DiscordServer): Array<TextChannel | Packe
     sectionOrder: srv.sectionOrder?.slice(0, 25),
     bannedIds: srv.bannedIds?.slice(0, 200),
     timeouts: srv.timeouts,
+    voiceModerations:
+      srv.voiceModerations && Object.keys(srv.voiceModerations).length > 0
+        ? srv.voiceModerations
+        : undefined,
     memberRoles: srv.memberRoles,
     hubRoles:
       srv.hubRoles && Object.keys(srv.hubRoles).length > 0
@@ -417,6 +423,30 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
     metaRaw?.timeouts && typeof metaRaw.timeouts === 'object'
       ? (metaRaw.timeouts as Record<string, number>)
       : undefined;
+  let voiceModerations:
+    | Record<string, { muted?: boolean; deafened?: boolean }>
+    | undefined;
+  if (
+    metaRaw?.voiceModerations &&
+    typeof metaRaw.voiceModerations === 'object'
+  ) {
+    const parsed: Record<string, { muted?: boolean; deafened?: boolean }> = {};
+    Object.entries(
+      metaRaw.voiceModerations as Record<string, unknown>
+    ).forEach(([k, v]) => {
+      if (v && typeof v === 'object') {
+        const rec = v as { muted?: unknown; deafened?: unknown };
+        const muted = Boolean(rec.muted);
+        const deafened = Boolean(rec.deafened);
+        if (muted || deafened) {
+          parsed[k] = { muted, deafened };
+        }
+      }
+    });
+    if (Object.keys(parsed).length > 0) {
+      voiceModerations = parsed;
+    }
+  }
   const memberRoles =
     metaRaw?.memberRoles && typeof metaRaw.memberRoles === 'object'
       ? (metaRaw.memberRoles as Record<string, ServerRole>)
@@ -459,6 +489,7 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
     sectionOrder,
     bannedIds,
     timeouts,
+    voiceModerations,
     memberRoles,
     hubRoles,
     slowmodeSeconds,
@@ -1269,6 +1300,20 @@ export const supabaseDb = {
     await restRequest<unknown>(`friend_relations?id=eq.${encodeURIComponent(id)}`, {
       method: 'DELETE',
       prefer: 'return=minimal',
+    });
+  },
+
+  async blockUser(id: string, fromUid: string, toUid: string): Promise<void> {
+    await restRequest<unknown>('friend_relations?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: {
+        id,
+        from_uid: fromUid,
+        to_uid: toUid,
+        status: 'blocked',
+        updated_at: new Date().toISOString(),
+      },
     });
   },
 

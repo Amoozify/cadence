@@ -188,6 +188,7 @@ export class VoiceWebRtcManager {
   private pendingBroadcasts: VoiceSignalPayload[] = [];
 
   private peers = new Map<string, PeerEntry>();
+  private peerAudioPrefs = new Map<string, { muted: boolean; volume: number }>();
   private localAudioStream: MediaStream | null = null;
   private localScreenStream: MediaStream | null = null;
   private isDeafened = false;
@@ -455,17 +456,73 @@ export class VoiceWebRtcManager {
   public setDeafened(deafened: boolean): void {
     this.isDeafened = deafened;
     this.peers.forEach((entry) => {
-      if (entry.audioEl) {
-        entry.audioEl.muted = deafened;
-      }
+      this.applyPeerAudioSettings(entry);
     });
+  }
+
+  public setPeerAudioPref(
+    peerUid: string,
+    pref: { muted?: boolean; volume?: number }
+  ): void {
+    const existing = this.peerAudioPrefs.get(peerUid) ?? {
+      muted: false,
+      volume: 100,
+    };
+    const next = {
+      muted: pref.muted ?? existing.muted,
+      volume:
+        typeof pref.volume === 'number' && Number.isFinite(pref.volume)
+          ? Math.max(0, Math.min(200, pref.volume))
+          : existing.volume,
+    };
+    this.peerAudioPrefs.set(peerUid, next);
+    const entry = this.peers.get(peerUid);
+    if (entry) {
+      this.applyPeerAudioSettings(entry);
+    }
+  }
+
+  public setAllPeerAudioPrefs(
+    prefs: Record<string, { muted?: boolean; volume?: number }>
+  ): void {
+    this.peerAudioPrefs.clear();
+    Object.entries(prefs).forEach(([uid, pref]) => {
+      this.peerAudioPrefs.set(uid, {
+        muted: Boolean(pref.muted),
+        volume:
+          typeof pref.volume === 'number' && Number.isFinite(pref.volume)
+            ? Math.max(0, Math.min(200, pref.volume))
+            : 100,
+      });
+    });
+    this.peers.forEach((entry) => {
+      this.applyPeerAudioSettings(entry);
+    });
+  }
+
+  private getPeerPref(peerUid: string): { muted: boolean; volume: number } {
+    return (
+      this.peerAudioPrefs.get(peerUid) ?? {
+        muted: false,
+        volume: 100,
+      }
+    );
+  }
+
+  private applyPeerAudioSettings(entry: PeerEntry): void {
+    const pref = this.getPeerPref(entry.uid);
+    if (entry.audioEl) {
+      entry.audioEl.muted =
+        this.isDeafened || pref.muted || pref.volume <= 0;
+      entry.audioEl.volume = Math.min(1, Math.max(0, pref.volume / 100));
+    }
   }
 
   public resumeAudioPlayback(): void {
     let anyBlocked = false;
     this.peers.forEach((entry) => {
       if (entry.audioEl) {
-        entry.audioEl.muted = this.isDeafened;
+        this.applyPeerAudioSettings(entry);
         if (entry.audioEl.paused) {
           void entry.audioEl.play().catch(() => {
             anyBlocked = true;
@@ -620,7 +677,16 @@ export class VoiceWebRtcManager {
   }
 
   private playRelayAudioChunk(entry: PeerEntry, sr: number, b64: string): void {
-    if (this.destroyed || this.isDeafened || entry.p2pConnected) return;
+    const pref = this.getPeerPref(entry.uid);
+    if (
+      this.destroyed ||
+      this.isDeafened ||
+      pref.muted ||
+      pref.volume <= 0 ||
+      entry.p2pConnected
+    ) {
+      return;
+    }
 
     try {
       const AudioCtx =
@@ -654,7 +720,10 @@ export class VoiceWebRtcManager {
 
       const source = ctx.createBufferSource();
       source.buffer = buffer;
-      source.connect(ctx.destination);
+      const gainNode = ctx.createGain();
+      gainNode.gain.value = Math.max(0, Math.min(2, pref.volume / 100));
+      source.connect(gainNode);
+      gainNode.connect(ctx.destination);
 
       const now = ctx.currentTime;
       if (entry.relayNextPlayTime < now || entry.relayNextPlayTime > now + 0.6) {
@@ -885,8 +954,7 @@ export class VoiceWebRtcManager {
       entry.audioEl = audio;
     }
 
-    audio.muted = this.isDeafened;
-    audio.volume = 1;
+    this.applyPeerAudioSettings(entry);
     audio.srcObject = stream;
     void audio
       .play()

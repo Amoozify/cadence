@@ -76,6 +76,9 @@ interface VoiceRoomViewProps {
   onStepLofiStation?: (delta: 1 | -1) => void;
   summonedBot?: { kind: MusicChannelKind; member: MemberPresence } | null;
   onDismissSummonedBot?: () => void;
+  onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
+  disabledStreamUids?: Record<string, boolean>;
+  onSetStreamDisabled?: (peerUid: string, disabled: boolean) => void;
 }
 
 const ScreenShareVideoCard: React.FC<{
@@ -221,6 +224,9 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   onChangeLofiVolume,
   summonedBot = null,
   onDismissSummonedBot,
+  onContextMenuMember,
+  disabledStreamUids = {},
+  onSetStreamDisabled,
 }) => {
   const [showMemberTilesWhileSharing, setShowMemberTilesWhileSharing] =
     useState(false);
@@ -243,18 +249,22 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   }, [remoteScreenShares, connectedMembers, selfUid]);
 
   const hiddenSet = new Set(hiddenStreamUids);
+  const isStreamBlockedForUid = (uid: string) =>
+    hiddenSet.has(uid) || Boolean(disabledStreamUids[uid]);
   const visibleRemoteShares = remoteScreenShares.filter(
-    (share) => !hiddenSet.has(share.uid)
+    (share) => !isStreamBlockedForUid(share.uid)
   );
   const hasVisibleScreenShare =
     (isSharingScreen && Boolean(screenStream)) || visibleRemoteShares.length > 0;
 
   const handleHideStream = (uid: string) => {
     setHiddenStreamUids((prev) => (prev.includes(uid) ? prev : [...prev, uid]));
+    onSetStreamDisabled?.(uid, true);
   };
 
   const handleWatchStream = (uid: string) => {
     setHiddenStreamUids((prev) => prev.filter((id) => id !== uid));
+    onSetStreamDisabled?.(uid, false);
     onRequestWatchStream?.(uid);
   };
 
@@ -518,11 +528,17 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                 (s) => s.uid === member.uid
               );
               const isLiveOther = !isSelf && (member.isSharingScreen || hasRemoteStream);
-              const isHiddenLive = isLiveOther && hiddenSet.has(member.uid);
+              const isHiddenLive = isLiveOther && isStreamBlockedForUid(member.uid);
 
               return (
                 <div
                   key={member.uid}
+                  onContextMenu={(e) => {
+                    if (member.isBot || !onContextMenuMember) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onContextMenuMember(member, e);
+                  }}
                   className={`inline-flex items-center gap-2 rounded-full border-[1.5px] px-2.5 py-1 text-xs font-bold shadow-[1.5px_1.5px_0px_#11131C] transition-all dark:shadow-[1.5px_1.5px_0px_#06070C] ${
                     speaking
                       ? 'border-[#11131C] bg-[#48E58B] text-[#11131C] ring-2 ring-[#11131C] dark:border-[#07090E] dark:ring-[#48E58B]'
@@ -595,6 +611,12 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                           key={member.uid}
                           type="button"
                           onClick={() => onInspectMember?.(member)}
+                          onContextMenu={(e) => {
+                            if (!onContextMenuMember) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onContextMenuMember(member, e);
+                          }}
                           className="inline-flex items-center gap-1.5 rounded-lg border-[1.5px] border-[#11131C] bg-white px-2 py-1 text-xs font-bold text-[#11131C] hover:bg-[#DCE0FF] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#2E3554]"
                         >
                           <DecoratedAvatar
@@ -644,6 +666,12 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                   role="button"
                   tabIndex={0}
                   onClick={() => onInspectMember?.(member)}
+                  onContextMenu={(e) => {
+                    if (!onContextMenuMember) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onContextMenuMember(member, e);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();

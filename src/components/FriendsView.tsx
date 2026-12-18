@@ -31,6 +31,7 @@ interface FriendsViewProps {
   onOpenMobileSidebar: () => void;
   isRightPanelOpen: boolean;
   onToggleRightPanel: () => void;
+  onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
 }
 
 const STATUS_LABEL: Record<MemberPresence['status'], string> = {
@@ -59,6 +60,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
   onOpenMobileSidebar,
   isRightPanelOpen,
   onToggleRightPanel,
+  onContextMenuMember,
 }) => {
   const [activeTab, setActiveTab] = useState<FriendsTab>('online');
   const [searchQuery, setSearchQuery] = useState('');
@@ -240,6 +242,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                 {filteredFriendRows.map(({ relation, peer }) => (
                   <li
                     key={relation.id}
+                    onContextMenu={(e) => {
+                      if (!onContextMenuMember) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onContextMenuMember(peer, e);
+                    }}
                     className="flex items-center justify-between gap-3 px-2 py-3 hover:rounded-xl hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                   >
                     <button
@@ -315,6 +323,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                 {pendingRelations.map(({ relation, peer, isIncoming }) => (
                   <li
                     key={relation.id}
+                    onContextMenu={(e) => {
+                      if (!onContextMenuMember) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onContextMenuMember(peer, e);
+                    }}
                     className="flex items-center justify-between gap-3 px-2 py-3 hover:rounded-xl hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                   >
                     <div className="flex min-w-0 items-center gap-3">
@@ -386,6 +400,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                 {blockedRelations.map(({ relation, peer }) => (
                   <li
                     key={relation.id}
+                    onContextMenu={(e) => {
+                      if (!onContextMenuMember) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onContextMenuMember(peer, e);
+                    }}
                     className="flex items-center justify-between gap-3 px-2 py-3 hover:rounded-xl hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                   >
                     <div className="flex min-w-0 items-center gap-3">

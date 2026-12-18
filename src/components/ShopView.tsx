@@ -1,10 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  Coins,
   Menu,
   PanelRight,
+  Plus,
   Search,
   ShoppingBag,
+  Smile,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -13,7 +16,6 @@ import {
   AVATAR_DECORATIONS,
   AvatarDecorationItem,
   DecorationCategory,
-  getAvatarDecorationById,
   normalizeDecorationId,
 } from '../utils/avatarDecorations';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
@@ -51,16 +53,19 @@ export const ShopView: React.FC<ShopViewProps> = ({
 
   const [selectedCategory, setSelectedCategory] = useState<ShopFilterTab>('All');
   const [searchQuery, setSearchQuery] = useState('');
-  const [previewId, setPreviewId] = useState<string>(
-    equippedId ?? AVATAR_DECORATIONS[0].id
-  );
+  const [inspectedItem, setInspectedItem] =
+    useState<AvatarDecorationItem | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const spotlightItem = useMemo(
-    () => getAvatarDecorationById(previewId) ?? AVATAR_DECORATIONS[0],
-    [previewId]
-  );
+  useEffect(() => {
+    if (!inspectedItem) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setInspectedItem(null);
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [inspectedItem]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -88,7 +93,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
 
     if (ownedSet.has(item.id)) {
       const nextEquip = equippedId === item.id ? null : item.id;
-      onEquipDecoration(nextEquip);
+      void onEquipDecoration(nextEquip);
       setFeedbackMessage(
         nextEquip
           ? `${item.name} is now equipped across your profile.`
@@ -105,16 +110,13 @@ export const ShopView: React.FC<ShopViewProps> = ({
       return;
     }
 
-    onBuyDecoration(item);
-    setPreviewId(item.id);
+    void onBuyDecoration(item);
     setFeedbackMessage(
       `Unlocked and equipped ${item.name} for ${item.price.toLocaleString()} Vcoin.`
     );
   };
 
-  const spotlightOwned = ownedSet.has(spotlightItem.id);
-  const spotlightEquipped = equippedId === spotlightItem.id;
-  const canAffordSpotlight = questState.vcoinBalance >= spotlightItem.price;
+  const featuredPromoItem = AVATAR_DECORATIONS[3] ?? AVATAR_DECORATIONS[0];
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-[#E2E6FF] dark:bg-[#1D2235]">
@@ -138,7 +140,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
               Avatar Decoration Shop
             </h1>
             <p className="hidden truncate text-[11px] font-semibold text-[#3B4260] dark:text-[#8E98C2] sm:block">
-              Unlock animated frames with Vcoin and try them live on your avatar
+              Click any avatar frame below to preview it live on your profile &amp; chat
             </p>
           </div>
         </div>
@@ -202,161 +204,90 @@ export const ShopView: React.FC<ShopViewProps> = ({
             </div>
           )}
 
-          {/* Spotlight + Live Profile Try-On Stage */}
+          {/* Vcoin Promotional Banner */}
           <section
-            aria-label="Decoration Spotlight and Profile Preview"
-            className="grid grid-cols-1 gap-5 lg:grid-cols-12"
+            aria-label="Vcoin Shop Promotional Banner"
+            className="relative overflow-hidden rounded-3xl border-[2.5px] border-[#11131C] bg-gradient-to-br from-[#FDE047] via-[#FACC15] to-[#FB923C] p-5 text-[#11131C] shadow-[6px_6px_0px_#11131C] dark:border-[#FACC15]/80 dark:shadow-[6px_6px_0px_#06070C] sm:p-6"
           >
-            {/* Spotlight Detail */}
-            <div className="flex flex-col justify-between rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-5 shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[4px_4px_0px_#06070C] lg:col-span-7">
-              <div className="flex flex-col items-center gap-6 sm:flex-row">
-                <div className="flex h-36 w-36 shrink-0 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#161923] shadow-[3px_3px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[3px_3px_0px_#06070C]">
-                  <DecoratedAvatar
-                    src={selfMember.avatar}
-                    alt={selfMember.displayName}
-                    decorationId={spotlightItem.id}
-                    sizeClass="h-24 w-24"
-                    imgClassName="border-2 border-[#11131C] bg-[#2B3045] dark:border-[#07090E]"
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 opacity-20"
+              style={{
+                backgroundImage:
+                  'radial-gradient(#78350F 1.5px, transparent 1.5px)',
+                backgroundSize: '16px 16px',
+              }}
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-white/35 blur-2xl"
+            />
+
+            <div className="relative flex flex-col items-center justify-between gap-6 md:flex-row">
+              {/* Left: Vcoin Coin Showcase + Promo Copy */}
+              <div className="flex flex-col items-center gap-5 text-center sm:flex-row sm:text-left">
+                <div className="relative flex h-24 w-24 shrink-0 items-center justify-center rounded-[26px] border-[2.5px] border-[#11131C] bg-gradient-to-br from-[#FFFBEB] to-[#FEF08A] shadow-[5px_5px_0px_#11131C] vosk-gift-float">
+                  <Sparkles
+                    aria-hidden="true"
+                    className="absolute -right-2.5 -top-2.5 h-5 w-5 text-[#4B55F6]"
                   />
+                  <VcoinLogoIcon className="h-14 w-14" />
                 </div>
 
-                <div className="min-w-0 flex-1 text-center sm:text-left">
-                  <p className="font-mono text-[11px] font-extrabold tracking-wider text-[#4B55F6] uppercase dark:text-[#8B95FF]">
-                    {spotlightItem.category}
-                  </p>
-                  <h2 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
-                    {spotlightItem.name}
+                <div className="max-w-xl">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#11131C] bg-white px-3 py-0.5 font-mono text-[10px] font-extrabold tracking-wider uppercase shadow-[2px_2px_0px_#11131C]">
+                    <Coins className="h-3 w-3 text-[#4B55F6]" />
+                    Voskchat Vcoin Store
+                  </span>
+                  <h2 className="mt-2 font-display text-2xl font-extrabold tracking-tight text-[#11131C] sm:text-3xl">
+                    Spend Your Vcoin, Upgrade Your Look!
                   </h2>
-                  <p className="mt-1.5 text-xs font-medium leading-relaxed text-[#3B4260] dark:text-[#CBD3F2]">
-                    {spotlightItem.description}
+                  <p className="mt-1.5 text-xs font-bold leading-relaxed text-[#451A03]/90 sm:text-sm">
+                    Turn your Quest rewards and Gift drops into animated avatar
+                    decorations that glow across every voice room, DM, and chat
+                    channel.
                   </p>
-
-                  <div className="mt-4 flex flex-wrap items-center justify-center gap-3 sm:justify-start">
-                    <div className="inline-flex items-center gap-1.5 font-display text-base font-extrabold text-[#11131C] tabular-nums dark:text-[#FDE047]">
-                      <VcoinLogoIcon className="h-5 w-5" />
-                      <span>{spotlightItem.price.toLocaleString()} Vcoin</span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleAction(spotlightItem)}
-                      className={`ink-btn inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold ${
-                        spotlightEquipped
-                          ? 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#171B2A] dark:text-[#F1F4FF]'
-                          : spotlightOwned
-                          ? 'bg-[#48E58B] text-[#11131C]'
-                          : canAffordSpotlight
-                          ? 'bg-[#4B55F6] text-white'
-                          : 'bg-[#CBD5E1] text-[#334155] dark:bg-[#323958] dark:text-[#CBD3F2]'
-                      }`}
-                    >
-                      {spotlightEquipped ? (
-                        <>
-                          <Check className="h-3.5 w-3.5" />
-                          <span>Equipped (Unequip)</span>
-                        </>
-                      ) : spotlightOwned ? (
-                        <>
-                          <Sparkles className="h-3.5 w-3.5" />
-                          <span>Equip Frame</span>
-                        </>
-                      ) : (
-                        <>
-                          <ShoppingBag className="h-3.5 w-3.5" />
-                          <span>Buy for {spotlightItem.price.toLocaleString()}</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
                 </div>
               </div>
 
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#11131C]/15 pt-3 text-[11px] font-semibold text-[#3B4260] dark:border-white/10 dark:text-[#8E98C2]">
-                <span>
-                  Click any card below to preview it live on your profile before unlocking.
-                </span>
-                {equippedId && (
+              {/* Right: Wallet Stats + Quick Preview / Unequip CTA */}
+              <div className="flex w-full shrink-0 flex-col gap-2.5 rounded-2xl border-2 border-[#11131C] bg-[#141724] p-4 text-white shadow-[4px_4px_0px_#11131C] md:w-64">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[10px] font-bold tracking-wider text-[#CBD3F2] uppercase">
+                    Your Wallet
+                  </span>
+                  <span className="rounded-md border border-[#FACC15]/40 bg-[#2B2410] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#FDE047] tabular-nums">
+                    {ownedSet.size}/{AVATAR_DECORATIONS.length} Owned
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <VcoinLogoIcon className="h-7 w-7 shrink-0" />
+                  <span className="font-display text-2xl font-extrabold text-[#FDE047] tabular-nums">
+                    {questState.vcoinBalance.toLocaleString()}
+                  </span>
+                  <span className="text-xs font-bold text-[#CBD3F2]">Vcoin</span>
+                </div>
+
+                <div className="mt-1 flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      onEquipDecoration(null);
-                      setFeedbackMessage('Avatar decoration removed.');
-                    }}
-                    className="font-mono text-[11px] font-extrabold text-[#E11D48] hover:underline dark:text-[#FB7185]"
+                    onClick={() => setInspectedItem(featuredPromoItem)}
+                    className="ink-btn flex-1 rounded-xl bg-[#4B55F6] px-3 py-2 text-xs font-extrabold text-white"
                   >
-                    Unequip Active Frame
+                    Featured Look
                   </button>
-                )}
-              </div>
-            </div>
-
-            {/* Live Discord-Style Profile Try-On Card */}
-            <div className="overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#1E2336] dark:shadow-[4px_4px_0px_#06070C] lg:col-span-5">
-              <div
-                className="relative h-20 border-b-2 border-[#11131C] bg-[#4B55F6] bg-cover bg-center dark:border-[#323958]"
-                style={
-                  selfMember.banner
-                    ? { backgroundImage: `url(${selfMember.banner})` }
-                    : undefined
-                }
-              >
-                {!selfMember.banner && (
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-0 opacity-20"
-                    style={{
-                      backgroundImage:
-                        'radial-gradient(#FFFFFF 1.5px, transparent 1.5px)',
-                      backgroundSize: '12px 12px',
-                    }}
-                  />
-                )}
-                <span className="absolute right-3 top-2.5 rounded-md border border-[#11131C] bg-[#11131C]/80 px-2 py-0.5 font-mono text-[10px] font-extrabold text-white">
-                  TRY-ON PREVIEW
-                </span>
-              </div>
-
-              <div className="px-4 pb-4">
-                <div className="relative z-10 flex items-end gap-3">
-                  <div className="-mt-9 shrink-0">
-                    <DecoratedAvatar
-                      src={selfMember.avatar}
-                      alt={selfMember.displayName}
-                      decorationId={spotlightItem.id}
-                      sizeClass="h-[72px] w-[72px]"
-                      imgClassName="border-[3px] border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#07090E]"
-                      statusDotClass="bg-[#22C55E]"
-                      statusDotSizeClass="h-4 w-4 border-[2.5px]"
-                    />
-                  </div>
-                  <div className="min-w-0 pb-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                        {selfMember.displayName}
-                      </span>
-                      <HubRoleBadge
-                        role={selfMember.hubRole}
-                        isOwner={selfMember.isOwner}
-                        size="xs"
-                      />
-                    </div>
-                    <p className="truncate font-mono text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
-                      @{selfMember.username}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="mt-3 rounded-xl border border-[#11131C]/15 bg-white px-3 py-2 text-xs font-medium text-[#3B4260] dark:border-[#323958] dark:bg-[#171B2A] dark:text-[#CBD3F2]">
-                  {selfMember.customStatus ? (
-                    <p className="truncate">{selfMember.customStatus}</p>
-                  ) : (
-                    <p className="truncate">
-                      Previewing{' '}
-                      <strong className="text-[#11131C] dark:text-[#F1F4FF]">
-                        {spotlightItem.name}
-                      </strong>{' '}
-                      around your avatar
-                    </p>
+                  {equippedId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void onEquipDecoration(null);
+                        setFeedbackMessage('Avatar decoration removed.');
+                      }}
+                      className="rounded-xl border-2 border-[#FB7185]/60 bg-[#3A1924] px-2.5 py-2 font-mono text-[10px] font-extrabold text-[#FDA4AF] hover:bg-[#4E2130]"
+                    >
+                      Unequip
+                    </button>
                   )}
                 </div>
               </div>
@@ -447,15 +378,23 @@ export const ShopView: React.FC<ShopViewProps> = ({
               {filteredItems.map((item) => {
                 const isOwned = ownedSet.has(item.id);
                 const isEquipped = equippedId === item.id;
-                const isPreviewed = spotlightItem.id === item.id;
+                const isInspected = inspectedItem?.id === item.id;
                 const canAfford = questState.vcoinBalance >= item.price;
 
                 return (
                   <article
                     key={item.id}
-                    onClick={() => setPreviewId(item.id)}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setInspectedItem(item)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setInspectedItem(item);
+                      }
+                    }}
                     className={`group flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border-2 bg-[#ECEEFF] transition-transform duration-150 hover:-translate-y-0.5 dark:bg-[#242A42] ${
-                      isPreviewed
+                      isInspected
                         ? 'border-[#4B55F6] shadow-[4px_4px_0px_#4B55F6] dark:border-[#8B95FF] dark:shadow-[4px_4px_0px_#06070C]'
                         : 'border-[#11131C] shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:shadow-[3px_3px_0px_#06070C]'
                     }`}
@@ -476,6 +415,10 @@ export const ShopView: React.FC<ShopViewProps> = ({
                       ) : isOwned ? (
                         <span className="absolute right-2.5 top-2.5 rounded-md border border-[#353D5E] bg-[#242A42] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#CBD3F2]">
                           OWNED
+                        </span>
+                      ) : item.badgeTag ? (
+                        <span className="absolute left-2.5 top-2.5 rounded-md border border-white/15 bg-white/10 px-2 py-0.5 font-mono text-[9px] font-extrabold text-white/90 uppercase">
+                          {item.badgeTag}
                         </span>
                       ) : null}
                     </div>
@@ -501,7 +444,6 @@ export const ShopView: React.FC<ShopViewProps> = ({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setPreviewId(item.id);
                             handleAction(item);
                           }}
                           className={`ink-btn rounded-lg px-3 py-1.5 text-xs font-extrabold ${
@@ -529,6 +471,237 @@ export const ShopView: React.FC<ShopViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Discord-Style Live Decoration Inspection Modal */}
+      {inspectedItem &&
+        (() => {
+          const isOwned = ownedSet.has(inspectedItem.id);
+          const isEquipped = equippedId === inspectedItem.id;
+          const canAfford = questState.vcoinBalance >= inspectedItem.price;
+          const shortfall = Math.max(
+            0,
+            inspectedItem.price - questState.vcoinBalance
+          );
+
+          return (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`${inspectedItem.name} Decoration Preview`}
+              onClick={() => setInspectedItem(null)}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-5"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="relative grid w-full max-w-4xl grid-cols-1 overflow-hidden rounded-3xl border-2 border-[#11131C] bg-[#1A1C24] text-[#F1F4FF] shadow-[10px_10px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[0_24px_64px_rgba(0,0,0,0.72)] md:grid-cols-12"
+              >
+                {/* Left Column: Item Showcase, Price & Primary CTA */}
+                <div className="flex flex-col justify-between border-b-2 border-white/10 bg-[#1B1D26] p-6 md:col-span-5 md:border-r-2 md:border-b-0">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 font-mono text-[10px] font-extrabold tracking-wider text-white uppercase">
+                        {inspectedItem.category}
+                      </span>
+                      {inspectedItem.badgeTag && (
+                        <span className="rounded-full bg-[#4B55F6] px-2.5 py-0.5 font-mono text-[10px] font-extrabold tracking-wider text-white uppercase">
+                          {inspectedItem.badgeTag}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="my-8 flex items-center justify-center">
+                      <div className="relative flex h-40 w-40 items-center justify-center rounded-3xl border border-white/10 bg-[#13151C] shadow-inner">
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-4 rounded-full opacity-35 blur-xl"
+                          style={{ backgroundColor: inspectedItem.accentColor }}
+                        />
+                        <DecoratedAvatar
+                          src={selfMember.avatar}
+                          alt={inspectedItem.name}
+                          decorationId={inspectedItem.id}
+                          sizeClass="h-28 w-28"
+                          imgClassName="border-2 border-[#232736] bg-[#2D3244]"
+                        />
+                      </div>
+                    </div>
+
+                    <h2 className="font-display text-2xl font-extrabold text-white">
+                      {inspectedItem.name}
+                    </h2>
+                    <p className="mt-1.5 text-xs font-medium leading-relaxed text-[#B8C1E6]">
+                      Give your avatar a new look. {inspectedItem.description}
+                    </p>
+                  </div>
+
+                  <div className="mt-6 space-y-3 border-t border-white/10 pt-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 font-display text-lg font-extrabold text-[#FDE047] tabular-nums">
+                        <VcoinLogoIcon className="h-5 w-5" />
+                        <span>{inspectedItem.price.toLocaleString()} Vcoin</span>
+                      </div>
+                      {isEquipped ? (
+                        <span className="font-mono text-[11px] font-extrabold text-[#48E58B]">
+                          EQUIPPED
+                        </span>
+                      ) : isOwned ? (
+                        <span className="font-mono text-[11px] font-extrabold text-[#CBD3F2]">
+                          OWNED
+                        </span>
+                      ) : !canAfford ? (
+                        <span className="font-mono text-[11px] font-bold text-[#FB7185]">
+                          Need {shortfall.toLocaleString()} more
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleAction(inspectedItem)}
+                      className={`ink-btn flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-extrabold ${
+                        isEquipped
+                          ? 'bg-[#2B3042] text-white'
+                          : isOwned
+                          ? 'bg-[#48E58B] text-[#11131C]'
+                          : canAfford
+                          ? 'bg-[#5865F2] text-white'
+                          : 'bg-[#2F3448] text-[#CBD3F2]'
+                      }`}
+                    >
+                      {isEquipped ? (
+                        <>
+                          <Check className="h-4 w-4" />
+                          <span>Equipped · Unequip</span>
+                        </>
+                      ) : isOwned ? (
+                        <>
+                          <Sparkles className="h-4 w-4" />
+                          <span>Equip Decoration</span>
+                        </>
+                      ) : (
+                        <>
+                          <ShoppingBag className="h-4 w-4" />
+                          <span>
+                            Buy for {inspectedItem.price.toLocaleString()} Vcoin
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Right Column: Discord-style Atmospheric Profile + Chat Preview */}
+                <div
+                  className="relative flex min-h-[420px] flex-col justify-between overflow-hidden p-5 sm:p-6 md:col-span-7"
+                  style={{
+                    background: `radial-gradient(circle at 30% 25%, ${inspectedItem.accentColor}45 0%, rgba(28,31,46,0.92) 55%, #11131D 100%)`,
+                  }}
+                >
+                  {/* Top Pill & Close Button */}
+                  <div className="relative z-10 flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/45 px-3 py-1.5 text-xs font-extrabold text-white backdrop-blur-sm">
+                      <Sparkles
+                        className="h-3.5 w-3.5"
+                        style={{ color: inspectedItem.accentColor }}
+                      />
+                      <span>Avatar</span>
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => setInspectedItem(null)}
+                      aria-label="Close preview"
+                      className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-black/50 text-white transition-colors hover:bg-black/75"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {/* Center-Right Profile Popover + Floating Chat Card */}
+                  <div className="relative z-10 mx-auto my-6 w-full max-w-[360px]">
+                    {/* Profile Card */}
+                    <div className="overflow-hidden rounded-2xl border border-white/15 bg-[#1B1D27]/95 shadow-2xl backdrop-blur-md">
+                      <div
+                        className="h-20 bg-cover bg-center"
+                        style={
+                          selfMember.banner
+                            ? { backgroundImage: `url(${selfMember.banner})` }
+                            : {
+                                background: `linear-gradient(135deg, ${inspectedItem.accentColor}75, #312E81)`,
+                              }
+                        }
+                      />
+                      <div className="px-4 pb-12">
+                        <div className="-mt-10 mb-2.5 inline-block">
+                          <DecoratedAvatar
+                            src={selfMember.avatar}
+                            alt={selfMember.displayName}
+                            decorationId={inspectedItem.id}
+                            sizeClass="h-20 w-20"
+                            imgClassName="border-[3px] border-[#1B1D27] bg-[#2D3244]"
+                            statusDotClass="bg-[#22C55E]"
+                            statusDotSizeClass="h-4 w-4 border-[3px] border-[#1B1D27]"
+                          />
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-display text-lg font-extrabold text-white">
+                            {selfMember.displayName}
+                          </span>
+                          <HubRoleBadge
+                            role={selfMember.hubRole}
+                            isOwner={selfMember.isOwner}
+                            size="xs"
+                          />
+                        </div>
+                        <p className="font-mono text-xs font-semibold text-[#A1A8C7]">
+                          @{selfMember.username}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Overlapping Live Chat Message Mockup (like Discord screenshot) */}
+                    <div className="relative -mt-8 ml-6 rounded-2xl border border-white/15 bg-[#232634] p-3.5 shadow-[0_14px_34px_rgba(0,0,0,0.55)]">
+                      <div className="flex items-start gap-2.5">
+                        <DecoratedAvatar
+                          src={selfMember.avatar}
+                          alt={selfMember.displayName}
+                          decorationId={inspectedItem.id}
+                          sizeClass="h-9 w-9"
+                          imgClassName="border border-[#11131C] bg-[#2D3244]"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline gap-2">
+                            <span className="truncate text-xs font-extrabold text-white">
+                              {selfMember.displayName}
+                            </span>
+                            <span className="font-mono text-[10px] font-medium text-[#8E98C2]">
+                              Today at 12:36 PM
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-xs font-medium text-[#E5EAFF]">
+                            Look at my beautiful decoration
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-between rounded-xl border border-white/10 bg-[#181A24] px-2.5 py-2 text-[#8E98C2]">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/15 text-white">
+                          <Plus className="h-3.5 w-3.5" />
+                        </span>
+                        <Smile className="h-4 w-4 opacity-80" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="relative z-10 text-center font-mono text-[10px] font-bold text-white/55">
+                    Live preview with your avatar &amp; profile banner
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
     </div>
   );
 };

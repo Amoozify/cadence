@@ -117,6 +117,7 @@ interface ChannelSidebarProps {
   isInChillingChannel?: boolean;
   themeMode?: ThemeMode;
   onToggleTheme?: () => void;
+  onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
 }
 
 const STATUS_DOT: Record<MemberPresence['status'], string> = {
@@ -238,6 +239,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   isInChillingChannel = false,
   themeMode = 'light',
   onToggleTheme,
+  onContextMenuMember,
 }) => {
   type SidebarDragItem =
     | { kind: 'section'; sectionId: string }
@@ -515,7 +517,15 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                       destination.kind === 'dm' && destination.peerUid === peer.uid;
                     const unreadCount = isActive ? 0 : unreadByDm[peer.uid] ?? 0;
                     return (
-                      <li key={peer.uid}>
+                      <li
+                        key={peer.uid}
+                        onContextMenu={(e) => {
+                          if (!onContextMenuMember) return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onContextMenuMember(peer, e);
+                        }}
+                      >
                         <button
                           type="button"
                           onClick={() => onSelectDm(peer.uid)}
@@ -1007,6 +1017,12 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                       {connectedMembers.map((member) => (
                         <li
                           key={member.uid}
+                          onContextMenu={(e) => {
+                            if (member.isBot || !onContextMenuMember) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onContextMenuMember(member, e);
+                          }}
                           className="flex items-center justify-between rounded-md px-2 py-1 text-xs"
                         >
                           <div className="flex min-w-0 items-center gap-2">

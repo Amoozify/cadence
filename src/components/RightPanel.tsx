@@ -39,6 +39,7 @@ interface RightPanelProps {
   onSelectServer?: (serverId: string) => void;
   onJoinVoice: (serverId: string, channelId: string) => void;
   onInspectMember: (member: MemberPresence) => void;
+  onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
   onCloseMobile: () => void;
 }
 
@@ -69,6 +70,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   onSelectServer,
   onJoinVoice,
   onInspectMember,
+  onContextMenuMember,
   onCloseMobile,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
@@ -451,6 +453,12 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               return (
                 <div
                   key={member.uid}
+                  onContextMenu={(e) => {
+                    if (member.isBot || !onContextMenuMember) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onContextMenuMember(member, e);
+                  }}
                   className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3.5 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]"
                 >
                   <button
@@ -577,6 +585,12 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => onInspectMember(member)}
+                    onContextMenu={(e) => {
+                      if (!onContextMenuMember) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onContextMenuMember(member, e);
+                    }}
                     className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                   >
                     <DecoratedAvatar
@@ -697,6 +711,12 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => onInspectMember(member)}
+                    onContextMenu={(e) => {
+                      if (!onContextMenuMember) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onContextMenuMember(member, e);
+                    }}
                     className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                   >
                     <DecoratedAvatar

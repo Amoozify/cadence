@@ -1,0 +1,506 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  Ban,
+  Check,
+  Clock,
+  Gavel,
+  HeadphoneOff,
+  MessageCircle,
+  MicOff,
+  MonitorOff,
+  PhoneCall,
+  ShieldAlert,
+  User,
+  UserCheck,
+  UserMinus,
+  UserPlus,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { FriendRelation, MemberPresence } from '../types/voice';
+
+export interface MemberContextMenuProps {
+  member: MemberPresence;
+  x: number;
+  y: number;
+  isSelf: boolean;
+  relation?: FriendRelation | null;
+  isBlocked: boolean;
+  localVolume: number;
+  localMuted: boolean;
+  streamDisabled: boolean;
+  canModerateTarget: boolean;
+  serverName?: string | null;
+  serverVoiceMuted: boolean;
+  serverVoiceDeafened: boolean;
+  timeoutUntilMs: number;
+  onClose: () => void;
+  onInspectProfile: (member: MemberPresence) => void;
+  onOpenDm: (member: MemberPresence) => void;
+  onStartCall: (member: MemberPresence) => void;
+  onSendFriendRequest: (uid: string) => Promise<void> | void;
+  onAcceptFriend: (relationId: string) => void;
+  onRemoveRelation: (relationId: string) => void;
+  onChangeLocalVolume: (uid: string, volume: number) => void;
+  onToggleLocalMute: (uid: string) => void;
+  onToggleDisableStream: (uid: string) => void;
+  onToggleBlock: (member: MemberPresence, currentlyBlocked: boolean) => void;
+  onToggleServerVoiceMute?: (member: MemberPresence) => void;
+  onToggleServerVoiceMuteDeafen?: (member: MemberPresence) => void;
+  onTimeoutMember?: (member: MemberPresence, minutes: number | null) => void;
+  onKickMember?: (member: MemberPresence) => void;
+  onBanMember?: (member: MemberPresence) => void;
+}
+
+const TIMEOUT_PRESETS = [
+  { label: '5m', minutes: 5 },
+  { label: '15m', minutes: 15 },
+  { label: '1h', minutes: 60 },
+  { label: '24h', minutes: 1440 },
+] as const;
+
+export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
+  member,
+  x,
+  y,
+  isSelf,
+  relation,
+  isBlocked,
+  localVolume,
+  localMuted,
+  streamDisabled,
+  canModerateTarget,
+  serverName,
+  serverVoiceMuted,
+  serverVoiceDeafened,
+  timeoutUntilMs,
+  onClose,
+  onInspectProfile,
+  onOpenDm,
+  onStartCall,
+  onSendFriendRequest,
+  onAcceptFriend,
+  onRemoveRelation,
+  onChangeLocalVolume,
+  onToggleLocalMute,
+  onToggleDisableStream,
+  onToggleBlock,
+  onToggleServerVoiceMute,
+  onToggleServerVoiceMuteDeafen,
+  onTimeoutMember,
+  onKickMember,
+  onBanMember,
+}) => {
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [coords, setCoords] = useState<{ left: number; top: number }>({
+    left: x,
+    top: y,
+  });
+  const [timeoutPickerOpen, setTimeoutPickerOpen] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const pad = 10;
+    const maxLeft = Math.max(pad, window.innerWidth - rect.width - pad);
+    const maxTop = Math.max(pad, window.innerHeight - rect.height - pad);
+    setCoords({
+      left: Math.min(Math.max(pad, x), maxLeft),
+      top: Math.min(Math.max(pad, y), maxTop),
+    });
+  }, [x, y, timeoutPickerOpen, canModerateTarget, isSelf]);
+
+  useEffect(() => {
+    const handlePointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        onClose();
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('pointerdown', handlePointerDown, true);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown, true);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [onClose]);
+
+  const isFriend = relation?.status === 'accepted';
+  const isPending = relation?.status === 'pending';
+  const isIncomingPending = isPending && relation?.toUid !== member.uid;
+  const isTimedOut = timeoutUntilMs > Date.now();
+  const isBothMutedAndDeafened = serverVoiceMuted && serverVoiceDeafened;
+
+  return (
+    <div
+      ref={menuRef}
+      role="menu"
+      aria-label={`Actions for ${member.displayName}`}
+      onContextMenu={(e) => e.preventDefault()}
+      style={{ left: `${coords.left}px`, top: `${coords.top}px` }}
+      className="fixed z-[90] max-h-[calc(100vh-20px)] w-60 overflow-y-auto rounded-xl border-2 border-[#11131C] bg-white p-1.5 text-[#11131C] shadow-[5px_5px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#141722] dark:text-[#F1F4FF] dark:shadow-[5px_5px_0px_#06070C]"
+    >
+      {/* Quick Actions */}
+      <div className="space-y-0.5">
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onInspectProfile(member);
+            onClose();
+          }}
+          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition-colors hover:bg-[#4B55F6] hover:text-white"
+        >
+          <span>Profile</span>
+          <User className="h-3.5 w-3.5 opacity-80" />
+        </button>
+
+        {!isSelf && (
+          <>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onOpenDm(member);
+                onClose();
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition-colors hover:bg-[#4B55F6] hover:text-white"
+            >
+              <span>Message</span>
+              <MessageCircle className="h-3.5 w-3.5 opacity-80" />
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onStartCall(member);
+                onClose();
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition-colors hover:bg-[#4B55F6] hover:text-white"
+            >
+              <span>Start a Call</span>
+              <PhoneCall className="h-3.5 w-3.5 opacity-80" />
+            </button>
+
+            {!isBlocked && (
+              isFriend && relation ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onRemoveRelation(relation.id);
+                    onClose();
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition-colors hover:bg-[#4B55F6] hover:text-white"
+                >
+                  <span>Remove Friend</span>
+                  <UserCheck className="h-3.5 w-3.5 opacity-80" />
+                </button>
+              ) : isIncomingPending && relation ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onAcceptFriend(relation.id);
+                    onClose();
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold text-[#15803D] transition-colors hover:bg-[#48E58B] hover:text-[#11131C] dark:text-[#48E58B]"
+                >
+                  <span>Accept Friend</span>
+                  <UserCheck className="h-3.5 w-3.5" />
+                </button>
+              ) : isPending ? (
+                <div className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
+                  <span>Request Pending</span>
+                  <Clock className="h-3.5 w-3.5 opacity-70" />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    void onSendFriendRequest(member.uid);
+                    onClose();
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition-colors hover:bg-[#4B55F6] hover:text-white"
+                >
+                  <span>Add Friend</span>
+                  <UserPlus className="h-3.5 w-3.5 opacity-80" />
+                </button>
+              )
+            )}
+          </>
+        )}
+      </div>
+
+      {!isSelf && (
+        <>
+          <div className="my-1.5 h-[1px] bg-[#11131C]/15 dark:bg-white/10" />
+
+          {/* User Volume Slider */}
+          <div className="px-2.5 py-1.5">
+            <div className="mb-1.5 flex items-center justify-between text-xs font-bold">
+              <span className="flex items-center gap-1.5">
+                {localMuted || localVolume === 0 ? (
+                  <VolumeX className="h-3.5 w-3.5 text-[#F43F5E]" />
+                ) : (
+                  <Volume2 className="h-3.5 w-3.5 text-[#4B55F6] dark:text-[#8B95FF]" />
+                )}
+                <span>User Volume</span>
+              </span>
+              <span className="font-mono text-[11px] font-extrabold text-[#4B5270] tabular-nums dark:text-[#CBD3F2]">
+                {localMuted ? 0 : localVolume}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={200}
+              step={5}
+              value={localMuted ? 0 : localVolume}
+              onChange={(e) =>
+                onChangeLocalVolume(member.uid, Number(e.target.value))
+              }
+              aria-label={`Volume for ${member.displayName}`}
+              className="h-1.5 w-full cursor-pointer accent-[#4B55F6] dark:accent-[#5865F2]"
+            />
+          </div>
+
+          <div className="my-1.5 h-[1px] bg-[#11131C]/15 dark:bg-white/10" />
+
+          {/* Local Self-Only Audio & Stream Toggles */}
+          <div className="space-y-0.5">
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={localMuted}
+              onClick={() => onToggleLocalMute(member.uid)}
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition-colors hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
+            >
+              <span className="flex items-center gap-2">
+                <MicOff className="h-3.5 w-3.5 opacity-80" />
+                <span>Mute</span>
+              </span>
+              <span
+                className={`flex h-4 w-4 items-center justify-center rounded border-[1.5px] transition-colors ${
+                  localMuted
+                    ? 'border-[#4B55F6] bg-[#4B55F6] text-white'
+                    : 'border-[#4B5270]/60 bg-transparent dark:border-[#8E98C2]/60'
+                }`}
+              >
+                {localMuted && <Check className="h-3 w-3 stroke-[3]" />}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={streamDisabled}
+              onClick={() => onToggleDisableStream(member.uid)}
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition-colors hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
+            >
+              <span className="flex items-center gap-2">
+                <MonitorOff className="h-3.5 w-3.5 opacity-80" />
+                <span>Disable Stream</span>
+              </span>
+              <span
+                className={`flex h-4 w-4 items-center justify-center rounded border-[1.5px] transition-colors ${
+                  streamDisabled
+                    ? 'border-[#4B55F6] bg-[#4B55F6] text-white'
+                    : 'border-[#4B5270]/60 bg-transparent dark:border-[#8E98C2]/60'
+                }`}
+              >
+                {streamDisabled && <Check className="h-3 w-3 stroke-[3]" />}
+              </span>
+            </button>
+          </div>
+
+          {/* Moderation Section (only when caller holds role permissions) */}
+          {canModerateTarget && (
+            <>
+              <div className="my-1.5 h-[1px] bg-[#11131C]/15 dark:bg-white/10" />
+              <div className="px-2.5 py-0.5 font-mono text-[10px] font-extrabold tracking-wider text-[#4B5270] uppercase dark:text-[#8E98C2]">
+                {serverName ? `${serverName} · Mod` : 'Moderation'}
+              </div>
+
+              <div className="mt-0.5 space-y-0.5">
+                {onToggleServerVoiceMute && (
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={serverVoiceMuted}
+                    onClick={() => onToggleServerVoiceMute(member)}
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition-colors hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
+                  >
+                    <span className="flex items-center gap-2">
+                      <MicOff className="h-3.5 w-3.5 text-[#F43F5E]" />
+                      <span>Mute Voice</span>
+                    </span>
+                    <span
+                      className={`flex h-4 w-4 items-center justify-center rounded border-[1.5px] transition-colors ${
+                        serverVoiceMuted
+                          ? 'border-[#F43F5E] bg-[#F43F5E] text-white'
+                          : 'border-[#4B5270]/60 bg-transparent dark:border-[#8E98C2]/60'
+                      }`}
+                    >
+                      {serverVoiceMuted && <Check className="h-3 w-3 stroke-[3]" />}
+                    </span>
+                  </button>
+                )}
+
+                {onToggleServerVoiceMuteDeafen && (
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={isBothMutedAndDeafened}
+                    onClick={() => onToggleServerVoiceMuteDeafen(member)}
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition-colors hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
+                  >
+                    <span className="flex items-center gap-2">
+                      <HeadphoneOff className="h-3.5 w-3.5 text-[#F43F5E]" />
+                      <span>Mute &amp; Deafen</span>
+                    </span>
+                    <span
+                      className={`flex h-4 w-4 items-center justify-center rounded border-[1.5px] transition-colors ${
+                        isBothMutedAndDeafened
+                          ? 'border-[#F43F5E] bg-[#F43F5E] text-white'
+                          : 'border-[#4B5270]/60 bg-transparent dark:border-[#8E98C2]/60'
+                      }`}
+                    >
+                      {isBothMutedAndDeafened && (
+                        <Check className="h-3 w-3 stroke-[3]" />
+                      )}
+                    </span>
+                  </button>
+                )}
+
+                {onTimeoutMember && (
+                  <div>
+                    {isTimedOut ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          onTimeoutMember(member, null);
+                          onClose();
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold text-[#D97706] transition-colors hover:bg-[#FEF3C7] dark:text-[#FBBF24] dark:hover:bg-[#3A2B11]"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Clock className="h-3.5 w-3.5" />
+                          <span>Remove Timeout</span>
+                        </span>
+                        <span className="font-mono text-[10px] tabular-nums">
+                          {Math.max(
+                            1,
+                            Math.ceil((timeoutUntilMs - Date.now()) / 60000)
+                          )}
+                          m
+                        </span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => setTimeoutPickerOpen((v) => !v)}
+                          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold text-[#B45309] transition-colors hover:bg-[#FEF3C7] dark:text-[#FCD34D] dark:hover:bg-[#3A2B11]"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Clock className="h-3.5 w-3.5" />
+                            <span>Timeout</span>
+                          </span>
+                          <span className="font-mono text-[10px] opacity-75">
+                            {timeoutPickerOpen ? 'Hide' : 'Select'}
+                          </span>
+                        </button>
+                        {timeoutPickerOpen && (
+                          <div className="mt-1 grid grid-cols-4 gap-1 px-2 pb-1">
+                            {TIMEOUT_PRESETS.map((p) => (
+                              <button
+                                key={p.label}
+                                type="button"
+                                onClick={() => {
+                                  onTimeoutMember(member, p.minutes);
+                                  onClose();
+                                }}
+                                className="rounded-md border border-[#11131C]/30 bg-[#FEF3C7] py-1 font-mono text-[10px] font-extrabold text-[#92400E] hover:bg-[#FDE047] dark:border-[#6B501B] dark:bg-[#2F2410] dark:text-[#FDE047] dark:hover:bg-[#4A3817]"
+                              >
+                                {p.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {onKickMember && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onKickMember(member);
+                      onClose();
+                    }}
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold text-[#EA580C] transition-colors hover:bg-[#FFEDD5] dark:text-[#FB923C] dark:hover:bg-[#3B2112]"
+                  >
+                    <span>Kick</span>
+                    <UserMinus className="h-3.5 w-3.5" />
+                  </button>
+                )}
+
+                {onBanMember && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onBanMember(member);
+                      onClose();
+                    }}
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-extrabold text-[#E11D48] transition-colors hover:bg-[#FFE4E8] dark:text-[#FB7185] dark:hover:bg-[#3A1924]"
+                  >
+                    <span>Ban</span>
+                    <Gavel className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+
+          <div className="my-1.5 h-[1px] bg-[#11131C]/15 dark:bg-white/10" />
+
+          {/* Block / Unblock */}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onToggleBlock(member, isBlocked);
+              onClose();
+            }}
+            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-extrabold transition-colors ${
+              isBlocked
+                ? 'text-[#15803D] hover:bg-[#DCFCE7] dark:text-[#48E58B] dark:hover:bg-[#132E22]'
+                : 'text-[#E11D48] hover:bg-[#FFE4E8] dark:text-[#FB7185] dark:hover:bg-[#3A1924]'
+            }`}
+          >
+            <span>{isBlocked ? 'Unblock' : 'Block'}</span>
+            {isBlocked ? (
+              <ShieldAlert className="h-3.5 w-3.5" />
+            ) : (
+              <Ban className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </>
+      )}
+    </div>
+  );
+};
