@@ -3,12 +3,15 @@ import {
   FolderPlus,
   Hash,
   Headphones,
+  Lock,
   Plus,
+  Shield,
   Trash2,
   Volume2,
   X,
 } from 'lucide-react';
 import {
+  ChannelPermissionRole,
   DiscordServer,
   ServerCategory,
   TextChannel,
@@ -18,6 +21,13 @@ import {
   ACCOUNT_LIMITS,
   isChillingChannel,
 } from '../utils/onboardingValidation';
+import {
+  ALL_CHANNEL_PERMISSION_ROLES,
+  CHANNEL_PERMISSION_ROLE_LABELS,
+  formatAllowedRolesSummary,
+  isChannelRoleRestricted,
+  sanitizeChannelPermissionRoles,
+} from '../utils/channelPermissions';
 
 interface EditChannelModalProps {
   server: DiscordServer;
@@ -29,6 +39,135 @@ interface EditChannelModalProps {
   ) => Promise<void> | void;
   onClose: () => void;
 }
+
+export const ChannelPermissionPicker: React.FC<{
+  kind: 'text' | 'voice';
+  value?: ChannelPermissionRole[];
+  onChange: (next?: ChannelPermissionRole[]) => void;
+}> = ({ kind, value, onChange }) => {
+  const restricted = isChannelRoleRestricted(value);
+  const effectiveSet = new Set<ChannelPermissionRole>(
+    restricted ? value! : ALL_CHANNEL_PERMISSION_ROLES
+  );
+
+  const toggleRole = (role: ChannelPermissionRole) => {
+    if (role === 'owner') return;
+    const next = new Set(effectiveSet);
+    if (next.has(role)) {
+      next.delete(role);
+    } else {
+      next.add(role);
+    }
+    next.add('owner');
+    onChange(sanitizeChannelPermissionRoles(Array.from(next)));
+  };
+
+  const applyPreset = (preset?: ChannelPermissionRole[]) => {
+    onChange(preset ? sanitizeChannelPermissionRoles(preset) : undefined);
+  };
+
+  const isPresetActive = (preset?: ChannelPermissionRole[]) => {
+    if (!preset) return !restricted;
+    if (!restricted) return false;
+    return (
+      preset.length === value!.length &&
+      preset.every((r) => value!.includes(r))
+    );
+  };
+
+  return (
+    <div className="rounded-xl border-2 border-[#11131C]/20 bg-[#ECEEFF]/85 p-3 dark:border-[#353D5E] dark:bg-[#151928]">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#11131C] dark:text-[#E5EAFF]">
+          {restricted ? (
+            <Lock className="h-3.5 w-3.5 text-[#F43F5E]" />
+          ) : (
+            <Shield className="h-3.5 w-3.5 text-[#4B55F6] dark:text-[#8B95FF]" />
+          )}
+          <span>
+            {kind === 'text' ? 'Who can send messages' : 'Who can speak'}
+          </span>
+        </span>
+        <span className="rounded border border-[#11131C]/15 bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-[#3B4260] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#B8C1E6]">
+          {formatAllowedRolesSummary(value)}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+        <button
+          type="button"
+          onClick={() => applyPreset(undefined)}
+          className={`rounded-lg border-[1.5px] px-2 py-1.5 text-[11px] font-extrabold transition-colors ${
+            isPresetActive(undefined)
+              ? 'border-[#11131C] bg-[#48E58B] text-[#11131C]'
+              : 'border-[#11131C]/25 bg-white text-[#11131C] hover:bg-[#DCE0FF] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]'
+          }`}
+        >
+          Everyone
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            applyPreset(['owner', 'admin', 'moderator', 'vip'])
+          }
+          className={`rounded-lg border-[1.5px] px-2 py-1.5 text-[11px] font-extrabold transition-colors ${
+            isPresetActive(['owner', 'admin', 'moderator', 'vip'])
+              ? 'border-[#11131C] bg-[#4B55F6] text-white dark:border-[#8B95FF]'
+              : 'border-[#11131C]/25 bg-white text-[#11131C] hover:bg-[#DCE0FF] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]'
+          }`}
+        >
+          VIP &amp; Staff
+        </button>
+        <button
+          type="button"
+          onClick={() => applyPreset(['owner', 'admin', 'moderator'])}
+          className={`rounded-lg border-[1.5px] px-2 py-1.5 text-[11px] font-extrabold transition-colors ${
+            isPresetActive(['owner', 'admin', 'moderator'])
+              ? 'border-[#11131C] bg-[#4B55F6] text-white dark:border-[#8B95FF]'
+              : 'border-[#11131C]/25 bg-white text-[#11131C] hover:bg-[#DCE0FF] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]'
+          }`}
+        >
+          Owner &amp; Mods
+        </button>
+        <button
+          type="button"
+          onClick={() => applyPreset(['owner'])}
+          className={`rounded-lg border-[1.5px] px-2 py-1.5 text-[11px] font-extrabold transition-colors ${
+            isPresetActive(['owner'])
+              ? 'border-[#11131C] bg-[#F43F5E] text-white'
+              : 'border-[#11131C]/25 bg-white text-[#11131C] hover:bg-[#DCE0FF] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]'
+          }`}
+        >
+          Owner Only
+        </button>
+      </div>
+
+      <div className="mt-2.5 flex flex-wrap gap-1.5">
+        {ALL_CHANNEL_PERMISSION_ROLES.map((role) => {
+          const checked = effectiveSet.has(role);
+          const lockedOwner = role === 'owner';
+          return (
+            <button
+              key={role}
+              type="button"
+              disabled={lockedOwner}
+              onClick={() => toggleRole(role)}
+              aria-pressed={checked}
+              className={`inline-flex items-center gap-1 rounded-md border-[1.5px] px-2 py-1 text-[11px] font-bold transition-colors ${
+                checked
+                  ? 'border-[#11131C] bg-[#4B55F6] text-white dark:border-[#8B95FF]'
+                  : 'border-[#11131C]/25 bg-white/75 text-[#4B5270] hover:bg-white dark:border-[#353D5E] dark:bg-[#1E2336] dark:text-[#8E98C2]'
+              } ${lockedOwner ? 'cursor-default opacity-90' : ''}`}
+            >
+              <span>{checked ? '✓' : '+'}</span>
+              <span>{CHANNEL_PERMISSION_ROLE_LABELS[role]}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
 
 function sanitizeChannelSlug(raw: string): string {
   return (
@@ -64,6 +203,13 @@ export const EditChannelModal: React.FC<EditChannelModalProps> = ({
   const [topic, setTopic] = useState(targetText?.topic ?? '');
   const [categoryId, setCategoryId] = useState(
     targetText?.categoryId ?? targetVoice?.categoryId ?? ''
+  );
+  const [allowedRoles, setAllowedRoles] = useState<
+    ChannelPermissionRole[] | undefined
+  >(
+    kind === 'text'
+      ? targetText?.allowedWriteRoles
+      : targetVoice?.allowedSpeakRoles
   );
   const [categories, setCategories] = useState<ServerCategory[]>(
     () => (server.categories ?? []).map((c) => ({ ...c }))
@@ -109,6 +255,8 @@ export const EditChannelModal: React.FC<EditChannelModalProps> = ({
       const nextCategories = categories;
       const assignedCatId = categoryId || undefined;
 
+      const nextRoles = sanitizeChannelPermissionRoles(allowedRoles);
+
       const nextServer: DiscordServer = {
         ...server,
         categories: nextCategories,
@@ -121,6 +269,7 @@ export const EditChannelModal: React.FC<EditChannelModalProps> = ({
                       name: sanitizeChannelSlug(trimmed),
                       topic: topic.trim(),
                       categoryId: assignedCatId,
+                      allowedWriteRoles: nextRoles,
                     }
                   : tc
               )
@@ -133,6 +282,7 @@ export const EditChannelModal: React.FC<EditChannelModalProps> = ({
                       ...vc,
                       name: trimmed.slice(0, ACCOUNT_LIMITS.CHANNEL_NAME_MAX),
                       categoryId: assignedCatId,
+                      allowedSpeakRoles: nextRoles,
                     }
                   : vc
               )
@@ -321,6 +471,14 @@ export const EditChannelModal: React.FC<EditChannelModalProps> = ({
               </div>
             )}
           </div>
+
+          {!isChilling && (
+            <ChannelPermissionPicker
+              kind={kind}
+              value={allowedRoles}
+              onChange={setAllowedRoles}
+            />
+          )}
 
           <div className="flex items-center justify-between gap-2 border-t-2 border-[#11131C]/15 pt-4 dark:border-[#323958]">
             {canDelete ? (

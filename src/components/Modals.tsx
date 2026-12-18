@@ -24,6 +24,7 @@ import {
   formatKeyCodeLabel,
 } from '../utils/voiceKeybinds';
 import {
+  ChannelPermissionRole,
   DiscordServer,
   MemberPresence,
   PresenceStatus,
@@ -37,22 +38,36 @@ import {
   validateProfileDraft,
 } from '../utils/onboardingValidation';
 import { ThemeMode } from '../utils/theme';
+import { ChannelPermissionPicker } from './EditChannelModal';
 
 interface CreateChannelModalProps {
-  kind: 'voice' | 'text';
+  kind: 'voice' | 'text' | 'choose';
   serverName: string;
+  categoryName?: string;
   onClose: () => void;
-  onCreate: (name: string, topic: string) => void;
+  onCreate: (
+    name: string,
+    topic: string,
+    kind: 'voice' | 'text',
+    allowedRoles?: ChannelPermissionRole[]
+  ) => void;
 }
 
 export const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
   kind,
   serverName,
+  categoryName,
   onClose,
   onCreate,
 }) => {
+  const [selectedKind, setSelectedKind] = useState<'voice' | 'text'>(
+    kind === 'voice' ? 'voice' : 'text'
+  );
   const [name, setName] = useState('');
   const [topic, setTopic] = useState('');
+  const [allowedRoles, setAllowedRoles] = useState<
+    ChannelPermissionRole[] | undefined
+  >(undefined);
   const [error, setError] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -62,7 +77,12 @@ export const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
       setError('Channel name must be at least 2 characters.');
       return;
     }
-    onCreate(trimmed, topic.trim() || `${serverName} channel`);
+    onCreate(
+      trimmed,
+      topic.trim() || `${serverName} channel`,
+      selectedKind,
+      allowedRoles
+    );
     onClose();
   };
 
@@ -76,17 +96,28 @@ export const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
       <div className="ink-card w-full max-w-md rounded-2xl bg-[#DCE0FF] p-6 dark:bg-[#1E2336]">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            {kind === 'voice' ? (
+            {selectedKind === 'voice' ? (
               <Volume2 className="h-4 w-4 text-[#4B55F6] dark:text-[#8B95FF]" />
             ) : (
               <Hash className="h-4 w-4 text-[#4B55F6] dark:text-[#8B95FF]" />
             )}
-            <h2
-              id="create-channel-title"
-              className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
-            >
-              {kind === 'voice' ? 'Create Voice Channel' : 'Create Text Channel'}
-            </h2>
+            <div>
+              <h2
+                id="create-channel-title"
+                className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
+              >
+                {kind === 'choose'
+                  ? 'Create Channel'
+                  : selectedKind === 'voice'
+                  ? 'Create Voice Channel'
+                  : 'Create Text Channel'}
+              </h2>
+              {categoryName && (
+                <p className="text-[11px] font-bold text-[#4B5270] dark:text-[#8E98C2]">
+                  in <span className="uppercase">{categoryName}</span>
+                </p>
+              )}
+            </div>
           </div>
           <button
             type="button"
@@ -99,6 +130,77 @@ export const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          {kind === 'choose' && (
+            <div>
+              <span className="mb-2 block text-xs font-bold text-[#11131C] dark:text-[#E5EAFF]">
+                Channel Type
+              </span>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedKind('text')}
+                  aria-pressed={selectedKind === 'text'}
+                  className={`flex items-start gap-2.5 rounded-xl border-2 p-3 text-left transition-all ${
+                    selectedKind === 'text'
+                      ? 'border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#8B95FF] dark:shadow-[2px_2px_0px_#06070C]'
+                      : 'border-[#11131C] bg-white text-[#11131C] hover:bg-[#ECEEFF] dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:hover:bg-[#242A42]'
+                  }`}
+                >
+                  <Hash
+                    className={`mt-0.5 h-4 w-4 shrink-0 ${
+                      selectedKind === 'text'
+                        ? 'text-white'
+                        : 'text-[#4B55F6] dark:text-[#8B95FF]'
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold">Text</p>
+                    <p
+                      className={`mt-0.5 text-[11px] font-medium ${
+                        selectedKind === 'text'
+                          ? 'text-white/85'
+                          : 'text-[#4B5270] dark:text-[#8E98C2]'
+                      }`}
+                    >
+                      Messages, images & GIFs
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedKind('voice')}
+                  aria-pressed={selectedKind === 'voice'}
+                  className={`flex items-start gap-2.5 rounded-xl border-2 p-3 text-left transition-all ${
+                    selectedKind === 'voice'
+                      ? 'border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#8B95FF] dark:shadow-[2px_2px_0px_#06070C]'
+                      : 'border-[#11131C] bg-white text-[#11131C] hover:bg-[#ECEEFF] dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:hover:bg-[#242A42]'
+                  }`}
+                >
+                  <Volume2
+                    className={`mt-0.5 h-4 w-4 shrink-0 ${
+                      selectedKind === 'voice'
+                        ? 'text-white'
+                        : 'text-[#4B55F6] dark:text-[#8B95FF]'
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold">Voice</p>
+                    <p
+                      className={`mt-0.5 text-[11px] font-medium ${
+                        selectedKind === 'voice'
+                          ? 'text-white/85'
+                          : 'text-[#4B5270] dark:text-[#8E98C2]'
+                      }`}
+                    >
+                      Hang out with voice & video
+                    </p>
+                  </div>
+                </button>
+              </div>
+            </div>
+          )}
+
           <div>
             <label
               htmlFor="channel-name-input"
@@ -116,13 +218,13 @@ export const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
                 setName(e.target.value);
                 setError('');
               }}
-              placeholder={kind === 'voice' ? 'Lounge' : 'general-chat'}
+              placeholder={selectedKind === 'voice' ? 'Lounge' : 'general-chat'}
               className="h-10 w-full rounded-lg border-2 border-[#11131C] bg-white px-3.5 text-sm font-medium text-[#11131C] shadow-[2px_2px_0px_#11131C] focus:outline-none dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2] dark:shadow-[2px_2px_0px_#06070C]"
             />
             {error && <p className="mt-1.5 text-xs font-bold text-[#E11D48] dark:text-[#FB7185]">{error}</p>}
           </div>
 
-          {kind === 'text' && (
+          {selectedKind === 'text' && (
             <div>
               <label
                 htmlFor="channel-topic-input"
@@ -140,6 +242,12 @@ export const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
               />
             </div>
           )}
+
+          <ChannelPermissionPicker
+            kind={selectedKind}
+            value={allowedRoles}
+            onChange={setAllowedRoles}
+          />
 
           <div className="flex justify-end gap-2 pt-2">
             <button

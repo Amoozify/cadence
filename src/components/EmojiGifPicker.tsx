@@ -1,5 +1,16 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Clock, Film, Link2, Search, Smile, Upload, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Clock,
+  Film,
+  Link2,
+  Loader2,
+  RefreshCw,
+  Search,
+  Smile,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
 import {
   ALL_EMOJIS,
   ANIMATED_REACTION_STICKERS,
@@ -10,6 +21,28 @@ import {
 
 const RECENT_STORAGE_KEY = 'cadence_recent_emojis';
 const DEFAULT_RECENTS = ['😂', '🔥', '❤️', '👍', '💀', '😭', '🙌', '🥳'];
+
+const GIPHY_QUICK_CATEGORIES = [
+  { id: 'trending', label: 'Trending', query: '' },
+  { id: 'reactions', label: 'Reactions', query: 'reaction' },
+  { id: 'funny', label: 'Funny', query: 'funny' },
+  { id: 'gaming', label: 'Gaming', query: 'gaming' },
+  { id: 'hype', label: 'Hype', query: 'hype excited' },
+  { id: 'love', label: 'Love', query: 'love heart' },
+  { id: 'cat', label: 'Cat', query: 'cat' },
+  { id: 'anime', label: 'Anime', query: 'anime' },
+  { id: 'dance', label: 'Dance', query: 'dance' },
+  { id: 'agree', label: 'Agree', query: 'yes agree' },
+] as const;
+
+interface GiphyGifItem {
+  id: string;
+  title: string;
+  url: string;
+  previewUrl: string;
+  width: number;
+  height: number;
+}
 
 function loadRecentEmojis(): string[] {
   if (typeof window === 'undefined') return DEFAULT_RECENTS;
@@ -62,7 +95,7 @@ export const StickerMotionIcon: React.FC<{
 };
 
 interface EmojiGifPickerProps {
-  initialTab?: 'emoji' | 'gif';
+  initialTab?: 'emoji' | 'gif' | 'sticker';
   reactionMode?: boolean;
   onSelectEmoji: (emoji: string) => void;
   onSelectSticker?: (sticker: ReactionSticker) => void;
@@ -80,21 +113,32 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
   onUploadGifFile,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'emoji' | 'gif'>(
+  const [tab, setTab] = useState<'emoji' | 'gif' | 'sticker'>(
     reactionMode ? 'emoji' : initialTab
   );
   const [query, setQuery] = useState('');
   const [gifUrlInput, setGifUrlInput] = useState('');
+  const [showPasteLink, setShowPasteLink] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState<string>('recent');
   const [hoveredEmoji, setHoveredEmoji] = useState<EmojiEntry | null>(
     DISCORD_EMOJI_CATEGORIES[0].emojis[7]
   );
   const [recentEmojis, setRecentEmojis] = useState<string[]>(loadRecentEmojis);
 
+  // Live GIPHY state
+  const [gifs, setGifs] = useState<GiphyGifItem[]>([]);
+  const [gifsLoading, setGifsLoading] = useState(false);
+  const [gifsLoadingMore, setGifsLoadingMore] = useState(false);
+  const [gifsError, setGifsError] = useState<string | null>(null);
+  const [activeGifChip, setActiveGifChip] = useState<string>('trending');
+  const [gifHasMore, setGifHasMore] = useState(false);
+
   const rootRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const gifScrollRef = useRef<HTMLDivElement | null>(null);
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const gifInputRef = useRef<HTMLInputElement | null>(null);
+  const gifFetchControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     setTab(reactionMode ? 'emoji' : initialTab);
@@ -116,6 +160,83 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
       window.removeEventListener('mousedown', handleMouseDown);
     };
   }, [onClose]);
+
+  const loadGiphyGifs = useCallback(
+    async (searchTerm: string, offset = 0, append = false) => {
+      if (!append) {
+        gifFetchControllerRef.current?.abort();
+      }
+      const controller = new AbortController();
+      if (!append) {
+        gifFetchControllerRef.current = controller;
+        setGifsLoading(true);
+        setGifsError(null);
+      } else {
+        setGifsLoadingMore(true);
+      }
+
+      try {
+        const clean = searchTerm.trim();
+        const limit = 24;
+        const endpoint = clean
+          ? `/api/giphy/search?q=${encodeURIComponent(clean)}&limit=${limit}&offset=${offset}`
+          : `/api/giphy/trending?limit=${limit}&offset=${offset}`;
+        const res = await fetch(endpoint, { signal: controller.signal });
+        const data = (await res.json()) as {
+          items?: GiphyGifItem[];
+          error?: string;
+        };
+        if (!res.ok) {
+          throw new Error(data.error || `Failed to load GIFs (${res.status})`);
+        }
+        const items = Array.isArray(data.items) ? data.items : [];
+        setGifHasMore(items.length >= limit);
+        if (append) {
+          setGifs((prev) => {
+            const seen = new Set(prev.map((g) => g.id));
+            return [...prev, ...items.filter((g) => !seen.has(g.id))];
+          });
+        } else {
+          setGifs(items);
+          gifScrollRef.current?.scrollTo({ top: 0 });
+        }
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        if (!append) {
+          setGifsError(
+            err instanceof Error ? err.message : 'Unable to reach GIPHY right now.'
+          );
+        }
+      } finally {
+        if (!append) {
+          setGifsLoading(false);
+        } else {
+          setGifsLoadingMore(false);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (tab !== 'gif' || reactionMode) return;
+    const trimmed = query.trim();
+    const timer = window.setTimeout(
+      () => {
+        void loadGiphyGifs(trimmed, 0, false);
+      },
+      trimmed ? 280 : 0
+    );
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [tab, query, reactionMode, loadGiphyGifs]);
+
+  useEffect(() => {
+    return () => {
+      gifFetchControllerRef.current?.abort();
+    };
+  }, []);
 
   const handlePickEmoji = (entry: EmojiEntry) => {
     setRecentEmojis(saveRecentEmoji(entry.emoji));
@@ -170,12 +291,17 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
     onClose();
   };
 
+  const handleSelectGifChip = (chipId: string, chipQuery: string) => {
+    setActiveGifChip(chipId);
+    setQuery(chipQuery);
+  };
+
   return (
     <div
       ref={rootRef}
       role="dialog"
       aria-label="Emoji and GIF picker"
-      className="flex h-[410px] w-[340px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] shadow-[5px_5px_0px_#11131C] dark:border-[#323958] dark:bg-[#1E2336] dark:shadow-[5px_5px_0px_#06070C] sm:w-[390px]"
+      className="flex h-[435px] w-[350px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] shadow-[5px_5px_0px_#11131C] dark:border-[#323958] dark:bg-[#1E2336] dark:shadow-[5px_5px_0px_#06070C] sm:w-[410px]"
     >
       {/* Top Tabs + Search Header */}
       <div className="shrink-0 border-b-2 border-[#11131C] bg-[#D8DCFF] px-3 pt-2.5 pb-2 dark:border-[#323958] dark:bg-[#171B2A]">
@@ -194,18 +320,32 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
               <span>Emoji</span>
             </button>
             {!reactionMode && (
-              <button
-                type="button"
-                onClick={() => setTab('gif')}
-                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-extrabold transition-colors ${
-                  tab === 'gif'
-                    ? 'bg-[#4B55F6] text-white'
-                    : 'text-[#11131C] hover:bg-[#DCE0FF] dark:text-[#CBD3F2] dark:hover:bg-[#2C3352]'
-                }`}
-              >
-                <Film className="h-3.5 w-3.5" />
-                <span>GIFs &amp; Stickers</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setTab('gif')}
+                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-extrabold transition-colors ${
+                    tab === 'gif'
+                      ? 'bg-[#4B55F6] text-white'
+                      : 'text-[#11131C] hover:bg-[#DCE0FF] dark:text-[#CBD3F2] dark:hover:bg-[#2C3352]'
+                  }`}
+                >
+                  <Film className="h-3.5 w-3.5" />
+                  <span>GIFs</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('sticker')}
+                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-extrabold transition-colors ${
+                    tab === 'sticker'
+                      ? 'bg-[#4B55F6] text-white'
+                      : 'text-[#11131C] hover:bg-[#DCE0FF] dark:text-[#CBD3F2] dark:hover:bg-[#2C3352]'
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Stickers</span>
+                </button>
+              </>
             )}
           </div>
 
@@ -225,10 +365,18 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
             type="text"
             autoFocus
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              setQuery(val);
+              if (tab === 'gif') {
+                setActiveGifChip(val.trim() ? '' : 'trending');
+              }
+            }}
             placeholder={
               tab === 'emoji'
                 ? 'Search emojis (e.g. fire, heart, laugh, iran)...'
+                : tab === 'gif'
+                ? 'Search GIPHY (e.g. cat, gg, dance, laugh)...'
                 : 'Search animated stickers...'
             }
             className="min-w-0 flex-1 bg-transparent text-xs font-semibold text-[#11131C] placeholder:text-[#64748B] focus:outline-none dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2]"
@@ -236,7 +384,10 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
           {query && (
             <button
               type="button"
-              onClick={() => setQuery('')}
+              onClick={() => {
+                setQuery('');
+                if (tab === 'gif') setActiveGifChip('trending');
+              }}
               aria-label="Clear search"
               className="text-[#4B5270] hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:text-[#F1F4FF]"
             >
@@ -392,9 +543,9 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
             </div>
           </div>
         </div>
-      ) : (
-        /* GIFs & Animated Reaction Stickers Tab */
-        <div className="flex min-h-0 flex-1 flex-col p-2.5">
+      ) : tab === 'gif' ? (
+        /* Live GIPHY GIFs Tab */
+        <div className="flex min-h-0 flex-1 flex-col">
           <input
             ref={gifInputRef}
             type="file"
@@ -410,20 +561,132 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
             }}
           />
 
-          <div className="mb-2 flex flex-col gap-1.5">
-            {onUploadGifFile && (
-              <button
-                type="button"
-                onClick={() => gifInputRef.current?.click()}
-                className="ink-btn flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#48E58B] py-1.5 text-xs font-extrabold text-[#11131C]"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                <span>Upload .GIF from Device</span>
-              </button>
-            )}
+          {/* Quick Category Chips */}
+          <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[#11131C]/10 bg-[#E4E7FF] px-2.5 py-2 dark:border-[#323958] dark:bg-[#191E30]">
+            {GIPHY_QUICK_CATEGORIES.map((chip) => {
+              const isSelected =
+                activeGifChip === chip.id ||
+                (chip.query !== '' &&
+                  query.trim().toLowerCase() === chip.query.toLowerCase()) ||
+                (chip.id === 'trending' && !query.trim());
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => handleSelectGifChip(chip.id, chip.query)}
+                  className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition-colors ${
+                    isSelected
+                      ? 'border-[#11131C] bg-[#4B55F6] text-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#8B95FF] dark:shadow-none'
+                      : 'border-[#11131C]/20 bg-white/80 text-[#2E344D] hover:bg-white dark:border-[#353D5E] dark:bg-[#232940] dark:text-[#CBD3F2] dark:hover:bg-[#2D3553]'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
 
-            {onSendGifUrl && (
-              <form onSubmit={handleGifUrlSubmit} className="flex items-center gap-1.5">
+          {/* GIF Results Grid */}
+          <div
+            ref={gifScrollRef}
+            className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2"
+          >
+            {gifsLoading ? (
+              <div className="grid grid-cols-2 gap-2">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="h-24 animate-pulse rounded-xl border-2 border-[#11131C]/20 bg-[#D8DCFF] dark:border-[#323958] dark:bg-[#262C44]"
+                  />
+                ))}
+              </div>
+            ) : gifsError ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
+                <p className="text-xs font-bold text-[#E11D48] dark:text-[#FB7185]">
+                  {gifsError}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void loadGiphyGifs(query.trim(), 0, false)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#4B55F6] px-3 py-1.5 text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-none"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Retry</span>
+                </button>
+              </div>
+            ) : gifs.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center gap-1.5 px-4 text-center">
+                <Film className="h-6 w-6 text-[#4B5270] dark:text-[#8E98C2]" />
+                <p className="text-xs font-bold text-[#3B4260] dark:text-[#CBD3F2]">
+                  No GIFs found for &ldquo;{query.trim()}&rdquo;
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleSelectGifChip('trending', '')}
+                  className="mt-1 rounded-lg bg-[#4B55F6] px-2.5 py-1 text-[11px] font-extrabold text-white"
+                >
+                  Show Trending GIFs
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  {gifs.map((gif) => (
+                    <button
+                      key={gif.id}
+                      type="button"
+                      onClick={() => {
+                        onSendGifUrl?.(gif.url);
+                        onClose();
+                      }}
+                      title={gif.title}
+                      className="group relative h-24 w-full overflow-hidden rounded-xl border-2 border-[#11131C] bg-[#151928] text-left shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#323958] dark:shadow-[2px_2px_0px_#06070C]"
+                    >
+                      <img
+                        src={gif.previewUrl}
+                        alt={gif.title}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-105"
+                      />
+                      <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/85 via-black/45 to-transparent px-2 pt-4 pb-1 text-[10px] font-bold text-white opacity-0 transition-opacity group-hover:opacity-100">
+                        {gif.title}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
+                {gifHasMore && (
+                  <div className="mt-2.5 flex justify-center pb-1">
+                    <button
+                      type="button"
+                      disabled={gifsLoadingMore}
+                      onClick={() =>
+                        void loadGiphyGifs(query.trim(), gifs.length, true)
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-3 py-1 text-xs font-extrabold text-[#11131C] hover:bg-[#D8DCFF] disabled:opacity-60 dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#2E3654]"
+                    >
+                      {gifsLoadingMore ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <span>Loading...</span>
+                        </>
+                      ) : (
+                        <span>Load more GIFs</span>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Expandable Paste Link Row + Footer Actions */}
+          <div className="shrink-0 border-t-2 border-[#11131C]/15 bg-[#D8DCFF] px-2.5 py-2 dark:border-[#323958] dark:bg-[#171B2A]">
+            {showPasteLink && onSendGifUrl && (
+              <form
+                onSubmit={handleGifUrlSubmit}
+                className="mb-2 flex items-center gap-1.5"
+              >
                 <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-2.5 py-1 dark:border-[#353D5E] dark:bg-[#151928]">
                   <Link2 className="h-3.5 w-3.5 shrink-0 text-[#4B5270] dark:text-[#8E98C2]" />
                   <input
@@ -443,8 +706,44 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
                 </button>
               </form>
             )}
-          </div>
 
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                {onUploadGifFile && (
+                  <button
+                    type="button"
+                    onClick={() => gifInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] px-2 py-1 text-[11px] font-extrabold text-[#11131C] hover:brightness-95"
+                  >
+                    <Upload className="h-3 w-3" />
+                    <span>Upload .GIF</span>
+                  </button>
+                )}
+                {onSendGifUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPasteLink((v) => !v)}
+                    className={`inline-flex items-center gap-1 rounded-lg border-[1.5px] px-2 py-1 text-[11px] font-extrabold transition-colors ${
+                      showPasteLink
+                        ? 'border-[#11131C] bg-[#4B55F6] text-white dark:border-[#8B95FF]'
+                        : 'border-[#11131C]/30 bg-white text-[#11131C] hover:bg-[#ECEEFF] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#2E3654]'
+                    }`}
+                  >
+                    <Link2 className="h-3 w-3" />
+                    <span>Paste URL</span>
+                  </button>
+                )}
+              </div>
+
+              <span className="font-mono text-[10px] font-extrabold uppercase tracking-wider text-[#3B4260] dark:text-[#8E98C2]">
+                Powered by GIPHY
+              </span>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Animated Reaction Stickers Tab */
+        <div className="flex min-h-0 flex-1 flex-col p-2.5">
           <p className="mb-1.5 px-0.5 font-mono text-[10px] font-extrabold uppercase tracking-wider text-[#3B4260] dark:text-[#8E98C2]">
             Animated Reaction Stickers · Click to Send
           </p>

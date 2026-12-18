@@ -7,11 +7,13 @@ import {
 } from './lib/supabase';
 import {
   ChannelMessageStub,
+  DEFAULT_USER_QUEST_STATE,
   MissingSchemaError,
   mergeCursorMaps,
   supabaseDb,
 } from './lib/supabaseDb';
 import {
+  ChatRealtimeSignal,
   LivePresenceState,
   RealtimePresenceClient,
 } from './lib/realtimePresence';
@@ -20,6 +22,7 @@ import {
   AppView,
   CenterDestination,
   ChannelMessage,
+  ChannelPermissionRole,
   DirectMessage,
   DiscordServer,
   FriendRelation,
@@ -27,6 +30,7 @@ import {
   MemberPresence,
   PresenceStatus,
   UserProfile,
+  UserQuestState,
 } from './types/voice';
 import {
   ACCOUNT_LIMITS,
@@ -34,22 +38,42 @@ import {
   DEFAULT_COMMUNITY_SERVER,
   OnboardingDraft,
   buildUserProfilePayload,
+  createHipHopBotPresence,
   createLofiBotPresence,
+  createMusicBotPresence,
+  createPopBotPresence,
+  createRockBotPresence,
   extractInviteCode,
   filterServerMembers,
   generateInviteCode,
+  getMusicChannelKind,
   isChillingChannel,
   makeDmKey,
   suggestUsernameFromName,
   toggleMessageReaction,
 } from './utils/onboardingValidation';
 import {
+  canUserSpeakInVoiceChannel,
+  canUserWriteInChannel,
+  formatAllowedRolesSummary,
+  hasEveryoneMention,
+  hasUserMention,
+  sanitizeChannelPermissionRoles,
+} from './utils/channelPermissions';
+import {
+  playChatMessageCue,
+  playDirectMessageCue,
+  playEveryoneMentionCue,
   playPeerJoinCue,
   playPeerLeaveCue,
   playVoiceJoinCue,
   playVoiceLeaveCue,
 } from './utils/audioSynth';
-import { LofiPlayerState, lofiPlayer } from './utils/lofiPlayer';
+import {
+  LofiPlayerState,
+  MUSIC_STATION_BY_KIND,
+  lofiPlayer,
+} from './utils/lofiPlayer';
 import {
   DEFAULT_VOICE_KEYBIND_SETTINGS,
   VoiceKeybindSettings,
@@ -77,6 +101,13 @@ import { OnboardingFlow } from './components/OnboardingFlow';
 import { ServerRail, UnreadDmNotification } from './components/ServerRail';
 import { ChannelSidebar } from './components/ChannelSidebar';
 import { FriendsView } from './components/FriendsView';
+import {
+  DAILY_CLAIM_COOLDOWN_MS,
+  DAILY_CLAIM_REWARD_VCOIN,
+  QuestsView,
+  VOICE_HOUR_GOAL_SECONDS,
+  VOICE_HOUR_REWARD_VCOIN,
+} from './components/QuestsView';
 import { VoiceRoomView } from './components/VoiceRoomView';
 import { ChatPanel, DisplayMessage } from './components/ChatPanel';
 import { RightPanel } from './components/RightPanel';
@@ -187,6 +218,56 @@ function saveLeftServerIds(uid: string, ids: string[]): void {
   }
 }
 
+function loadQuestState(uid: string): UserQuestState {
+  if (typeof window === 'undefined' || !uid) {
+    return { ...DEFAULT_USER_QUEST_STATE };
+  }
+  try {
+    const raw = window.localStorage.getItem(`voskchat_quests_${uid}`);
+    if (!raw) return { ...DEFAULT_USER_QUEST_STATE };
+    const parsed = JSON.parse(raw) as Partial<UserQuestState>;
+    return {
+      vcoinBalance: Math.max(0, Math.floor(Number(parsed.vcoinBalance ?? 0)) || 0),
+      lastDailyClaimAtMs: Math.max(
+        0,
+        Math.floor(Number(parsed.lastDailyClaimAtMs ?? 0)) || 0
+      ),
+      dailyStreak: Math.max(0, Math.floor(Number(parsed.dailyStreak ?? 0)) || 0),
+      voiceSecondsProgress: Math.max(
+        0,
+        Math.floor(Number(parsed.voiceSecondsProgress ?? 0)) || 0
+      ),
+      voiceQuestsClaimedCount: Math.max(
+        0,
+        Math.floor(Number(parsed.voiceQuestsClaimedCount ?? 0)) || 0
+      ),
+    };
+  } catch {
+    return { ...DEFAULT_USER_QUEST_STATE };
+  }
+}
+
+function saveQuestStateLocal(uid: string, state: UserQuestState): void {
+  if (typeof window === 'undefined' || !uid) return;
+  try {
+    window.localStorage.setItem(`voskchat_quests_${uid}`, JSON.stringify(state));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+interface MentionToastItem {
+  id: string;
+  serverId: string;
+  channelId: string;
+  serverName: string;
+  channelName: string;
+  authorName: string;
+  preview: string;
+  isEveryone: boolean;
+  createdAtMs: number;
+}
+
 function filterServersForUser(
   rawServers: DiscordServer[],
   uid: string,
@@ -288,9 +369,10 @@ export default function App() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   // Modals & Popovers
-  const [channelModalKind, setChannelModalKind] = useState<
-    'text' | 'voice' | null
-  >(null);
+  const [channelModalTarget, setChannelModalTarget] = useState<{
+    kind: 'text' | 'voice' | 'choose';
+    categoryId?: string;
+  } | null>(null);
   const [isCreateServerOpen, setIsCreateServerOpen] = useState(false);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [isAddFriendOpen, setIsAddFriendOpen] = useState(false);
@@ -335,27 +417,45 @@ export default function App() {
   const wasAutoMutedByChillingRef = useRef(false);
   const lastChannelMsgSentRef = useRef<Record<string, number>>({});
   const serverMutationEpochRef = useRef(0);
+  const [mentionToast, setMentionToast] = useState<MentionToastItem | null>(null);
+  const handleIncomingChatSignalRef = useRef<(signal: ChatRealtimeSignal) => void>(
+    () => undefined
+  );
+  const knownStubIdsRef = useRef<Set<string>>(new Set());
+  const knownDmIdsRef = useRef<Set<string>>(new Set());
+  const initialGlobalSyncedRef = useRef(false);
+
+  const [questState, setQuestState] = useState<UserQuestState>(() =>
+    loadQuestState('local_preview')
+  );
+  const questStateRef = useRef<UserQuestState>(questState);
+  questStateRef.current = questState;
+  const [questHydratedUid, setQuestHydratedUid] = useState<string | null>(null);
+  const lastRemoteQuestSnapshotRef = useRef<string>('');
+
   const [lofiState, setLofiState] = useState<LofiPlayerState>(() =>
     lofiPlayer.getState()
   );
 
   useEffect(() => lofiPlayer.subscribe(setLofiState), []);
 
-  const isActiveVoiceChilling = useMemo(() => {
-    if (!activeVoice) return false;
-    if (activeVoice.serverId !== DEFAULT_COMMUNITY_SERVER.id) return false;
+  const activeVoiceMusicKind = useMemo(() => {
+    if (!activeVoice) return null;
+    if (activeVoice.serverId !== DEFAULT_COMMUNITY_SERVER.id) return null;
     const srv = servers.find((s) => s.id === activeVoice.serverId);
     const vc = srv?.voiceChannels.find((v) => v.id === activeVoice.channelId);
-    return isChillingChannel(vc ?? { id: activeVoice.channelId });
+    return getMusicChannelKind(vc ?? { id: activeVoice.channelId });
   }, [activeVoice, servers]);
 
+  const isActiveVoiceChilling = Boolean(activeVoiceMusicKind);
+
   useEffect(() => {
-    if (!isActiveVoiceChilling) {
+    if (!activeVoiceMusicKind) {
       lofiPlayer.stop();
       return;
     }
-    lofiPlayer.start();
-  }, [isActiveVoiceChilling]);
+    lofiPlayer.start(MUSIC_STATION_BY_KIND[activeVoiceMusicKind].id);
+  }, [activeVoiceMusicKind]);
 
   useEffect(() => {
     lofiPlayer.setMuted(isDeafened);
@@ -687,6 +787,9 @@ export default function App() {
       onSnapshot: (snapshot, synced) => {
         setLivePresenceMap(snapshot);
         setPresenceSynced(synced);
+      },
+      onChatSignal: (signal) => {
+        handleIncomingChatSignalRef.current(signal);
       },
     });
     presenceRef.current = client;
@@ -1125,9 +1228,32 @@ export default function App() {
     saveVoiceKeybindSettings(selfUid, next);
   };
 
+  const activeVoiceSpeakRestrictedReason = useMemo(() => {
+    if (!activeVoice) return null;
+    const srv = servers.find((s) => s.id === activeVoice.serverId);
+    const vc = srv?.voiceChannels.find((v) => v.id === activeVoice.channelId);
+    if (!srv || !vc) return null;
+    if (isActiveVoiceChilling) return null;
+    if (canUserSpeakInVoiceChannel(srv, vc, selfUid, isSelfPrivileged)) {
+      return null;
+    }
+    return `Listen only · Only ${formatAllowedRolesSummary(
+      vc.allowedSpeakRoles
+    )} can speak here.`;
+  }, [activeVoice, servers, isActiveVoiceChilling, selfUid, isSelfPrivileged]);
+
+  useEffect(() => {
+    if (!activeVoice || !activeVoiceSpeakRestrictedReason || isMuted) return;
+    setIsMuted(true);
+    if (authUser) {
+      void syncMemberPresence(authUser.uid, { isMuted: true });
+    }
+  }, [activeVoice, activeVoiceSpeakRestrictedReason, isMuted, authUser]);
+
   isMutedOrDeafenedRef.current =
     isMuted ||
     isDeafened ||
+    Boolean(activeVoiceSpeakRestrictedReason) ||
     (voiceSettings.inputMode === 'push_to_talk' && !isPttActive);
 
   // Toggle mic track enabled immediately on Mute/Deafen/Push-to-Talk without dropping WebRTC
@@ -1135,6 +1261,7 @@ export default function App() {
     const enabled =
       !isMuted &&
       !isDeafened &&
+      !activeVoiceSpeakRestrictedReason &&
       (voiceSettings.inputMode === 'voice_activity' || isPttActive);
     micStreamRef.current?.getAudioTracks().forEach((track) => {
       track.enabled = enabled;
@@ -1144,7 +1271,13 @@ export default function App() {
     }
     voiceRtcRef.current?.setDeafened(isDeafened);
     voiceRtcRef.current?.resumeAudioPlayback();
-  }, [isMuted, isDeafened, voiceSettings.inputMode, isPttActive]);
+  }, [
+    isMuted,
+    isDeafened,
+    activeVoiceSpeakRestrictedReason,
+    voiceSettings.inputMode,
+    isPttActive,
+  ]);
 
   const [readCursors, setReadCursors] = useState<ReadCursorStore>(() =>
     loadReadCursors('local_preview')
@@ -1701,12 +1834,318 @@ export default function App() {
     selfUid,
   ]);
 
-  const unreadByChannel = useMemo(() => {
-    const counts: Record<string, number> = {};
-    if (authUser && readCursorsHydratedUid !== selfUid) {
-      return counts;
+  // Hydrate & Persist User Quests / Vcoin balance
+  useEffect(() => {
+    const local = loadQuestState(selfUid);
+    setQuestState(local);
+
+    if (!authReady || !authUser) {
+      setQuestHydratedUid(null);
+      lastRemoteQuestSnapshotRef.current = '';
+      return;
     }
-    const combinedById = new Map<string, ChannelMessageStub>();
+
+    const uid = authUser.uid;
+    let cancelled = false;
+
+    void supabaseDb
+      .getUserQuestState(uid)
+      .then((remote) => {
+        if (cancelled) return;
+        lastRemoteQuestSnapshotRef.current = JSON.stringify(remote);
+        setQuestState((prev) => {
+          const base = prev.vcoinBalance > 0 || prev.lastDailyClaimAtMs > 0 ? prev : loadQuestState(uid);
+          const merged: UserQuestState = {
+            vcoinBalance: Math.max(base.vcoinBalance, remote.vcoinBalance),
+            lastDailyClaimAtMs: Math.max(
+              base.lastDailyClaimAtMs,
+              remote.lastDailyClaimAtMs
+            ),
+            dailyStreak: Math.max(base.dailyStreak, remote.dailyStreak),
+            voiceSecondsProgress: Math.max(
+              base.voiceSecondsProgress,
+              remote.voiceSecondsProgress
+            ),
+            voiceQuestsClaimedCount: Math.max(
+              base.voiceQuestsClaimedCount,
+              remote.voiceQuestsClaimedCount
+            ),
+          };
+          saveQuestStateLocal(uid, merged);
+          return merged;
+        });
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) {
+          setQuestHydratedUid(uid);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, authUser?.uid, selfUid]);
+
+  useEffect(() => {
+    saveQuestStateLocal(selfUid, questState);
+    if (!authUser || questHydratedUid !== authUser.uid) return;
+    const serialized = JSON.stringify(questState);
+    if (serialized === lastRemoteQuestSnapshotRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      lastRemoteQuestSnapshotRef.current = serialized;
+      void supabaseDb.saveUserQuestState(authUser.uid, questState).catch(() => undefined);
+    }, 1200);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [questState, selfUid, authUser, questHydratedUid]);
+
+  // Track 1-second progress for Voice Lounge Hangout quest while in a voice channel
+  useEffect(() => {
+    if (!activeVoice) return;
+    const timer = window.setInterval(() => {
+      setQuestState((prev) => ({
+        ...prev,
+        voiceSecondsProgress: prev.voiceSecondsProgress + 1,
+      }));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [activeVoice?.serverId, activeVoice?.channelId]);
+
+  const questsClaimableCount = useMemo(() => {
+    const dailyReady =
+      questState.lastDailyClaimAtMs <= 0 ||
+      Date.now() - questState.lastDailyClaimAtMs >= DAILY_CLAIM_COOLDOWN_MS;
+    const voiceReady =
+      questState.voiceSecondsProgress >= VOICE_HOUR_GOAL_SECONDS;
+    return (dailyReady ? 1 : 0) + (voiceReady ? 1 : 0);
+  }, [questState.lastDailyClaimAtMs, questState.voiceSecondsProgress]);
+
+  const handleClaimDailyQuest = () => {
+    const now = Date.now();
+    const cur = questStateRef.current;
+    const ready =
+      cur.lastDailyClaimAtMs <= 0 ||
+      now - cur.lastDailyClaimAtMs >= DAILY_CLAIM_COOLDOWN_MS;
+    if (!ready) return;
+
+    const withinStreakWindow =
+      cur.lastDailyClaimAtMs > 0 &&
+      now - cur.lastDailyClaimAtMs <= DAILY_CLAIM_COOLDOWN_MS * 2;
+    const nextState: UserQuestState = {
+      ...cur,
+      vcoinBalance: cur.vcoinBalance + DAILY_CLAIM_REWARD_VCOIN,
+      lastDailyClaimAtMs: now,
+      dailyStreak: withinStreakWindow ? cur.dailyStreak + 1 : 1,
+    };
+    setQuestState(nextState);
+    saveQuestStateLocal(selfUid, nextState);
+    if (authUser) {
+      lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+      void supabaseDb.saveUserQuestState(authUser.uid, nextState).catch(() => undefined);
+    }
+    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+  };
+
+  const handleClaimVoiceHourQuest = () => {
+    const cur = questStateRef.current;
+    if (cur.voiceSecondsProgress < VOICE_HOUR_GOAL_SECONDS) return;
+    const nextState: UserQuestState = {
+      ...cur,
+      vcoinBalance: cur.vcoinBalance + VOICE_HOUR_REWARD_VCOIN,
+      voiceSecondsProgress: Math.max(
+        0,
+        cur.voiceSecondsProgress - VOICE_HOUR_GOAL_SECONDS
+      ),
+      voiceQuestsClaimedCount: cur.voiceQuestsClaimedCount + 1,
+    };
+    setQuestState(nextState);
+    saveQuestStateLocal(selfUid, nextState);
+    if (authUser) {
+      lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+      void supabaseDb.saveUserQuestState(authUser.uid, nextState).catch(() => undefined);
+    }
+    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+  };
+
+  // Realtime chat signal receiver for instant messages & notifications
+  handleIncomingChatSignalRef.current = (signal: ChatRealtimeSignal) => {
+    if (signal.kind === 'channel_message') {
+      const m = signal.message;
+      if (m.authorId === selfUid) return;
+      if (m.serverId === activeMsgServerId) {
+        setChannelMessages((prev) =>
+          prev.some((x) => x.id === m.id) ? prev : [...prev, m]
+        );
+      }
+      setChannelMessageStubs((prev) => {
+        if (prev.some((s) => s.id === m.id)) return prev;
+        const stub: ChannelMessageStub = {
+          id: m.id,
+          serverId: m.serverId,
+          channelId: m.channelId,
+          authorId: m.authorId,
+          authorName: m.authorName,
+          hasEveryone: hasEveryoneMention(m.content),
+          mentionedHandles: hasUserMention(m.content, selfMember.username)
+            ? [selfMember.username.toLowerCase()]
+            : [],
+          snippet: m.content.slice(0, 120),
+          createdAtMs: m.createdAtMs,
+        };
+        return [stub, ...prev];
+      });
+    } else if (signal.kind === 'dm_message') {
+      const dm = signal.dm;
+      if (dm.toUid !== selfUid && dm.fromUid !== selfUid) return;
+      setDmMessages((prev) =>
+        prev.some((x) => x.id === dm.id) ? prev : [...prev, dm]
+      );
+    }
+  };
+
+  // Notification chimes, @everyone/@username banners, and tab title flash
+  useEffect(() => {
+    if (!authReady || !authUser) {
+      knownStubIdsRef.current.clear();
+      knownDmIdsRef.current.clear();
+      initialGlobalSyncedRef.current = false;
+      return;
+    }
+
+    if (!initialGlobalSyncedRef.current) {
+      if (channelMessageStubs.length === 0 && dmMessages.length === 0) return;
+      channelMessageStubs.forEach((s) => knownStubIdsRef.current.add(s.id));
+      dmMessages.forEach((d) => knownDmIdsRef.current.add(d.id));
+      initialGlobalSyncedRef.current = true;
+      return;
+    }
+
+    const audioMuted = isDeafened || userProfile?.soundEnabled === false;
+    const selfHandle = selfMember.username.trim().toLowerCase();
+
+    let newDmFound: DirectMessage | null = null;
+    dmMessages.forEach((dm) => {
+      if (knownDmIdsRef.current.has(dm.id)) return;
+      knownDmIdsRef.current.add(dm.id);
+      if (dm.fromUid !== selfUid && dm.toUid === selfUid) {
+        newDmFound = dm;
+      }
+    });
+
+    if (newDmFound) {
+      playDirectMessageCue(audioMuted);
+    }
+
+    let newMentionStub: ChannelMessageStub | null = null;
+    let newNormalStub: ChannelMessageStub | null = null;
+
+    const activeTextKey =
+      isChatViewVisible &&
+      (destination.kind === 'text' ||
+        (destination.kind === 'voice' && isVoiceChatOpen))
+        ? `${destination.serverId}::${destination.channelId}`
+        : null;
+
+    channelMessageStubs.forEach((stub) => {
+      if (knownStubIdsRef.current.has(stub.id)) return;
+      knownStubIdsRef.current.add(stub.id);
+      if (stub.authorId === selfUid) return;
+
+      const mentionedSelf =
+        Boolean(stub.hasEveryone) ||
+        (Boolean(selfHandle) &&
+          Boolean(stub.mentionedHandles?.includes(selfHandle)));
+
+      if (mentionedSelf) {
+        newMentionStub = stub;
+      } else {
+        const chKey = `${stub.serverId}::${stub.channelId}`;
+        if (chKey !== activeTextKey || document.hidden) {
+          newNormalStub = stub;
+        }
+      }
+    });
+
+    if (newMentionStub) {
+      const mStub = newMentionStub as ChannelMessageStub;
+      const srv = servers.find((s) => s.id === mStub.serverId);
+      const tc =
+        srv?.textChannels.find((t) => t.id === mStub.channelId) ??
+        srv?.voiceChannels.find((v) => v.id === mStub.channelId);
+
+      playEveryoneMentionCue(audioMuted);
+      setMentionToast({
+        id: mStub.id,
+        serverId: mStub.serverId,
+        channelId: mStub.channelId,
+        serverName: srv?.name ?? 'Server',
+        channelName: tc?.name ?? 'channel',
+        authorName: mStub.authorName ?? 'Someone',
+        preview: mStub.snippet ?? '@mention',
+        isEveryone: Boolean(mStub.hasEveryone),
+        createdAtMs: Date.now(),
+      });
+
+      if (document.hidden) {
+        document.title = mStub.hasEveryone
+          ? `(@everyone) ${srv?.name ?? 'Voskchat'}`
+          : `(@${selfMember.username}) ${srv?.name ?? 'Voskchat'}`;
+      }
+    } else if (newNormalStub) {
+      playChatMessageCue(audioMuted);
+    }
+  }, [
+    authReady,
+    authUser,
+    channelMessageStubs,
+    dmMessages,
+    selfUid,
+    selfMember.username,
+    isDeafened,
+    userProfile?.soundEnabled,
+    isChatViewVisible,
+    destination,
+    isVoiceChatOpen,
+    servers,
+  ]);
+
+  useEffect(() => {
+    if (!mentionToast) return;
+    const timer = window.setTimeout(() => {
+      setMentionToast((cur) => (cur?.id === mentionToast.id ? null : cur));
+    }, 6500);
+    return () => window.clearTimeout(timer);
+  }, [mentionToast]);
+
+  useEffect(() => {
+    const restoreTitle = () => {
+      if (!document.hidden && document.title !== 'Voskchat') {
+        document.title = 'Voskchat';
+      }
+    };
+    window.addEventListener('focus', restoreTitle);
+    document.addEventListener('visibilitychange', restoreTitle);
+    return () => {
+      window.removeEventListener('focus', restoreTitle);
+      document.removeEventListener('visibilitychange', restoreTitle);
+    };
+  }, []);
+
+  const { unreadByChannel, mentionUnreadByChannel } = useMemo(() => {
+    const counts: Record<string, number> = {};
+    const mentions: Record<string, number> = {};
+    if (authUser && readCursorsHydratedUid !== selfUid) {
+      return { unreadByChannel: counts, mentionUnreadByChannel: mentions };
+    }
+    const selfHandle = selfMember.username.trim().toLowerCase();
+    const combinedById = new Map<
+      string,
+      ChannelMessageStub & { rawContent?: string }
+    >();
     channelMessageStubs.forEach((stub) => combinedById.set(stub.id, stub));
     channelMessages.forEach((msg) =>
       combinedById.set(msg.id, {
@@ -1714,6 +2153,9 @@ export default function App() {
         serverId: msg.serverId,
         channelId: msg.channelId,
         authorId: msg.authorId,
+        authorName: msg.authorName,
+        hasEveryone: hasEveryoneMention(msg.content),
+        rawContent: msg.content,
         createdAtMs: msg.createdAtMs,
       })
     );
@@ -1734,10 +2176,19 @@ export default function App() {
       const readAt = cursors[chKey] ?? 0;
       if (stub.createdAtMs > readAt) {
         counts[chKey] = (counts[chKey] ?? 0) + 1;
+        const isMention =
+          Boolean(stub.hasEveryone) ||
+          (Boolean(selfHandle) &&
+            Boolean(stub.mentionedHandles?.includes(selfHandle))) ||
+          (Boolean(stub.rawContent) &&
+            hasUserMention(stub.rawContent!, selfMember.username));
+        if (isMention) {
+          mentions[chKey] = (mentions[chKey] ?? 0) + 1;
+        }
       }
     });
 
-    return counts;
+    return { unreadByChannel: counts, mentionUnreadByChannel: mentions };
   }, [
     channelMessageStubs,
     channelMessages,
@@ -1745,13 +2196,15 @@ export default function App() {
     readCursorsHydratedUid,
     authUser,
     selfUid,
+    selfMember.username,
     isChatViewVisible,
     destination,
     isVoiceChatOpen,
   ]);
 
-  const unreadByServer = useMemo(() => {
+  const { unreadByServer, mentionUnreadByServer } = useMemo(() => {
     const totals: Record<string, number> = {};
+    const mentionTotals: Record<string, number> = {};
     const visibleChannelSet = new Set<string>();
     servers.forEach((srv) => {
       srv.textChannels.forEach((tc) => {
@@ -1767,8 +2220,16 @@ export default function App() {
       totals[srvId] = (totals[srvId] ?? 0) + count;
     });
 
-    return totals;
-  }, [servers, unreadByChannel]);
+    Object.entries(mentionUnreadByChannel).forEach(([chKey, count]) => {
+      if (!visibleChannelSet.has(chKey) || count <= 0) return;
+      const sepIndex = chKey.indexOf('::');
+      if (sepIndex <= 0) return;
+      const srvId = chKey.slice(0, sepIndex);
+      mentionTotals[srvId] = (mentionTotals[srvId] ?? 0) + count;
+    });
+
+    return { unreadByServer: totals, mentionUnreadByServer: mentionTotals };
+  }, [servers, unreadByChannel, mentionUnreadByChannel]);
 
   const { unreadByDm, unreadDmNotifications } = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -1927,6 +2388,42 @@ export default function App() {
     return `You are timed out in this server (${mins}m remaining).`;
   };
 
+  const getChannelWriteBlockedReason = (
+    srv: DiscordServer | null | undefined,
+    channel: { allowedWriteRoles?: ChannelPermissionRole[] } | null | undefined
+  ): string | null => {
+    if (!srv || !channel) return null;
+    if (canUserWriteInChannel(srv, channel, selfUid, isSelfPrivileged)) {
+      return null;
+    }
+    return `Only ${formatAllowedRolesSummary(
+      channel.allowedWriteRoles
+    )} can send messages in this channel.`;
+  };
+
+  const getVoiceSpeakBlockedReason = (
+    srv: DiscordServer | null | undefined,
+    channel:
+      | {
+          id: string;
+          kind?: 'voice' | 'chilling';
+          allowedSpeakRoles?: ChannelPermissionRole[];
+        }
+      | null
+      | undefined
+  ): string | null => {
+    if (!srv || !channel) return null;
+    if (srv.id === DEFAULT_COMMUNITY_SERVER.id && isChillingChannel(channel)) {
+      return null;
+    }
+    if (canUserSpeakInVoiceChannel(srv, channel, selfUid, isSelfPrivileged)) {
+      return null;
+    }
+    return `Listen only · Only ${formatAllowedRolesSummary(
+      channel.allowedSpeakRoles
+    )} can speak here.`;
+  };
+
   const handleJoinVoice = (serverId: string, channelId: string) => {
     const isJoiningNewChannel =
       activeVoice?.serverId !== serverId || activeVoice?.channelId !== channelId;
@@ -1937,19 +2434,29 @@ export default function App() {
       return;
     }
     const targetVc = targetSrv?.voiceChannels.find((v) => v.id === channelId);
-    const enteringChilling =
-      serverId === DEFAULT_COMMUNITY_SERVER.id &&
-      isChillingChannel(targetVc ?? { id: channelId });
+    const enteringMusicKind =
+      serverId === DEFAULT_COMMUNITY_SERVER.id
+        ? getMusicChannelKind(targetVc ?? { id: channelId })
+        : null;
+    const enteringChilling = Boolean(enteringMusicKind);
+    const canSpeakHere = canUserSpeakInVoiceChannel(
+      targetSrv,
+      targetVc ?? { id: channelId },
+      selfUid,
+      isSelfPrivileged
+    );
 
     let nextMuted = isMuted;
-    if (enteringChilling) {
+    if (enteringChilling || !canSpeakHere) {
       if (!isMuted) {
         wasAutoMutedByChillingRef.current = true;
       }
       nextMuted = true;
       setIsMuted(true);
-      lofiPlayer.start();
-      lofiPlayer.setMuted(isDeafened);
+      if (enteringMusicKind) {
+        lofiPlayer.start(MUSIC_STATION_BY_KIND[enteringMusicKind].id);
+        lofiPlayer.setMuted(isDeafened);
+      }
     } else if (wasAutoMutedByChillingRef.current) {
       wasAutoMutedByChillingRef.current = false;
       nextMuted = isDeafened;
@@ -2021,7 +2528,7 @@ export default function App() {
   };
 
   const handleToggleMute = () => {
-    if (isActiveVoiceChilling) {
+    if (isActiveVoiceChilling || activeVoiceSpeakRestrictedReason) {
       setIsMuted(true);
       return;
     }
@@ -2045,11 +2552,12 @@ export default function App() {
 
   const handleToggleDeafen = () => {
     const nextDeafen = !isDeafened;
-    const nextMute = isActiveVoiceChilling
-      ? true
-      : nextDeafen
-      ? true
-      : isMuted;
+    const nextMute =
+      isActiveVoiceChilling || activeVoiceSpeakRestrictedReason
+        ? true
+        : nextDeafen
+        ? true
+        : isMuted;
     setIsDeafened(nextDeafen);
     setIsMuted(nextMute);
     if (authUser) {
@@ -2549,30 +3057,49 @@ export default function App() {
     }
   };
 
-  const handleCreateChannel = (name: string, topic: string) => {
+  const handleCreateChannel = (
+    name: string,
+    topic: string,
+    kind: 'text' | 'voice',
+    allowedRoles?: ChannelPermissionRole[]
+  ) => {
     const srv = servers.find((s) => s.id === activeServerId);
     if (!srv || !canUserManageServer(srv)) return;
 
+    const categoryId = channelModalTarget?.categoryId;
     const cleanName = name.trim().slice(0, ACCOUNT_LIMITS.CHANNEL_NAME_MAX);
-    const id = `${channelModalKind === 'voice' ? 'vc' : 'tc'}-${Date.now()}`;
+    const id = `${kind === 'voice' ? 'vc' : 'tc'}-${Date.now()}`;
+    const cleanRoles = sanitizeChannelPermissionRoles(allowedRoles);
 
     const nextText =
-      channelModalKind === 'text'
+      kind === 'text'
         ? [
             ...srv.textChannels,
             {
               id,
-              name: cleanName.toLowerCase().replace(/[^a-z0-9-]+/g, '-'),
+              name: cleanName.toLowerCase().replace(/[^a-z0-9-]+/g, '-') || 'channel',
               topic,
+              ...(categoryId ? { categoryId } : {}),
+              ...(cleanRoles ? { allowedWriteRoles: cleanRoles } : {}),
             },
           ]
         : srv.textChannels;
 
     const nextVoice =
-      channelModalKind === 'voice'
-        ? [...srv.voiceChannels, { id, name: cleanName, kind: 'voice' as const }]
+      kind === 'voice'
+        ? [
+            ...srv.voiceChannels,
+            {
+              id,
+              name: cleanName,
+              kind: 'voice' as const,
+              ...(categoryId ? { categoryId } : {}),
+              ...(cleanRoles ? { allowedSpeakRoles: cleanRoles } : {}),
+            },
+          ]
         : srv.voiceChannels;
 
+    serverMutationEpochRef.current += 1;
     setServers((prev) =>
       prev.map((s) =>
         s.id === srv.id
@@ -2590,7 +3117,7 @@ export default function App() {
         });
     }
 
-    if (channelModalKind === 'text') {
+    if (kind === 'text') {
       setDestination({ kind: 'text', serverId: srv.id, channelId: id });
     }
   };
@@ -2625,6 +3152,13 @@ export default function App() {
     const timeoutErr = getSelfTimeoutMessage(srv);
     if (timeoutErr) {
       setChatSlowmodeNotice(timeoutErr);
+      return;
+    }
+
+    const targetTc = srv?.textChannels.find((t) => t.id === channelId);
+    const writeBlockedErr = getChannelWriteBlockedReason(srv, targetTc);
+    if (writeBlockedErr) {
+      setChatSlowmodeNotice(writeBlockedErr);
       return;
     }
 
@@ -2664,6 +3198,10 @@ export default function App() {
     };
 
     setChannelMessages((prev) => [...prev, msg]);
+    presenceRef.current?.sendChatSignal({
+      kind: 'channel_message',
+      message: msg,
+    });
 
     if (authUser) {
       void supabaseDb.sendServerMessage(msg).catch((err) => {
@@ -2764,6 +3302,10 @@ export default function App() {
     };
 
     setDmMessages((prev) => [...prev, dm]);
+    presenceRef.current?.sendChatSignal({
+      kind: 'dm_message',
+      dm,
+    });
 
     if (authUser) {
       void supabaseDb.sendDmMessage(dm).catch((err) => {
@@ -3098,6 +3640,21 @@ export default function App() {
       );
     }
 
+    if (destination.kind === 'quests') {
+      return (
+        <QuestsView
+          questState={questState}
+          isInVoiceChannel={Boolean(activeVoice)}
+          activeVoiceChannelName={activeVoiceChannel?.name ?? null}
+          onClaimDaily={handleClaimDailyQuest}
+          onClaimVoiceHour={handleClaimVoiceHourQuest}
+          onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+          isRightPanelOpen={isRightPanelOpen}
+          onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
+        />
+      );
+    }
+
     if (destination.kind === 'friends') {
       return (
         <FriendsView
@@ -3152,6 +3709,8 @@ export default function App() {
           peer={peer}
           messages={msgs}
           selfUid={selfUid}
+          selfUsername={selfMember.username}
+          allMembers={allMembersWithSelf}
           onSendMessage={(content) => handleSendDm(destination.peerUid, content)}
           onDeleteMessage={handleDeleteDmMessage}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
@@ -3175,9 +3734,15 @@ export default function App() {
     if (destination.kind === 'voice') {
       const srv = servers.find((s) => s.id === destination.serverId);
       const vc = srv?.voiceChannels.find((v) => v.id === destination.channelId);
-      const isRoomChilling =
-        destination.serverId === DEFAULT_COMMUNITY_SERVER.id &&
-        isChillingChannel(vc ?? { id: destination.channelId });
+      const roomMusicKind =
+        destination.serverId === DEFAULT_COMMUNITY_SERVER.id
+          ? getMusicChannelKind(vc ?? { id: destination.channelId })
+          : null;
+      const isRoomChilling = Boolean(roomMusicKind);
+      const roomSpeakBlockedReason = getVoiceSpeakBlockedReason(
+        srv,
+        vc ?? { id: destination.channelId }
+      );
       const humanConnected = allMembersWithSelf.filter(
         (m) =>
           m.activeVoiceServerId === destination.serverId &&
@@ -3185,7 +3750,10 @@ export default function App() {
       );
       const connected = isRoomChilling
         ? [
-            createLofiBotPresence(destination.serverId, destination.channelId),
+            createMusicBotPresence(
+              destination.serverId,
+              vc ?? { id: destination.channelId }
+            ),
             ...humanConnected,
           ]
         : humanConnected;
@@ -3215,6 +3783,10 @@ export default function App() {
             reactions: m.reactions,
           };
         });
+      const srvMentionCandidates = filterServerMembers(
+        allMembersWithSelf,
+        srv ?? null
+      );
 
       return (
         <div className="flex min-w-0 flex-1 overflow-hidden">
@@ -3255,6 +3827,8 @@ export default function App() {
               setIsSettingsOpen(true);
             }}
             isChillingChannel={isRoomChilling}
+            musicKind={roomMusicKind}
+            speakRestrictedReason={roomSpeakBlockedReason}
             lofiState={lofiState}
             onResumeLofi={() => lofiPlayer.resume()}
             onChangeLofiVolume={(vol) => lofiPlayer.setVolume(vol)}
@@ -3268,6 +3842,9 @@ export default function App() {
                 title={vc?.name ?? 'voice-chat'}
                 messages={voiceChatMsgs}
                 selfUid={selfUid}
+                selfUsername={selfMember.username}
+                mentionCandidates={srvMentionCandidates}
+                allMembers={allMembersWithSelf}
                 canModerate={canUserManageServer(srv)}
                 disableInputReason={getSelfTimeoutMessage(srv)}
                 slowmodeNotice={chatSlowmodeNotice}
@@ -3300,6 +3877,10 @@ export default function App() {
 
     const srv = servers.find((s) => s.id === destination.serverId);
     const tc = srv?.textChannels.find((t) => t.id === destination.channelId);
+    const srvMentionCandidates = filterServerMembers(
+      allMembersWithSelf,
+      srv ?? null
+    );
     const msgs: DisplayMessage[] = channelMessages
       .filter((m) => m.channelId === destination.channelId)
       .map((m) => {
@@ -3326,8 +3907,13 @@ export default function App() {
         conversationKey={`${destination.serverId}_${destination.channelId}`}
         messages={msgs}
         selfUid={selfUid}
+        selfUsername={selfMember.username}
+        mentionCandidates={srvMentionCandidates}
+        allMembers={allMembersWithSelf}
         canModerate={canUserManageServer(srv)}
-        disableInputReason={getSelfTimeoutMessage(srv)}
+        disableInputReason={
+          getSelfTimeoutMessage(srv) || getChannelWriteBlockedReason(srv, tc)
+        }
         slowmodeNotice={chatSlowmodeNotice}
         onDismissSlowmodeNotice={() => setChatSlowmodeNotice(null)}
         onSendMessage={(content) =>
@@ -3352,6 +3938,17 @@ export default function App() {
     );
   };
 
+  const rightPanelMembers =
+    navMode === 'server' && activeServer?.id === DEFAULT_COMMUNITY_SERVER.id
+      ? [
+          ...serverMembers,
+          createLofiBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-chilling'),
+          createHipHopBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-hiphop'),
+          createRockBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-rock'),
+          createPopBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-pop'),
+        ]
+      : serverMembers;
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#DCE0FF] text-[#11131C] dark:bg-[#0F111A] dark:text-[#F1F4FF]">
       {/* Desktop Left Rail + Sidebar (stays visible on medium/narrow desktop like Discord) */}
@@ -3362,6 +3959,7 @@ export default function App() {
           activeServerId={activeServer?.id ?? null}
           isHomeActive={navMode === 'home'}
           unreadByServer={unreadByServer}
+          mentionUnreadByServer={mentionUnreadByServer}
           unreadDmNotifications={unreadDmNotifications}
           onSelectHome={() => {
             setNavMode('home');
@@ -3393,6 +3991,7 @@ export default function App() {
           dmPeers={dmPeers}
           selfMember={selfMember}
           unreadByChannel={unreadByChannel}
+          mentionUnreadByChannel={mentionUnreadByChannel}
           unreadByDm={unreadByDm}
           activeVoiceServerName={activeVoiceServer?.name ?? null}
           activeVoiceChannelName={activeVoiceChannel?.name ?? null}
@@ -3400,6 +3999,12 @@ export default function App() {
             setNavMode('home');
             setDestination({ kind: 'friends' });
           }}
+          onSelectQuests={() => {
+            setNavMode('home');
+            setDestination({ kind: 'quests' });
+          }}
+          questsClaimableCount={questsClaimableCount}
+          vcoinBalance={questState.vcoinBalance}
           onSelectDm={(peerUid) => {
             setNavMode('home');
             setDestination({ kind: 'dm', peerUid });
@@ -3409,7 +4014,9 @@ export default function App() {
             setDestination({ kind: 'text', serverId: srvId, channelId: chId });
           }}
           onJoinVoiceChannel={handleJoinVoice}
-          onCreateChannel={(kind) => setChannelModalKind(kind)}
+          onCreateChannel={(kind, categoryId) =>
+            setChannelModalTarget({ kind, categoryId })
+          }
           canManageServer={canUserManageServer(activeServer)}
           onToggleMute={handleToggleMute}
           onToggleDeafen={handleToggleDeafen}
@@ -3454,6 +4061,7 @@ export default function App() {
               activeServerId={activeServer?.id ?? null}
               isHomeActive={navMode === 'home'}
               unreadByServer={unreadByServer}
+              mentionUnreadByServer={mentionUnreadByServer}
               unreadDmNotifications={unreadDmNotifications}
               onSelectHome={() => {
                 setNavMode('home');
@@ -3491,6 +4099,7 @@ export default function App() {
               dmPeers={dmPeers}
               selfMember={selfMember}
               unreadByChannel={unreadByChannel}
+              mentionUnreadByChannel={mentionUnreadByChannel}
               unreadByDm={unreadByDm}
               activeVoiceServerName={activeVoiceServer?.name ?? null}
               activeVoiceChannelName={activeVoiceChannel?.name ?? null}
@@ -3499,6 +4108,13 @@ export default function App() {
                 setDestination({ kind: 'friends' });
                 setIsMobileSidebarOpen(false);
               }}
+              onSelectQuests={() => {
+                setNavMode('home');
+                setDestination({ kind: 'quests' });
+                setIsMobileSidebarOpen(false);
+              }}
+              questsClaimableCount={questsClaimableCount}
+              vcoinBalance={questState.vcoinBalance}
               onSelectDm={(peerUid) => {
                 setNavMode('home');
                 setDestination({ kind: 'dm', peerUid });
@@ -3510,9 +4126,9 @@ export default function App() {
                 setIsMobileSidebarOpen(false);
               }}
               onJoinVoiceChannel={handleJoinVoice}
-              onCreateChannel={(kind) => {
+              onCreateChannel={(kind, categoryId) => {
                 setIsMobileSidebarOpen(false);
-                setChannelModalKind(kind);
+                setChannelModalTarget({ kind, categoryId });
               }}
               canManageServer={canUserManageServer(activeServer)}
               onToggleMute={handleToggleMute}
@@ -3567,6 +4183,46 @@ export default function App() {
       {/* Center Content */}
       <main className="relative flex min-w-0 flex-1 overflow-hidden">
         {renderCenter()}
+
+        {mentionToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed right-4 bottom-4 z-50 flex max-w-xs items-center gap-3 rounded-xl border-2 border-[#11131C] bg-[#FEF9C3] px-3.5 py-2.5 text-[#11131C] shadow-[4px_4px_0px_#11131C] dark:border-[#FDE047] dark:bg-[#2B2410] dark:text-[#FEF9C3] dark:shadow-[4px_4px_0px_#06070C]"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setNavMode('server');
+                setActiveServerId(mentionToast.serverId);
+                setDestination({
+                  kind: 'text',
+                  serverId: mentionToast.serverId,
+                  channelId: mentionToast.channelId,
+                });
+                setMentionToast(null);
+              }}
+              className="min-w-0 flex-1 text-left"
+            >
+              <p className="truncate font-mono text-[10px] font-extrabold uppercase text-[#A16207] dark:text-[#FDE047]">
+                {mentionToast.isEveryone
+                  ? `@everyone in #${mentionToast.channelName}`
+                  : `@${selfMember.username} in #${mentionToast.channelName}`}
+              </p>
+              <p className="truncate text-xs font-extrabold">
+                {mentionToast.authorName}: {mentionToast.preview}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMentionToast(null)}
+              aria-label="Dismiss notification"
+              className="rounded-md px-1.5 py-0.5 text-xs font-extrabold hover:bg-black/10 dark:hover:bg-white/10"
+            >
+              ×
+            </button>
+          </div>
+        )}
       </main>
 
       {/* Right Active Now / DM Profile / Members Sidebar */}
@@ -3580,7 +4236,7 @@ export default function App() {
                   : 'friends'
                 : 'server'
             }
-            members={serverMembers}
+            members={rightPanelMembers}
             servers={servers}
             selfUid={selfUid}
             dmPeer={activeDmPeer}
@@ -3608,11 +4264,18 @@ export default function App() {
       )}
 
       {/* Modals & Profile Popovers */}
-      {channelModalKind && activeServer && canUserManageServer(activeServer) && (
+      {channelModalTarget && activeServer && canUserManageServer(activeServer) && (
         <CreateChannelModal
-          kind={channelModalKind}
+          kind={channelModalTarget.kind}
           serverName={activeServer.name}
-          onClose={() => setChannelModalKind(null)}
+          categoryName={
+            channelModalTarget.categoryId
+              ? activeServer.categories?.find(
+                  (c) => c.id === channelModalTarget.categoryId
+                )?.name
+              : undefined
+          }
+          onClose={() => setChannelModalTarget(null)}
           onCreate={handleCreateChannel}
         />
       )}

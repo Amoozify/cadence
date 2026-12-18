@@ -14,6 +14,7 @@ interface ServerRailProps {
   activeServerId: string | null;
   isHomeActive: boolean;
   unreadByServer?: Record<string, number>;
+  mentionUnreadByServer?: Record<string, number>;
   unreadDmNotifications?: UnreadDmNotification[];
   onSelectHome: () => void;
   onSelectDm?: (peerUid: string) => void;
@@ -34,6 +35,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   activeServerId,
   isHomeActive,
   unreadByServer = {},
+  mentionUnreadByServer = {},
   unreadDmNotifications = [],
   onSelectHome,
   onSelectDm,
@@ -120,6 +122,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             (m) => m.activeVoiceServerId === srv.id && m.activeVoiceChannelId !== ''
           ).length;
           const unreadCount = unreadByServer[srv.id] ?? 0;
+          const mentionCount = mentionUnreadByServer[srv.id] ?? 0;
           const colorClass = SERVER_COLORS[idx % SERVER_COLORS.length];
 
           return (
@@ -133,7 +136,9 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                 unreadCount > 0 && (
                   <span
                     aria-hidden="true"
-                    className="absolute -left-3 h-3.5 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#F43F5E] dark:border-[#07090E]"
+                    className={`absolute -left-3 h-3.5 w-1.5 rounded-r border-y border-r border-[#11131C] dark:border-[#07090E] ${
+                      mentionCount > 0 ? 'bg-[#FDE047]' : 'bg-[#F43F5E]'
+                    }`}
                   />
                 )
               )}
@@ -146,7 +151,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                 aria-current={isActive ? 'page' : undefined}
                 title={
                   unreadCount > 0
-                    ? `${srv.name} (+${unreadCount} unread)`
+                    ? `${srv.name} (${mentionCount > 0 ? '@' : '+'}${unreadCount} unread)`
                     : srv.name
                 }
                 className={`ink-btn relative flex h-11 w-11 items-center justify-center font-display text-xs font-extrabold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${
@@ -172,10 +177,15 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                 )}
                 {unreadCount > 0 && (
                   <span
-                    className="absolute -top-1.5 -right-1.5 flex h-4 min-w-[18px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[9px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E]"
-                    title={`+${unreadCount} unread message(s)`}
+                    className={`absolute -top-1.5 -right-1.5 flex h-4 min-w-[18px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] px-1 font-mono text-[9px] font-extrabold shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E] ${
+                      mentionCount > 0
+                        ? 'bg-[#FDE047] text-[#11131C]'
+                        : 'bg-[#F43F5E] text-white'
+                    }`}
+                    title={`${mentionCount > 0 ? '@' : '+'}${unreadCount} unread message(s)`}
                   >
-                    +{unreadCount > 99 ? '99' : unreadCount}
+                    {mentionCount > 0 ? '@' : '+'}
+                    {unreadCount > 99 ? '99' : unreadCount}
                   </span>
                 )}
                 {activeVoiceCount > 0 && (

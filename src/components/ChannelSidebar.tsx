@@ -19,6 +19,7 @@ import {
   Settings,
   ShieldCheck,
   Sun,
+  Trophy,
   UserPlus,
   Users,
   Volume2,
@@ -35,9 +36,16 @@ import {
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from '../lib/supabase';
 import {
   DEFAULT_COMMUNITY_SERVER,
-  createLofiBotPresence,
+  HIPHOP_BOT_UID,
+  POP_BOT_UID,
+  ROCK_BOT_UID,
+  createMusicBotPresence,
   isChillingChannel,
 } from '../utils/onboardingValidation';
+import {
+  formatAllowedRolesSummary,
+  isChannelRoleRestricted,
+} from '../utils/channelPermissions';
 import {
   CHILLING_SECTION_ID,
   TEXT_SECTION_ID,
@@ -61,14 +69,18 @@ interface ChannelSidebarProps {
   dmPeers: MemberPresence[];
   selfMember: MemberPresence;
   unreadByChannel?: Record<string, number>;
+  mentionUnreadByChannel?: Record<string, number>;
   unreadByDm?: Record<string, number>;
   activeVoiceServerName: string | null;
   activeVoiceChannelName: string | null;
   onSelectFriends: () => void;
+  onSelectQuests?: () => void;
+  questsClaimableCount?: number;
+  vcoinBalance?: number;
   onSelectDm: (peerUid: string) => void;
   onSelectTextChannel: (serverId: string, channelId: string) => void;
   onJoinVoiceChannel: (serverId: string, channelId: string) => void;
-  onCreateChannel: (kind: 'text' | 'voice') => void;
+  onCreateChannel: (kind: 'text' | 'voice' | 'choose', categoryId?: string) => void;
   canManageServer: boolean;
   onToggleMute: () => void;
   onToggleDeafen: () => void;
@@ -177,10 +189,14 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   dmPeers,
   selfMember,
   unreadByChannel = {},
+  mentionUnreadByChannel = {},
   unreadByDm = {},
   activeVoiceServerName,
   activeVoiceChannelName,
   onSelectFriends,
+  onSelectQuests,
+  questsClaimableCount = 0,
+  vcoinBalance = 0,
   onSelectDm,
   onSelectTextChannel,
   onJoinVoiceChannel,
@@ -344,7 +360,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
       <div className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
         {mode === 'home' ? (
           <>
-            <div>
+            <div className="space-y-1.5">
               <button
                 type="button"
                 onClick={onSelectFriends}
@@ -358,6 +374,47 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 <Users className="h-4 w-4 shrink-0" />
                 <span>Friends</span>
               </button>
+
+              {onSelectQuests && (
+                <button
+                  type="button"
+                  onClick={onSelectQuests}
+                  aria-current={destination.kind === 'quests' ? 'page' : undefined}
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-bold transition-all ${
+                    destination.kind === 'quests'
+                      ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
+                      : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <Trophy
+                      className={`h-4 w-4 shrink-0 ${
+                        destination.kind === 'quests'
+                          ? 'text-[#FDE047]'
+                          : 'text-[#D97706] dark:text-[#FDE047]'
+                      }`}
+                    />
+                    <span className="truncate">Quests</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1">
+                    {questsClaimableCount > 0 ? (
+                      <span className="rounded-full border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E]">
+                        {questsClaimableCount}
+                      </span>
+                    ) : vcoinBalance > 0 ? (
+                      <span
+                        className={`font-mono text-[10px] font-extrabold tabular-nums ${
+                          destination.kind === 'quests'
+                            ? 'text-[#FDE047]'
+                            : 'text-[#92400E] dark:text-[#FDE047]'
+                        }`}
+                      >
+                        {vcoinBalance}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              )}
             </div>
 
             <section aria-labelledby="dm-heading">
@@ -455,6 +512,11 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 destination.channelId === tc.id;
               const chKey = `${server.id}::${tc.id}`;
               const unreadCount = isViewed ? 0 : unreadByChannel[chKey] ?? 0;
+              const mentionCount = isViewed ? 0 : mentionUnreadByChannel[chKey] ?? 0;
+              const isWriteRestricted = isChannelRoleRestricted(tc.allowedWriteRoles);
+              const writeSummary = isWriteRestricted
+                ? formatAllowedRolesSummary(tc.allowedWriteRoles)
+                : '';
               const isBeingDragged =
                 dragItem?.kind === 'text' && dragItem.channelId === tc.id;
               const dropPos =
@@ -593,10 +655,31 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                         }`}
                       />
                       <span className="truncate">{tc.name}</span>
+                      {isWriteRestricted && (
+                        <span
+                          title={`Only ${writeSummary} can send messages`}
+                          className="shrink-0"
+                        >
+                          <Lock
+                            className={`h-3 w-3 ${
+                              isViewed
+                                ? 'text-white/80'
+                                : 'text-[#4B5270] dark:text-[#8E98C2]'
+                            }`}
+                          />
+                        </span>
+                      )}
                     </span>
                     {unreadCount > 0 && (
-                      <span className="shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E]">
-                        +{unreadCount > 99 ? '99' : unreadCount}
+                      <span
+                        className={`shrink-0 rounded-full border-[1.5px] border-[#11131C] px-1.5 py-0.5 font-mono text-[10px] font-extrabold shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E] ${
+                          mentionCount > 0
+                            ? 'bg-[#FDE047] text-[#11131C]'
+                            : 'bg-[#F43F5E] text-white'
+                        }`}
+                      >
+                        {mentionCount > 0 ? '@' : '+'}
+                        {unreadCount > 99 ? '99' : unreadCount}
                       </span>
                     )}
                   </div>
@@ -630,14 +713,22 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               const isChill =
                 server.id === DEFAULT_COMMUNITY_SERVER.id &&
                 isChillingChannel(vc);
+              const isSpeakRestricted =
+                !isChill && isChannelRoleRestricted(vc.allowedSpeakRoles);
+              const speakSummary = isSpeakRestricted
+                ? formatAllowedRolesSummary(vc.allowedSpeakRoles)
+                : '';
               const humanMembers = members.filter(
                 (m) =>
                   m.activeVoiceServerId === server.id &&
                   m.activeVoiceChannelId === vc.id &&
                   !m.isBot
               );
-              const connectedMembers = isChill
-                ? [createLofiBotPresence(server.id, vc.id), ...humanMembers]
+              const botMember = isChill
+                ? createMusicBotPresence(server.id, vc)
+                : null;
+              const connectedMembers = botMember
+                ? [botMember, ...humanMembers]
                 : humanMembers;
               const isBeingDragged =
                 dragItem?.kind === 'voice' && dragItem.channelId === vc.id;
@@ -786,6 +877,20 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                           />
                         )}
                         <span className="truncate">{vc.name}</span>
+                        {isSpeakRestricted && (
+                          <span
+                            title={`Only ${speakSummary} can speak`}
+                            className="shrink-0"
+                          >
+                            <Lock
+                              className={`h-3 w-3 ${
+                                isViewed
+                                  ? 'text-white/80'
+                                  : 'text-[#4B5270] dark:text-[#8E98C2]'
+                              }`}
+                            />
+                          </span>
+                        )}
                       </span>
                       {connectedMembers.length > 0 && (
                         <span
@@ -834,7 +939,13 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               alt={member.displayName}
                               className={`h-5 w-5 shrink-0 rounded-full border-[1.5px] object-cover ${
                                 member.isBot
-                                  ? 'border-[#48E58B] bg-white ring-2 ring-[#48E58B]/40 dark:bg-[#242A42]'
+                                  ? member.uid === HIPHOP_BOT_UID
+                                    ? 'border-[#FF9F68] bg-white ring-2 ring-[#FF9F68]/45 dark:bg-[#242A42]'
+                                    : member.uid === ROCK_BOT_UID
+                                    ? 'border-[#FB7185] bg-white ring-2 ring-[#FB7185]/45 dark:bg-[#242A42]'
+                                    : member.uid === POP_BOT_UID
+                                    ? 'border-[#C084FC] bg-white ring-2 ring-[#C084FC]/45 dark:bg-[#242A42]'
+                                    : 'border-[#48E58B] bg-white ring-2 ring-[#48E58B]/40 dark:bg-[#242A42]'
                                   : 'border-[#11131C] dark:border-[#07090E]'
                               }`}
                             />
@@ -855,8 +966,24 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                           </div>
                           <div className="flex shrink-0 items-center gap-1">
                             {member.isBot ? (
-                              <span className="inline-flex items-center gap-1 rounded border border-[#11131C] bg-[#48E58B] px-1 py-0.5 font-mono text-[8px] font-extrabold text-[#11131C] dark:border-[#07090E]">
-                                LOFI
+                              <span
+                                className={`inline-flex items-center gap-1 rounded border border-[#11131C] px-1 py-0.5 font-mono text-[8px] font-extrabold text-[#11131C] dark:border-[#07090E] ${
+                                  member.uid === HIPHOP_BOT_UID
+                                    ? 'bg-[#FF9F68]'
+                                    : member.uid === ROCK_BOT_UID
+                                    ? 'bg-[#FB7185]'
+                                    : member.uid === POP_BOT_UID
+                                    ? 'bg-[#C084FC]'
+                                    : 'bg-[#48E58B]'
+                                }`}
+                              >
+                                {member.uid === HIPHOP_BOT_UID
+                                  ? 'HIPHOP'
+                                  : member.uid === ROCK_BOT_UID
+                                  ? 'ROCK'
+                                  : member.uid === POP_BOT_UID
+                                  ? 'POP'
+                                  : 'LOFI'}
                               </span>
                             ) : (
                               <>
@@ -900,7 +1027,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 : isVoiceBuiltin
                 ? 'Voice Channels'
                 : isChillingBuiltin
-                ? 'Chilling'
+                ? 'Music'
                 : customCat!.name;
 
               const headingId = isTextBuiltin
@@ -1128,7 +1255,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                     >
                       {isChillingBuiltin ? (
                         <span className="rounded border border-[#11131C]/20 bg-[#48E58B]/25 px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#11131C] dark:border-[#48E58B]/40 dark:bg-[#48E58B]/15 dark:text-[#48E58B]">
-                          24/7 LOFI
+                          24/7 MUSIC
                         </span>
                       ) : (
                         canManageServer &&
@@ -1151,13 +1278,15 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                           </button>
                         ) : (
-                          onOpenServerSettings && (
+                          customCat && (
                             <button
                               type="button"
-                              onClick={onOpenServerSettings}
-                              aria-label={`Manage ${sectionTitle}`}
-                              title="Manage Category & Channels"
-                              className="flex h-5 w-5 items-center justify-center rounded text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]"
+                              onClick={() =>
+                                onCreateChannel('choose', customCat.id)
+                              }
+                              aria-label={`Create channel in ${sectionTitle}`}
+                              title={`Create channel in ${sectionTitle}`}
+                              className="flex h-6 w-6 items-center justify-center rounded-md text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]"
                             >
                               <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                             </button>

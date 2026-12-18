@@ -1,4 +1,9 @@
-import { HubRole, PresenceStatus } from '../types/voice';
+import {
+  ChannelMessage,
+  DirectMessage,
+  HubRole,
+  PresenceStatus,
+} from '../types/voice';
 import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseAuth } from './supabase';
 
 export interface LivePresenceState {
@@ -22,6 +27,16 @@ interface RawPresenceBucket {
   metas?: RawPresenceMeta[];
 }
 
+export type ChatRealtimeSignal =
+  | {
+      kind: 'channel_message';
+      message: ChannelMessage;
+    }
+  | {
+      kind: 'dm_message';
+      dm: DirectMessage;
+    };
+
 type PresenceBroadcastPayload =
   | {
       kind: 'presence_hello';
@@ -36,6 +51,11 @@ type PresenceBroadcastPayload =
   | {
       kind: 'presence_leave';
       fromUid: string;
+    }
+  | {
+      kind: 'chat_signal';
+      fromUid: string;
+      signal: ChatRealtimeSignal;
     };
 
 function getRealtimeWsUrl(): string {
@@ -55,6 +75,7 @@ export class RealtimePresenceClient {
     snapshot: Record<string, LivePresenceState>,
     synced: boolean
   ) => void;
+  private readonly onChatSignal?: (signal: ChatRealtimeSignal) => void;
 
   private ws: WebSocket | null = null;
   private joinRef: string | null = null;
@@ -81,10 +102,12 @@ export class RealtimePresenceClient {
       snapshot: Record<string, LivePresenceState>,
       synced: boolean
     ) => void;
+    onChatSignal?: (signal: ChatRealtimeSignal) => void;
   }) {
     this.selfUid = options.selfUid;
     this.currentTrack = options.initialState;
     this.onSnapshot = options.onSnapshot;
+    this.onChatSignal = options.onChatSignal;
     this.connect();
   }
 
@@ -206,6 +229,11 @@ export class RealtimePresenceClient {
             this.metasByUid.delete(inner.fromUid);
             this.hasSynced = true;
             this.emitSnapshot();
+            return;
+          }
+
+          if (inner.kind === 'chat_signal' && inner.signal) {
+            this.onChatSignal?.(inner.signal);
             return;
           }
         }
@@ -456,6 +484,14 @@ export class RealtimePresenceClient {
         });
       }
     }, 120);
+  }
+
+  public sendChatSignal(signal: ChatRealtimeSignal): void {
+    this.sendBroadcast({
+      kind: 'chat_signal',
+      fromUid: this.selfUid,
+      signal,
+    });
   }
 
   public destroy(): void {

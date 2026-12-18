@@ -20,6 +20,12 @@ export interface LofiPlayerState {
 }
 
 const LIVE_RADIO_STREAM_URL = 'https://stream.zeno.fm/0r0xa792kwzuv';
+const LIVE_HIPHOP_STREAM_URL = 'https://bigrradio.cdnstream1.com/5105_128';
+const LIVE_HIPHOP_FALLBACK_URL = 'https://zenoplay.zenomedia.com/s/FFPn0l';
+const LIVE_ROCK_STREAM_URL = 'https://listen.181fm.com/181-hardrock_128k.mp3';
+const LIVE_ROCK_FALLBACK_URL = 'https://ice6.somafm.com/seventies-320-mp3';
+const LIVE_POP_STREAM_URL = 'https://listen.181fm.com/181-themix_128k.mp3';
+const LIVE_POP_FALLBACK_URL = 'https://ice6.somafm.com/poptron-128-mp3';
 
 export const VOSK_LOFI_BOT_STATION: LofiStation = {
   id: 'live-lofi-radio',
@@ -31,7 +37,55 @@ export const VOSK_LOFI_BOT_STATION: LofiStation = {
   externalUrl: 'https://lofiradio24.com/',
 };
 
-export const LOFI_STATIONS: LofiStation[] = [VOSK_LOFI_BOT_STATION];
+export const VOSK_HIPHOP_BOT_STATION: LofiStation = {
+  id: 'live-hiphop-2000fm',
+  name: '2000 FM - RnB & Hip-Hop',
+  subtitle: 'United States of America · worldradio24.com',
+  sourceType: 'audio',
+  streamUrl: LIVE_HIPHOP_STREAM_URL,
+  fallbackStreamUrl: LIVE_HIPHOP_FALLBACK_URL,
+  bitrateLabel: '128 KBPS',
+  externalUrl: 'https://worldradio24.com/united-states/',
+};
+
+export const VOSK_ROCK_BOT_STATION: LofiStation = {
+  id: 'live-rock-181fm',
+  name: '181.FM - The Rock! (HardRock)',
+  subtitle: 'United States of America · worldradio24.com',
+  sourceType: 'audio',
+  streamUrl: LIVE_ROCK_STREAM_URL,
+  fallbackStreamUrl: LIVE_ROCK_FALLBACK_URL,
+  bitrateLabel: '128 KBPS',
+  externalUrl: 'https://worldradio24.com/united-states/',
+};
+
+export const VOSK_POP_BOT_STATION: LofiStation = {
+  id: 'live-pop-181fm',
+  name: '181.FM - The Mix (Pop Hits)',
+  subtitle: 'United States of America · worldradio24.com',
+  sourceType: 'audio',
+  streamUrl: LIVE_POP_STREAM_URL,
+  fallbackStreamUrl: LIVE_POP_FALLBACK_URL,
+  bitrateLabel: '128 KBPS',
+  externalUrl: 'https://worldradio24.com/united-states/',
+};
+
+export const MUSIC_STATION_BY_KIND: Record<
+  'lofi' | 'hiphop' | 'rock' | 'pop',
+  LofiStation
+> = {
+  lofi: VOSK_LOFI_BOT_STATION,
+  hiphop: VOSK_HIPHOP_BOT_STATION,
+  rock: VOSK_ROCK_BOT_STATION,
+  pop: VOSK_POP_BOT_STATION,
+};
+
+export const LOFI_STATIONS: LofiStation[] = [
+  VOSK_LOFI_BOT_STATION,
+  VOSK_HIPHOP_BOT_STATION,
+  VOSK_ROCK_BOT_STATION,
+  VOSK_POP_BOT_STATION,
+];
 
 const LOFI_VOLUME_STORAGE_KEY = 'voskchat_lofi_volume';
 
@@ -197,16 +251,24 @@ class LofiMusicEngine {
     }
   }
 
-  private loadStationStream(station: LofiStation) {
+  private fallbackTried = false;
+
+  private loadStationStream(station: LofiStation, useFallback = false) {
     const audio = this.ensureAudioElement();
     if (!audio) return;
     this.playingConfirmed = false;
     this.connecting = true;
     this.blocked = false;
+    this.fallbackTried = useFallback;
     this.trackTitle = `${station.name} · ${station.subtitle}`;
 
-    if (audio.src !== station.streamUrl) {
-      audio.src = station.streamUrl;
+    const targetUrl =
+      useFallback && station.fallbackStreamUrl
+        ? station.fallbackStreamUrl
+        : station.streamUrl;
+
+    if (audio.src !== targetUrl) {
+      audio.src = targetUrl;
     }
     this.emit();
     void this.attemptPlay();
@@ -224,18 +286,35 @@ class LofiMusicEngine {
     this.audioEl = null;
   }
 
-  selectStation(_stationId: string) {
-    this.station = VOSK_LOFI_BOT_STATION;
-    this.emit();
+  selectStation(stationId: string) {
+    const found =
+      LOFI_STATIONS.find((s) => s.id === stationId) ?? VOSK_LOFI_BOT_STATION;
+    const changed = this.station.id !== found.id;
+    this.station = found;
+    this.trackTitle = `${found.name} · ${found.subtitle}`;
+    if (this.active && changed) {
+      this.loadStationStream(found);
+    } else {
+      this.emit();
+    }
   }
 
-  stepStation(_delta: 1 | -1) {
-    this.station = VOSK_LOFI_BOT_STATION;
-    this.emit();
+  stepStation(delta: 1 | -1) {
+    const idx = LOFI_STATIONS.findIndex((s) => s.id === this.station.id);
+    const nextIdx =
+      (Math.max(0, idx) + delta + LOFI_STATIONS.length) % LOFI_STATIONS.length;
+    this.selectStation(LOFI_STATIONS[nextIdx].id);
   }
 
-  start() {
-    if (this.active) return;
+  start(stationId?: string) {
+    const target = stationId
+      ? LOFI_STATIONS.find((s) => s.id === stationId) ?? VOSK_LOFI_BOT_STATION
+      : this.station;
+    const changed = this.station.id !== target.id;
+    this.station = target;
+    this.trackTitle = `${target.name} · ${target.subtitle}`;
+
+    if (this.active && !changed) return;
     this.active = true;
     this.loadStationStream(this.station);
   }
@@ -245,6 +324,10 @@ class LofiMusicEngine {
     const audio = this.ensureAudioElement();
     if (!audio || !audio.src) {
       this.loadStationStream(this.station);
+      return;
+    }
+    if (!this.fallbackTried && this.station.fallbackStreamUrl && audio.error) {
+      this.loadStationStream(this.station, true);
       return;
     }
     this.connecting = true;

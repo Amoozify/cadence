@@ -4,10 +4,19 @@ export type FriendsTab = 'online' | 'all' | 'pending' | 'blocked';
 
 export type CenterDestination =
   | { kind: 'friends' }
+  | { kind: 'quests' }
   | { kind: 'admin' }
   | { kind: 'dm'; peerUid: string }
   | { kind: 'text'; serverId: string; channelId: string }
   | { kind: 'voice'; serverId: string; channelId: string };
+
+export interface UserQuestState {
+  vcoinBalance: number;
+  lastDailyClaimAtMs: number;
+  dailyStreak: number;
+  voiceSecondsProgress: number;
+  voiceQuestsClaimedCount: number;
+}
 
 export interface AvatarPreset {
   id: string;
@@ -64,12 +73,14 @@ export interface ServerCategory {
 }
 
 export type ServerRole = 'admin' | 'moderator' | 'vip' | 'member';
+export type ChannelPermissionRole = 'owner' | ServerRole;
 
 export interface TextChannel {
   id: string;
   name: string;
   topic: string;
   categoryId?: string;
+  allowedWriteRoles?: ChannelPermissionRole[];
 }
 
 export interface VoiceChannel {
@@ -77,6 +88,7 @@ export interface VoiceChannel {
   name: string;
   kind?: 'voice' | 'chilling';
   categoryId?: string;
+  allowedSpeakRoles?: ChannelPermissionRole[];
 }
 
 export interface DiscordServer {

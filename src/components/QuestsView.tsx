@@ -1,0 +1,406 @@
+import React, { useEffect, useState } from 'react';
+import {
+  CalendarCheck2,
+  CheckCircle2,
+  Clock,
+  Headphones,
+  Menu,
+  PanelRight,
+  ShoppingBag,
+  Sparkles,
+  Trophy,
+} from 'lucide-react';
+import { UserQuestState } from '../types/voice';
+
+export const DAILY_CLAIM_REWARD_VCOIN = 200;
+export const VOICE_HOUR_REWARD_VCOIN = 100;
+export const VOICE_HOUR_GOAL_SECONDS = 3600;
+export const DAILY_CLAIM_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+export const VcoinLogoIcon: React.FC<{ className?: string }> = ({
+  className = 'h-7 w-7',
+}) => (
+  <svg
+    viewBox="0 0 40 40"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+    className={className}
+  >
+    {/* Drop shadow coin rim */}
+    <circle cx="21" cy="22" r="16" fill="#11131C" />
+    {/* Outer Gold Coin */}
+    <circle
+      cx="20"
+      cy="19"
+      r="16"
+      fill="#FDE047"
+      stroke="#11131C"
+      strokeWidth="2.5"
+    />
+    {/* Inner Engraved Ring */}
+    <circle
+      cx="20"
+      cy="19"
+      r="11.5"
+      fill="#FACC15"
+      stroke="#B45309"
+      strokeWidth="1.8"
+    />
+    {/* Stylized Bold 'V' Emblem */}
+    <path
+      d="M14.2 13.5L20 25.5L25.8 13.5"
+      stroke="#11131C"
+      strokeWidth="3.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    {/* Cartoon Shine Highlight */}
+    <path
+      d="M11 10.5C12.5 8.8 14.5 7.8 16.8 7.5"
+      stroke="#FEF9C3"
+      strokeWidth="2"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+function formatCountdown(msRemaining: number): string {
+  const totalSec = Math.max(0, Math.ceil(msRemaining / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  return `${hrs.toString().padStart(2, '0')}:${mins
+    .toString()
+    .padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+}
+
+function formatVoiceDuration(seconds: number): string {
+  const clamped = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${mins.toString().padStart(2, '0')}:${secs
+    .toString()
+    .padStart(2, '0')}`;
+}
+
+interface QuestsViewProps {
+  questState: UserQuestState;
+  isInVoiceChannel: boolean;
+  activeVoiceChannelName?: string | null;
+  onClaimDaily: () => void;
+  onClaimVoiceHour: () => void;
+  onOpenMobileSidebar: () => void;
+  isRightPanelOpen: boolean;
+  onToggleRightPanel: () => void;
+}
+
+export const QuestsView: React.FC<QuestsViewProps> = ({
+  questState,
+  isInVoiceChannel,
+  activeVoiceChannelName,
+  onClaimDaily,
+  onClaimVoiceHour,
+  onOpenMobileSidebar,
+  isRightPanelOpen,
+  onToggleRightPanel,
+}) => {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const msSinceDaily =
+    questState.lastDailyClaimAtMs > 0
+      ? nowMs - questState.lastDailyClaimAtMs
+      : DAILY_CLAIM_COOLDOWN_MS;
+  const dailyReady =
+    questState.lastDailyClaimAtMs <= 0 || msSinceDaily >= DAILY_CLAIM_COOLDOWN_MS;
+  const dailyCooldownRemainingMs = dailyReady
+    ? 0
+    : DAILY_CLAIM_COOLDOWN_MS - msSinceDaily;
+
+  const voiceSeconds = Math.max(0, questState.voiceSecondsProgress);
+  const voiceReadyCount = Math.floor(voiceSeconds / VOICE_HOUR_GOAL_SECONDS);
+  const voiceCurrentCycleSeconds =
+    voiceReadyCount > 0 ? VOICE_HOUR_GOAL_SECONDS : voiceSeconds;
+  const voiceProgressPct = Math.min(
+    100,
+    Math.round((voiceCurrentCycleSeconds / VOICE_HOUR_GOAL_SECONDS) * 100)
+  );
+  const voiceMinutesDisplay = Math.min(
+    60,
+    Math.floor(voiceCurrentCycleSeconds / 60)
+  );
+
+  return (
+    <div className="flex h-full min-w-0 flex-1 flex-col bg-[#E2E6FF] dark:bg-[#1D2235]">
+      {/* Header with Top-Right Vcoin Balance Logo */}
+      <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b-2 border-[#11131C] bg-[#D8DCFF] px-3 dark:border-[#323958] dark:bg-[#1A1F30] sm:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onOpenMobileSidebar}
+            aria-label="Open navigation"
+            className="ink-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF] md:hidden"
+          >
+            <Menu className="h-4 w-4" />
+          </button>
+
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#FDE047] text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#07090E]">
+            <Trophy className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="truncate font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+              Quests
+            </h1>
+            <p className="hidden truncate text-[11px] font-semibold text-[#3B4260] dark:text-[#8E98C2] sm:block">
+              Complete activities to earn Vcoin for the upcoming Shop
+            </p>
+          </div>
+        </div>
+
+        {/* Top-Right Vcoin Balance & Right Panel Toggle */}
+        <div className="flex shrink-0 items-center gap-2">
+          <div
+            aria-label={`Your Vcoin balance: ${questState.vcoinBalance}`}
+            className="flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#FFFBEB] px-3 py-1.5 shadow-[2.5px_2.5px_0px_#11131C] dark:border-[#FACC15]/70 dark:bg-[#2B2410] dark:shadow-[2.5px_2.5px_0px_#06070C]"
+          >
+            <VcoinLogoIcon className="h-6 w-6 shrink-0" />
+            <div className="leading-none">
+              <span className="block font-mono text-[9px] font-extrabold tracking-wider text-[#92400E] uppercase dark:text-[#FDE68A]">
+                Vcoin
+              </span>
+              <span className="font-display text-sm font-extrabold text-[#11131C] tabular-nums dark:text-[#FDE047]">
+                {questState.vcoinBalance.toLocaleString()}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onToggleRightPanel}
+            aria-label="Toggle Active Now sidebar"
+            aria-pressed={isRightPanelOpen}
+            className={`ink-btn flex h-9 w-9 items-center justify-center rounded-lg ${
+              isRightPanelOpen
+                ? 'bg-[#4B55F6] text-white'
+                : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
+            }`}
+          >
+            <PanelRight className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Quests Body */}
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+        <div className="mx-auto max-w-4xl space-y-5">
+          {/* Featured Daily Claim Card */}
+          <section
+            aria-label="Daily Claim Reward"
+            className="relative overflow-hidden rounded-2xl border-2 border-[#11131C] bg-gradient-to-br from-[#FEF9C3] via-[#FDE68A] to-[#FCD34D] p-5 text-[#11131C] shadow-[5px_5px_0px_#11131C] dark:border-[#FACC15]/70 dark:from-[#3B2F0E] dark:via-[#2B220B] dark:to-[#1F1A09] dark:text-[#F1F4FF] dark:shadow-[5px_5px_0px_#06070C]"
+          >
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-[#11131C] bg-white px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E]">
+                    <CalendarCheck2 className="h-3 w-3 text-[#4B55F6]" />
+                    DAILY CHECK-IN
+                  </span>
+                  {questState.dailyStreak > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-[#11131C] bg-[#FF9F68] px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E]">
+                      🔥 {questState.dailyStreak} Day Streak
+                    </span>
+                  )}
+                </div>
+
+                <h2 className="font-display text-xl font-extrabold">
+                  Daily Vcoin Claim
+                </h2>
+                <p className="max-w-lg text-xs font-semibold text-[#3B2F0E]/85 dark:text-[#FDE68A]/85">
+                  Check in every 24 hours to collect your free daily stash of
+                  Vcoin. Keep your streak going!
+                </p>
+              </div>
+
+              <div className="flex shrink-0 flex-col items-start gap-2.5 sm:items-end">
+                <div className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-3 py-1.5 shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:bg-[#171B2A]">
+                  <VcoinLogoIcon className="h-5 w-5" />
+                  <span className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#FDE047]">
+                    +{DAILY_CLAIM_REWARD_VCOIN} Vcoin
+                  </span>
+                </div>
+
+                {dailyReady ? (
+                  <button
+                    type="button"
+                    onClick={onClaimDaily}
+                    className="ink-btn inline-flex items-center gap-2 rounded-xl bg-[#48E58B] px-5 py-2.5 text-xs font-extrabold text-[#11131C]"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    <span>Claim {DAILY_CLAIM_REWARD_VCOIN} Vcoin</span>
+                  </button>
+                ) : (
+                  <div className="inline-flex items-center gap-2 rounded-xl border-2 border-[#11131C]/35 bg-white/80 px-4 py-2 font-mono text-xs font-extrabold text-[#4B5270] dark:border-white/15 dark:bg-[#171B2A]/90 dark:text-[#CBD3F2]">
+                    <Clock className="h-3.5 w-3.5 text-[#F59E0B]" />
+                    <span className="tabular-nums">
+                      Next claim in {formatCountdown(dailyCooldownRemainingMs)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* Active Quests Cards */}
+          <div>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="font-display text-sm font-extrabold tracking-wide text-[#11131C] uppercase dark:text-[#F1F4FF]">
+                Active Quests
+              </h2>
+              <span className="font-mono text-[11px] font-bold text-[#4B5270] dark:text-[#8E98C2]">
+                More quests & shop items coming soon
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {/* Quest 1: Sit in a Voice Channel for 1 Hour -> 100 Vcoin */}
+              <article className="flex flex-col justify-between rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-5 shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[4px_4px_0px_#06070C]">
+                <div>
+                  <div className="mb-3 flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#07090E]">
+                        <Headphones className="h-5 w-5" />
+                      </span>
+                      <div>
+                        <span className="font-mono text-[10px] font-extrabold tracking-wider text-[#4B55F6] uppercase dark:text-[#8B95FF]">
+                          Voice Quest · Repeatable
+                        </span>
+                        <h3 className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                          Voice Lounge Hangout
+                        </h3>
+                      </div>
+                    </div>
+
+                    <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border-[1.5px] border-[#11131C] bg-[#FFFBEB] px-2 py-1 shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E] dark:bg-[#2B2410]">
+                      <VcoinLogoIcon className="h-4 w-4" />
+                      <span className="font-mono text-[11px] font-extrabold text-[#11131C] dark:text-[#FDE047]">
+                        +{VOICE_HOUR_REWARD_VCOIN}
+                      </span>
+                    </div>
+                  </div>
+
+                  <p className="text-xs font-medium leading-relaxed text-[#3B4260] dark:text-[#B8C1E6]">
+                    Stay connected in any voice or music channel for{' '}
+                    <span className="font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                      1 hour (60 minutes)
+                    </span>{' '}
+                    to earn {VOICE_HOUR_REWARD_VCOIN} Vcoin.
+                  </p>
+
+                  {isInVoiceChannel && (
+                    <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#11131C]/30 bg-[#48E58B]/25 px-2.5 py-0.5 text-[11px] font-extrabold text-[#14532D] dark:border-[#48E58B]/40 dark:bg-[#48E58B]/15 dark:text-[#48E58B]">
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-[#22C55E]" />
+                      <span>
+                        Tracking live
+                        {activeVoiceChannelName
+                          ? ` in ${activeVoiceChannelName}`
+                          : ''}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Progress Bar */}
+                  <div className="mt-4 space-y-1.5">
+                    <div className="flex items-center justify-between font-mono text-[11px] font-extrabold text-[#2A304A] dark:text-[#CBD3F2]">
+                      <span>
+                        {voiceMinutesDisplay} / 60 min (
+                        {formatVoiceDuration(voiceCurrentCycleSeconds)} / 60:00)
+                      </span>
+                      <span className="tabular-nums">{voiceProgressPct}%</span>
+                    </div>
+                    <div className="h-3.5 w-full overflow-hidden rounded-full border-2 border-[#11131C] bg-white dark:border-[#07090E] dark:bg-[#151928]">
+                      <div
+                        className={`h-full transition-all duration-500 ${
+                          voiceReadyCount > 0 ? 'bg-[#48E58B]' : 'bg-[#4B55F6]'
+                        }`}
+                        style={{ width: `${voiceProgressPct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#11131C]/10 pt-3 dark:border-white/10">
+                  <span className="font-mono text-[10px] font-bold text-[#4B5270] dark:text-[#8E98C2]">
+                    Completed {questState.voiceQuestsClaimedCount} time
+                    {questState.voiceQuestsClaimedCount === 1 ? '' : 's'}
+                  </span>
+
+                  {voiceReadyCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={onClaimVoiceHour}
+                      className="ink-btn inline-flex items-center gap-1.5 rounded-xl bg-[#48E58B] px-4 py-2 text-xs font-extrabold text-[#11131C]"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Claim {VOICE_HOUR_REWARD_VCOIN} Vcoin</span>
+                    </button>
+                  ) : (
+                    <span className="rounded-xl border border-[#11131C]/20 bg-white/70 px-3 py-1.5 font-mono text-[11px] font-bold text-[#4B5270] dark:border-white/10 dark:bg-[#171B2A] dark:text-[#8E98C2]">
+                      {Math.max(1, 60 - voiceMinutesDisplay)} min left
+                    </span>
+                  )}
+                </div>
+              </article>
+
+              {/* Vcoin Shop Preview Card */}
+              <article className="flex flex-col justify-between rounded-2xl border-2 border-dashed border-[#11131C]/45 bg-[#D8DCFF]/80 p-5 dark:border-[#353D5E] dark:bg-[#171B2A]/85">
+                <div>
+                  <div className="mb-3 flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#FF9F68] text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#07090E]">
+                        <ShoppingBag className="h-5 w-5" />
+                      </span>
+                      <div>
+                        <span className="font-mono text-[10px] font-extrabold tracking-wider text-[#9A3412] uppercase dark:text-[#FF9F68]">
+                          Coming Soon
+                        </span>
+                        <h3 className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                          Vcoin Shop
+                        </h3>
+                      </div>
+                    </div>
+                    <span className="rounded-full border border-[#11131C]/25 bg-white px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-white/15 dark:bg-[#242A42] dark:text-[#CBD3F2]">
+                      SOON
+                    </span>
+                  </div>
+
+                  <p className="text-xs font-medium leading-relaxed text-[#3B4260] dark:text-[#B8C1E6]">
+                    Save up your Vcoin balance now! Soon you&apos;ll be able to
+                    unlock animated avatar frames, custom profile effects,
+                    exclusive badges, and soundboard items in the Voskchat Shop.
+                  </p>
+                </div>
+
+                <div className="mt-4 flex items-center justify-between border-t border-[#11131C]/10 pt-3 dark:border-white/10">
+                  <span className="text-[11px] font-bold text-[#4B5270] dark:text-[#8E98C2]">
+                    Current Stash
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-display text-xs font-extrabold text-[#11131C] tabular-nums dark:text-[#FDE047]">
+                    <VcoinLogoIcon className="h-4 w-4" />
+                    {questState.vcoinBalance.toLocaleString()} Vcoin
+                  </span>
+                </div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

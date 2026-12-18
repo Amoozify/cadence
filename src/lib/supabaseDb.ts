@@ -11,6 +11,7 @@ import {
   ServerRole,
   TextChannel,
   UserProfile,
+  UserQuestState,
   VoiceChannel,
 } from '../types/voice';
 import {
@@ -20,6 +21,12 @@ import {
   VOSKCHAT_SERVER_LOGO,
   isChillingChannel,
 } from '../utils/onboardingValidation';
+import {
+  extractMentionedHandles,
+  hasEveryoneMention,
+  sanitizeChannelPermissionRoles,
+} from '../utils/channelPermissions';
+import { summarizeMessageForSearch } from '../utils/chatPayloads';
 import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseAuth } from './supabase';
 
 export class MissingSchemaError extends Error {
@@ -34,6 +41,10 @@ export interface ChannelMessageStub {
   serverId: string;
   channelId: string;
   authorId: string;
+  authorName?: string;
+  hasEveryone?: boolean;
+  mentionedHandles?: string[];
+  snippet?: string;
   createdAtMs: number;
 }
 
@@ -206,6 +217,18 @@ function getReadCursorRowId(uid: string): string {
   return `__read_cursors__${uid}`;
 }
 
+function getQuestRowId(uid: string): string {
+  return `__quests__${uid}`;
+}
+
+export const DEFAULT_USER_QUEST_STATE: UserQuestState = {
+  vcoinBalance: 0,
+  lastDailyClaimAtMs: 0,
+  dailyStreak: 0,
+  voiceSecondsProgress: 0,
+  voiceQuestsClaimedCount: 0,
+};
+
 export function sanitizeCursorMap(raw: unknown): Record<string, number> {
   if (!raw || typeof raw !== 'object') return {};
   const out: Record<string, number> = {};
@@ -309,22 +332,45 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
         typeof item.categoryId === 'string' && item.categoryId
           ? item.categoryId
           : undefined,
+      allowedWriteRoles: sanitizeChannelPermissionRoles(item.allowedWriteRoles),
     }));
 
   const isDefaultCommunity = id === DEFAULT_COMMUNITY_SERVER.id;
-  const rawVoice = Array.isArray(raw.voice_channels)
+  const rawVoice: VoiceChannel[] = Array.isArray(raw.voice_channels)
     ? (raw.voice_channels as VoiceChannel[])
         .filter((vc) => isDefaultCommunity || !isChillingChannel(vc))
         .map((vc) => ({
           ...vc,
           kind: isChillingChannel(vc) ? ('chilling' as const) : ('voice' as const),
+          allowedSpeakRoles: sanitizeChannelPermissionRoles(vc.allowedSpeakRoles),
         }))
     : [];
 
-  if (isDefaultCommunity && !rawVoice.some((vc) => isChillingChannel(vc))) {
+  if (isDefaultCommunity && !rawVoice.some((vc) => vc.id === 'vc-chilling')) {
     rawVoice.push({
       id: 'vc-chilling',
       name: 'Chilling 24/7',
+      kind: 'chilling',
+    });
+  }
+  if (isDefaultCommunity && !rawVoice.some((vc) => vc.id === 'vc-hiphop')) {
+    rawVoice.push({
+      id: 'vc-hiphop',
+      name: 'Hip Hop 24/7',
+      kind: 'chilling',
+    });
+  }
+  if (isDefaultCommunity && !rawVoice.some((vc) => vc.id === 'vc-rock')) {
+    rawVoice.push({
+      id: 'vc-rock',
+      name: 'Rock 24/7',
+      kind: 'chilling',
+    });
+  }
+  if (isDefaultCommunity && !rawVoice.some((vc) => vc.id === 'vc-pop')) {
+    rawVoice.push({
+      id: 'vc-pop',
+      name: 'Pop 24/7',
       kind: 'chilling',
     });
   }
@@ -1071,15 +1117,22 @@ export const supabaseDb = {
 
   async listVisibleChannelMessageStubs(): Promise<ChannelMessageStub[]> {
     const rows = await restRequest<Record<string, unknown>[]>(
-      'server_messages?select=id,server_id,channel_id,author_id,created_at_ms&order=created_at_ms.desc&limit=250'
+      'server_messages?select=id,server_id,channel_id,author_id,author_name,content,created_at_ms&order=created_at_ms.desc&limit=250'
     );
-    return rows.map((r) => ({
-      id: String(r.id ?? ''),
-      serverId: String(r.server_id ?? ''),
-      channelId: String(r.channel_id ?? ''),
-      authorId: String(r.author_id ?? ''),
-      createdAtMs: Number(r.created_at_ms ?? 0),
-    }));
+    return rows.map((r) => {
+      const rawContent = String(r.content ?? '');
+      return {
+        id: String(r.id ?? ''),
+        serverId: String(r.server_id ?? ''),
+        channelId: String(r.channel_id ?? ''),
+        authorId: String(r.author_id ?? ''),
+        authorName: typeof r.author_name === 'string' ? r.author_name : undefined,
+        hasEveryone: hasEveryoneMention(rawContent),
+        mentionedHandles: extractMentionedHandles(rawContent),
+        snippet: summarizeMessageForSearch(rawContent).slice(0, 120),
+        createdAtMs: Number(r.created_at_ms ?? 0),
+      };
+    });
   },
 
   async sendServerMessage(msg: ChannelMessage): Promise<void> {
@@ -1176,7 +1229,8 @@ export const supabaseDb = {
       .filter(
         (r) =>
           String(r.dm_key ?? '') !== READ_CURSOR_DM_KEY &&
-          !String(r.id ?? '').startsWith('__read_cursors__')
+          !String(r.id ?? '').startsWith('__read_cursors__') &&
+          !String(r.id ?? '').startsWith('__quests__')
       )
       .map(mapDmMessageRow);
   },
@@ -1200,7 +1254,8 @@ export const supabaseDb = {
       .filter(
         (r) =>
           String(r.dm_key ?? '') !== READ_CURSOR_DM_KEY &&
-          !String(r.id ?? '').startsWith('__read_cursors__')
+          !String(r.id ?? '').startsWith('__read_cursors__') &&
+          !String(r.id ?? '').startsWith('__quests__')
       )
       .map(mapDmMessageRow);
   },
@@ -1217,7 +1272,12 @@ export const supabaseDb = {
     );
     return rows
       .map((r) => String(r.id ?? ''))
-      .filter((id) => Boolean(id) && !id.startsWith('__read_cursors__'));
+      .filter(
+        (id) =>
+          Boolean(id) &&
+          !id.startsWith('__read_cursors__') &&
+          !id.startsWith('__quests__')
+      );
   },
 
   async getReadCursors(uid: string): Promise<{
@@ -1332,5 +1392,79 @@ export const supabaseDb = {
       `dm_messages?id=eq.${encodeURIComponent(messageId)}`,
       { method: 'DELETE', prefer: 'return=minimal' }
     );
+  },
+
+  async getUserQuestState(uid: string): Promise<UserQuestState> {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `dm_messages?id=eq.${encodeURIComponent(
+        getQuestRowId(uid)
+      )}&select=content&limit=1`
+    ).catch(() => [] as Record<string, unknown>[]);
+
+    if (rows.length > 0 && typeof rows[0].content === 'string') {
+      try {
+        const parsed = JSON.parse(rows[0].content) as Partial<UserQuestState>;
+        return {
+          vcoinBalance: Math.max(0, Math.floor(Number(parsed.vcoinBalance ?? 0)) || 0),
+          lastDailyClaimAtMs: Math.max(
+            0,
+            Math.floor(Number(parsed.lastDailyClaimAtMs ?? 0)) || 0
+          ),
+          dailyStreak: Math.max(0, Math.floor(Number(parsed.dailyStreak ?? 0)) || 0),
+          voiceSecondsProgress: Math.max(
+            0,
+            Math.floor(Number(parsed.voiceSecondsProgress ?? 0)) || 0
+          ),
+          voiceQuestsClaimedCount: Math.max(
+            0,
+            Math.floor(Number(parsed.voiceQuestsClaimedCount ?? 0)) || 0
+          ),
+        };
+      } catch {
+        // Ignore malformed quest payload
+      }
+    }
+    return { ...DEFAULT_USER_QUEST_STATE };
+  },
+
+  async saveUserQuestState(uid: string, state: UserQuestState): Promise<void> {
+    const clean: UserQuestState = {
+      vcoinBalance: Math.max(0, Math.floor(Number(state.vcoinBalance) || 0)),
+      lastDailyClaimAtMs: Math.max(
+        0,
+        Math.floor(Number(state.lastDailyClaimAtMs) || 0)
+      ),
+      dailyStreak: Math.max(0, Math.floor(Number(state.dailyStreak) || 0)),
+      voiceSecondsProgress: Math.max(
+        0,
+        Math.floor(Number(state.voiceSecondsProgress) || 0)
+      ),
+      voiceQuestsClaimedCount: Math.max(
+        0,
+        Math.floor(Number(state.voiceQuestsClaimedCount) || 0)
+      ),
+    };
+
+    const rowId = getQuestRowId(uid);
+    await restRequest<unknown>(
+      `dm_messages?id=eq.${encodeURIComponent(rowId)}`,
+      { method: 'DELETE', prefer: 'return=minimal' }
+    ).catch(() => undefined);
+
+    await restRequest<unknown>('dm_messages?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: {
+        id: rowId,
+        dm_key: READ_CURSOR_DM_KEY,
+        from_uid: uid,
+        to_uid: uid,
+        author_name: '__sys_quests__',
+        author_avatar: '',
+        content: JSON.stringify(clean),
+        timestamp_label: '',
+        created_at_ms: 0,
+      },
+    });
   },
 };

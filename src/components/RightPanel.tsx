@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Bot,
   Check,
   Clock,
   Copy,
+  Headphones,
   MoreHorizontal,
   UserCheck,
   UserPlus,
@@ -15,7 +17,12 @@ import {
   FriendRelation,
   MemberPresence,
 } from '../types/voice';
-import { computeMutualServers } from '../utils/onboardingValidation';
+import {
+  HIPHOP_BOT_UID,
+  POP_BOT_UID,
+  ROCK_BOT_UID,
+  computeMutualServers,
+} from '../utils/onboardingValidation';
 import { HubRoleBadge } from './OwnerBadge';
 
 interface RightPanelProps {
@@ -67,6 +74,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   const [copiedId, setCopiedId] = useState(false);
   const [showMutualList, setShowMutualList] = useState(false);
   const [note, setNote] = useState('');
+  const [memberFilterTab, setMemberFilterTab] = useState<'all' | 'bots'>('all');
 
   useEffect(() => {
     setMoreOpen(false);
@@ -494,15 +502,18 @@ export const RightPanel: React.FC<RightPanelProps> = ({
     );
   }
 
-  const onlineMembers = members.filter((m) => m.status !== 'offline');
-  const offlineMembers = members.filter((m) => m.status === 'offline');
+  const botMembers = members.filter((m) => Boolean(m.isBot));
+  const onlineMembers = members.filter((m) => !m.isBot && m.status !== 'offline');
+  const offlineMembers = members.filter((m) => !m.isBot && m.status === 'offline');
+  const activeTab =
+    botMembers.length > 0 && memberFilterTab === 'bots' ? 'bots' : 'all';
 
   return (
     <aside
       aria-label="Members"
       className="flex h-full w-64 shrink-0 flex-col border-l-2 border-[#11131C] bg-[#D5DAFF] p-4 dark:border-[#323958] dark:bg-[#171B2A]"
     >
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
           Members
         </h2>
@@ -516,52 +527,181 @@ export const RightPanel: React.FC<RightPanelProps> = ({
         </button>
       </div>
 
-      <div className="flex-1 space-y-5 overflow-y-auto">
-        <div>
-          <p className="mb-2 font-mono text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase tabular-nums dark:text-[#8E98C2]">
-            Online — {onlineMembers.length}
-          </p>
-          <ul className="space-y-1.5">
-            {onlineMembers.map((member) => (
-              <li key={member.uid}>
-                <button
-                  type="button"
-                  onClick={() => onInspectMember(member)}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
-                >
-                  <span className="relative h-8 w-8 shrink-0">
-                    <img
-                      src={member.avatar}
-                      alt={member.displayName}
-                      className="h-full w-full rounded-full border-[1.5px] border-[#11131C] object-cover dark:border-[#07090E]"
-                    />
-                    <span
-                      className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] dark:border-[#07090E] ${
-                        STATUS_DOT[member.status]
-                      }`}
-                    />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="flex items-center gap-1">
-                      <span className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                        {member.displayName}
-                        {member.uid === selfUid ? ' (You)' : ''}
-                      </span>
-                      <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
-                    </span>
-                    {member.customStatus && (
-                      <span className="block truncate text-[10px] font-medium text-[#4B5270] dark:text-[#8E98C2]">
-                        {member.customStatus}
-                      </span>
-                    )}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+      {botMembers.length > 0 && (
+        <div
+          role="tablist"
+          aria-label="Filter members"
+          className="mb-3 grid grid-cols-2 gap-1 rounded-xl border-2 border-[#11131C] bg-[#C8CEFF] p-1 dark:border-[#323958] dark:bg-[#131622]"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'all'}
+            onClick={() => setMemberFilterTab('all')}
+            className={`rounded-lg px-2 py-1 text-[11px] font-extrabold transition-colors ${
+              activeTab === 'all'
+                ? 'bg-[#4B55F6] text-white shadow-[1.5px_1.5px_0px_#11131C]'
+                : 'text-[#2A304A] hover:bg-white/60 dark:text-[#8E98C2] dark:hover:bg-[#242A42]'
+            }`}
+          >
+            All ({onlineMembers.length + offlineMembers.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'bots'}
+            onClick={() => setMemberFilterTab('bots')}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-[11px] font-extrabold transition-colors ${
+              activeTab === 'bots'
+                ? 'bg-[#4B55F6] text-white shadow-[1.5px_1.5px_0px_#11131C]'
+                : 'text-[#2A304A] hover:bg-white/60 dark:text-[#8E98C2] dark:hover:bg-[#242A42]'
+            }`}
+          >
+            <Bot className="h-3 w-3" />
+            <span>Bots ({botMembers.length})</span>
+          </button>
         </div>
+      )}
 
-        {offlineMembers.length > 0 && (
+      <div className="flex-1 space-y-5 overflow-y-auto">
+        {activeTab === 'all' && (
+          <div>
+            <p className="mb-2 font-mono text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase tabular-nums dark:text-[#8E98C2]">
+              Online — {onlineMembers.length}
+            </p>
+            <ul className="space-y-1.5">
+              {onlineMembers.map((member) => (
+                <li key={member.uid}>
+                  <button
+                    type="button"
+                    onClick={() => onInspectMember(member)}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
+                  >
+                    <span className="relative h-8 w-8 shrink-0">
+                      <img
+                        src={member.avatar}
+                        alt={member.displayName}
+                        className="h-full w-full rounded-full border-[1.5px] border-[#11131C] object-cover dark:border-[#07090E]"
+                      />
+                      <span
+                        className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[#11131C] dark:border-[#07090E] ${
+                          STATUS_DOT[member.status]
+                        }`}
+                      />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-1">
+                        <span className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                          {member.displayName}
+                          {member.uid === selfUid ? ' (You)' : ''}
+                        </span>
+                        <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
+                      </span>
+                      {member.customStatus && (
+                        <span className="block truncate text-[10px] font-medium text-[#4B5270] dark:text-[#8E98C2]">
+                          {member.customStatus}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {botMembers.length > 0 && (
+          <div>
+            <p className="mb-2 flex items-center gap-1.5 font-mono text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase tabular-nums dark:text-[#8E98C2]">
+              <Bot className="h-3.5 w-3.5 text-[#4B55F6] dark:text-[#8B95FF]" />
+              <span>Bots — {botMembers.length}</span>
+            </p>
+            <ul className="space-y-1.5">
+              {botMembers.map((bot) => {
+                const isHipHop = bot.uid === HIPHOP_BOT_UID;
+                const isRock = bot.uid === ROCK_BOT_UID;
+                const isPop = bot.uid === POP_BOT_UID;
+                const ringClass = isHipHop
+                  ? 'border-[#FF9F68] ring-[#FF9F68]/40'
+                  : isRock
+                  ? 'border-[#FB7185] ring-[#FB7185]/40'
+                  : isPop
+                  ? 'border-[#C084FC] ring-[#C084FC]/40'
+                  : 'border-[#48E58B] ring-[#48E58B]/40';
+                const badgeClass = isHipHop
+                  ? 'bg-[#FF9F68]'
+                  : isRock
+                  ? 'bg-[#FB7185]'
+                  : isPop
+                  ? 'bg-[#C084FC]'
+                  : 'bg-[#48E58B]';
+                const badgeLabel = isHipHop
+                  ? 'HIPHOP'
+                  : isRock
+                  ? 'ROCK'
+                  : isPop
+                  ? 'POP'
+                  : 'LOFI';
+                return (
+                  <li key={bot.uid}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (bot.activeVoiceServerId && bot.activeVoiceChannelId) {
+                          onJoinVoice(
+                            bot.activeVoiceServerId,
+                            bot.activeVoiceChannelId
+                          );
+                        } else {
+                          onInspectMember(bot);
+                        }
+                      }}
+                      title={
+                        bot.activeVoiceChannelId
+                          ? `Join ${bot.displayName} channel`
+                          : bot.displayName
+                      }
+                      className="group flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
+                    >
+                      <span className="relative h-8 w-8 shrink-0">
+                        <img
+                          src={bot.avatar}
+                          alt={bot.displayName}
+                          className={`h-full w-full rounded-full border-[1.5px] bg-white object-cover ring-2 dark:bg-[#242A42] ${ringClass}`}
+                        />
+                        <span className="absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[#11131C] bg-[#4B55F6] text-white dark:border-[#07090E]">
+                          <Headphones className="h-2 w-2" />
+                        </span>
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1">
+                          <span className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                            {bot.displayName}
+                          </span>
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[#11131C] bg-[#4B55F6] px-1 py-0.2 font-mono text-[8px] font-extrabold text-white dark:border-[#07090E]">
+                            BOT
+                          </span>
+                          <span
+                            className={`inline-flex shrink-0 items-center rounded border border-[#11131C] px-1 py-0.2 font-mono text-[8px] font-extrabold text-[#11131C] dark:border-[#07090E] ${badgeClass}`}
+                          >
+                            {badgeLabel}
+                          </span>
+                        </span>
+                        {bot.customStatus && (
+                          <span className="block truncate text-[10px] font-medium text-[#4B5270] dark:text-[#8E98C2]">
+                            {bot.customStatus}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
+        {activeTab === 'all' && offlineMembers.length > 0 && (
           <div>
             <p className="mb-2 font-mono text-[11px] font-extrabold tracking-wider text-[#4B5270] uppercase tabular-nums dark:text-[#8E98C2]">
               Offline — {offlineMembers.length}

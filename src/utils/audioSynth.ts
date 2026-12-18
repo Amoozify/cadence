@@ -167,3 +167,87 @@ export function playPeerLeaveCue(mutedOrDisabled: boolean): void {
     });
   });
 }
+
+let lastChatCueAtMs = 0;
+
+/**
+ * Soft studio bubble-pop played when a new message arrives in chat.
+ */
+export function playChatMessageCue(mutedOrDisabled: boolean): void {
+  if (mutedOrDisabled) return;
+  const now = Date.now();
+  if (now - lastChatCueAtMs < 900) return;
+  lastChatCueAtMs = now;
+
+  withAudioContext((ctx) => {
+    scheduleTone(ctx, {
+      startOffset: 0,
+      duration: 0.08,
+      freqStart: 698.46, // F5
+      freqEnd: 880.0, // A5
+      peakGain: 0.08,
+      type: 'sine',
+    });
+    scheduleTone(ctx, {
+      startOffset: 0.045,
+      duration: 0.11,
+      freqStart: 1046.5, // C6
+      peakGain: 0.06,
+      type: 'triangle',
+    });
+  });
+}
+
+/**
+ * Warm two-tone bell chime played when someone sends you a direct message.
+ */
+export function playDirectMessageCue(mutedOrDisabled: boolean): void {
+  if (mutedOrDisabled) return;
+  withAudioContext((ctx) => {
+    scheduleTone(ctx, {
+      startOffset: 0,
+      duration: 0.11,
+      freqStart: 659.25, // E5
+      peakGain: 0.13,
+      type: 'triangle',
+    });
+    scheduleTone(ctx, {
+      startOffset: 0.07,
+      duration: 0.17,
+      freqStart: 987.77, // B5
+      peakGain: 0.14,
+      type: 'sine',
+    });
+  });
+}
+
+/**
+ * Crisp three-note attention ping played when @everyone or your @username is mentioned.
+ */
+export function playEveryoneMentionCue(mutedOrDisabled: boolean): void {
+  if (mutedOrDisabled) return;
+  withAudioContext((ctx) => {
+    scheduleTone(ctx, {
+      startOffset: 0,
+      duration: 0.1,
+      freqStart: 783.99, // G5
+      peakGain: 0.15,
+      type: 'triangle',
+    });
+    scheduleTone(ctx, {
+      startOffset: 0.065,
+      duration: 0.11,
+      freqStart: 1046.5, // C6
+      peakGain: 0.16,
+      type: 'triangle',
+    });
+    scheduleTone(ctx, {
+      startOffset: 0.13,
+      duration: 0.22,
+      freqStart: 1318.51, // E6
+      peakGain: 0.17,
+      type: 'sine',
+    });
+  });
+}
+

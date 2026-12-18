@@ -17,11 +17,13 @@ import {
   Music,
   PanelRight,
   PhoneOff,
+  Radio,
   Users,
   Volume2,
 } from 'lucide-react';
 import { MemberPresence } from '../types/voice';
 import { LofiPlayerState } from '../utils/lofiPlayer';
+import { MusicChannelKind } from '../utils/onboardingValidation';
 import { LofiChillScene } from './LofiChillScene';
 import { HubRoleBadge } from './OwnerBadge';
 
@@ -63,6 +65,8 @@ interface VoiceRoomViewProps {
   isPttActive?: boolean;
   onOpenKeybindSettings?: () => void;
   isChillingChannel?: boolean;
+  musicKind?: MusicChannelKind | null;
+  speakRestrictedReason?: string | null;
   lofiState?: LofiPlayerState;
   onResumeLofi?: () => void;
   onChangeLofiVolume?: (volume: number) => void;
@@ -206,12 +210,16 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   isPttActive = false,
   onOpenKeybindSettings,
   isChillingChannel = false,
+  musicKind = null,
+  speakRestrictedReason = null,
   lofiState,
   onResumeLofi,
+  onChangeLofiVolume,
 }) => {
   const [showMemberTilesWhileSharing, setShowMemberTilesWhileSharing] =
     useState(false);
   const [hiddenStreamUids, setHiddenStreamUids] = useState<string[]>([]);
+  const isRestrictedMute = isChillingChannel || Boolean(speakRestrictedReason);
 
   // Clear hidden flags automatically if a remote streamer stops sharing so a future stream opens cleanly
   useEffect(() => {
@@ -269,12 +277,17 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           <span className="hidden text-xs font-semibold text-[#3B4260] dark:text-[#8E98C2] sm:inline">
             · {serverName}
           </span>
-          {isChillingChannel && (
+          {isChillingChannel ? (
             <span className="hidden items-center gap-1 rounded-md border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E] sm:inline-flex">
               <Lock className="h-2.5 w-2.5" />
-              AUTO-MUTE
+              24/7 MUSIC
             </span>
-          )}
+          ) : speakRestrictedReason ? (
+            <span className="hidden items-center gap-1 rounded-md border border-[#11131C] bg-[#FDE047] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E] sm:inline-flex">
+              <Lock className="h-2.5 w-2.5" />
+              LISTEN-ONLY
+            </span>
+          ) : null}
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
@@ -371,7 +384,19 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           </div>
         )}
 
-        {micError && !isChillingChannel && (
+        {speakRestrictedReason && !isChillingChannel && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-[#11131C] bg-[#FEF3C7] px-4 py-2.5 text-xs font-bold text-[#78350F] shadow-[2px_2px_0px_#11131C] dark:border-[#6B501B] dark:bg-[#362912] dark:text-[#FCD34D] dark:shadow-[2px_2px_0px_#06070C]"
+          >
+            <div className="flex items-center gap-2">
+              <Lock className="h-4 w-4 shrink-0" />
+              <span>Listen-only channel — {speakRestrictedReason}</span>
+            </div>
+          </div>
+        )}
+
+        {micError && !isRestrictedMute && (
           <div
             role="alert"
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-4 py-2.5 text-xs font-bold text-[#9F1239] shadow-[2px_2px_0px_#11131C] dark:border-[#6B2137] dark:bg-[#3A1924] dark:text-[#FDA4AF] dark:shadow-[2px_2px_0px_#06070C]"
@@ -460,10 +485,155 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           </div>
         )}
 
-        {/* Looping Lofi Ambient Video replacing the static bot card in Chilling 24/7 */}
+        {/* 24/7 Music Bot Stages (Lofi Video Scene OR WorldRadio24 US Radio Cards) */}
         {isChillingChannel && !hasVisibleScreenShare && (
           <div className="flex min-h-0 flex-1 flex-col gap-3">
-            <LofiChillScene />
+            {musicKind && musicKind !== 'lofi' ? (() => {
+              const radioMeta =
+                musicKind === 'hiphop'
+                  ? {
+                      code: '2R',
+                      station: lofiState?.station.name ?? '2000 FM - RnB & Hip-Hop',
+                      region: 'United States of America · english',
+                      genreTag: 'HIPHOP - RNB',
+                      bitrate: lofiState?.station.bitrateLabel ?? '128 KBPS',
+                      botName: 'Vosk Hip Hop Bot',
+                      accentGrad: 'from-[#9A3412] via-[#EA580C] to-[#F59E0B]',
+                      pillBg: 'bg-[#FF9F68]/20 text-[#FFD8BF] border-[#FF9F68]/45',
+                      barColor: 'bg-[#FF9F68]',
+                      glowRing: 'border-[#48E58B] shadow-[0_0_24px_rgba(255,159,104,0.35)]',
+                    }
+                  : musicKind === 'rock'
+                  ? {
+                      code: 'RK',
+                      station: lofiState?.station.name ?? '181.FM - The Rock! (HardRock)',
+                      region: 'United States of America · english',
+                      genreTag: 'ROCK - HARD ROCK',
+                      bitrate: lofiState?.station.bitrateLabel ?? '128 KBPS',
+                      botName: 'Vosk Rock Bot',
+                      accentGrad: 'from-[#881337] via-[#E11D48] to-[#FB7185]',
+                      pillBg: 'bg-[#FB7185]/20 text-[#FFE4E8] border-[#FB7185]/45',
+                      barColor: 'bg-[#FB7185]',
+                      glowRing: 'border-[#48E58B] shadow-[0_0_24px_rgba(251,113,133,0.35)]',
+                    }
+                  : {
+                      code: 'PP',
+                      station: lofiState?.station.name ?? '181.FM - The Mix (Pop Hits)',
+                      region: 'United States of America · english',
+                      genreTag: 'POP - TOP HITS',
+                      bitrate: lofiState?.station.bitrateLabel ?? '128 KBPS',
+                      botName: 'Vosk Pop Bot',
+                      accentGrad: 'from-[#581C87] via-[#9333EA] to-[#EC4899]',
+                      pillBg: 'bg-[#C084FC]/20 text-[#F3E8FF] border-[#C084FC]/45',
+                      barColor: 'bg-[#C084FC]',
+                      glowRing: 'border-[#48E58B] shadow-[0_0_24px_rgba(192,132,252,0.35)]',
+                    };
+
+              return (
+                <div className="flex flex-1 flex-col justify-center gap-4 rounded-2xl border-2 border-[#11131C] bg-[#161926] p-5 text-white shadow-[5px_5px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[5px_5px_0px_#06070C] sm:p-8">
+                  <div className="mx-auto w-full max-w-xl space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1 font-mono text-[10px] font-extrabold tracking-wider text-[#48E58B] uppercase">
+                        <Radio className="h-3.5 w-3.5" />
+                        <span>{radioMeta.botName} · On Air</span>
+                      </span>
+                      <span className="font-mono text-[11px] font-semibold text-white/70">
+                        worldradio24.com/united-states
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col gap-4 rounded-2xl border-2 border-[#323958] bg-[#1E2235] p-5 shadow-[3px_3px_0px_#06070C] sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex min-w-0 items-center gap-4">
+                        <div
+                          className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border-2 bg-gradient-to-br font-display text-2xl font-extrabold text-white ${radioMeta.accentGrad} ${radioMeta.glowRing}`}
+                        >
+                          {radioMeta.code}
+                        </div>
+                        <div className="min-w-0">
+                          <h2 className="truncate font-display text-lg font-extrabold text-white sm:text-xl">
+                            {radioMeta.station}
+                          </h2>
+                          <p className="mt-0.5 text-xs font-medium text-white/70">
+                            {radioMeta.region}
+                          </p>
+                          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                            <span
+                              className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-extrabold tracking-wide ${radioMeta.pillBg}`}
+                            >
+                              {radioMeta.genreTag}
+                            </span>
+                            <span className="rounded-full border border-[#48E58B]/45 bg-[#48E58B]/15 px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-[#48E58B]">
+                              {radioMeta.bitrate}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-end justify-end gap-1.5 self-end sm:self-center">
+                        {[14, 24, 18, 30, 20].map((hPx, barIdx) => (
+                          <span
+                            key={barIdx}
+                            className={`w-1.5 rounded-full transition-all ${radioMeta.barColor} ${
+                              lofiState?.isPlaying ? 'animate-pulse' : 'opacity-40'
+                            }`}
+                            style={{
+                              height: `${lofiState?.isPlaying ? hPx : 8}px`,
+                              animationDelay: `${barIdx * 120}ms`,
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#1B1F30] px-4 py-2.5">
+                      <div className="flex items-center gap-2 text-xs font-bold text-white/85">
+                        <Volume2 className="h-4 w-4 text-[#48E58B]" />
+                        <span>
+                          {lofiState?.isConnecting
+                            ? 'Connecting stream...'
+                            : lofiState?.isBlocked
+                            ? 'Stream paused by browser'
+                            : lofiState?.isPlaying
+                            ? 'Streaming live 24/7'
+                            : 'Ready to play'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        {onChangeLofiVolume && (
+                          <label className="flex items-center gap-2 text-[11px] font-mono font-bold text-white/75">
+                            <span>VOL</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={1}
+                              step={0.02}
+                              value={lofiState?.volume ?? 0.6}
+                              onChange={(e) =>
+                                onChangeLofiVolume(Number(e.target.value))
+                              }
+                              aria-label="Music bot volume"
+                              className="h-1.5 w-24 accent-[#48E58B]"
+                            />
+                          </label>
+                        )}
+                        {lofiState?.isBlocked && onResumeLofi && (
+                          <button
+                            type="button"
+                            onClick={onResumeLofi}
+                            className="ink-btn rounded-lg bg-[#48E58B] px-3 py-1 text-xs font-extrabold text-[#11131C]"
+                          >
+                            Play Stream
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })() : (
+              <LofiChillScene />
+            )}
 
             {connectedMembers.some((m) => !m.isBot) && (
               <div className="flex flex-wrap items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#ECEEFF]/90 px-3 py-2 dark:border-[#323958] dark:bg-[#1E2336]">
@@ -513,8 +683,8 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                 (isSelf ? selfSpeaking : Boolean(speakingUids[member.uid])) &&
                 !member.isMuted &&
                 !member.isDeafened &&
-                !isChillingChannel;
-              const memberMuted = member.isMuted || isChillingChannel;
+                !isRestrictedMute;
+              const memberMuted = member.isMuted || isRestrictedMute;
               const hasRemoteStream = remoteScreenShares.some(
                 (s) => s.uid === member.uid
               );
@@ -602,7 +772,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
 
       {/* Discord Call Controls Bar */}
       <div className="flex shrink-0 flex-col items-center gap-2 border-t-2 border-[#11131C] bg-[#D0D6FF] px-4 py-3 dark:border-[#323958] dark:bg-[#171B2A]">
-        {inputMode === 'push_to_talk' && !isChillingChannel && (
+        {inputMode === 'push_to_talk' && !isRestrictedMute && (
           <button
             type="button"
             onClick={onOpenKeybindSettings}
@@ -627,22 +797,24 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           <button
             type="button"
             onClick={onToggleMute}
-            disabled={isChillingChannel}
-            aria-pressed={isMuted || isChillingChannel}
+            disabled={isRestrictedMute}
+            aria-pressed={isMuted || isRestrictedMute}
             title={
               isChillingChannel
-                ? 'Listeners are automatically muted in Chilling 24/7'
+                ? 'Listeners are automatically muted in 24/7 Music channels'
+                : speakRestrictedReason
+                ? speakRestrictedReason
                 : isMuted
                 ? 'Unmute'
                 : 'Mute'
             }
             className={`ink-btn flex h-11 items-center gap-2 rounded-full px-4 text-xs font-extrabold ${
-              isMuted || isChillingChannel
+              isMuted || isRestrictedMute
                 ? 'bg-[#F43F5E] text-white'
                 : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
-            } ${isChillingChannel ? 'cursor-not-allowed opacity-90' : ''}`}
+            } ${isRestrictedMute ? 'cursor-not-allowed opacity-90' : ''}`}
           >
-            {isMuted || isChillingChannel ? (
+            {isMuted || isRestrictedMute ? (
               <MicOff className="h-4 w-4" />
             ) : (
               <Mic className="h-4 w-4" />
@@ -650,11 +822,13 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
             <span>
               {isChillingChannel
                 ? 'Auto-Muted'
+                : speakRestrictedReason
+                ? 'Listen-Only'
                 : isMuted
                 ? 'Unmute'
                 : 'Mute'}
             </span>
-            {isChillingChannel && <Lock className="h-3.5 w-3.5 opacity-85" />}
+            {isRestrictedMute && <Lock className="h-3.5 w-3.5 opacity-85" />}
           </button>
 
           <button

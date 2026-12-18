@@ -47,6 +47,9 @@ import {
   ANIMATED_REACTION_STICKERS,
   ReactionSticker,
 } from '../utils/discordEmojiPack';
+import {
+  hasUserMention,
+} from '../utils/channelPermissions';
 import { downloadAttachmentFile, uploadChatFile } from '../lib/supabaseStorage';
 import { EmojiGifPicker, StickerMotionIcon } from './EmojiGifPicker';
 import { HubRoleBadge } from './OwnerBadge';
@@ -64,6 +67,15 @@ export interface DisplayMessage {
   reactions?: MessageReaction[];
 }
 
+interface MentionOption {
+  id: string;
+  handle: string;
+  label: string;
+  sublabel: string;
+  avatar?: string;
+  isEveryone?: boolean;
+}
+
 interface ChatPanelProps {
   mode: 'channel' | 'dm';
   title: string;
@@ -72,6 +84,9 @@ interface ChatPanelProps {
   peer?: MemberPresence | null;
   messages: DisplayMessage[];
   selfUid: string;
+  selfUsername?: string;
+  mentionCandidates?: MemberPresence[];
+  allMembers?: MemberPresence[];
   canModerate?: boolean;
   onSendMessage: (content: string) => void;
   onDeleteMessage?: (messageId: string) => void;
@@ -305,6 +320,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   peer,
   messages,
   selfUid,
+  selfUsername,
+  mentionCandidates = [],
+  allMembers = [],
   canModerate = false,
   onSendMessage,
   onDeleteMessage,
@@ -325,11 +343,19 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onDismissSlowmodeNotice,
 }) => {
   const [draft, setDraft] = useState('');
+  const [caretPos, setCaretPos] = useState<number>(0);
+  const [mentionActiveIdx, setMentionActiveIdx] = useState<number>(0);
+  const [mentionDismissedToken, setMentionDismissedToken] = useState<
+    string | null
+  >(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showPinnedOnly, setShowPinnedOnly] = useState(false);
   const [replyingTo, setReplyingTo] = useState<DisplayMessage | null>(null);
   const [pickerForId, setPickerForId] = useState<string | null>(null);
   const [fullReactForId, setFullReactForId] = useState<string | null>(null);
+  const [hoveredReactionKey, setHoveredReactionKey] = useState<string | null>(
+    null
+  );
   const [composerPickerTab, setComposerPickerTab] = useState<
     'emoji' | 'gif' | null
   >(null);
@@ -377,9 +403,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     setShowPinnedOnly(false);
     setPickerForId(null);
     setFullReactForId(null);
+    setHoveredReactionKey(null);
     setComposerPickerTab(null);
     setPendingAttachments([]);
     setUploadError(null);
+    setMentionDismissedToken(null);
+    setMentionActiveIdx(0);
     try {
       const raw = window.localStorage.getItem(pinStorageKey);
       const parsed = raw ? JSON.parse(raw) : [];
@@ -547,6 +576,205 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     setReplyingTo(null);
   };
 
+  const memberLookupByUid = useMemo(() => {
+    const map = new Map<
+      string,
+      { uid: string; displayName: string; username: string; avatar: string }
+    >();
+    const addEntry = (m: {
+      uid: string;
+      displayName: string;
+      username?: string;
+      avatar: string;
+    }) => {
+      if (!m.uid) return;
+      map.set(m.uid, {
+        uid: m.uid,
+        displayName: m.displayName || 'Member',
+        username: m.username || 'member',
+        avatar: m.avatar,
+      });
+    };
+    allMembers.forEach(addEntry);
+    mentionCandidates.forEach(addEntry);
+    if (peer) addEntry(peer);
+    messages.forEach((msg) => {
+      if (!map.has(msg.authorUid)) {
+        addEntry({
+          uid: msg.authorUid,
+          displayName: msg.authorName,
+          username: msg.authorUsername,
+          avatar: msg.authorAvatar,
+        });
+      }
+    });
+    return map;
+  }, [allMembers, mentionCandidates, peer, messages]);
+
+  const knownMentionUsernames = useMemo(() => {
+    const set = new Set<string>();
+    if (selfUsername) set.add(selfUsername.toLowerCase());
+    mentionCandidates.forEach((m) => {
+      if (!m.isBot && m.username) {
+        set.add(m.username.toLowerCase());
+      }
+    });
+    allMembers.forEach((m) => {
+      if (!m.isBot && m.username) {
+        set.add(m.username.toLowerCase());
+      }
+    });
+    messages.forEach((msg) => {
+      if (msg.authorUsername) {
+        set.add(msg.authorUsername.toLowerCase());
+      }
+    });
+    return set;
+  }, [selfUsername, mentionCandidates, allMembers, messages]);
+
+  const activeMentionTrigger = useMemo(() => {
+    if (mode !== 'channel' || disableInputReason) return null;
+    const clampedPos = Math.min(Math.max(0, caretPos), draft.length);
+    const beforeCursor = draft.slice(0, clampedPos);
+    const match = beforeCursor.match(/(?:^|[\s\u200c])@([a-z0-9_]*)$/i);
+    if (!match) return null;
+    const query = (match[1] ?? '').toLowerCase();
+    const atIndex = beforeCursor.lastIndexOf('@');
+    if (atIndex < 0) return null;
+    const tokenKey = `${atIndex}:${query}`;
+    if (mentionDismissedToken === tokenKey) return null;
+    return { atIndex, endIndex: clampedPos, query, tokenKey };
+  }, [mode, disableInputReason, draft, caretPos, mentionDismissedToken]);
+
+  const mentionOptions: MentionOption[] = useMemo(() => {
+    if (!activeMentionTrigger) return [];
+    const q = activeMentionTrigger.query;
+    const opts: MentionOption[] = [];
+
+    if (!q || 'everyone'.startsWith(q)) {
+      opts.push({
+        id: '__everyone__',
+        handle: 'everyone',
+        label: '@everyone',
+        sublabel: 'Notify everyone in this channel',
+        isEveryone: true,
+      });
+    }
+
+    const humanCandidates = mentionCandidates
+      .filter((m) => !m.isBot && m.username)
+      .slice()
+      .sort((a, b) => {
+        const aOnline = a.status !== 'offline' ? 0 : 1;
+        const bOnline = b.status !== 'offline' ? 0 : 1;
+        if (aOnline !== bOnline) return aOnline - bOnline;
+        return a.displayName.localeCompare(b.displayName);
+      });
+
+    humanCandidates.forEach((m) => {
+      const uname = m.username.toLowerCase();
+      const dname = m.displayName.toLowerCase();
+      if (!q || uname.includes(q) || dname.includes(q)) {
+        opts.push({
+          id: m.uid,
+          handle: m.username,
+          label: m.displayName,
+          sublabel: `@${m.username}${m.uid === selfUid ? ' · You' : ''}`,
+          avatar: m.avatar,
+        });
+      }
+    });
+
+    return opts.slice(0, 8);
+  }, [activeMentionTrigger, mentionCandidates, selfUid]);
+
+  useEffect(() => {
+    setMentionActiveIdx(0);
+  }, [activeMentionTrigger?.tokenKey, mentionOptions.length]);
+
+  const insertMentionOption = (opt: MentionOption) => {
+    if (!activeMentionTrigger) return;
+    const before = draft.slice(0, activeMentionTrigger.atIndex);
+    const after = draft.slice(activeMentionTrigger.endIndex);
+    const inserted = `@${opt.handle} `;
+    const next = `${before}${inserted}${after.replace(/^\s+/, '')}`;
+    const nextCursor = before.length + inserted.length;
+    setDraft(next);
+    setCaretPos(nextCursor);
+    setMentionDismissedToken(null);
+    window.requestAnimationFrame(() => {
+      if (inputRef.current) {
+        inputRef.current.focus();
+        inputRef.current.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  };
+
+  const triggerAtMentionButton = () => {
+    if (disableInputReason) return;
+    const input = inputRef.current;
+    const start = input?.selectionStart ?? draft.length;
+    const end = input?.selectionEnd ?? draft.length;
+    const needsSpace = start > 0 && !/\s$/.test(draft.slice(0, start));
+    const inserted = needsSpace ? ' @' : '@';
+    const next = `${draft.slice(0, start)}${inserted}${draft.slice(end)}`;
+    const nextPos = start + inserted.length;
+    setMentionDismissedToken(null);
+    setDraft(next);
+    setCaretPos(nextPos);
+    window.requestAnimationFrame(() => {
+      if (inputRef.current) {
+        inputRef.current.focus();
+        inputRef.current.setSelectionRange(nextPos, nextPos);
+      }
+    });
+  };
+
+  const renderMessageText = (text: string) => {
+    const tokenRe =
+      /(@(?:everyone|[a-z0-9_]+))(?=$|[\s.,!?:;'"()\[\]{}،؛])/gi;
+    const nodes: React.ReactNode[] = [];
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    tokenRe.lastIndex = 0;
+
+    while ((match = tokenRe.exec(text)) !== null) {
+      const idx = match.index;
+      const fullTag = match[1];
+      const handle = fullTag.slice(1).toLowerCase();
+      const prevChar = idx > 0 ? text[idx - 1] : '';
+      const validBoundary =
+        idx === 0 || /[\s\u200c(\[{"'،؛]/.test(prevChar);
+      const isValidTag =
+        validBoundary &&
+        (handle === 'everyone' || knownMentionUsernames.has(handle));
+
+      if (!isValidTag) {
+        continue;
+      }
+
+      if (idx > lastIndex) {
+        nodes.push(text.slice(lastIndex, idx));
+      }
+
+      nodes.push(
+        <span
+          key={`m-${idx}-${handle}`}
+          className="mx-0.5 inline-flex items-center rounded-md border border-[#CA8A04]/70 bg-[#FDE047] px-1.5 py-0.2 font-extrabold text-[#11131C] shadow-[1px_1px_0px_#11131C]/40"
+        >
+          {fullTag}
+        </span>
+      );
+      lastIndex = idx + fullTag.length;
+    }
+
+    if (lastIndex < text.length) {
+      nodes.push(text.slice(lastIndex));
+    }
+
+    return nodes.length > 0 ? nodes : text;
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (isUploading || disableInputReason) return;
@@ -560,6 +788,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     if (!payload) return;
     onSendMessage(payload);
     setDraft('');
+    setCaretPos(0);
+    setMentionDismissedToken(null);
     setPendingAttachments([]);
     setUploadError(null);
     setReplyingTo(null);
@@ -962,6 +1192,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               const isGrouped = shouldGroupWithPrevious(prev, msg);
               const parsed = parseRichMessage(msg.content);
               const isPinned = pinnedIds.includes(msg.id);
+              const isMentionedSelf =
+                mode === 'channel' && hasUserMention(msg.content, selfUsername);
 
               return (
                 <article
@@ -972,7 +1204,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     }
                   }}
                   className={`group relative rounded-xl border-[1.5px] px-2.5 transition-colors hover:border-[#11131C]/20 hover:bg-[#ECEEFF] dark:hover:border-[#353D5E] dark:hover:bg-[#242A42] ${
-                    isPinned
+                    isMentionedSelf
+                      ? 'border-[#FACC15]/70 border-l-4 border-l-[#FACC15] bg-[#FEF9C3]/85 hover:bg-[#FEF08A]/70 dark:border-[#FDE047]/45 dark:border-l-[#FDE047] dark:bg-[#422006]/45 dark:hover:bg-[#422006]/65'
+                      : isPinned
                       ? 'border-[#4B55F6]/35 bg-[#ECEEFF]/75 dark:border-[#8B95FF]/40 dark:bg-[#242A42]/80'
                       : 'border-transparent'
                   } ${isGrouped ? 'py-0.5' : 'mt-2.5 pt-1.5 pb-1'}`}
@@ -1049,7 +1283,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
                       {parsed.body && (
                         <p className="text-left text-sm leading-relaxed font-medium text-[#1F2437] break-words whitespace-pre-wrap dark:text-[#E5EAFF]">
-                          <span dir="auto">{parsed.body}</span>
+                          <span dir="auto">{renderMessageText(parsed.body)}</span>
                         </p>
                       )}
 
@@ -1115,24 +1349,100 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                             {msg.reactions.map((rx) => {
                               const reacted = rx.userIds.includes(selfUid);
+                              const rxKey = `${msg.id}::${rx.emoji}`;
+                              const isTooltipOpen = hoveredReactionKey === rxKey;
+                              const reactors = rx.userIds.map((uid) => {
+                                const info = memberLookupByUid.get(uid);
+                                return {
+                                  uid,
+                                  displayName: info?.displayName ?? 'Member',
+                                  username: info?.username ?? 'member',
+                                  avatar: info?.avatar ?? '',
+                                };
+                              });
+
                               return (
-                                <button
+                                <div
                                   key={rx.emoji}
-                                  type="button"
-                                  onClick={() =>
-                                    onToggleReaction(msg.id, rx.emoji)
+                                  className="relative inline-flex"
+                                  onMouseEnter={() => setHoveredReactionKey(rxKey)}
+                                  onMouseLeave={() =>
+                                    setHoveredReactionKey((cur) =>
+                                      cur === rxKey ? null : cur
+                                    )
                                   }
-                                  className={`inline-flex items-center gap-1 rounded-md border-[1.5px] px-2 py-0.5 text-xs font-bold ${
-                                    reacted
-                                      ? 'border-[#11131C] bg-[#4B55F6] text-white dark:border-[#8B95FF]'
-                                      : 'border-[#11131C] bg-white text-[#11131C] dark:border-[#353D5E] dark:bg-[#1A1F30] dark:text-[#F1F4FF]'
-                                  }`}
                                 >
-                                  <span>{rx.emoji}</span>
-                                  <span className="font-mono text-[11px] tabular-nums">
-                                    {rx.userIds.length}
-                                  </span>
-                                </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onToggleReaction(msg.id, rx.emoji)
+                                    }
+                                    onFocus={() => setHoveredReactionKey(rxKey)}
+                                    onBlur={() =>
+                                      setHoveredReactionKey((cur) =>
+                                        cur === rxKey ? null : cur
+                                      )
+                                    }
+                                    className={`inline-flex items-center gap-1 rounded-md border-[1.5px] px-2 py-0.5 text-xs font-bold ${
+                                      reacted
+                                        ? 'border-[#11131C] bg-[#4B55F6] text-white dark:border-[#8B95FF]'
+                                        : 'border-[#11131C] bg-white text-[#11131C] dark:border-[#353D5E] dark:bg-[#1A1F30] dark:text-[#F1F4FF]'
+                                    }`}
+                                  >
+                                    <span>{rx.emoji}</span>
+                                    <span className="font-mono text-[11px] tabular-nums">
+                                      {rx.userIds.length}
+                                    </span>
+                                  </button>
+
+                                  {isTooltipOpen && reactors.length > 0 && (
+                                    <div
+                                      role="tooltip"
+                                      className="pointer-events-none absolute bottom-[calc(100%+6px)] left-0 z-30 w-56 rounded-xl border-2 border-[#11131C] bg-white p-2 shadow-[3px_3px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#151928] dark:shadow-[3px_3px_0px_#06070C]"
+                                    >
+                                      <div className="mb-1.5 flex items-center justify-between border-b border-[#11131C]/10 pb-1 dark:border-white/10">
+                                        <span className="flex items-center gap-1.5 text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                                          <span>{rx.emoji}</span>
+                                          <span>
+                                            {rx.userIds.length}{' '}
+                                            {rx.userIds.length === 1
+                                              ? 'Reaction'
+                                              : 'Reactions'}
+                                          </span>
+                                        </span>
+                                      </div>
+                                      <ul className="max-h-44 space-y-1 overflow-y-auto">
+                                        {reactors.map((r) => (
+                                          <li
+                                            key={r.uid}
+                                            className="flex items-center gap-2 rounded-lg px-1 py-0.5"
+                                          >
+                                            {r.avatar ? (
+                                              <img
+                                                src={r.avatar}
+                                                alt={r.displayName}
+                                                className="h-5 w-5 shrink-0 rounded-full border border-[#11131C] bg-white object-cover dark:border-[#353D5E]"
+                                              />
+                                            ) : (
+                                              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#11131C] bg-[#4B55F6] text-[10px] font-extrabold text-white">
+                                                {r.displayName.slice(0, 1).toUpperCase()}
+                                              </span>
+                                            )}
+                                            <div className="min-w-0 flex-1">
+                                              <p className="truncate text-[11px] font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                                                {r.displayName}
+                                                {r.uid === selfUid ? ' (You)' : ''}
+                                              </p>
+                                              <p className="truncate font-mono text-[10px] font-semibold text-[#4B5270] dark:text-[#8E98C2]">
+                                                @{r.username}
+                                              </p>
+                                            </div>
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  )}
+                                </div>
                               );
                             })}
                           </div>
@@ -1260,6 +1570,73 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         onSubmit={handleSubmit}
         className="relative shrink-0 border-t-2 border-[#11131C]/15 bg-[#D8DCFF] p-3 dark:border-[#323958] dark:bg-[#1A1F30]"
       >
+        {/* Floating @ Mention Autocomplete Popup */}
+        {activeMentionTrigger && mentionOptions.length > 0 && (
+          <div
+            role="listbox"
+            aria-label="Mention someone"
+            className="absolute bottom-[calc(100%+8px)] left-3 right-3 z-40 max-h-64 overflow-y-auto rounded-2xl border-2 border-[#11131C] bg-white p-1.5 shadow-[4px_4px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1A1F30] dark:shadow-[4px_4px_0px_#06070C] sm:max-w-sm"
+          >
+            <p className="px-2 py-1 font-mono text-[10px] font-extrabold tracking-wider text-[#4B5270] uppercase dark:text-[#8E98C2]">
+              Tag someone in #{title}
+            </p>
+            <div className="space-y-0.5">
+              {mentionOptions.map((opt, idx) => {
+                const isSelected = idx === mentionActiveIdx;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      insertMentionOption(opt);
+                    }}
+                    onMouseEnter={() => setMentionActiveIdx(idx)}
+                    className={`flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors ${
+                      isSelected
+                        ? 'bg-[#FEF08A] text-[#11131C] dark:bg-[#FDE047] dark:text-[#11131C]'
+                        : 'text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#F1F4FF] dark:hover:bg-[#242A42]'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {opt.isEveryone ? (
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#FDE047] text-[#11131C]">
+                          <AtSign className="h-3.5 w-3.5 stroke-[2.5]" />
+                        </span>
+                      ) : opt.avatar ? (
+                        <img
+                          src={opt.avatar}
+                          alt={opt.label}
+                          className="h-7 w-7 shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-white object-cover dark:border-[#07090E]"
+                        />
+                      ) : null}
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-extrabold">
+                          {opt.label}
+                        </p>
+                        <p
+                          className={`truncate font-mono text-[10px] font-semibold ${
+                            isSelected
+                              ? 'text-[#11131C]/80'
+                              : 'text-[#4B5270] dark:text-[#8E98C2]'
+                          }`}
+                        >
+                          {opt.sublabel}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded border border-[#11131C]/30 bg-[#FDE047] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C]">
+                      @{opt.handle}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Discord-style Floating Emoji & GIF Drawer */}
         {composerPickerTab && (
           <div className="absolute bottom-[calc(100%+8px)] right-3 z-40">
@@ -1422,7 +1799,46 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             dir="auto"
             disabled={Boolean(disableInputReason)}
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setCaretPos(e.target.selectionStart ?? e.target.value.length);
+              setMentionDismissedToken(null);
+            }}
+            onClick={(e) => {
+              setCaretPos(
+                (e.currentTarget as HTMLInputElement).selectionStart ??
+                  draft.length
+              );
+            }}
+            onKeyUp={(e) => {
+              setCaretPos(
+                (e.currentTarget as HTMLInputElement).selectionStart ??
+                  draft.length
+              );
+            }}
+            onKeyDown={(e) => {
+              if (!activeMentionTrigger || mentionOptions.length === 0) return;
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setMentionActiveIdx(
+                  (prev) => (prev + 1) % mentionOptions.length
+                );
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setMentionActiveIdx(
+                  (prev) =>
+                    (prev - 1 + mentionOptions.length) % mentionOptions.length
+                );
+              } else if (e.key === 'Enter' || e.key === 'Tab') {
+                e.preventDefault();
+                const picked =
+                  mentionOptions[mentionActiveIdx] ?? mentionOptions[0];
+                if (picked) insertMentionOption(picked);
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                setMentionDismissedToken(activeMentionTrigger.tokenKey);
+              }
+            }}
             onPaste={(e) => {
               if (disableInputReason) return;
               const files = Array.from(e.clipboardData?.files ?? []);
@@ -1435,12 +1851,25 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               disableInputReason
                 ? disableInputReason
                 : mode === 'channel'
-                ? `Message #${title}`
+                ? `Message #${title} (@ to tag)`
                 : `Message @${dmDisplayLabel}`
             }
             aria-label={`Message ${mode === 'dm' ? dmDisplayLabel : title}`}
             className="min-w-0 flex-1 bg-transparent px-2 text-sm font-medium text-[#11131C] placeholder:text-[#64748B] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2]"
           />
+
+          {/* @ Tag Member / @everyone Button */}
+          {mode === 'channel' && !disableInputReason && (
+            <button
+              type="button"
+              onClick={triggerAtMentionButton}
+              aria-label="Mention member or @everyone"
+              title="Tag @user or @everyone"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#FEF08A] text-[#11131C] hover:bg-[#FDE047] dark:border-[#07090E]"
+            >
+              <AtSign className="h-4 w-4 stroke-[2.5]" />
+            </button>
+          )}
 
           {/* GIFs & Stickers Drawer Button */}
           <button

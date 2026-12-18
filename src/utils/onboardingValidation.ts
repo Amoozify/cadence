@@ -52,6 +52,46 @@ export const VOSKCHAT_SERVER_LOGO =
   '/assets/aistudio/Gemini_Generated_Image_42b3883742c37a97_00a1bc96.png';
 
 export const LOFI_CHILL_BOT_UID = 'bot-lofi-247';
+export const HIPHOP_BOT_UID = 'bot-hiphop-247';
+export const ROCK_BOT_UID = 'bot-rock-247';
+export const POP_BOT_UID = 'bot-pop-247';
+
+export type MusicChannelKind = 'lofi' | 'hiphop' | 'rock' | 'pop';
+
+export function isHipHopChannel(
+  channel?: { id?: string; name?: string } | null
+): boolean {
+  if (!channel) return false;
+  const id = String(channel.id ?? '');
+  return id === 'vc-hiphop' || id.startsWith('vc-hiphop-');
+}
+
+export function isRockChannel(
+  channel?: { id?: string; name?: string } | null
+): boolean {
+  if (!channel) return false;
+  const id = String(channel.id ?? '');
+  return id === 'vc-rock' || id.startsWith('vc-rock-');
+}
+
+export function isPopChannel(
+  channel?: { id?: string; name?: string } | null
+): boolean {
+  if (!channel) return false;
+  const id = String(channel.id ?? '');
+  return id === 'vc-pop' || id.startsWith('vc-pop-');
+}
+
+export function getMusicChannelKind(
+  channel?: { id?: string; kind?: 'voice' | 'chilling' } | null
+): MusicChannelKind | null {
+  if (!channel) return null;
+  if (isHipHopChannel(channel)) return 'hiphop';
+  if (isRockChannel(channel)) return 'rock';
+  if (isPopChannel(channel)) return 'pop';
+  if (isChillingChannel(channel)) return 'lofi';
+  return null;
+}
 
 export function isChillingChannel(
   channel?: { id?: string; kind?: 'voice' | 'chilling' } | null
@@ -59,7 +99,16 @@ export function isChillingChannel(
   if (!channel) return false;
   if (channel.kind === 'chilling') return true;
   const id = String(channel.id ?? '');
-  return id === 'vc-chilling' || id.startsWith('vc-chilling-');
+  return (
+    id === 'vc-chilling' ||
+    id.startsWith('vc-chilling-') ||
+    id === 'vc-hiphop' ||
+    id.startsWith('vc-hiphop-') ||
+    id === 'vc-rock' ||
+    id.startsWith('vc-rock-') ||
+    id === 'vc-pop' ||
+    id.startsWith('vc-pop-')
+  );
 }
 
 export function createLofiBotPresence(
@@ -83,6 +132,80 @@ export function createLofiBotPresence(
   };
 }
 
+export function createHipHopBotPresence(
+  serverId: string,
+  channelId: string
+): MemberPresence {
+  return {
+    uid: HIPHOP_BOT_UID,
+    displayName: 'Vosk Hip Hop Bot',
+    username: 'hiphop_247',
+    avatar: VOSKCHAT_SERVER_LOGO,
+    status: 'online',
+    customStatus: '2000 FM - RnB & Hip-Hop · 128 KBPS',
+    isDirectoryListed: false,
+    activeVoiceServerId: serverId,
+    activeVoiceChannelId: channelId,
+    isMuted: false,
+    isDeafened: false,
+    isSharingScreen: false,
+    isBot: true,
+  };
+}
+
+export function createRockBotPresence(
+  serverId: string,
+  channelId: string
+): MemberPresence {
+  return {
+    uid: ROCK_BOT_UID,
+    displayName: 'Vosk Rock Bot',
+    username: 'rock_247',
+    avatar: VOSKCHAT_SERVER_LOGO,
+    status: 'online',
+    customStatus: '181.FM - The Rock! · 128 KBPS',
+    isDirectoryListed: false,
+    activeVoiceServerId: serverId,
+    activeVoiceChannelId: channelId,
+    isMuted: false,
+    isDeafened: false,
+    isSharingScreen: false,
+    isBot: true,
+  };
+}
+
+export function createPopBotPresence(
+  serverId: string,
+  channelId: string
+): MemberPresence {
+  return {
+    uid: POP_BOT_UID,
+    displayName: 'Vosk Pop Bot',
+    username: 'pop_247',
+    avatar: VOSKCHAT_SERVER_LOGO,
+    status: 'online',
+    customStatus: '181.FM - The Mix (Pop) · 128 KBPS',
+    isDirectoryListed: false,
+    activeVoiceServerId: serverId,
+    activeVoiceChannelId: channelId,
+    isMuted: false,
+    isDeafened: false,
+    isSharingScreen: false,
+    isBot: true,
+  };
+}
+
+export function createMusicBotPresence(
+  serverId: string,
+  channel: { id: string; kind?: 'voice' | 'chilling' }
+): MemberPresence {
+  const kind = getMusicChannelKind(channel);
+  if (kind === 'hiphop') return createHipHopBotPresence(serverId, channel.id);
+  if (kind === 'rock') return createRockBotPresence(serverId, channel.id);
+  if (kind === 'pop') return createPopBotPresence(serverId, channel.id);
+  return createLofiBotPresence(serverId, channel.id);
+}
+
 export const DEFAULT_COMMUNITY_SERVER: DiscordServer = {
   id: 'cadence-community',
   ownerId: 'system',
@@ -102,6 +225,9 @@ export const DEFAULT_COMMUNITY_SERVER: DiscordServer = {
     { id: 'vc-gaming', name: 'Gaming', kind: 'voice' },
     { id: 'vc-chill', name: 'Chill Lounge', kind: 'voice' },
     { id: 'vc-chilling', name: 'Chilling 24/7', kind: 'chilling' },
+    { id: 'vc-hiphop', name: 'Hip Hop 24/7', kind: 'chilling' },
+    { id: 'vc-rock', name: 'Rock 24/7', kind: 'chilling' },
+    { id: 'vc-pop', name: 'Pop 24/7', kind: 'chilling' },
   ],
 };
 
