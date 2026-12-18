@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { PhoneOff } from 'lucide-react';
 import {
   SUPABASE_ANON_KEY,
   SUPABASE_URL,
@@ -418,6 +419,10 @@ export default function App() {
   const lastChannelMsgSentRef = useRef<Record<string, number>>({});
   const serverMutationEpochRef = useRef(0);
   const [mentionToast, setMentionToast] = useState<MentionToastItem | null>(null);
+  const [voiceDisconnectToast, setVoiceDisconnectToast] = useState<{
+    id: string;
+    message: string;
+  } | null>(null);
   const handleIncomingChatSignalRef = useRef<(signal: ChatRealtimeSignal) => void>(
     () => undefined
   );
@@ -2122,6 +2127,16 @@ export default function App() {
   }, [mentionToast]);
 
   useEffect(() => {
+    if (!voiceDisconnectToast) return;
+    const timer = window.setTimeout(() => {
+      setVoiceDisconnectToast((cur) =>
+        cur?.id === voiceDisconnectToast.id ? null : cur
+      );
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [voiceDisconnectToast]);
+
+  useEffect(() => {
     const restoreTitle = () => {
       if (!document.hidden && document.title !== 'Voskchat') {
         document.title = 'Voskchat';
@@ -2492,13 +2507,39 @@ export default function App() {
     }
   };
 
-  const handleDisconnectVoice = () => {
+  const handleDisconnectVoice = (options?: { skipNavigate?: boolean }) => {
+    const wasInVoiceOrView =
+      Boolean(activeVoice) || destination.kind === 'voice';
     screenStream?.getTracks().forEach((t) => t.stop());
     setScreenStream(null);
     setIsSharingScreen(false);
     setActiveVoice(null);
+    setIsVoiceChatOpen(false);
     lofiPlayer.stop();
     playVoiceLeaveCue(userProfile?.soundEnabled === false);
+
+    if (!options?.skipNavigate && destination.kind === 'voice') {
+      const currentSrv = servers.find((s) => s.id === destination.serverId);
+      if (currentSrv?.textChannels[0]) {
+        setNavMode('server');
+        setActiveServerId(currentSrv.id);
+        setDestination({
+          kind: 'text',
+          serverId: currentSrv.id,
+          channelId: currentSrv.textChannels[0].id,
+        });
+      } else {
+        setNavMode('home');
+        setDestination({ kind: 'friends' });
+      }
+    }
+
+    if (!options?.skipNavigate && wasInVoiceOrView) {
+      setVoiceDisconnectToast({
+        id: `${Date.now()}`,
+        message: 'You have disconnected from the voice',
+      });
+    }
 
     let nextMuted = isMuted;
     if (wasAutoMutedByChillingRef.current) {
@@ -3010,7 +3051,7 @@ export default function App() {
     serverMutationEpochRef.current += 1;
     const prevServers = servers;
     if (activeVoice?.serverId === serverId) {
-      handleDisconnectVoice();
+      handleDisconnectVoice({ skipNavigate: true });
     }
     setServers((prev) => prev.filter((s) => s.id !== serverId));
     setAdminServers((prev) => prev.filter((s) => s.id !== serverId));
@@ -3038,7 +3079,7 @@ export default function App() {
     if (!srv || srv.ownerId === selfUid) return;
     serverMutationEpochRef.current += 1;
     if (activeVoice?.serverId === serverId) {
-      handleDisconnectVoice();
+      handleDisconnectVoice({ skipNavigate: true });
     }
     const existingLeft = loadLeftServerIds(selfUid);
     if (!existingLeft.includes(serverId)) {
@@ -3573,8 +3614,16 @@ export default function App() {
   const friendMembers = allMembersWithSelf.filter((m) =>
     acceptedFriends.includes(m.uid)
   );
+  const communityMusicBots = [
+    createLofiBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-chilling'),
+    createHipHopBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-hiphop'),
+    createRockBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-rock'),
+    createPopBotPresence(DEFAULT_COMMUNITY_SERVER.id, 'vc-pop'),
+  ];
   const inspectedMember = inspectedMemberUid
-    ? allMembersWithSelf.find((m) => m.uid === inspectedMemberUid) ?? null
+    ? allMembersWithSelf.find((m) => m.uid === inspectedMemberUid) ??
+      communityMusicBots.find((b) => b.uid === inspectedMemberUid) ??
+      null
     : null;
   const serverMembers =
     navMode === 'home'
@@ -3812,7 +3861,7 @@ export default function App() {
             onToggleMute={handleToggleMute}
             onToggleDeafen={handleToggleDeafen}
             onToggleScreenShare={() => void handleToggleScreenShare()}
-            onDisconnect={handleDisconnectVoice}
+            onDisconnect={() => handleDisconnectVoice()}
             onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
             isChatOpen={isVoiceChatOpen}
             onToggleChat={() => setIsVoiceChatOpen((v) => !v)}
@@ -4020,7 +4069,7 @@ export default function App() {
           canManageServer={canUserManageServer(activeServer)}
           onToggleMute={handleToggleMute}
           onToggleDeafen={handleToggleDeafen}
-          onDisconnectVoice={handleDisconnectVoice}
+          onDisconnectVoice={() => handleDisconnectVoice()}
           onOpenQuickSearch={() => setIsQuickSearchOpen(true)}
           onOpenSettings={() => {
             setSettingsInitialTab('profile');
@@ -4133,7 +4182,7 @@ export default function App() {
               canManageServer={canUserManageServer(activeServer)}
               onToggleMute={handleToggleMute}
               onToggleDeafen={handleToggleDeafen}
-              onDisconnectVoice={handleDisconnectVoice}
+              onDisconnectVoice={() => handleDisconnectVoice()}
               onOpenQuickSearch={() => {
                 setIsMobileSidebarOpen(false);
                 setIsQuickSearchOpen(true);
@@ -4183,6 +4232,27 @@ export default function App() {
       {/* Center Content */}
       <main className="relative flex min-w-0 flex-1 overflow-hidden">
         {renderCenter()}
+
+        {voiceDisconnectToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed top-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2.5 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-4 py-2.5 text-[#9F1239] shadow-[4px_4px_0px_#11131C] dark:border-[#FB7185] dark:bg-[#2F131D] dark:text-[#FFE4E8] dark:shadow-[4px_4px_0px_#06070C]"
+          >
+            <PhoneOff className="h-4 w-4 shrink-0 text-[#E11D48] dark:text-[#FB7185]" />
+            <span className="text-xs font-extrabold whitespace-nowrap">
+              {voiceDisconnectToast.message}
+            </span>
+            <button
+              type="button"
+              onClick={() => setVoiceDisconnectToast(null)}
+              aria-label="Dismiss voice disconnect notice"
+              className="rounded-md px-1.5 py-0.5 text-xs font-extrabold hover:bg-black/10 dark:hover:bg-white/10"
+            >
+              ×
+            </button>
+          </div>
+        )}
 
         {mentionToast && (
           <div
@@ -4324,6 +4394,11 @@ export default function App() {
           onOpenDm={(peerUid) => {
             setNavMode('home');
             setDestination({ kind: 'dm', peerUid });
+          }}
+          onJoinVoice={(serverId, channelId) => {
+            setNavMode('server');
+            setActiveServerId(serverId);
+            handleJoinVoice(serverId, channelId);
           }}
           onOpenEditProfile={() => {
             setSettingsInitialTab('profile');

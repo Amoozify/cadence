@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Bot,
   Check,
   Clock,
   Copy,
   Edit3,
+  Headphones,
   MessageCircle,
   MoreHorizontal,
   SendHorizontal,
@@ -31,6 +33,7 @@ interface MemberProfileCardProps {
   onRemoveRelation: (relationId: string) => void;
   onSendQuickDm: (peerUid: string, content: string) => void;
   onOpenDm: (peerUid: string) => void;
+  onJoinVoice?: (serverId: string, channelId: string) => void;
   onOpenEditProfile: () => void;
   onClose: () => void;
 }
@@ -60,6 +63,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
   onRemoveRelation,
   onSendQuickDm,
   onOpenDm,
+  onJoinVoice,
   onOpenEditProfile,
   onClose,
 }) => {
@@ -68,6 +72,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
   const [copiedId, setCopiedId] = useState(false);
 
   const isSelf = member.uid === selfUid;
+  const isBot = Boolean(member.isBot);
   const relation = relations.find(
     (r) =>
       (r.fromUid === selfUid && r.toUid === member.uid) ||
@@ -77,7 +82,9 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
   const isPending = relation?.status === 'pending';
   const isIncomingPending = isPending && relation?.toUid === selfUid;
 
-  const mutualServers = computeMutualServers(servers, selfUid, member.uid);
+  const mutualServers = isBot
+    ? servers.filter((s) => s.id === member.activeVoiceServerId)
+    : computeMutualServers(servers, selfUid, member.uid);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -138,7 +145,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
           )}
 
           <div className="relative flex items-center justify-end gap-1.5 p-2.5">
-            {!isSelf && (
+            {!isSelf && !isBot && (
               <>
                 {isFriend ? (
                   <button
@@ -212,7 +219,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
                     )}
                     <span>{copiedId ? 'Copied ID!' : 'Copy User ID'}</span>
                   </button>
-                  {!isSelf && (
+                  {!isSelf && !isBot && (
                     <button
                       type="button"
                       onClick={() => {
@@ -257,7 +264,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
 
         {/* Avatar & Speech Bubble Status */}
         <div className="px-4 pb-4">
-          <div className="flex items-end gap-3">
+          <div className="relative z-10 flex items-start gap-3">
             <div className="relative -mt-10 h-[76px] w-[76px] shrink-0">
               <img
                 src={member.avatar}
@@ -273,11 +280,11 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
             </div>
 
             {member.customStatus ? (
-              <div className="-mt-3 min-w-0 flex-1 rounded-xl border-2 border-[#11131C] bg-white px-3 py-1.5 text-xs font-semibold text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C]">
+              <div className="mt-2 min-w-0 flex-1 rounded-xl border-2 border-[#11131C] bg-white px-3 py-1.5 text-xs font-semibold leading-snug text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C]">
                 <p className="line-clamp-2 break-words">{member.customStatus}</p>
               </div>
             ) : (
-              <div className="-mt-3 inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-2.5 py-1 text-[11px] font-bold text-[#3B4260] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#CBD3F2] dark:shadow-[2px_2px_0px_#06070C]">
+              <div className="mt-2 inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-2.5 py-1 text-[11px] font-bold text-[#3B4260] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#CBD3F2] dark:shadow-[2px_2px_0px_#06070C]">
                 <span
                   className={`h-2 w-2 rounded-full ${STATUS_DOT[member.status]}`}
                 />
@@ -295,12 +302,18 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
                 </h2>
                 <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="sm" />
               </div>
+              {isBot && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded border border-[#11131C] bg-[#4B55F6] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white dark:border-[#07090E]">
+                  <Bot className="h-2.5 w-2.5" />
+                  BOT
+                </span>
+              )}
               {isSelf && (
                 <span className="shrink-0 rounded border border-[#11131C] bg-[#A5AEFF] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E]">
                   YOU
                 </span>
               )}
-              {isFriend && (
+              {isFriend && !isBot && (
                 <span className="shrink-0 rounded border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E]">
                   FRIEND
                 </span>
@@ -330,8 +343,25 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
             </span>
           </div>
 
-          {/* Quick Message Box or Edit Profile */}
-          {isSelf ? (
+          {/* Bot Voice Join CTA, Edit Profile, or Quick Message Box */}
+          {isBot ? (
+            member.activeVoiceServerId && member.activeVoiceChannelId && onJoinVoice ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onJoinVoice(
+                    member.activeVoiceServerId!,
+                    member.activeVoiceChannelId!
+                  );
+                  onClose();
+                }}
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] py-2.5 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
+              >
+                <Headphones className="h-4 w-4" />
+                <span>Join Voice to Listen Music</span>
+              </button>
+            ) : null
+          ) : isSelf ? (
             <button
               type="button"
               onClick={() => {

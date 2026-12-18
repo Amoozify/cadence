@@ -17,7 +17,6 @@ import {
   Music,
   PanelRight,
   PhoneOff,
-  Radio,
   Users,
   Volume2,
 } from 'lucide-react';
@@ -214,7 +213,6 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   speakRestrictedReason = null,
   lofiState,
   onResumeLofi,
-  onChangeLofiVolume,
 }) => {
   const [showMemberTilesWhileSharing, setShowMemberTilesWhileSharing] =
     useState(false);
@@ -485,153 +483,25 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           </div>
         )}
 
-        {/* 24/7 Music Bot Stages (Lofi Video Scene OR WorldRadio24 US Radio Cards) */}
+        {/* 24/7 Music Bot Stages (Ambient Loop Video Scenes for Lofi, Hip-Hop, Rock & Pop) */}
         {isChillingChannel && !hasVisibleScreenShare && (
           <div className="flex min-h-0 flex-1 flex-col gap-3">
-            {musicKind && musicKind !== 'lofi' ? (() => {
-              const radioMeta =
-                musicKind === 'hiphop'
-                  ? {
-                      code: '2R',
-                      station: lofiState?.station.name ?? '2000 FM - RnB & Hip-Hop',
-                      region: 'United States of America · english',
-                      genreTag: 'HIPHOP - RNB',
-                      bitrate: lofiState?.station.bitrateLabel ?? '128 KBPS',
-                      botName: 'Vosk Hip Hop Bot',
-                      accentGrad: 'from-[#9A3412] via-[#EA580C] to-[#F59E0B]',
-                      pillBg: 'bg-[#FF9F68]/20 text-[#FFD8BF] border-[#FF9F68]/45',
-                      barColor: 'bg-[#FF9F68]',
-                      glowRing: 'border-[#48E58B] shadow-[0_0_24px_rgba(255,159,104,0.35)]',
-                    }
-                  : musicKind === 'rock'
-                  ? {
-                      code: 'RK',
-                      station: lofiState?.station.name ?? '181.FM - The Rock! (HardRock)',
-                      region: 'United States of America · english',
-                      genreTag: 'ROCK - HARD ROCK',
-                      bitrate: lofiState?.station.bitrateLabel ?? '128 KBPS',
-                      botName: 'Vosk Rock Bot',
-                      accentGrad: 'from-[#881337] via-[#E11D48] to-[#FB7185]',
-                      pillBg: 'bg-[#FB7185]/20 text-[#FFE4E8] border-[#FB7185]/45',
-                      barColor: 'bg-[#FB7185]',
-                      glowRing: 'border-[#48E58B] shadow-[0_0_24px_rgba(251,113,133,0.35)]',
-                    }
-                  : {
-                      code: 'PP',
-                      station: lofiState?.station.name ?? '181.FM - The Mix (Pop Hits)',
-                      region: 'United States of America · english',
-                      genreTag: 'POP - TOP HITS',
-                      bitrate: lofiState?.station.bitrateLabel ?? '128 KBPS',
-                      botName: 'Vosk Pop Bot',
-                      accentGrad: 'from-[#581C87] via-[#9333EA] to-[#EC4899]',
-                      pillBg: 'bg-[#C084FC]/20 text-[#F3E8FF] border-[#C084FC]/45',
-                      barColor: 'bg-[#C084FC]',
-                      glowRing: 'border-[#48E58B] shadow-[0_0_24px_rgba(192,132,252,0.35)]',
-                    };
-
-              return (
-                <div className="flex flex-1 flex-col justify-center gap-4 rounded-2xl border-2 border-[#11131C] bg-[#161926] p-5 text-white shadow-[5px_5px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[5px_5px_0px_#06070C] sm:p-8">
-                  <div className="mx-auto w-full max-w-xl space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1 font-mono text-[10px] font-extrabold tracking-wider text-[#48E58B] uppercase">
-                        <Radio className="h-3.5 w-3.5" />
-                        <span>{radioMeta.botName} · On Air</span>
-                      </span>
-                      <span className="font-mono text-[11px] font-semibold text-white/70">
-                        worldradio24.com/united-states
-                      </span>
-                    </div>
-
-                    <div className="flex flex-col gap-4 rounded-2xl border-2 border-[#323958] bg-[#1E2235] p-5 shadow-[3px_3px_0px_#06070C] sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex min-w-0 items-center gap-4">
-                        <div
-                          className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border-2 bg-gradient-to-br font-display text-2xl font-extrabold text-white ${radioMeta.accentGrad} ${radioMeta.glowRing}`}
-                        >
-                          {radioMeta.code}
-                        </div>
-                        <div className="min-w-0">
-                          <h2 className="truncate font-display text-lg font-extrabold text-white sm:text-xl">
-                            {radioMeta.station}
-                          </h2>
-                          <p className="mt-0.5 text-xs font-medium text-white/70">
-                            {radioMeta.region}
-                          </p>
-                          <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                            <span
-                              className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-extrabold tracking-wide ${radioMeta.pillBg}`}
-                            >
-                              {radioMeta.genreTag}
-                            </span>
-                            <span className="rounded-full border border-[#48E58B]/45 bg-[#48E58B]/15 px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-[#48E58B]">
-                              {radioMeta.bitrate}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex shrink-0 items-end justify-end gap-1.5 self-end sm:self-center">
-                        {[14, 24, 18, 30, 20].map((hPx, barIdx) => (
-                          <span
-                            key={barIdx}
-                            className={`w-1.5 rounded-full transition-all ${radioMeta.barColor} ${
-                              lofiState?.isPlaying ? 'animate-pulse' : 'opacity-40'
-                            }`}
-                            style={{
-                              height: `${lofiState?.isPlaying ? hPx : 8}px`,
-                              animationDelay: `${barIdx * 120}ms`,
-                            }}
-                          />
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#1B1F30] px-4 py-2.5">
-                      <div className="flex items-center gap-2 text-xs font-bold text-white/85">
-                        <Volume2 className="h-4 w-4 text-[#48E58B]" />
-                        <span>
-                          {lofiState?.isConnecting
-                            ? 'Connecting stream...'
-                            : lofiState?.isBlocked
-                            ? 'Stream paused by browser'
-                            : lofiState?.isPlaying
-                            ? 'Streaming live 24/7'
-                            : 'Ready to play'}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-3">
-                        {onChangeLofiVolume && (
-                          <label className="flex items-center gap-2 text-[11px] font-mono font-bold text-white/75">
-                            <span>VOL</span>
-                            <input
-                              type="range"
-                              min={0}
-                              max={1}
-                              step={0.02}
-                              value={lofiState?.volume ?? 0.6}
-                              onChange={(e) =>
-                                onChangeLofiVolume(Number(e.target.value))
-                              }
-                              aria-label="Music bot volume"
-                              className="h-1.5 w-24 accent-[#48E58B]"
-                            />
-                          </label>
-                        )}
-                        {lofiState?.isBlocked && onResumeLofi && (
-                          <button
-                            type="button"
-                            onClick={onResumeLofi}
-                            className="ink-btn rounded-lg bg-[#48E58B] px-3 py-1 text-xs font-extrabold text-[#11131C]"
-                          >
-                            Play Stream
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })() : (
+            {musicKind === 'pop' ? (
+              <LofiChillScene
+                videoSrc="/assets/aistudio/animate_this_now_5db53223_f0d7d267_1738901d.mp4"
+                ariaLabel="Pop 24/7 ambient loop"
+              />
+            ) : musicKind === 'hiphop' ? (
+              <LofiChillScene
+                videoSrc="/assets/aistudio/___________________hip_8e566824_380bd47d.mp4"
+                ariaLabel="Hip Hop 24/7 ambient loop"
+              />
+            ) : musicKind === 'rock' ? (
+              <LofiChillScene
+                videoSrc="/assets/aistudio/animate_this_now_5db53223_47c74014_3128354d.mp4"
+                ariaLabel="Rock 24/7 ambient loop"
+              />
+            ) : (
               <LofiChillScene />
             )}
 

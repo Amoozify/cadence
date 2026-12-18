@@ -646,21 +646,8 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   <li key={bot.uid}>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (bot.activeVoiceServerId && bot.activeVoiceChannelId) {
-                          onJoinVoice(
-                            bot.activeVoiceServerId,
-                            bot.activeVoiceChannelId
-                          );
-                        } else {
-                          onInspectMember(bot);
-                        }
-                      }}
-                      title={
-                        bot.activeVoiceChannelId
-                          ? `Join ${bot.displayName} channel`
-                          : bot.displayName
-                      }
+                      onClick={() => onInspectMember(bot)}
+                      title={`View ${bot.displayName} profile`}
                       className="group flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
                     >
                       <span className="relative h-8 w-8 shrink-0">
