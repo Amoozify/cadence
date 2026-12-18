@@ -31,6 +31,7 @@ import {
   FriendRelation,
   HubRole,
   MemberPresence,
+  MessageReaction,
   PresenceStatus,
   PurchaseInvoice,
   UserProfile,
@@ -393,6 +394,9 @@ export default function App() {
   const [memberDecorationsMap, setMemberDecorationsMap] = useState<
     Record<string, string>
   >({});
+  const [memberBannersMap, setMemberBannersMap] = useState<
+    Record<string, string>
+  >({});
   const [globalSyncUid, setGlobalSyncUid] = useState<string | null>(null);
   const [presenceSynced, setPresenceSynced] = useState(false);
   const [channelMessages, setChannelMessages] = useState<ChannelMessage[]>([]);
@@ -715,6 +719,11 @@ export default function App() {
             isDeafened,
             isSharingScreen,
           });
+          if (profile.banner) {
+            void supabaseDb
+              .saveUserProfileBanner(adapted.uid, profile.banner)
+              .catch(() => undefined);
+          }
         } else {
           setUserProfile(null);
           if (viewRef.current !== 'app') {
@@ -793,20 +802,46 @@ export default function App() {
       try {
         const needsInitialDms = dmHydratedUidRef.current !== uid;
 
-        const [srvList, memberList, relList, msgStubs, decoMap] = await Promise.all([
-          supabaseDb.listVisibleServers(),
-          supabaseDb.listMembers(),
-          supabaseDb.listFriendRelations(uid),
-          supabaseDb.listVisibleChannelMessageStubs(),
-          supabaseDb.listUserAvatarDecorations().catch(() => ({})),
-        ]);
+        let decoLoaded = true;
+        let bannerLoaded = true;
+        let dmRxLoaded = true;
+        const [srvList, memberList, relList, msgStubs, decoMap, bannerMap, dmRxMap] =
+          await Promise.all([
+            supabaseDb.listVisibleServers(),
+            supabaseDb.listMembers(),
+            supabaseDb.listFriendRelations(uid),
+            supabaseDb.listVisibleChannelMessageStubs(),
+            supabaseDb.listUserAvatarDecorations().catch(
+              (): Record<string, string> => {
+                decoLoaded = false;
+                return {};
+              }
+            ),
+            supabaseDb.listUserBanners().catch(
+              (): Record<string, string> => {
+                bannerLoaded = false;
+                return {};
+              }
+            ),
+            supabaseDb.listDmReactions(uid).catch(
+              (): Record<string, MessageReaction[]> => {
+                dmRxLoaded = false;
+                return {};
+              }
+            ),
+          ]);
 
         let nextDms: DirectMessage[] | null = null;
         if (needsInitialDms || dmServerMaxMsRef.current === 0) {
           const fullDms = await supabaseDb.listDmMessages(uid);
-          nextDms = fullDms.sort(
-            (a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id)
-          );
+          nextDms = fullDms
+            .map((m) => ({
+              ...m,
+              reactions: dmRxMap[m.id] ?? [],
+            }))
+            .sort(
+              (a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id)
+            );
           dmServerMaxMsRef.current = nextDms.reduce(
             (max, m) => (m.createdAtMs > max ? m.createdAtMs : max),
             0
@@ -825,11 +860,22 @@ export default function App() {
           const byId = new Map<string, DirectMessage>();
           dmMessagesRef.current.forEach((m) => {
             if (liveSet.has(m.id) || nowMs - m.createdAtMs < 8000) {
-              byId.set(m.id, m);
+              byId.set(m.id, {
+                ...m,
+                reactions: dmRxLoaded
+                  ? (dmRxMap[m.id] ?? [])
+                  : (m.reactions ?? []),
+              });
             }
           });
           addedDms.forEach((m) => {
-            byId.set(m.id, m);
+            const existing = byId.get(m.id);
+            byId.set(m.id, {
+              ...m,
+              reactions: dmRxLoaded
+                ? (dmRxMap[m.id] ?? [])
+                : (existing?.reactions ?? []),
+            });
             if (m.createdAtMs > dmServerMaxMsRef.current) {
               dmServerMaxMsRef.current = m.createdAtMs;
             }
@@ -863,7 +909,12 @@ export default function App() {
         setMembers(memberList);
         setFriendRelations(relList);
         setChannelMessageStubs(msgStubs);
-        setMemberDecorationsMap(decoMap);
+        if (decoLoaded) {
+          setMemberDecorationsMap(decoMap);
+        }
+        if (bannerLoaded) {
+          setMemberBannersMap(bannerMap);
+        }
         if (nextDms) {
           setDmMessages(nextDms);
         }
@@ -1785,7 +1836,11 @@ export default function App() {
       if (m.uid === selfUid) {
         return {
           ...m,
-          banner: userProfile?.banner ?? m.banner,
+          banner:
+            userProfile?.banner ??
+            memberBannersMap[m.uid] ??
+            m.banner ??
+            '',
           avatarDecoration: normalizeDecorationId(
             questState.equippedDecorationId ??
               userProfile?.avatarDecoration ??
@@ -1810,9 +1865,11 @@ export default function App() {
           memberDecorationsMap[m.uid] ??
           m.avatarDecoration
       );
+      const resolvedBanner = memberBannersMap[m.uid] ?? m.banner ?? '';
       if (!presenceSynced) {
         return {
           ...m,
+          banner: resolvedBanner,
           avatarDecoration: resolvedDecoration,
           isOwner: ownerAccount,
           hubRole: memberRole,
@@ -1834,6 +1891,7 @@ export default function App() {
           const dbSrvVoiceMod = dbVoiceSrv?.voiceModerations?.[m.uid];
           return {
             ...m,
+            banner: resolvedBanner,
             avatarDecoration: resolvedDecoration,
             isMuted:
               m.isMuted ||
@@ -1849,6 +1907,7 @@ export default function App() {
         // User disconnected or closed their browser tab -> clear voice presence
         return {
           ...m,
+          banner: resolvedBanner,
           avatarDecoration: resolvedDecoration,
           status: 'offline',
           activeVoiceServerId: '',
@@ -1876,6 +1935,7 @@ export default function App() {
       const srvVoiceMod = voiceSrv?.voiceModerations?.[m.uid];
       return {
         ...m,
+        banner: resolvedBanner,
         avatarDecoration: resolvedDecoration,
         status: preferDbVoice ? m.status : live.status,
         activeVoiceServerId: resolvedVoiceServerId,
@@ -1901,6 +1961,7 @@ export default function App() {
     hubRolesMap,
     livePresenceMap,
     memberDecorationsMap,
+    memberBannersMap,
     presenceSynced,
     selfUid,
     authUser?.email,
@@ -2509,6 +2570,51 @@ export default function App() {
     setPendingGifts((prev) => prev.filter((g) => g.id !== gift.id));
 
     const cur = questStateRef.current;
+    const decoId =
+      gift.giftKind === 'decoration'
+        ? normalizeDecorationId(gift.decorationId)
+        : null;
+
+    if (decoId) {
+      const owned = sanitizeOwnedDecorations(cur.ownedDecorations);
+      const alreadyOwned = owned.includes(decoId);
+      const nextOwned = alreadyOwned ? owned : [...owned, decoId];
+      const nextState: UserQuestState = {
+        ...cur,
+        vcoinBalance: alreadyOwned
+          ? cur.vcoinBalance + Math.max(0, Math.floor(gift.amount))
+          : cur.vcoinBalance,
+        ownedDecorations: nextOwned,
+        equippedDecorationId: decoId,
+      };
+
+      setQuestState(nextState);
+      saveQuestStateLocal(selfUid, nextState);
+      setUserProfile((prev) =>
+        prev ? { ...prev, avatarDecoration: decoId } : prev
+      );
+      setMemberDecorationsMap((prev) => ({ ...prev, [selfUid]: decoId }));
+
+      if (authUser) {
+        lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+        await Promise.all([
+          supabaseDb.saveUserQuestState(authUser.uid, nextState).catch(() => undefined),
+          supabaseDb
+            .saveUserAvatarDecoration(authUser.uid, decoId)
+            .catch(() => undefined),
+          supabaseDb.claimVcoinGift(authUser.uid, gift.id).catch(() => undefined),
+        ]);
+      }
+
+      presenceRef.current?.sendChatSignal({
+        kind: 'avatar_decoration_update',
+        uid: selfUid,
+        decorationId: decoId,
+      });
+      playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+      return;
+    }
+
     const nextState: UserQuestState = {
       ...cur,
       vcoinBalance: cur.vcoinBalance + Math.max(0, Math.floor(gift.amount)),
@@ -2620,6 +2726,102 @@ export default function App() {
     });
     handleSendDm(recipient.uid, receiptPayload);
     playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+  };
+
+  const handleGiftDecoration = async (
+    item: AvatarDecorationItem,
+    recipient: MemberPresence,
+    note?: string
+  ): Promise<PurchaseInvoice | null> => {
+    const cur = questStateRef.current;
+    if (cur.vcoinBalance < item.price) {
+      throw new Error(
+        `You need ${(item.price - cur.vcoinBalance).toLocaleString()} more Vcoin to gift ${item.name}.`
+      );
+    }
+
+    const nowMs = Date.now();
+    const invoice: PurchaseInvoice = {
+      invoiceId: `INV-GFT-${nowMs.toString(36).toUpperCase().slice(-4)}-${Math.random()
+        .toString(36)
+        .slice(2, 6)
+        .toUpperCase()}`,
+      itemId: item.id,
+      itemName: `${item.name} (Gift for ${recipient.displayName})`,
+      itemCategory: item.category,
+      price: item.price,
+      currency: 'Vcoin',
+      purchasedAtMs: nowMs,
+      accentColor: item.accentColor,
+    };
+
+    const nextInvoices = sanitizePurchaseInvoices([
+      invoice,
+      ...(cur.purchaseInvoices ?? []),
+    ]);
+    const nextState: UserQuestState = {
+      ...cur,
+      vcoinBalance: Math.max(0, cur.vcoinBalance - item.price),
+      purchaseInvoices: nextInvoices,
+    };
+
+    setQuestState(nextState);
+    saveQuestStateLocal(selfUid, nextState);
+    if (authUser) {
+      lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+      void supabaseDb
+        .saveUserQuestState(authUser.uid, nextState)
+        .catch(() => undefined);
+    }
+
+    const gift: UserVcoinGift = {
+      id: `gift-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
+      fromUid: selfUid,
+      fromName: selfMember.displayName,
+      fromAvatar: selfMember.avatar,
+      toUid: recipient.uid,
+      amount: item.price,
+      giftKind: 'decoration',
+      decorationId: item.id,
+      decorationName: item.name,
+      decorationCategory: item.category,
+      decorationAccentColor: item.accentColor,
+      note: note?.trim() || undefined,
+      createdAtMs: nowMs,
+    };
+
+    if (authUser) {
+      await supabaseDb.sendVcoinGift(gift);
+    }
+
+    presenceRef.current?.sendChatSignal({
+      kind: 'vcoin_gift',
+      gift,
+    });
+
+    if (recipient.uid === selfUid && !claimedGiftIdsRef.current.has(gift.id)) {
+      setPendingGifts((prev) =>
+        prev.some((x) => x.id === gift.id) ? prev : [...prev, gift]
+      );
+      setIsGiftModalOpen(true);
+    }
+
+    const receiptPayload = encodeRichMessage({
+      replyTo: null,
+      giftReceipt: {
+        id: gift.id,
+        amount: item.price,
+        toName: recipient.displayName,
+        giftKind: 'decoration',
+        decorationId: item.id,
+        decorationName: item.name,
+        note: gift.note,
+      },
+      body: '',
+    });
+    handleSendDm(recipient.uid, receiptPayload);
+    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+    return invoice;
   };
 
   const handleBuyDecoration = async (
@@ -2920,6 +3122,21 @@ export default function App() {
           m.id === signal.messageId ? { ...m, content: signal.content } : m
         )
       );
+    } else if (signal.kind === 'channel_message_delete') {
+      setChannelMessages((prev) =>
+        prev.filter((m) => m.id !== signal.messageId)
+      );
+      setChannelMessageStubs((prev) =>
+        prev.filter((s) => s.id !== signal.messageId)
+      );
+    } else if (signal.kind === 'channel_message_reaction') {
+      setChannelMessages((prev) =>
+        prev.map((m) =>
+          m.id === signal.messageId
+            ? { ...m, reactions: signal.reactions }
+            : m
+        )
+      );
     } else if (signal.kind === 'dm_message') {
       const dm = signal.dm;
       if (dm.toUid !== selfUid && dm.fromUid !== selfUid) return;
@@ -2930,6 +3147,64 @@ export default function App() {
       setDmMessages((prev) =>
         prev.map((m) =>
           m.id === signal.messageId ? { ...m, content: signal.content } : m
+        )
+      );
+    } else if (signal.kind === 'dm_message_delete') {
+      setDmMessages((prev) => prev.filter((m) => m.id !== signal.messageId));
+    } else if (signal.kind === 'dm_message_reaction') {
+      if (signal.toUid !== selfUid && signal.fromUid !== selfUid) return;
+      const emojiSet = new Set(signal.emojis);
+      setDmMessages((prev) =>
+        prev.map((m) => {
+          if (m.id !== signal.messageId) return m;
+          const existing = m.reactions ?? [];
+          const nextMap = new Map<string, Set<string>>();
+          existing.forEach((rx) => {
+            const filtered = rx.userIds.filter((u) => u !== signal.actorUid);
+            if (filtered.length > 0) {
+              nextMap.set(rx.emoji, new Set(filtered));
+            }
+          });
+          emojiSet.forEach((emoji) => {
+            let set = nextMap.get(emoji);
+            if (!set) {
+              set = new Set<string>();
+              nextMap.set(emoji, set);
+            }
+            set.add(signal.actorUid);
+          });
+          const nextReactions = Array.from(nextMap.entries()).map(
+            ([emoji, users]) => ({
+              emoji,
+              userIds: Array.from(users),
+            })
+          );
+          return { ...m, reactions: nextReactions };
+        })
+      );
+    } else if (signal.kind === 'profile_update') {
+      setMemberBannersMap((prev) => {
+        const next = { ...prev };
+        if (signal.banner) {
+          next[signal.uid] = signal.banner;
+        } else {
+          delete next[signal.uid];
+        }
+        return next;
+      });
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.uid === signal.uid
+            ? {
+                ...m,
+                displayName: signal.displayName,
+                username: signal.username,
+                avatar: signal.avatar,
+                banner: signal.banner,
+                status: signal.status,
+                customStatus: signal.customStatus,
+              }
+            : m
         )
       );
     } else if (signal.kind === 'vcoin_gift') {
@@ -3480,21 +3755,26 @@ export default function App() {
       if (authUser) {
         try {
           await supabaseDb.upsertUserProfile(payload);
-          await supabaseDb.upsertMember({
-            uid,
-            displayName: payload.displayName,
-            username: payload.username,
-            avatar: payload.avatar,
-            banner: payload.banner ?? '',
-            status: payload.status,
-            customStatus: payload.customStatus,
-            isDirectoryListed: true,
-            activeVoiceServerId: activeVoice?.serverId ?? '',
-            activeVoiceChannelId: activeVoice?.channelId ?? '',
-            isMuted,
-            isDeafened,
-            isSharingScreen,
-          });
+          await Promise.all([
+            supabaseDb.upsertMember({
+              uid,
+              displayName: payload.displayName,
+              username: payload.username,
+              avatar: payload.avatar,
+              banner: payload.banner ?? '',
+              status: payload.status,
+              customStatus: payload.customStatus,
+              isDirectoryListed: true,
+              activeVoiceServerId: activeVoice?.serverId ?? '',
+              activeVoiceChannelId: activeVoice?.channelId ?? '',
+              isMuted,
+              isDeafened,
+              isSharingScreen,
+            }),
+            supabaseDb
+              .saveUserProfileBanner(uid, payload.banner ?? '')
+              .catch(() => undefined),
+          ]);
           setSchemaMissing(false);
         } catch (err) {
           if (err instanceof MissingSchemaError) {
@@ -3507,6 +3787,15 @@ export default function App() {
 
       setUserProfile(payload);
       setThemeMode(profileThemeToMode(payload.theme));
+      setMemberBannersMap((prev) => {
+        const next = { ...prev };
+        if (payload.banner) {
+          next[uid] = payload.banner;
+        } else {
+          delete next[uid];
+        }
+        return next;
+      });
       setMembers((prev) =>
         prev.map((m) =>
           m.uid === uid
@@ -3522,6 +3811,16 @@ export default function App() {
             : m
         )
       );
+      presenceRef.current?.sendChatSignal({
+        kind: 'profile_update',
+        uid,
+        displayName: payload.displayName,
+        username: payload.username,
+        avatar: payload.avatar,
+        banner: payload.banner ?? '',
+        status: payload.status,
+        customStatus: payload.customStatus,
+      });
       if (viewRef.current !== 'app') {
         setShowAppSplash(true);
       }
@@ -3928,10 +4227,18 @@ export default function App() {
 
     if (navigator.mediaDevices?.getDisplayMedia) {
       try {
-        const stream = await navigator.mediaDevices.getDisplayMedia({
-          video: true,
-          audio: false,
-        });
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getDisplayMedia({
+            video: true,
+            audio: true,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getDisplayMedia({
+            video: true,
+            audio: false,
+          });
+        }
 
         stream.getVideoTracks()[0]?.addEventListener('ended', () => {
           setScreenStream(null);
@@ -4475,8 +4782,14 @@ export default function App() {
     }
   };
 
-  const handleDeleteServerMessage = (_serverId: string, messageId: string) => {
+  const handleDeleteServerMessage = (serverId: string, messageId: string) => {
     setChannelMessages((prev) => prev.filter((m) => m.id !== messageId));
+    setChannelMessageStubs((prev) => prev.filter((s) => s.id !== messageId));
+    presenceRef.current?.sendChatSignal({
+      kind: 'channel_message_delete',
+      serverId,
+      messageId,
+    });
     if (authUser) {
       void supabaseDb.deleteServerMessage(messageId).catch((err) => {
         if (err instanceof MissingSchemaError) setSchemaMissing(true);
@@ -4486,7 +4799,7 @@ export default function App() {
   };
 
   const handleToggleChannelReaction = (
-    _serverId: string,
+    serverId: string,
     messageId: string,
     emoji: string
   ) => {
@@ -4499,6 +4812,12 @@ export default function App() {
         m.id === messageId ? { ...m, reactions: nextReactions } : m
       )
     );
+    presenceRef.current?.sendChatSignal({
+      kind: 'channel_message_reaction',
+      serverId,
+      messageId,
+      reactions: nextReactions,
+    });
 
     if (authUser) {
       void supabaseDb
@@ -4910,12 +5229,72 @@ export default function App() {
   };
 
   const handleDeleteDmMessage = (messageId: string) => {
+    const target = dmMessages.find((m) => m.id === messageId);
+    const peerUid = target
+      ? target.fromUid === selfUid
+        ? target.toUid
+        : target.fromUid
+      : destination.kind === 'dm'
+      ? destination.peerUid
+      : '';
+    const dmKey = target?.dmKey ?? (peerUid ? makeDmKey(selfUid, peerUid) : '');
     setDmMessages((prev) => prev.filter((m) => m.id !== messageId));
+    if (peerUid && dmKey) {
+      presenceRef.current?.sendChatSignal({
+        kind: 'dm_message_delete',
+        dmKey,
+        fromUid: selfUid,
+        toUid: peerUid,
+        messageId,
+      });
+    }
     if (authUser) {
       void supabaseDb.deleteDmMessage(messageId).catch((err) => {
         if (err instanceof MissingSchemaError) setSchemaMissing(true);
         else console.error('Failed to delete DM:', err);
       });
+    }
+  };
+
+  const handleToggleDmReaction = (
+    peerUid: string,
+    messageId: string,
+    emoji: string
+  ) => {
+    const target = dmMessages.find((m) => m.id === messageId);
+    if (!target) return;
+    const dmKey = target.dmKey || makeDmKey(selfUid, peerUid);
+    const nextReactions = toggleMessageReaction(
+      target.reactions ?? [],
+      emoji,
+      selfUid
+    );
+    const myEmojis = nextReactions
+      .filter((r) => r.userIds.includes(selfUid))
+      .map((r) => r.emoji);
+
+    setDmMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId ? { ...m, reactions: nextReactions } : m
+      )
+    );
+    presenceRef.current?.sendChatSignal({
+      kind: 'dm_message_reaction',
+      dmKey,
+      fromUid: selfUid,
+      toUid: peerUid,
+      messageId,
+      actorUid: selfUid,
+      emojis: myEmojis,
+    });
+
+    if (authUser) {
+      void supabaseDb
+        .saveDmUserReactions(dmKey, messageId, selfUid, peerUid, myEmojis)
+        .catch((err) => {
+          if (err instanceof MissingSchemaError) setSchemaMissing(true);
+          else console.error('Failed to toggle DM reaction:', err);
+        });
     }
   };
 
@@ -5278,11 +5657,22 @@ export default function App() {
     }
 
     if (destination.kind === 'shop') {
+      const friendSet = new Set(acceptedFriends);
+      const giftRecipients = allMembersWithSelf
+        .filter((m) => !m.isBot && m.uid !== selfUid)
+        .sort((a, b) => {
+          const af = friendSet.has(a.uid) ? 0 : 1;
+          const bf = friendSet.has(b.uid) ? 0 : 1;
+          if (af !== bf) return af - bf;
+          return a.displayName.localeCompare(b.displayName);
+        });
       return (
         <ShopView
           selfMember={selfMember}
           questState={questState}
+          giftRecipients={giftRecipients}
           onBuyDecoration={handleBuyDecoration}
+          onGiftDecoration={handleGiftDecoration}
           onEquipDecoration={handleEquipDecoration}
           onOpenPurchaseInvoices={() => {
             setSettingsInitialTab('invoices');
@@ -5333,6 +5723,7 @@ export default function App() {
             authorHubRole: role,
             content: m.content,
             timestampLabel: m.timestampLabel,
+            reactions: m.reactions ?? [],
           };
         });
 
@@ -5355,6 +5746,9 @@ export default function App() {
           onSendMessage={(content) => handleSendDm(destination.peerUid, content)}
           onEditMessage={handleEditDmMessage}
           onDeleteMessage={handleDeleteDmMessage}
+          onToggleReaction={(msgId, emoji) =>
+            handleToggleDmReaction(destination.peerUid, msgId, emoji)
+          }
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           isRightPanelOpen={isRightPanelOpen}
           onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
@@ -6251,6 +6645,7 @@ export default function App() {
         <VcoinGiftModal
           gifts={pendingGifts}
           vcoinBalance={questState.vcoinBalance}
+          recipientAvatar={selfMember.avatar}
           onClaimGift={handleClaimVcoinGift}
           onClose={() => setIsGiftModalOpen(false)}
         />

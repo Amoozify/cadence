@@ -24,6 +24,9 @@ export interface VcoinGiftReceiptPayload {
   amount: number;
   toName: string;
   note?: string;
+  giftKind?: 'vcoin' | 'decoration';
+  decorationId?: string;
+  decorationName?: string;
 }
 
 export interface ParsedRichMessage {
@@ -125,6 +128,16 @@ export function isTextPreviewable(fileName: string, mimeType: string): boolean {
   return detectAttachmentKind(fileName, mimeType) === 'text';
 }
 
+export function isProxiedGifCdnUrl(rawUrl: string): boolean {
+  return /^https:\/\/([a-z0-9-]+\.)?(giphy\.(com|io)|tenor\.com)\//i.test(
+    rawUrl.trim()
+  );
+}
+
+export function toProxiedMediaUrl(rawUrl: string): string {
+  return `/api/giphy/media?url=${encodeURIComponent(rawUrl.trim())}`;
+}
+
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   if (bytes < 1024) return `${bytes} B`;
@@ -173,6 +186,8 @@ function parseGiftReceiptJson(jsonRaw: string): VcoinGiftReceiptPayload | null {
     if (!parsed || typeof parsed !== 'object') return null;
     const amount = Number(parsed.amount);
     if (!Number.isFinite(amount) || amount <= 0) return null;
+    const giftKind =
+      parsed.giftKind === 'decoration' ? 'decoration' : 'vcoin';
     return {
       id: String(parsed.id || `gift-${Math.random().toString(36).slice(2, 8)}`),
       amount: Math.floor(amount),
@@ -180,6 +195,16 @@ function parseGiftReceiptJson(jsonRaw: string): VcoinGiftReceiptPayload | null {
       note:
         typeof parsed.note === 'string' && parsed.note.trim()
           ? parsed.note.trim()
+          : undefined,
+      giftKind,
+      decorationId:
+        typeof parsed.decorationId === 'string' && parsed.decorationId.trim()
+          ? parsed.decorationId.trim()
+          : undefined,
+      decorationName:
+        typeof parsed.decorationName === 'string' &&
+        parsed.decorationName.trim()
+          ? parsed.decorationName.trim()
           : undefined,
     };
   } catch {
@@ -269,7 +294,10 @@ export function encodeRichMessage(options: {
     const targetSnippetBase =
       parsedTarget.body.trim() ||
       (parsedTarget.giftReceipt
-        ? `Vcoin Gift (+${parsedTarget.giftReceipt.amount})`
+        ? parsedTarget.giftReceipt.giftKind === 'decoration' &&
+          parsedTarget.giftReceipt.decorationName
+          ? `Avatar Gift (${parsedTarget.giftReceipt.decorationName})`
+          : `Vcoin Gift (+${parsedTarget.giftReceipt.amount})`
         : parsedTarget.attachments.length > 0
         ? `[${parsedTarget.attachments[0].name}]`
         : 'Attachment');
@@ -323,7 +351,7 @@ export function summarizeMessageForSearch(rawContent: string): string {
   const parsed = parseRichMessage(rawContent);
   const attNames = parsed.attachments.map((a) => a.name).join(' ');
   const giftText = parsed.giftReceipt
-    ? `Vcoin gift ${parsed.giftReceipt.amount} ${parsed.giftReceipt.toName} ${parsed.giftReceipt.note ?? ''}`
+    ? `Vcoin gift ${parsed.giftReceipt.amount} ${parsed.giftReceipt.decorationName ?? ''} ${parsed.giftReceipt.toName} ${parsed.giftReceipt.note ?? ''}`
     : '';
   return `${parsed.body} ${attNames} ${giftText}`.trim();
 }

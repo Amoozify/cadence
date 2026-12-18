@@ -2,6 +2,7 @@ import {
   ChannelMessage,
   DirectMessage,
   HubRole,
+  MessageReaction,
   PresenceStatus,
   UserVcoinGift,
 } from '../types/voice';
@@ -52,6 +53,17 @@ export type ChatRealtimeSignal =
       content: string;
     }
   | {
+      kind: 'channel_message_delete';
+      serverId: string;
+      messageId: string;
+    }
+  | {
+      kind: 'channel_message_reaction';
+      serverId: string;
+      messageId: string;
+      reactions: MessageReaction[];
+    }
+  | {
       kind: 'dm_message';
       dm: DirectMessage;
     }
@@ -62,6 +74,32 @@ export type ChatRealtimeSignal =
       toUid: string;
       messageId: string;
       content: string;
+    }
+  | {
+      kind: 'dm_message_delete';
+      dmKey: string;
+      fromUid: string;
+      toUid: string;
+      messageId: string;
+    }
+  | {
+      kind: 'dm_message_reaction';
+      dmKey: string;
+      fromUid: string;
+      toUid: string;
+      messageId: string;
+      actorUid: string;
+      emojis: string[];
+    }
+  | {
+      kind: 'profile_update';
+      uid: string;
+      displayName: string;
+      username: string;
+      avatar: string;
+      banner: string;
+      status: PresenceStatus;
+      customStatus: string;
     }
   | {
       kind: 'vcoin_gift';

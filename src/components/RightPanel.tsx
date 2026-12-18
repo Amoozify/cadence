@@ -609,6 +609,12 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                           {member.uid === selfUid ? ' (You)' : ''}
                         </span>
                         <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
+                        {member.isSharingScreen && (
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[#11131C] bg-[#F43F5E] px-1 py-0.5 font-mono text-[8px] font-extrabold leading-none text-white dark:border-[#07090E]">
+                            <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
+                            LIVE
+                          </span>
+                        )}
                       </span>
                       {member.customStatus && (
                         <span className="block truncate text-[10px] font-medium text-[#4B5270] dark:text-[#8E98C2]">

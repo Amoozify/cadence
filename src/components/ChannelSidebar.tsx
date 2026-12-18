@@ -1139,6 +1139,15 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               </span>
                             ) : (
                               <>
+                                {member.isSharingScreen && (
+                                  <span
+                                    title={`${member.displayName} is sharing their screen`}
+                                    className="inline-flex items-center gap-0.5 rounded border border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[8px] font-extrabold leading-none text-white shadow-[1px_1px_0px_#11131C] dark:border-[#07090E]"
+                                  >
+                                    <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
+                                    LIVE
+                                  </span>
+                                )}
                                 {(member.isMuted || isChill) && (
                                   <MicOff className="h-3 w-3 text-[#E11D48] dark:text-[#FB7185]" />
                                 )}

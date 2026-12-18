@@ -1,6 +1,7 @@
 export type AudioThemeMode = 'light' | 'dark';
 
 let sharedCtx: AudioContext | null = null;
+let sharedMasterBus: GainNode | null = null;
 let currentAudioTheme: AudioThemeMode = 'dark';
 let gestureUnlockAttached = false;
 
@@ -17,8 +18,28 @@ function getAudioContext(): AudioContext | null {
   if (!AudioCtx) return null;
   if (!sharedCtx) {
     sharedCtx = new AudioCtx();
+    sharedMasterBus = null;
   }
   return sharedCtx;
+}
+
+function getMasterBus(ctx: AudioContext): AudioNode {
+  if (sharedMasterBus) return sharedMasterBus;
+
+  const boostGain = ctx.createGain();
+  boostGain.gain.value = 1.85;
+
+  const compressor = ctx.createDynamicsCompressor();
+  compressor.threshold.setValueAtTime(-14, ctx.currentTime);
+  compressor.knee.setValueAtTime(12, ctx.currentTime);
+  compressor.ratio.setValueAtTime(8, ctx.currentTime);
+  compressor.attack.setValueAtTime(0.003, ctx.currentTime);
+  compressor.release.setValueAtTime(0.15, ctx.currentTime);
+
+  boostGain.connect(compressor);
+  compressor.connect(ctx.destination);
+  sharedMasterBus = boostGain;
+  return boostGain;
 }
 
 function ensureGestureUnlock(): void {
@@ -27,16 +48,30 @@ function ensureGestureUnlock(): void {
 
   const unlock = () => {
     const ctx = getAudioContext();
-    if (ctx && ctx.state === 'suspended') {
-      void ctx.resume().catch(() => undefined);
-    }
-    if (!ctx || ctx.state === 'running') {
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      void ctx
+        .resume()
+        .then(() => {
+          if (ctx.state === 'running') {
+            window.removeEventListener('pointerdown', unlock, true);
+            window.removeEventListener('touchstart', unlock, true);
+            window.removeEventListener('click', unlock, true);
+            window.removeEventListener('keydown', unlock, true);
+          }
+        })
+        .catch(() => undefined);
+    } else if (ctx.state === 'running') {
       window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('touchstart', unlock, true);
+      window.removeEventListener('click', unlock, true);
       window.removeEventListener('keydown', unlock, true);
     }
   };
 
   window.addEventListener('pointerdown', unlock, true);
+  window.addEventListener('touchstart', unlock, true);
+  window.addEventListener('click', unlock, true);
   window.addEventListener('keydown', unlock, true);
 }
 
@@ -75,6 +110,7 @@ function scheduleTone(
 ): void {
   const start = ctx.currentTime + options.startOffset;
   const end = start + options.duration;
+  const sustainPoint = start + Math.min(options.duration * 0.35, 0.06);
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
 
@@ -85,13 +121,14 @@ function scheduleTone(
   }
 
   gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.linearRampToValueAtTime(options.peakGain, start + 0.012);
+  gain.gain.linearRampToValueAtTime(options.peakGain, start + 0.01);
+  gain.gain.linearRampToValueAtTime(options.peakGain * 0.85, sustainPoint);
   gain.gain.exponentialRampToValueAtTime(0.0001, end);
 
   osc.connect(gain);
-  gain.connect(ctx.destination);
+  gain.connect(getMasterBus(ctx));
   osc.start(start);
-  osc.stop(end + 0.02);
+  osc.stop(end + 0.025);
 }
 
 /**
@@ -102,23 +139,23 @@ export function playVoiceJoinCue(mutedOrDisabled: boolean): void {
   withAudioContext((ctx) => {
     scheduleTone(ctx, {
       startOffset: 0,
-      duration: 0.14,
+      duration: 0.16,
       freqStart: 523.25,
-      peakGain: 0.2,
+      peakGain: 0.48,
       type: 'triangle',
     });
     scheduleTone(ctx, {
       startOffset: 0.075,
-      duration: 0.22,
+      duration: 0.24,
       freqStart: 783.99,
-      peakGain: 0.22,
+      peakGain: 0.52,
       type: 'triangle',
     });
     scheduleTone(ctx, {
       startOffset: 0.085,
-      duration: 0.2,
+      duration: 0.22,
       freqStart: 1046.5,
-      peakGain: 0.08,
+      peakGain: 0.24,
       type: 'sine',
     });
   });
@@ -132,65 +169,65 @@ export function playVoiceLeaveCue(mutedOrDisabled: boolean): void {
   withAudioContext((ctx) => {
     scheduleTone(ctx, {
       startOffset: 0,
-      duration: 0.13,
+      duration: 0.15,
       freqStart: 659.25,
       freqEnd: 523.25,
-      peakGain: 0.19,
-      type: 'sine',
+      peakGain: 0.45,
+      type: 'triangle',
     });
     scheduleTone(ctx, {
       startOffset: 0.09,
-      duration: 0.24,
+      duration: 0.26,
       freqStart: 392.0,
       freqEnd: 246.94,
-      peakGain: 0.21,
+      peakGain: 0.48,
       type: 'triangle',
     });
   });
 }
 
 /**
- * Gentle rising pop when another member joins your active voice channel.
+ * Crisp rising pop when another member joins your active voice channel.
  */
 export function playPeerJoinCue(mutedOrDisabled: boolean): void {
   if (mutedOrDisabled) return;
   withAudioContext((ctx) => {
     scheduleTone(ctx, {
       startOffset: 0,
-      duration: 0.11,
+      duration: 0.14,
       freqStart: 587.33,
-      peakGain: 0.12,
-      type: 'sine',
+      peakGain: 0.42,
+      type: 'triangle',
     });
     scheduleTone(ctx, {
       startOffset: 0.06,
-      duration: 0.16,
+      duration: 0.2,
       freqStart: 880.0,
-      peakGain: 0.13,
+      peakGain: 0.46,
       type: 'sine',
     });
   });
 }
 
 /**
- * Gentle falling pop when another member disconnects from your active voice channel.
+ * Crisp falling pop when another member disconnects from your active voice channel.
  */
 export function playPeerLeaveCue(mutedOrDisabled: boolean): void {
   if (mutedOrDisabled) return;
   withAudioContext((ctx) => {
     scheduleTone(ctx, {
       startOffset: 0,
-      duration: 0.11,
+      duration: 0.14,
       freqStart: 587.33,
-      peakGain: 0.11,
-      type: 'sine',
+      peakGain: 0.38,
+      type: 'triangle',
     });
     scheduleTone(ctx, {
       startOffset: 0.065,
-      duration: 0.17,
+      duration: 0.2,
       freqStart: 392.0,
       freqEnd: 329.63,
-      peakGain: 0.12,
+      peakGain: 0.4,
       type: 'sine',
     });
   });
@@ -199,8 +236,7 @@ export function playPeerLeaveCue(mutedOrDisabled: boolean): void {
 let lastChatCueAtMs = 0;
 
 /**
- * Theme-matched Voskchat bubble pop played when a chat message arrives.
- * Light theme uses a bright daylight pop; dark theme uses a cozy midnight-indigo shimmer.
+ * Loud, punchy Voskchat bubble pop played when a chat message arrives.
  */
 export function playChatMessageCue(
   mutedOrDisabled: boolean,
@@ -208,45 +244,57 @@ export function playChatMessageCue(
 ): void {
   if (mutedOrDisabled) return;
   const now = Date.now();
-  if (now - lastChatCueAtMs < 450) return;
+  if (now - lastChatCueAtMs < 320) return;
   lastChatCueAtMs = now;
 
-  const scale = subtle ? 0.58 : 1;
+  const scale = subtle ? 0.9 : 1;
   const isLight = currentAudioTheme === 'light';
 
   withAudioContext((ctx) => {
     if (isLight) {
-      // Bright lavender daylight bubble-pop: G5 -> B5 -> D6 shimmer
       scheduleTone(ctx, {
         startOffset: 0,
-        duration: 0.085,
+        duration: 0.15,
         freqStart: 783.99,
         freqEnd: 987.77,
-        peakGain: 0.11 * scale,
+        peakGain: 0.68 * scale,
+        type: 'triangle',
+      });
+      scheduleTone(ctx, {
+        startOffset: 0.06,
+        duration: 0.22,
+        freqStart: 1174.66,
+        peakGain: 0.64 * scale,
+        type: 'triangle',
+      });
+      scheduleTone(ctx, {
+        startOffset: 0.07,
+        duration: 0.2,
+        freqStart: 1567.98,
+        peakGain: 0.28 * scale,
         type: 'sine',
       });
-      scheduleTone(ctx, {
-        startOffset: 0.045,
-        duration: 0.12,
-        freqStart: 1174.66,
-        peakGain: 0.085 * scale,
-        type: 'triangle',
-      });
     } else {
-      // Dark midnight-indigo studio pop: E5 -> G#5 -> B5 soft crystal tail
       scheduleTone(ctx, {
         startOffset: 0,
-        duration: 0.095,
+        duration: 0.16,
         freqStart: 659.25,
         freqEnd: 830.61,
-        peakGain: 0.115 * scale,
+        peakGain: 0.7 * scale,
         type: 'triangle',
       });
       scheduleTone(ctx, {
-        startOffset: 0.05,
-        duration: 0.14,
+        startOffset: 0.065,
+        duration: 0.24,
         freqStart: 987.77,
-        peakGain: 0.085 * scale,
+        peakGain: 0.66 * scale,
+        type: 'triangle',
+      });
+      scheduleTone(ctx, {
+        startOffset: 0.075,
+        duration: 0.21,
+        freqStart: 1318.51,
+        peakGain: 0.3 * scale,
         type: 'sine',
       });
     }
@@ -256,61 +304,59 @@ export function playChatMessageCue(
 let lastDmCueAtMs = 0;
 
 /**
- * Theme-matched Voskchat two-tone notification chime played when someone sends a DM.
+ * Loud, unmistakable two-tone notification chime played when a DM arrives.
  */
 export function playDirectMessageCue(mutedOrDisabled: boolean): void {
   if (mutedOrDisabled) return;
   const now = Date.now();
-  if (now - lastDmCueAtMs < 240) return;
+  if (now - lastDmCueAtMs < 220) return;
   lastDmCueAtMs = now;
 
   const isLight = currentAudioTheme === 'light';
 
   withAudioContext((ctx) => {
     if (isLight) {
-      // Light theme: crisp uplifting G5 -> D6 + bright harmonic sparkle
       scheduleTone(ctx, {
         startOffset: 0,
-        duration: 0.1,
+        duration: 0.17,
         freqStart: 783.99, // G5
-        peakGain: 0.16,
+        peakGain: 0.78,
         type: 'triangle',
-      });
-      scheduleTone(ctx, {
-        startOffset: 0.065,
-        duration: 0.18,
-        freqStart: 1174.66, // D6
-        peakGain: 0.17,
-        type: 'sine',
-      });
-      scheduleTone(ctx, {
-        startOffset: 0.075,
-        duration: 0.15,
-        freqStart: 1567.98, // G6 soft shimmer
-        peakGain: 0.05,
-        type: 'sine',
-      });
-    } else {
-      // Dark theme: glossy midnight-indigo E5 -> B5 + warm E6 bell overtone
-      scheduleTone(ctx, {
-        startOffset: 0,
-        duration: 0.11,
-        freqStart: 659.25, // E5
-        peakGain: 0.16,
-        type: 'triangle',
-      });
-      scheduleTone(ctx, {
-        startOffset: 0.07,
-        duration: 0.21,
-        freqStart: 987.77, // B5
-        peakGain: 0.17,
-        type: 'sine',
       });
       scheduleTone(ctx, {
         startOffset: 0.08,
+        duration: 0.29,
+        freqStart: 1174.66, // D6
+        peakGain: 0.82,
+        type: 'triangle',
+      });
+      scheduleTone(ctx, {
+        startOffset: 0.09,
+        duration: 0.25,
+        freqStart: 1567.98, // G6 shimmer
+        peakGain: 0.36,
+        type: 'sine',
+      });
+    } else {
+      scheduleTone(ctx, {
+        startOffset: 0,
         duration: 0.17,
-        freqStart: 1318.51, // E6 velvet shimmer
-        peakGain: 0.05,
+        freqStart: 659.25, // E5
+        peakGain: 0.78,
+        type: 'triangle',
+      });
+      scheduleTone(ctx, {
+        startOffset: 0.085,
+        duration: 0.3,
+        freqStart: 987.77, // B5
+        peakGain: 0.82,
+        type: 'triangle',
+      });
+      scheduleTone(ctx, {
+        startOffset: 0.095,
+        duration: 0.26,
+        freqStart: 1318.51, // E6 shimmer
+        peakGain: 0.36,
         type: 'sine',
       });
     }
@@ -318,7 +364,7 @@ export function playDirectMessageCue(mutedOrDisabled: boolean): void {
 }
 
 /**
- * Crisp three-note attention ping played when @everyone or your @username is mentioned.
+ * High-visibility three-note attention ping played for @everyone or @username mentions.
  */
 export function playEveryoneMentionCue(mutedOrDisabled: boolean): void {
   if (mutedOrDisabled) return;
@@ -327,23 +373,30 @@ export function playEveryoneMentionCue(mutedOrDisabled: boolean): void {
   withAudioContext((ctx) => {
     scheduleTone(ctx, {
       startOffset: 0,
-      duration: 0.1,
+      duration: 0.15,
       freqStart: isLight ? 880.0 : 783.99,
-      peakGain: 0.15,
+      peakGain: 0.72,
       type: 'triangle',
     });
     scheduleTone(ctx, {
-      startOffset: 0.065,
-      duration: 0.11,
+      startOffset: 0.075,
+      duration: 0.17,
       freqStart: isLight ? 1174.66 : 1046.5,
-      peakGain: 0.16,
+      peakGain: 0.76,
       type: 'triangle',
     });
     scheduleTone(ctx, {
-      startOffset: 0.13,
-      duration: 0.22,
+      startOffset: 0.15,
+      duration: 0.32,
       freqStart: isLight ? 1479.98 : 1318.51,
-      peakGain: 0.17,
+      peakGain: 0.82,
+      type: 'triangle',
+    });
+    scheduleTone(ctx, {
+      startOffset: 0.16,
+      duration: 0.28,
+      freqStart: isLight ? 1975.53 : 1567.98,
+      peakGain: 0.34,
       type: 'sine',
     });
   });

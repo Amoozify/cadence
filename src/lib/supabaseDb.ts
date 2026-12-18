@@ -223,6 +223,7 @@ function mapMemberRow(raw: Record<string, unknown>): MemberPresence {
 const SERVER_META_CHANNEL_ID = '__vosk_server_meta__';
 const DECORATION_META_CHANNEL_ID = '__vosk_deco_meta__';
 const READ_CURSOR_DM_KEY = '__vosk_read_cursors__';
+const DM_REACTION_DM_KEY = '__vosk_dm_rx__';
 
 function getReadCursorRowId(uid: string): string {
   return `__read_cursors__${uid}`;
@@ -234,6 +235,14 @@ function getQuestRowId(uid: string): string {
 
 function getGiftRowId(toUid: string, giftId: string): string {
   return `__gift__${toUid}__${giftId}`;
+}
+
+function getDmReactionRowId(dmKey: string, messageId: string, uid: string): string {
+  return `__dm_rx__${dmKey}::${messageId}::${uid}`;
+}
+
+function getBannerRowId(uid: string): string {
+  return `__banner__${uid}`;
 }
 
 export function sanitizePurchaseInvoices(raw: unknown): PurchaseInvoice[] {
@@ -1385,9 +1394,11 @@ export const supabaseDb = {
       .filter(
         (r) =>
           String(r.dm_key ?? '') !== READ_CURSOR_DM_KEY &&
+          String(r.dm_key ?? '') !== DM_REACTION_DM_KEY &&
           !String(r.id ?? '').startsWith('__read_cursors__') &&
           !String(r.id ?? '').startsWith('__quests__') &&
-          !String(r.id ?? '').startsWith('__gift__')
+          !String(r.id ?? '').startsWith('__gift__') &&
+          !String(r.id ?? '').startsWith('__dm_rx__')
       )
       .map(mapDmMessageRow);
   },
@@ -1411,9 +1422,11 @@ export const supabaseDb = {
       .filter(
         (r) =>
           String(r.dm_key ?? '') !== READ_CURSOR_DM_KEY &&
+          String(r.dm_key ?? '') !== DM_REACTION_DM_KEY &&
           !String(r.id ?? '').startsWith('__read_cursors__') &&
           !String(r.id ?? '').startsWith('__quests__') &&
-          !String(r.id ?? '').startsWith('__gift__')
+          !String(r.id ?? '').startsWith('__gift__') &&
+          !String(r.id ?? '').startsWith('__dm_rx__')
       )
       .map(mapDmMessageRow);
   },
@@ -1435,8 +1448,100 @@ export const supabaseDb = {
           Boolean(id) &&
           !id.startsWith('__read_cursors__') &&
           !id.startsWith('__quests__') &&
-          !id.startsWith('__gift__')
+          !id.startsWith('__gift__') &&
+          !id.startsWith('__dm_rx__')
       );
+  },
+
+  async listDmReactions(
+    uid: string
+  ): Promise<Record<string, MessageReaction[]>> {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `dm_messages?or=(from_uid.eq.${encodeURIComponent(
+        uid
+      )},to_uid.eq.${encodeURIComponent(
+        uid
+      )})&dm_key=eq.${encodeURIComponent(
+        DM_REACTION_DM_KEY
+      )}&select=id,from_uid,content&limit=500`
+    ).catch(() => [] as Record<string, unknown>[]);
+
+    const byMessage = new Map<string, Map<string, Set<string>>>();
+    for (const row of rows) {
+      const reactorUid = String(row.from_uid ?? '');
+      if (!reactorUid || typeof row.content !== 'string') continue;
+      try {
+        const parsed = JSON.parse(row.content) as {
+          messageId?: unknown;
+          emojis?: unknown;
+        };
+        const messageId =
+          typeof parsed.messageId === 'string' ? parsed.messageId : '';
+        if (!messageId || !Array.isArray(parsed.emojis)) continue;
+        let emojiMap = byMessage.get(messageId);
+        if (!emojiMap) {
+          emojiMap = new Map<string, Set<string>>();
+          byMessage.set(messageId, emojiMap);
+        }
+        for (const item of parsed.emojis) {
+          if (typeof item !== 'string' || !item) continue;
+          let users = emojiMap.get(item);
+          if (!users) {
+            users = new Set<string>();
+            emojiMap.set(item, users);
+          }
+          users.add(reactorUid);
+        }
+      } catch {
+        // Ignore malformed DM reaction row
+      }
+    }
+
+    const result: Record<string, MessageReaction[]> = {};
+    byMessage.forEach((emojiMap, messageId) => {
+      const arr: MessageReaction[] = [];
+      emojiMap.forEach((users, emoji) => {
+        if (users.size > 0) {
+          arr.push({ emoji, userIds: Array.from(users) });
+        }
+      });
+      if (arr.length > 0) {
+        result[messageId] = arr;
+      }
+    });
+    return result;
+  },
+
+  async saveDmUserReactions(
+    dmKey: string,
+    messageId: string,
+    fromUid: string,
+    toUid: string,
+    emojis: string[]
+  ): Promise<void> {
+    const rowId = getDmReactionRowId(dmKey, messageId, fromUid);
+    await restRequest<unknown>(
+      `dm_messages?id=eq.${encodeURIComponent(rowId)}`,
+      { method: 'DELETE', prefer: 'return=minimal' }
+    ).catch(() => undefined);
+
+    if (emojis.length === 0) return;
+
+    await restRequest<unknown>('dm_messages?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: {
+        id: rowId,
+        dm_key: DM_REACTION_DM_KEY,
+        from_uid: fromUid,
+        to_uid: toUid,
+        author_name: '__dm_rx__',
+        author_avatar: '',
+        content: JSON.stringify({ messageId, emojis }),
+        timestamp_label: '',
+        created_at_ms: 0,
+      },
+    });
   },
 
   async getReadCursors(uid: string): Promise<{
@@ -1686,8 +1791,8 @@ export const supabaseDb = {
         DEFAULT_COMMUNITY_SERVER.id
       )}&channel_id=eq.${encodeURIComponent(
         DECORATION_META_CHANNEL_ID
-      )}&select=author_id,content&limit=500`
-    ).catch(() => [] as Record<string, unknown>[]);
+      )}&author_name=eq.__sys_deco__&select=author_id,content&limit=500`
+    );
 
     const map: Record<string, string> = {};
     for (const row of rows) {
@@ -1695,6 +1800,50 @@ export const supabaseDb = {
       const clean = normalizeDecorationId(
         typeof row.content === 'string' ? row.content : ''
       );
+      if (uid && clean) {
+        map[uid] = clean;
+      }
+    }
+    return map;
+  },
+
+  async saveUserProfileBanner(uid: string, banner: string): Promise<void> {
+    const clean = banner.trim();
+    const rowId = getBannerRowId(uid);
+
+    await restRequest<unknown>('server_messages?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: {
+        id: rowId,
+        server_id: DEFAULT_COMMUNITY_SERVER.id,
+        channel_id: DECORATION_META_CHANNEL_ID,
+        author_id: uid,
+        author_name: '__sys_banner__',
+        author_username: 'sys',
+        author_avatar: '',
+        content: clean,
+        timestamp_label: '',
+        reactions: [],
+        created_at_ms: 0,
+      },
+    });
+  },
+
+  async listUserBanners(): Promise<Record<string, string>> {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `server_messages?server_id=eq.${encodeURIComponent(
+        DEFAULT_COMMUNITY_SERVER.id
+      )}&channel_id=eq.${encodeURIComponent(
+        DECORATION_META_CHANNEL_ID
+      )}&author_name=eq.__sys_banner__&select=author_id,content&limit=500`
+    );
+
+    const map: Record<string, string> = {};
+    for (const row of rows) {
+      const uid = String(row.author_id ?? '');
+      const clean =
+        typeof row.content === 'string' ? row.content.trim() : '';
       if (uid && clean) {
         map[uid] = clean;
       }
@@ -1757,6 +1906,24 @@ export const supabaseDb = {
                 ? parsed.fromAvatar
                 : undefined,
             amount,
+            giftKind:
+              parsed.giftKind === 'decoration' ? 'decoration' : 'vcoin',
+            decorationId:
+              typeof parsed.decorationId === 'string'
+                ? parsed.decorationId
+                : undefined,
+            decorationName:
+              typeof parsed.decorationName === 'string'
+                ? parsed.decorationName
+                : undefined,
+            decorationCategory:
+              typeof parsed.decorationCategory === 'string'
+                ? parsed.decorationCategory
+                : undefined,
+            decorationAccentColor:
+              typeof parsed.decorationAccentColor === 'string'
+                ? parsed.decorationAccentColor
+                : undefined,
             note: typeof parsed.note === 'string' ? parsed.note : undefined,
             createdAtMs: Number(parsed.createdAtMs || Date.now()),
           });

@@ -18,6 +18,7 @@ import {
   EmojiEntry,
   ReactionSticker,
 } from '../utils/discordEmojiPack';
+import { isProxiedGifCdnUrl, toProxiedMediaUrl } from '../utils/chatPayloads';
 import { TwemojiIcon } from './Twemoji';
 
 const RECENT_STORAGE_KEY = 'cadence_recent_emojis';
@@ -91,6 +92,37 @@ export const StickerMotionIcon: React.FC<{
         className={size === 'sm' ? 'h-7 w-7' : 'h-9 w-9'}
       />
     </span>
+  );
+};
+
+const GiphyPreviewThumb: React.FC<{
+  url: string;
+  alt: string;
+}> = ({ url, alt }) => {
+  const canProxy = isProxiedGifCdnUrl(url);
+  const [stage, setStage] = useState<'proxy' | 'direct'>(
+    canProxy ? 'proxy' : 'direct'
+  );
+
+  useEffect(() => {
+    setStage(isProxiedGifCdnUrl(url) ? 'proxy' : 'direct');
+  }, [url]);
+
+  const src = stage === 'proxy' && canProxy ? toProxiedMediaUrl(url) : url;
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      onError={() => {
+        if (stage === 'proxy') {
+          setStage('direct');
+        }
+      }}
+      className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-105"
+    />
   );
 };
 
@@ -664,12 +696,7 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
                       title={gif.title}
                       className="group relative h-24 w-full overflow-hidden rounded-xl border-2 border-[#11131C] bg-[#151928] text-left shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#323958] dark:shadow-[2px_2px_0px_#06070C]"
                     >
-                      <img
-                        src={gif.previewUrl}
-                        alt={gif.title}
-                        loading="lazy"
-                        className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-105"
-                      />
+                      <GiphyPreviewThumb url={gif.previewUrl} alt={gif.title} />
                       <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/85 via-black/45 to-transparent px-2 pt-4 pb-1 text-[10px] font-bold text-white opacity-0 transition-opacity group-hover:opacity-100">
                         {gif.title}
                       </span>

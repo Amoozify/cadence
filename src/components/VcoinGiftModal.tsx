@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Gift, Sparkles, Star, X } from 'lucide-react';
 import { UserVcoinGift } from '../types/voice';
+import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { VcoinLogoIcon } from './QuestsView';
 
 interface VcoinGiftModalProps {
   gifts: UserVcoinGift[];
   vcoinBalance: number;
+  recipientAvatar?: string;
   onClaimGift: (gift: UserVcoinGift) => Promise<void> | void;
   onClose: () => void;
 }
@@ -24,6 +26,7 @@ const BURST_PARTICLES = [
 export const VcoinGiftModal: React.FC<VcoinGiftModalProps> = ({
   gifts,
   vcoinBalance,
+  recipientAvatar,
   onClaimGift,
   onClose,
 }) => {
@@ -131,19 +134,40 @@ export const VcoinGiftModal: React.FC<VcoinGiftModalProps> = ({
                     }
                   />
                 ))}
-                <div className="relative flex h-24 w-24 items-center justify-center rounded-[26px] border-[2.5px] border-[#11131C] bg-gradient-to-br from-[#FEF9C3] via-[#FDE047] to-[#F59E0B] shadow-[5px_5px_0px_#11131C]">
-                  <VcoinLogoIcon className="h-14 w-14 animate-bounce" />
-                </div>
+                {revealedGift.giftKind === 'decoration' &&
+                revealedGift.decorationId ? (
+                  <div className="relative flex h-24 w-24 items-center justify-center rounded-[26px] border-[2.5px] border-[#11131C] bg-[#161923] shadow-[5px_5px_0px_#11131C]">
+                    <DecoratedAvatar
+                      src={recipientAvatar || revealedGift.fromAvatar || ''}
+                      alt={revealedGift.decorationName || 'Avatar Decoration'}
+                      decorationId={revealedGift.decorationId}
+                      sizeClass="h-[72px] w-[72px]"
+                      imgClassName="border-2 border-[#232736] bg-[#2D3244]"
+                    />
+                  </div>
+                ) : (
+                  <div className="relative flex h-24 w-24 items-center justify-center rounded-[26px] border-[2.5px] border-[#11131C] bg-gradient-to-br from-[#FEF9C3] via-[#FDE047] to-[#F59E0B] shadow-[5px_5px_0px_#11131C]">
+                    <VcoinLogoIcon className="h-14 w-14 animate-bounce" />
+                  </div>
+                )}
               </div>
 
               <span className="relative inline-flex items-center rounded-full border-2 border-[#11131C] bg-white px-3 py-0.5 font-mono text-[10px] font-extrabold tracking-wider text-[#11131C] uppercase shadow-[2px_2px_0px_#11131C]">
-                Gift Claimed
+                {revealedGift.giftKind === 'decoration'
+                  ? 'Avatar Decoration Unlocked'
+                  : 'Gift Claimed'}
               </span>
 
-              <h2 className="relative mt-3 font-display text-4xl font-extrabold tracking-tight text-[#11131C] tabular-nums">
-                +{displayAmount.toLocaleString()}{' '}
-                <span className="text-xl font-extrabold">Vcoin</span>
-              </h2>
+              {revealedGift.giftKind === 'decoration' ? (
+                <h2 className="relative mt-3 font-display text-2xl font-extrabold tracking-tight text-[#11131C]">
+                  {revealedGift.decorationName || 'Avatar Decoration'}
+                </h2>
+              ) : (
+                <h2 className="relative mt-3 font-display text-4xl font-extrabold tracking-tight text-[#11131C] tabular-nums">
+                  +{displayAmount.toLocaleString()}{' '}
+                  <span className="text-xl font-extrabold">Vcoin</span>
+                </h2>
+              )}
             </div>
 
             {/* Sender & Updated Wallet */}
@@ -261,10 +285,14 @@ export const VcoinGiftModal: React.FC<VcoinGiftModalProps> = ({
                 </div>
 
                 <h2 className="relative mt-1 font-display text-2xl font-extrabold tracking-tight text-[#11131C]">
-                  You Received a Gift!
+                  {activeGift.giftKind === 'decoration'
+                    ? 'You Received a Frame Gift!'
+                    : 'You Received a Gift!'}
                 </h2>
                 <p className="relative mt-1 text-xs font-bold text-[#451A03]/85">
-                  Tap below to unbox and claim your Vcoin reward.
+                  {activeGift.giftKind === 'decoration'
+                    ? 'Tap below to unbox and equip your avatar decoration.'
+                    : 'Tap below to unbox and claim your Vcoin reward.'}
                 </p>
               </div>
 
@@ -298,8 +326,17 @@ export const VcoinGiftModal: React.FC<VcoinGiftModalProps> = ({
                   </div>
 
                   <div className="relative flex items-center gap-1.5 overflow-hidden rounded-xl border-2 border-[#11131C] bg-gradient-to-r from-[#FEF9C3] to-[#FDE047] px-3 py-1.5 text-xs font-extrabold text-[#92400E] shadow-[2px_2px_0px_#11131C] dark:border-[#FACC15]/80 dark:from-[#3A2E0E] dark:to-[#292008] dark:text-[#FDE047] dark:shadow-[2px_2px_0px_#06070C]">
-                    <VcoinLogoIcon className="h-4 w-4 shrink-0" />
-                    <span className="font-mono tracking-wider">???</span>
+                    {activeGift.giftKind === 'decoration' ? (
+                      <>
+                        <Sparkles className="h-4 w-4 shrink-0" />
+                        <span className="font-mono tracking-wider">FRAME</span>
+                      </>
+                    ) : (
+                      <>
+                        <VcoinLogoIcon className="h-4 w-4 shrink-0" />
+                        <span className="font-mono tracking-wider">???</span>
+                      </>
+                    )}
                   </div>
                 </div>
 

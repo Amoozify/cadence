@@ -177,6 +177,66 @@ async function startServer() {
     }
   });
 
+  app.get('/api/giphy/media', async (req: Request, res: Response) => {
+    try {
+      const rawUrl = String(req.query.url ?? '').trim();
+      let parsed: URL | null = null;
+      try {
+        const u = new URL(rawUrl);
+        const host = u.hostname.toLowerCase();
+        if (
+          u.protocol === 'https:' &&
+          (host === 'giphy.com' ||
+            host.endsWith('.giphy.com') ||
+            host === 'giphy.io' ||
+            host.endsWith('.giphy.io') ||
+            host === 'tenor.com' ||
+            host.endsWith('.tenor.com'))
+        ) {
+          parsed = u;
+        }
+      } catch {
+        parsed = null;
+      }
+
+      if (!parsed) {
+        res.status(400).json({ error: 'Invalid or unsupported media URL.' });
+        return;
+      }
+
+      const upstream = await fetch(parsed.toString(), {
+        headers: {
+          Accept: 'image/gif,image/webp,image/png,image/*;q=0.9,*/*;q=0.8',
+        },
+        redirect: 'follow',
+        signal: AbortSignal.timeout(12000),
+      });
+
+      if (!upstream.ok) {
+        res
+          .status(upstream.status || 502)
+          .json({ error: `Failed to fetch media (${upstream.status})` });
+        return;
+      }
+
+      const contentType = upstream.headers.get('content-type') || 'image/gif';
+      if (!contentType.toLowerCase().startsWith('image/')) {
+        res.status(415).json({ error: 'Upstream response is not an image.' });
+        return;
+      }
+
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(buf);
+    } catch (err) {
+      res.status(502).json({
+        error:
+          err instanceof Error ? err.message : 'Unable to proxy GIF media.',
+      });
+    }
+  });
+
   app.all('/api/*', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API route not found.' });
   });

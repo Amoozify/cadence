@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Coins,
   Copy,
+  Gift,
   Loader2,
   Menu,
   PanelRight,
@@ -23,6 +24,7 @@ import {
   normalizeDecorationId,
 } from '../utils/avatarDecorations';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
+import { GiftDecorationModal } from './GiftDecorationModal';
 import { HubRoleBadge } from './OwnerBadge';
 import { VcoinLogoIcon } from './QuestsView';
 
@@ -44,8 +46,14 @@ const PURCHASE_CONFETTI = [
 interface ShopViewProps {
   selfMember: MemberPresence;
   questState: UserQuestState;
+  giftRecipients?: MemberPresence[];
   onBuyDecoration: (
     item: AvatarDecorationItem
+  ) => Promise<PurchaseInvoice | null | void> | PurchaseInvoice | null | void;
+  onGiftDecoration?: (
+    item: AvatarDecorationItem,
+    recipient: MemberPresence,
+    note?: string
   ) => Promise<PurchaseInvoice | null | void> | PurchaseInvoice | null | void;
   onEquipDecoration: (decorationId: string | null) => Promise<void> | void;
   onOpenPurchaseInvoices?: () => void;
@@ -59,7 +67,9 @@ type ShopFilterTab = 'All' | DecorationCategory | 'Owned';
 export const ShopView: React.FC<ShopViewProps> = ({
   selfMember,
   questState,
+  giftRecipients = [],
   onBuyDecoration,
+  onGiftDecoration,
   onEquipDecoration,
   onOpenPurchaseInvoices,
   onOpenMobileSidebar,
@@ -83,15 +93,19 @@ export const ShopView: React.FC<ShopViewProps> = ({
     invoice: PurchaseInvoice;
     item: AvatarDecorationItem;
   } | null>(null);
+  const [giftTargetItem, setGiftTargetItem] =
+    useState<AvatarDecorationItem | null>(null);
   const [copiedInvoiceId, setCopiedInvoiceId] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!inspectedItem && !purchaseSuccess) return;
+    if (!inspectedItem && !purchaseSuccess && !giftTargetItem) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (purchaseSuccess) {
+        if (giftTargetItem) {
+          setGiftTargetItem(null);
+        } else if (purchaseSuccess) {
           setPurchaseSuccess(null);
         } else {
           setInspectedItem(null);
@@ -100,7 +114,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [inspectedItem, purchaseSuccess]);
+  }, [inspectedItem, purchaseSuccess, giftTargetItem]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -524,36 +538,56 @@ export const ShopView: React.FC<ShopViewProps> = ({
                           <span>{item.price.toLocaleString()}</span>
                         </div>
 
-                        <button
-                          type="button"
-                          disabled={purchasingItemId === item.id}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleAction(item);
-                          }}
-                          className={`ink-btn inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-extrabold disabled:opacity-70 ${
-                            isEquipped
-                              ? 'bg-white text-[#11131C] dark:bg-[#171B2A] dark:text-[#F1F4FF]'
-                              : isOwned
-                              ? 'bg-[#48E58B] text-[#11131C]'
-                              : canAfford
-                              ? 'bg-[#4B55F6] text-white'
-                              : 'bg-[#CBD5E1] text-[#334155] dark:bg-[#323958] dark:text-[#CBD3F2]'
-                          }`}
-                        >
-                          {purchasingItemId === item.id ? (
-                            <>
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              <span>Buying...</span>
-                            </>
-                          ) : isEquipped ? (
-                            'Unequip'
-                          ) : isOwned ? (
-                            'Equip'
-                          ) : (
-                            'Buy'
+                        <div className="flex items-center gap-1.5">
+                          {onGiftDecoration && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setErrorMessage(null);
+                                setFeedbackMessage(null);
+                                setGiftTargetItem(item);
+                              }}
+                              aria-label={`Gift ${item.name} to a friend`}
+                              title={`Gift ${item.name} (${item.price.toLocaleString()} Vcoin)`}
+                              className="ink-btn inline-flex items-center gap-1 rounded-lg bg-[#FDE047] px-2.5 py-1.5 text-xs font-extrabold text-[#11131C]"
+                            >
+                              <Gift className="h-3.5 w-3.5" />
+                              <span>Gift</span>
+                            </button>
                           )}
-                        </button>
+
+                          <button
+                            type="button"
+                            disabled={purchasingItemId === item.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleAction(item);
+                            }}
+                            className={`ink-btn inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-extrabold disabled:opacity-70 ${
+                              isEquipped
+                                ? 'bg-white text-[#11131C] dark:bg-[#171B2A] dark:text-[#F1F4FF]'
+                                : isOwned
+                                ? 'bg-[#48E58B] text-[#11131C]'
+                                : canAfford
+                                ? 'bg-[#4B55F6] text-white'
+                                : 'bg-[#CBD5E1] text-[#334155] dark:bg-[#323958] dark:text-[#CBD3F2]'
+                            }`}
+                          >
+                            {purchasingItemId === item.id ? (
+                              <>
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                <span>Buying...</span>
+                              </>
+                            ) : isEquipped ? (
+                              'Unequip'
+                            ) : isOwned ? (
+                              'Equip'
+                            ) : (
+                              'Buy'
+                            )}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </article>
@@ -647,44 +681,61 @@ export const ShopView: React.FC<ShopViewProps> = ({
                       ) : null}
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={purchasingItemId === inspectedItem.id}
-                      onClick={() => void handleAction(inspectedItem)}
-                      className={`ink-btn flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-extrabold disabled:opacity-75 ${
-                        isEquipped
-                          ? 'bg-[#2B3042] text-white'
-                          : isOwned
-                          ? 'bg-[#48E58B] text-[#11131C]'
-                          : canAfford
-                          ? 'bg-[#5865F2] text-white'
-                          : 'bg-[#2F3448] text-[#CBD3F2]'
-                      }`}
-                    >
-                      {purchasingItemId === inspectedItem.id ? (
-                        <>
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                          <span>Completing Purchase...</span>
-                        </>
-                      ) : isEquipped ? (
-                        <>
-                          <Check className="h-4 w-4" />
-                          <span>Equipped · Unequip</span>
-                        </>
-                      ) : isOwned ? (
-                        <>
-                          <Sparkles className="h-4 w-4" />
-                          <span>Equip Decoration</span>
-                        </>
-                      ) : (
-                        <>
-                          <ShoppingBag className="h-4 w-4" />
-                          <span>
-                            Buy for {inspectedItem.price.toLocaleString()} Vcoin
-                          </span>
-                        </>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={purchasingItemId === inspectedItem.id}
+                        onClick={() => void handleAction(inspectedItem)}
+                        className={`ink-btn flex flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm font-extrabold disabled:opacity-75 ${
+                          isEquipped
+                            ? 'bg-[#2B3042] text-white'
+                            : isOwned
+                            ? 'bg-[#48E58B] text-[#11131C]'
+                            : canAfford
+                            ? 'bg-[#5865F2] text-white'
+                            : 'bg-[#2F3448] text-[#CBD3F2]'
+                        }`}
+                      >
+                        {purchasingItemId === inspectedItem.id ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            <span>Completing Purchase...</span>
+                          </>
+                        ) : isEquipped ? (
+                          <>
+                            <Check className="h-4 w-4" />
+                            <span>Equipped · Unequip</span>
+                          </>
+                        ) : isOwned ? (
+                          <>
+                            <Sparkles className="h-4 w-4" />
+                            <span>Equip Decoration</span>
+                          </>
+                        ) : (
+                          <>
+                            <ShoppingBag className="h-4 w-4" />
+                            <span>
+                              Buy for {inspectedItem.price.toLocaleString()} Vcoin
+                            </span>
+                          </>
+                        )}
+                      </button>
+
+                      {onGiftDecoration && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInspectedItem(null);
+                            setGiftTargetItem(inspectedItem);
+                          }}
+                          title={`Gift ${inspectedItem.name} to a friend`}
+                          className="ink-btn flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#FDE047] px-4 py-3 text-sm font-extrabold text-[#11131C]"
+                        >
+                          <Gift className="h-4 w-4" />
+                          <span>Gift</span>
+                        </button>
                       )}
-                    </button>
+                    </div>
                   </div>
                 </div>
 
@@ -991,6 +1042,23 @@ export const ShopView: React.FC<ShopViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {/* Gift Avatar Decoration Modal */}
+      {giftTargetItem && onGiftDecoration && (
+        <GiftDecorationModal
+          item={giftTargetItem}
+          recipients={giftRecipients}
+          selfVcoinBalance={questState.vcoinBalance}
+          onSendDecorationGift={async (item, recipient, note) => {
+            const invoice = await onGiftDecoration(item, recipient, note);
+            setFeedbackMessage(
+              invoice
+                ? `Gifted ${item.name} to @${recipient.username} (Invoice ${invoice.invoiceId})!`
+                : `Gifted ${item.name} to @${recipient.username}!`
+            );
+          }}
+          onClose={() => setGiftTargetItem(null)}
+        />
       )}
     </div>
   );

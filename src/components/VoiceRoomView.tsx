@@ -89,12 +89,36 @@ const ScreenShareVideoCard: React.FC<{
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [hasFrames, setHasFrames] = useState(false);
 
   useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.srcObject = stream;
-      void videoRef.current.play().catch(() => undefined);
-    }
+    setHasFrames(false);
+    const el = videoRef.current;
+    if (!el) return;
+    el.srcObject = stream;
+    const tryPlay = () => {
+      void el.play().catch(() => undefined);
+      if (el.videoWidth > 0 && el.videoHeight > 0) {
+        setHasFrames(true);
+      }
+    };
+    tryPlay();
+
+    const tracks = stream.getVideoTracks();
+    const handleUnmute = () => {
+      tryPlay();
+    };
+    tracks.forEach((t) => t.addEventListener('unmute', handleUnmute));
+    el.addEventListener('loadedmetadata', tryPlay);
+    el.addEventListener('loadeddata', tryPlay);
+    el.addEventListener('playing', tryPlay);
+
+    return () => {
+      tracks.forEach((t) => t.removeEventListener('unmute', handleUnmute));
+      el.removeEventListener('loadedmetadata', tryPlay);
+      el.removeEventListener('loadeddata', tryPlay);
+      el.removeEventListener('playing', tryPlay);
+    };
   }, [stream]);
 
   useEffect(() => {
@@ -178,8 +202,24 @@ const ScreenShareVideoCard: React.FC<{
           autoPlay
           muted
           playsInline
+          onLoadedData={() => setHasFrames(true)}
+          onResize={() => {
+            if (
+              videoRef.current &&
+              videoRef.current.videoWidth > 0 &&
+              videoRef.current.videoHeight > 0
+            ) {
+              setHasFrames(true);
+            }
+          }}
           className="absolute inset-0 h-full w-full object-contain"
         />
+        {!hasFrames && (
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#0B0D14]/90 px-4 text-center text-xs font-bold text-[#B8C1E6]">
+            <MonitorUp className="h-7 w-7 animate-pulse text-[#8B95FF]" />
+            <span>Connecting to video stream...</span>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -537,6 +577,9 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                 (s) => s.uid === member.uid
               );
               const isLiveOther = !isSelf && (member.isSharingScreen || hasRemoteStream);
+              const isMemberLive = isSelf
+                ? isSharingScreen
+                : member.isSharingScreen || hasRemoteStream;
               const isHiddenLive = isLiveOther && isStreamBlockedForUid(member.uid);
 
               return (
@@ -566,6 +609,12 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                     {isSelf ? ' (You)' : ''}
                   </span>
                   <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
+                  {isMemberLive && (
+                    <span className="inline-flex items-center gap-1 rounded border border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[9px] font-extrabold leading-none text-white dark:border-[#07090E]">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+                      LIVE
+                    </span>
+                  )}
                   {member.isMuted && <MicOff className="h-3 w-3 text-[#F43F5E]" />}
                   {isHiddenLive && (
                     <button
@@ -673,6 +722,9 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
               );
               const isLiveOther =
                 !isSelf && (member.isSharingScreen || hasRemoteStream);
+              const isMemberLive = isSelf
+                ? isSharingScreen
+                : member.isSharingScreen || hasRemoteStream;
 
               return (
                 <div
@@ -696,8 +748,9 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                     speaking ? 'ring-4 ring-[#48E58B]' : ''
                   }`}
                 >
-                  {isLiveOther && (
-                    <span className="absolute right-3 top-3 rounded border border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] dark:border-[#07090E]">
+                  {isMemberLive && (
+                    <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded border border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] dark:border-[#07090E]">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
                       LIVE
                     </span>
                   )}

@@ -265,7 +265,15 @@ export async function downloadAttachmentFile(att: ChatAttachment): Promise<void>
   }
 
   try {
-    const res = await fetch(att.url);
+    const isProxied =
+      /^https:\/\/([a-z0-9-]+\.)?(giphy\.(com|io)|tenor\.com)\//i.test(att.url);
+    const primaryUrl = isProxied
+      ? `/api/giphy/media?url=${encodeURIComponent(att.url)}`
+      : att.url;
+    let res = await fetch(primaryUrl);
+    if (!res.ok && isProxied) {
+      res = await fetch(att.url);
+    }
     const blob = await res.blob();
     const blobUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');

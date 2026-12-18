@@ -47,9 +47,11 @@ import {
   encodeRichMessage,
   formatFileSize,
   getFileExtension,
+  isProxiedGifCdnUrl,
   parseRichMessage,
   rebuildEditedMessageContent,
   summarizeMessageForSearch,
+  toProxiedMediaUrl,
 } from '../utils/chatPayloads';
 import {
   ANIMATED_REACTION_STICKERS,
@@ -218,6 +220,14 @@ const AttachmentCard: React.FC<{
   onOpenLightbox: (att: ChatAttachment) => void;
 }> = ({ att, onOpenLightbox }) => {
   const [showTextPreview, setShowTextPreview] = useState(false);
+  const canProxy = isProxiedGifCdnUrl(att.url);
+  const [mediaStage, setMediaStage] = useState<'proxy' | 'direct' | 'failed'>(
+    canProxy ? 'proxy' : 'direct'
+  );
+
+  useEffect(() => {
+    setMediaStage(isProxiedGifCdnUrl(att.url) ? 'proxy' : 'direct');
+  }, [att.url]);
 
   if (att.kind === 'sticker') {
     const stickerId = att.url.replace('sticker:', '');
@@ -240,22 +250,52 @@ const AttachmentCard: React.FC<{
   }
 
   if (att.kind === 'image' || att.kind === 'gif') {
+    const activeSrc =
+      mediaStage === 'proxy' && canProxy
+        ? toProxiedMediaUrl(att.url)
+        : att.url;
+
     return (
       <div className="mt-2 inline-block max-w-full overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#11131C] shadow-[3px_3px_0px_#11131C]">
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => onOpenLightbox(att)}
-            className="block max-w-full focus:outline-none"
-            aria-label={`View ${att.name}`}
-          >
-            <img
-              src={att.url}
-              alt={att.name}
-              referrerPolicy="no-referrer"
-              className="max-h-72 max-w-[320px] cursor-zoom-in bg-[#1E2235] object-contain sm:max-w-[380px]"
-            />
-          </button>
+        <div className="relative min-h-[112px] min-w-[180px] bg-[#1E2235]">
+          {mediaStage === 'failed' ? (
+            <div className="flex h-36 w-64 flex-col items-center justify-center gap-2 bg-[#1E2235] px-4 text-center text-white">
+              <Film className="h-6 w-6 text-[#A5AEFF]" />
+              <p className="text-xs font-bold text-[#CBD3F2]">
+                {att.kind === 'gif'
+                  ? 'GIF could not be loaded'
+                  : 'Image could not be loaded'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setMediaStage(canProxy ? 'proxy' : 'direct')}
+                className="rounded-lg border border-white/25 bg-white/10 px-2.5 py-1 font-mono text-[10px] font-extrabold text-white hover:bg-[#4B55F6]"
+              >
+                Retry
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onOpenLightbox(att)}
+              className="block max-w-full focus:outline-none"
+              aria-label={`View ${att.name}`}
+            >
+              <img
+                src={activeSrc}
+                alt={att.name}
+                referrerPolicy="no-referrer"
+                onError={() => {
+                  if (mediaStage === 'proxy') {
+                    setMediaStage('direct');
+                  } else {
+                    setMediaStage('failed');
+                  }
+                }}
+                className="max-h-72 min-h-[112px] max-w-[320px] min-w-[180px] cursor-zoom-in bg-[#1E2235] object-contain sm:max-w-[380px]"
+              />
+            </button>
+          )}
           {att.kind === 'gif' && (
             <span className="pointer-events-none absolute left-2 top-2 rounded border border-[#11131C] bg-[#11131C]/85 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white">
               GIF
@@ -1952,18 +1992,46 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                             <div className="mt-2 w-full max-w-sm overflow-hidden rounded-2xl border-2 border-[#11131C] bg-gradient-to-br from-[#FFFBEB] via-[#FEF08A] to-[#FDE047] p-3.5 text-[#11131C] shadow-[3px_3px_0px_#11131C] dark:border-[#FACC15] dark:from-[#3B2F0E] dark:via-[#2E250B] dark:to-[#241C08] dark:text-[#FEF9C3] dark:shadow-[3px_3px_0px_#06070C]">
                               <div className="flex items-center justify-between gap-3">
                                 <div className="flex min-w-0 items-center gap-2.5">
-                                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E] dark:bg-[#171B2A]">
-                                    <VcoinLogoIcon className="h-6 w-6" />
-                                  </span>
+                                  {parsed.giftReceipt.giftKind === 'decoration' &&
+                                  parsed.giftReceipt.decorationId ? (
+                                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#161923] shadow-[1.5px_1.5px_0px_#11131C]">
+                                      <DecoratedAvatar
+                                        src={
+                                          memberLookupByUid.get(msg.authorUid)
+                                            ?.avatar || msg.authorAvatar
+                                        }
+                                        alt={
+                                          parsed.giftReceipt.decorationName ||
+                                          'Avatar Decoration'
+                                        }
+                                        decorationId={
+                                          parsed.giftReceipt.decorationId
+                                        }
+                                        sizeClass="h-8 w-8"
+                                        imgClassName="border border-[#232736] bg-[#2D3244]"
+                                      />
+                                    </div>
+                                  ) : (
+                                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E] dark:bg-[#171B2A]">
+                                      <VcoinLogoIcon className="h-6 w-6" />
+                                    </span>
+                                  )}
                                   <div className="min-w-0">
                                     <div className="flex items-center gap-1.5">
                                       <Gift className="h-3.5 w-3.5 shrink-0 text-[#B45309] dark:text-[#FDE047]" />
                                       <span className="font-mono text-[10px] font-extrabold tracking-wider uppercase text-[#92400E] dark:text-[#FDE68A]">
-                                        Vcoin Gift
+                                        {parsed.giftReceipt.giftKind ===
+                                        'decoration'
+                                          ? 'Avatar Decoration Gift'
+                                          : 'Vcoin Gift'}
                                       </span>
                                     </div>
-                                    <p className="font-display text-base font-extrabold tabular-nums">
-                                      +{parsed.giftReceipt.amount.toLocaleString()} Vcoin
+                                    <p className="truncate font-display text-base font-extrabold tabular-nums">
+                                      {parsed.giftReceipt.giftKind ===
+                                      'decoration'
+                                        ? parsed.giftReceipt.decorationName ||
+                                          'Avatar Decoration'
+                                        : `+${parsed.giftReceipt.amount.toLocaleString()} Vcoin`}
                                     </p>
                                   </div>
                                 </div>
@@ -3169,9 +3237,19 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               </div>
             </div>
             <img
-              src={lightboxAtt.url}
+              src={
+                isProxiedGifCdnUrl(lightboxAtt.url)
+                  ? toProxiedMediaUrl(lightboxAtt.url)
+                  : lightboxAtt.url
+              }
               alt={lightboxAtt.name}
               referrerPolicy="no-referrer"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (img.src !== lightboxAtt.url) {
+                  img.src = lightboxAtt.url;
+                }
+              }}
               className="max-h-[80vh] max-w-[88vw] object-contain"
             />
           </div>

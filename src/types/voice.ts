@@ -40,6 +40,11 @@ export interface UserVcoinGift {
   fromName: string;
   fromAvatar?: string;
   amount: number;
+  giftKind?: 'vcoin' | 'decoration';
+  decorationId?: string;
+  decorationName?: string;
+  decorationCategory?: string;
+  decorationAccentColor?: string;
   note?: string;
   createdAtMs: number;
   openedAtMs?: number;
@@ -177,5 +182,6 @@ export interface DirectMessage {
   authorAvatar: string;
   content: string;
   timestampLabel: string;
+  reactions?: MessageReaction[];
   createdAtMs: number;
 }
