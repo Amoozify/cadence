@@ -265,7 +265,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
       </header>
 
       {/* Main Scrollable Content */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+      <div className="@container flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="mx-auto max-w-6xl space-y-6">
           {(feedbackMessage || errorMessage) && (
             <div
@@ -310,9 +310,9 @@ export const ShopView: React.FC<ShopViewProps> = ({
               className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-white/35 blur-2xl"
             />
 
-            <div className="relative flex flex-col items-center justify-between gap-6 md:flex-row">
+            <div className="relative flex flex-col items-center justify-between gap-6 @2xl:flex-row">
               {/* Left: Vcoin Coin Showcase + Promo Copy */}
-              <div className="flex flex-col items-center gap-5 text-center sm:flex-row sm:text-left">
+              <div className="flex flex-col items-center gap-5 text-center @lg:flex-row @lg:text-left">
                 <div className="relative flex h-24 w-24 shrink-0 items-center justify-center rounded-[26px] border-[2.5px] border-[#11131C] bg-gradient-to-br from-[#FFFBEB] to-[#FEF08A] shadow-[5px_5px_0px_#11131C] vosk-gift-float">
                   <Sparkles
                     aria-hidden="true"
@@ -326,10 +326,10 @@ export const ShopView: React.FC<ShopViewProps> = ({
                     <Coins className="h-3 w-3 text-[#4B55F6]" />
                     Voskchat Vcoin Store
                   </span>
-                  <h2 className="mt-2 font-display text-2xl font-extrabold tracking-tight text-[#11131C] sm:text-3xl">
+                  <h2 className="mt-2 font-display text-2xl font-extrabold tracking-tight text-[#11131C] @xl:text-3xl">
                     Spend Your Vcoin, Upgrade Your Look!
                   </h2>
-                  <p className="mt-1.5 text-xs font-bold leading-relaxed text-[#451A03]/90 sm:text-sm">
+                  <p className="mt-1.5 text-xs font-bold leading-relaxed text-[#451A03]/90 @xl:text-sm">
                     Turn your Quest rewards and Gift drops into animated avatar
                     decorations that glow across every voice room, DM, and chat
                     channel.
@@ -338,7 +338,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
               </div>
 
               {/* Right: Wallet Stats + Quick Preview / Unequip CTA */}
-              <div className="flex w-full shrink-0 flex-col gap-2.5 rounded-2xl border-2 border-[#11131C] bg-[#141724] p-4 text-white shadow-[4px_4px_0px_#11131C] md:w-64">
+              <div className="flex w-full shrink-0 flex-col gap-2.5 rounded-2xl border-2 border-[#11131C] bg-[#141724] p-4 text-white shadow-[4px_4px_0px_#11131C] @2xl:w-64">
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-[10px] font-bold tracking-wider text-[#CBD3F2] uppercase">
                     Your Wallet
@@ -393,7 +393,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
           </section>
 
           {/* Filter & Search Toolbar */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 @2xl:flex-row @2xl:items-center @2xl:justify-between">
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
@@ -424,7 +424,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
               })}
             </div>
 
-            <div className="relative min-w-[220px]">
+            <div className="relative w-full @2xl:w-60 shrink-0">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#4B5270] dark:text-[#8E98C2]" />
               <input
                 type="text"
@@ -472,7 +472,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 @md:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
               {filteredItems.map((item) => {
                 const isOwned = ownedSet.has(item.id);
                 const isEquipped = equippedId === item.id;
@@ -532,13 +532,13 @@ export const ShopView: React.FC<ShopViewProps> = ({
                         </h3>
                       </div>
 
-                      <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#11131C]/12 pt-3 dark:border-white/10">
-                        <div className="flex items-center gap-1.5 font-display text-sm font-extrabold text-[#11131C] tabular-nums dark:text-[#FDE047]">
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#11131C]/12 pt-3 dark:border-white/10">
+                        <div className="flex shrink-0 items-center gap-1.5 font-display text-sm font-extrabold text-[#11131C] tabular-nums dark:text-[#FDE047]">
                           <VcoinLogoIcon className="h-4 w-4 shrink-0" />
                           <span>{item.price.toLocaleString()}</span>
                         </div>
 
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex shrink-0 items-center gap-1.5">
                           {onGiftDecoration && (
                             <button
                               type="button"
@@ -550,7 +550,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
                               }}
                               aria-label={`Gift ${item.name} to a friend`}
                               title={`Gift ${item.name} (${item.price.toLocaleString()} Vcoin)`}
-                              className="ink-btn inline-flex items-center gap-1 rounded-lg bg-[#FDE047] px-2.5 py-1.5 text-xs font-extrabold text-[#11131C]"
+                              className="ink-btn inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#FDE047] px-2.5 py-1.5 text-xs font-extrabold text-[#11131C]"
                             >
                               <Gift className="h-3.5 w-3.5" />
                               <span>Gift</span>
@@ -564,7 +564,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
                               e.stopPropagation();
                               void handleAction(item);
                             }}
-                            className={`ink-btn inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-extrabold disabled:opacity-70 ${
+                            className={`ink-btn inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-extrabold disabled:opacity-70 ${
                               isEquipped
                                 ? 'bg-white text-[#11131C] dark:bg-[#171B2A] dark:text-[#F1F4FF]'
                                 : isOwned
