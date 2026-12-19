@@ -612,6 +612,45 @@ export async function fetchMusicCatalog(opts: {
     }));
 }
 
+export interface MusicMixCard {
+  id: string;
+  title: string;
+  number?: string;
+  subtitle: string;
+  accent: string;
+  coverUrl: string;
+  query: string;
+  kind: 'daily' | 'mix' | 'artist';
+  tracks: MusicTrack[];
+}
+
+export interface MusicHomeData {
+  dailyMixes: MusicMixCard[];
+  topMixes: MusicMixCard[];
+  favoriteArtists: MusicMixCard[];
+  trendingTracks: MusicTrack[];
+}
+
+export async function fetchMusicHome(): Promise<MusicHomeData | null> {
+  try {
+    const resp = await fetch('/api/music?mode=home');
+    if (resp.ok) {
+      const payload = (await resp.json()) as MusicHomeData;
+      if (
+        payload &&
+        Array.isArray(payload.dailyMixes) &&
+        Array.isArray(payload.topMixes) &&
+        Array.isArray(payload.favoriteArtists)
+      ) {
+        return payload;
+      }
+    }
+  } catch {
+    // Return null so caller falls back gracefully
+  }
+  return null;
+}
+
 export function formatTrackTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return '0:00';
   const total = Math.floor(seconds);

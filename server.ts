@@ -5,7 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { registerR2Routes } from './server/r2.ts';
-import { resolveMusicRequest } from './api/music.ts';
+import { resolveMusicHome, resolveMusicRequest } from './api/music.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -717,6 +717,12 @@ async function startServer() {
   app.get('/api/music', async (req: Request, res: Response) => {
     try {
       const mode = String(req.query.mode ?? 'trending');
+      if (mode === 'home') {
+        const home = await resolveMusicHome();
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.json(home);
+        return;
+      }
       const genre = String(req.query.genre ?? 'All');
       const q = String(req.query.q ?? '');
       const limit = Number.parseInt(String(req.query.limit ?? '24'), 10) || 24;

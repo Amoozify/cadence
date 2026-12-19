@@ -9156,6 +9156,7 @@ export default function App() {
     if (destination.kind === 'music') {
       return (
         <MusicPlayerView
+          userDisplayName={selfMember.displayName}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           isRightPanelOpen={isRightPanelOpen}
           onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
