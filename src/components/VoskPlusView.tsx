@@ -670,14 +670,12 @@ export const VoskPlusView: React.FC<VoskPlusViewProps> = ({
               </div>
 
               <div className="flex justify-center md:col-span-5 md:justify-end">
-                <div className="h-48 w-48 overflow-hidden rounded-3xl border-2 border-[#11131C] bg-[#241A54] shadow-[5px_5px_0px_#11131C] sm:h-56 sm:w-56">
-                  <img
-                    src={VOSKPLUS_ASSETS.mascotJetpack}
-                    alt="Vosk+ mascot wearing headphones with a rocket jetpack"
-                    referrerPolicy="no-referrer"
-                    className="vosk-jetpack-float h-full w-full scale-[1.08] object-cover"
-                  />
-                </div>
+                <img
+                  src={VOSKPLUS_ASSETS.mascotJetpack}
+                  alt="Vosk+ mascot wearing headphones with a rocket jetpack"
+                  referrerPolicy="no-referrer"
+                  className="vosk-jetpack-float h-52 w-auto object-contain drop-shadow-[0_14px_26px_rgba(6,7,12,0.55)] sm:h-64"
+                />
               </div>
             </div>
           </section>
@@ -1437,16 +1435,14 @@ export const VoskPlusView: React.FC<VoskPlusViewProps> = ({
 
               {/* Plan B: VOSK+ (with peeking mascot!) */}
               <div className="ink-card relative flex flex-col justify-between rounded-3xl bg-gradient-to-b from-[#4B55F6] via-[#5E3AB8] to-[#23273D] p-6 text-white sm:p-7">
-                {/* Peeking Cartoon Mascot — Discord Nitro style */}
-                <div className="pointer-events-none absolute -top-12 right-4 hidden h-24 w-24 overflow-hidden rounded-3xl border-2 border-[#11131C] bg-[#241A54] shadow-[4px_4px_0px_#11131C] sm:block vosk-jetpack-float">
-                  <img
-                    src={VOSKPLUS_ASSETS.mascotJetpack}
-                    alt=""
-                    aria-hidden="true"
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full scale-[1.08] object-cover"
-                  />
-                </div>
+                {/* Peeking Cartoon Mascot — floating transparently */}
+                <img
+                  src={VOSKPLUS_ASSETS.mascotJetpack}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="vosk-jetpack-float pointer-events-none absolute -top-14 right-3 hidden h-28 w-auto object-contain drop-shadow-[0_10px_18px_rgba(6,7,12,0.55)] sm:block"
+                />
 
                 <div>
                   <div className="flex items-center justify-between gap-2 sm:pr-24">

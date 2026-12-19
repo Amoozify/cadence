@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { MemberPresence, PurchaseInvoice, UserQuestState, VoskPlusTier } from '../types/voice';
+import { HeaderNotificationBell } from './NotificationCenter';
 import {
   AVATAR_DECORATIONS,
   AvatarDecorationItem,
@@ -254,6 +255,8 @@ export const ShopView: React.FC<ShopViewProps> = ({
             variant="labeled"
             labelText="Balance"
           />
+
+          <HeaderNotificationBell className="!h-9 !w-9" />
 
           <button
             type="button"

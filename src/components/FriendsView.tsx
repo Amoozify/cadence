@@ -18,6 +18,7 @@ import {
 import { filterMembersList } from '../utils/onboardingValidation';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
+import { HeaderNotificationBell } from './NotificationCenter';
 
 interface FriendsViewProps {
   selfUid: string;
@@ -210,6 +211,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
               <UserPlus className="h-3.5 w-3.5" />
               <span>Add</span>
             </button>
+
+            <HeaderNotificationBell />
 
             <button
               type="button"

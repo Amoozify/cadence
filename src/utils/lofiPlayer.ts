@@ -6,6 +6,7 @@ export interface LofiStation {
   streamUrl: string;
   fallbackStreamUrl?: string;
   bitrateLabel?: string;
+  category?: string;
   externalUrl?: string;
 }
 
@@ -34,6 +35,7 @@ export const VOSK_LOFI_BOT_STATION: LofiStation = {
   sourceType: 'audio',
   streamUrl: LIVE_LOFI_STREAM_URL,
   bitrateLabel: '64 KBPS',
+  category: 'Chilling',
   externalUrl: 'https://radiox.pro/stations',
 };
 
@@ -44,6 +46,7 @@ export const VOSK_HIPHOP_BOT_STATION: LofiStation = {
   sourceType: 'audio',
   streamUrl: LIVE_HIPHOP_STREAM_URL,
   bitrateLabel: '128 KBPS',
+  category: 'English',
   externalUrl: 'https://radiox.pro/stations',
 };
 
@@ -54,6 +57,7 @@ export const VOSK_POP_BOT_STATION: LofiStation = {
   sourceType: 'audio',
   streamUrl: LIVE_POP_STREAM_URL,
   bitrateLabel: '128 KBPS',
+  category: 'English',
   externalUrl: 'https://radiox.pro/stations',
 };
 
@@ -64,6 +68,7 @@ export const VOSK_METAL_BOT_STATION: LofiStation = {
   sourceType: 'audio',
   streamUrl: LIVE_METAL_STREAM_URL,
   bitrateLabel: '128 KBPS',
+  category: 'Hype',
   externalUrl: 'https://radiox.pro/stations',
 };
 
@@ -74,6 +79,7 @@ export const VOSK_ROCK_BOT_STATION: LofiStation = {
   sourceType: 'audio',
   streamUrl: LIVE_ALTERNATIVE_STREAM_URL,
   bitrateLabel: '128 KBPS',
+  category: 'English',
   externalUrl: 'https://radiox.pro/stations',
 };
 
@@ -93,6 +99,62 @@ export const LOFI_STATIONS: LofiStation[] = [
   VOSK_HIPHOP_BOT_STATION,
   VOSK_POP_BOT_STATION,
   VOSK_METAL_BOT_STATION,
+];
+
+function createRadioXStation(
+  shortcode: string,
+  name: string,
+  category: string,
+  description?: string
+): LofiStation {
+  const detail = description?.trim() || category;
+  return {
+    id: `radiox-${shortcode}`,
+    name,
+    subtitle: `${detail} · radiox.pro`,
+    sourceType: 'audio',
+    streamUrl: `https://stream.radiox.pro/listen/${shortcode}/radio.mp3`,
+    bitrateLabel: '64 KBPS',
+    category,
+    externalUrl: 'https://radiox.pro/stations',
+  };
+}
+
+export const EXTRA_RADIOX_STATIONS: LofiStation[] = [
+  createRadioXStation('classic', 'CLASSIC', 'Persian', 'Old and classic'),
+  createRadioXStation('khaaz', 'KHAAZ', 'Persian', 'Nostalgia'),
+  createRadioXStation('phonk', 'PHONK', 'Hype', 'Hype and energy'),
+  createRadioXStation('sad', 'SAD', 'English', 'When you are sad'),
+  createRadioXStation('vigen', 'VIGEN', 'Persian', 'NEW SONGS!'),
+  createRadioXStation('ghomayshi', 'GHOMAYSHI', 'Persian', 'NEW!'),
+  createRadioXStation('jazz', 'JAZZ', 'English'),
+  createRadioXStation('popfa', 'POP FA', 'Persian'),
+  createRadioXStation('80s', 'THE 80S', 'English'),
+  createRadioXStation('dariush', 'DARIUSH', 'Persian'),
+  createRadioXStation('ebi', 'EBI', 'Persian'),
+  createRadioXStation('hayedeh', 'HAYEDEH', 'Persian'),
+  createRadioXStation('moein', 'MOEIN', 'Persian'),
+  createRadioXStation('kbn', 'KBN PICK', 'Our Choice'),
+  createRadioXStation('driving', 'DRIVING', 'English'),
+  createRadioXStation('night', 'NIGHT TIME', 'English'),
+  createRadioXStation('rain', 'RAIN', 'Chilling'),
+  createRadioXStation('country', 'COUNTRY', 'English'),
+  createRadioXStation('club', 'CLUB', 'English'),
+  createRadioXStation('dep', 'DEP', 'Persian'),
+  createRadioXStation('dreamcore', 'DREAMCORE', 'Chilling'),
+  createRadioXStation('games', 'GAMES', 'Other'),
+  createRadioXStation('rapfa', 'RAP FA', 'Persian'),
+  createRadioXStation('nil', 'NIL PICK', 'Our Choice'),
+  createRadioXStation('popular', 'POPULAR', 'English'),
+  createRadioXStation('popularfa', 'POPULAR FA', 'Our Choice'),
+  createRadioXStation('zero', 'ZERO PICK', 'Our Choice'),
+  createRadioXStation('remixfa', 'REMIX FA [DEMO]', 'Hype'),
+  createRadioXStation('anime', 'ANIME', 'Other'),
+  createRadioXStation('russian', 'RUSSIAN', 'Other'),
+  createRadioXStation('shooti', 'SHOOTI', 'Other'),
+  createRadioXStation('sofre_khone', 'SOFRE KHONE', 'Persian'),
+  createRadioXStation('souls', 'SOULS', 'Chilling'),
+  createRadioXStation('christmas', 'CHRISTMAS', 'English'),
 ];
 
 const LOFI_VOLUME_STORAGE_KEY = 'voskchat_lofi_volume';

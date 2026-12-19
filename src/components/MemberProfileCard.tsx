@@ -23,6 +23,7 @@ import { computeMutualServers } from '../utils/onboardingValidation';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
 import { resolveProfileThemeStyle } from '../utils/profileThemes';
+import { ListeningActivityCard } from './ListeningActivityCard';
 
 interface MemberProfileCardProps {
   member: MemberPresence;
@@ -36,6 +37,7 @@ interface MemberProfileCardProps {
   onRemoveRelation: (relationId: string) => void;
   onSendQuickDm: (peerUid: string, content: string) => void;
   onOpenDm: (peerUid: string) => void;
+  onOpenMusic?: () => void;
   onJoinVoice?: (serverId: string, channelId: string) => void;
   onOpenEditProfile: () => void;
   onClose: () => void;
@@ -82,6 +84,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
   onRemoveRelation,
   onSendQuickDm,
   onOpenDm,
+  onOpenMusic,
   onJoinVoice,
   onOpenEditProfile,
   onClose,
@@ -453,6 +456,32 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
                 {memberSinceLabel}
               </p>
             </div>
+          )}
+
+          {isSelf && (
+            <ListeningActivityCard
+              compact
+              className="mt-3"
+              onOpenMusic={
+                onOpenMusic
+                  ? () => {
+                      onClose();
+                      onOpenMusic();
+                    }
+                  : undefined
+              }
+              styleOverride={
+                profileThemeStyle
+                  ? {
+                      backgroundColor: profileThemeStyle.surfaceBg,
+                      borderColor: profileThemeStyle.surfaceBorder,
+                      color: profileThemeStyle.textColor,
+                    }
+                  : undefined
+              }
+              textColor={profileThemeStyle?.textColor}
+              subTextColor={profileThemeStyle?.subTextColor}
+            />
           )}
 
           {/* Mutual Servers Bar */}

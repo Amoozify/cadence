@@ -36,6 +36,7 @@ import {
   X,
 } from 'lucide-react';
 import { HubRole, MemberPresence, MessageReaction } from '../types/voice';
+import { HeaderNotificationBell } from './NotificationCenter';
 import {
   MusicChannelKind,
   VOSKCHAT_SERVER_LOGO,
@@ -70,6 +71,10 @@ import { VcoinLogoIcon } from './QuestsView';
 import { TwemojiIcon, TwemojiText } from './Twemoji';
 import { MusicShareEmbed } from './MusicShareEmbed';
 import { ReelShareEmbed } from './ReelShareEmbed';
+import {
+  LinkEmbedCard,
+  extractEmbedUrlsFromText,
+} from './LinkEmbedCard';
 
 export interface DisplayMessage {
   id: string;
@@ -1718,7 +1723,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     return null;
   };
 
-  const renderMessageText = (text: string) => {
+  const renderMentionsAndEmoji = (segment: string, keyPrefix: string) => {
     const tokenRe =
       /(@(?:everyone|[a-z0-9_]+))(?=$|[\s.,!?:;'"()\[\]{}،؛])/gi;
     const nodes: React.ReactNode[] = [];
@@ -1726,11 +1731,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     let match: RegExpExecArray | null;
     tokenRe.lastIndex = 0;
 
-    while ((match = tokenRe.exec(text)) !== null) {
+    while ((match = tokenRe.exec(segment)) !== null) {
       const idx = match.index;
       const fullTag = match[1];
       const handle = fullTag.slice(1).toLowerCase();
-      const prevChar = idx > 0 ? text[idx - 1] : '';
+      const prevChar = idx > 0 ? segment[idx - 1] : '';
       const validBoundary =
         idx === 0 || /[\s\u200c(\[{"'،؛]/.test(prevChar);
       const isValidTag =
@@ -1743,7 +1748,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
       if (idx > lastIndex) {
         nodes.push(
-          <TwemojiText key={`t-${lastIndex}`} text={text.slice(lastIndex, idx)} />
+          <TwemojiText
+            key={`${keyPrefix}-t-${lastIndex}`}
+            text={segment.slice(lastIndex, idx)}
+            linkify={false}
+          />
         );
       }
 
@@ -1756,7 +1765,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       if (targetUid && onInspectAuthor) {
         nodes.push(
           <button
-            key={`m-${idx}-${handle}`}
+            key={`${keyPrefix}-m-${idx}-${handle}`}
             type="button"
             onClick={(e) => {
               e.stopPropagation();
@@ -1777,7 +1786,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       } else {
         nodes.push(
           <span
-            key={`m-${idx}-${handle}`}
+            key={`${keyPrefix}-m-${idx}-${handle}`}
             className="mx-0.5 inline-flex items-center rounded-md border border-[#CA8A04]/70 bg-[#FDE047] px-1.5 py-0.2 font-extrabold text-[#11131C] shadow-[1px_1px_0px_#11131C]/40"
           >
             {fullTag}
@@ -1787,11 +1796,95 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       lastIndex = idx + fullTag.length;
     }
 
-    if (lastIndex < text.length) {
-      nodes.push(<TwemojiText key={`t-${lastIndex}`} text={text.slice(lastIndex)} />);
+    if (lastIndex < segment.length) {
+      nodes.push(
+        <TwemojiText
+          key={`${keyPrefix}-t-${lastIndex}`}
+          text={segment.slice(lastIndex)}
+          linkify={false}
+        />
+      );
     }
 
-    return nodes.length > 0 ? nodes : <TwemojiText text={text} />;
+    return nodes.length > 0 ? (
+      nodes
+    ) : (
+      <TwemojiText key={`${keyPrefix}-all`} text={segment} linkify={false} />
+    );
+  };
+
+  const renderMessageText = (text: string) => {
+    const urlRe = /((?:https?:\/\/|www\.)[^\s<>"'`\]]+)/gi;
+    const out: React.ReactNode[] = [];
+    let cursor = 0;
+    let m: RegExpExecArray | null;
+    urlRe.lastIndex = 0;
+
+    while ((m = urlRe.exec(text)) !== null) {
+      const start = m.index;
+      const raw = m[1];
+      const trailingMatch = raw.match(/[.,!?;:)\]}،؛]+$/);
+      const trailing = trailingMatch ? trailingMatch[0] : '';
+      const display = trailing ? raw.slice(0, -trailing.length) : raw;
+      const candidate = /^https?:\/\//i.test(display)
+        ? display
+        : `https://${display}`;
+
+      let safeHref = '';
+      try {
+        const parsedUrl = new URL(candidate);
+        if (
+          (parsedUrl.protocol === 'http:' ||
+            parsedUrl.protocol === 'https:') &&
+          parsedUrl.hostname.includes('.')
+        ) {
+          safeHref = parsedUrl.toString();
+        }
+      } catch {
+        safeHref = '';
+      }
+
+      if (!safeHref) continue;
+
+      if (start > cursor) {
+        out.push(
+          <React.Fragment key={`seg-${cursor}`}>
+            {renderMentionsAndEmoji(text.slice(cursor, start), `s${cursor}`)}
+          </React.Fragment>
+        );
+      }
+
+      out.push(
+        <a
+          key={`url-${start}`}
+          href={safeHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className="font-semibold text-[#1D4ED8] underline decoration-[#1D4ED8]/55 underline-offset-2 break-all transition-colors hover:text-[#1E40AF] hover:decoration-current dark:text-[#38BDF8] dark:decoration-[#38BDF8]/55 dark:hover:text-[#7DD3FC]"
+        >
+          {display}
+        </a>
+      );
+
+      if (trailing) {
+        out.push(
+          <React.Fragment key={`tr-${start}`}>{trailing}</React.Fragment>
+        );
+      }
+
+      cursor = start + raw.length;
+    }
+
+    if (cursor < text.length) {
+      out.push(
+        <React.Fragment key={`seg-${cursor}`}>
+          {renderMentionsAndEmoji(text.slice(cursor), `s${cursor}`)}
+        </React.Fragment>
+      );
+    }
+
+    return out.length > 0 ? out : renderMentionsAndEmoji(text, 's0');
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -2135,6 +2228,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 </button>
               </>
             )}
+
+            <HeaderNotificationBell />
 
             {onToggleRightPanel && (
               <button
@@ -2716,6 +2811,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                               onOpenExplore={onOpenExplore}
                             />
                           )}
+
+                          {parsed.body &&
+                            extractEmbedUrlsFromText(parsed.body, 2).map((url) => (
+                              <LinkEmbedCard key={url} url={url} />
+                            ))}
 
                           {parsed.attachments.length > 0 && (
                             <div className="flex flex-col items-start gap-1.5">

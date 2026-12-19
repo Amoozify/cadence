@@ -373,3 +373,74 @@ export const VoskPlusBadge: React.FC<
     </span>
   );
 };
+
+export const VerifiedBadge: React.FC<
+  BadgeProps & { label?: string }
+> = ({
+  size = 'sm',
+  tooltipSide = 'top',
+  label = 'Verified on Pulse',
+  className = '',
+}) => {
+  const iconSize = SIZE_MAP[size];
+  const uid = useId().replace(/:/g, '');
+  const gradId = `verified-blue-${uid}`;
+
+  return (
+    <span
+      tabIndex={0}
+      role="img"
+      aria-label={label}
+      title={label}
+      className={`group/verified-badge relative inline-flex shrink-0 cursor-help items-center justify-center align-middle focus:outline-none ${className}`}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
+        className={`${iconSize} drop-shadow-[0_1.5px_2px_rgba(17,19,28,0.5)] transition-transform duration-150 group-hover/verified-badge:scale-110`}
+      >
+        <defs>
+          <linearGradient
+            id={gradId}
+            x1="2"
+            y1="2"
+            x2="22"
+            y2="22"
+            gradientUnits="userSpaceOnUse"
+          >
+            <stop offset="0%" stopColor="#38BDF8" />
+            <stop offset="55%" stopColor="#1D9BF0" />
+            <stop offset="100%" stopColor="#2563EB" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M12 1.8l2.25 1.88 2.93-.35.98 2.78 2.78.98-.35 2.93L22.2 12l-1.61 1.98.35 2.93-2.78.98-.98 2.78-2.93-.35L12 22.2l-2.25-1.88-2.93.35-.98-2.78-2.78-.98.35-2.93L1.8 12l1.61-1.98-.35-2.93 2.78-.98.98-2.78 2.93.35L12 1.8z"
+          fill={`url(#${gradId})`}
+          stroke="#11131C"
+          strokeWidth="1.25"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M8.5 12.2l2.35 2.35 4.9-5.2"
+          stroke="#FFFFFF"
+          strokeWidth="2.3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+
+      <span
+        role="tooltip"
+        className={`pointer-events-none absolute left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-lg border-2 border-[#11131C] bg-[#11131C] px-2.5 py-1 font-display text-[11px] font-extrabold tracking-tight text-[#38BDF8] opacity-0 shadow-[2px_2px_0px_#1D9BF0] transition-all duration-150 group-hover/verified-badge:opacity-100 group-focus-within/verified-badge:opacity-100 dark:border-[#38BDF8]/70 dark:bg-[#0B0E17] ${
+          tooltipSide === 'bottom'
+            ? 'top-full mt-1.5 translate-y-0.5 group-hover/verified-badge:translate-y-0'
+            : 'bottom-full mb-1.5 -translate-y-0.5 group-hover/verified-badge:translate-y-0'
+        }`}
+      >
+        {label}
+      </span>
+    </span>
+  );
+};

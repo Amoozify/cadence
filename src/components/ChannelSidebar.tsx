@@ -1774,6 +1774,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
           <UserProfilePopover
             selfMember={selfMember}
             onEditProfile={onOpenSettings}
+            onOpenMusic={onSelectMusic}
             onChangeStatus={onChangeStatus}
             onChangeCustomStatus={onChangeCustomStatus}
             onSignOut={onSignOut}

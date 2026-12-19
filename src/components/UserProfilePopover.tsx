@@ -14,11 +14,13 @@ import { ACCOUNT_LIMITS } from '../utils/onboardingValidation';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
 import { resolveProfileThemeStyle } from '../utils/profileThemes';
+import { ListeningActivityCard } from './ListeningActivityCard';
 
 interface UserProfilePopoverProps {
   selfMember: MemberPresence;
   banner?: string;
   onEditProfile: () => void;
+  onOpenMusic?: () => void;
   onChangeStatus: (status: PresenceStatus) => void;
   onChangeCustomStatus: (customStatus: string) => void;
   onSignOut: () => void;
@@ -62,6 +64,7 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
   selfMember,
   banner,
   onEditProfile,
+  onOpenMusic,
   onChangeStatus,
   onChangeCustomStatus,
   onSignOut,
@@ -289,6 +292,31 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
             </p>
           </div>
         )}
+
+        {/* Discord-style live "Listening to Vosk Music" Rich Presence card */}
+        <ListeningActivityCard
+          compact
+          className="mt-2.5"
+          onOpenMusic={
+            onOpenMusic
+              ? () => {
+                  onClose();
+                  onOpenMusic();
+                }
+              : undefined
+          }
+          styleOverride={
+            profileThemeStyle
+              ? {
+                  backgroundColor: profileThemeStyle.surfaceBg,
+                  borderColor: profileThemeStyle.surfaceBorder,
+                  color: profileThemeStyle.textColor,
+                }
+              : undefined
+          }
+          textColor={profileThemeStyle?.textColor}
+          subTextColor={profileThemeStyle?.subTextColor}
+        />
 
         {/* Full-width Edit Profile Button */}
         <button

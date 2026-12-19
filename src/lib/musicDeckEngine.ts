@@ -1,4 +1,9 @@
-import { LOFI_STATIONS, VOSK_ROCK_BOT_STATION, LofiStation } from '../utils/lofiPlayer';
+import {
+  EXTRA_RADIOX_STATIONS,
+  LOFI_STATIONS,
+  VOSK_ROCK_BOT_STATION,
+  LofiStation,
+} from '../utils/lofiPlayer';
 import { musicTasteEngine } from './musicTasteEngine';
 
 export interface MusicTrack {
@@ -74,10 +79,25 @@ function stationToTrack(station: LofiStation, genre: string): MusicTrack {
   };
 }
 
-export const RADIO_DECK_TRACKS: MusicTrack[] = [
-  ...LOFI_STATIONS.map((s) => stationToTrack(s, s.name)),
-  stationToTrack(VOSK_ROCK_BOT_STATION, 'Alternative'),
-];
+function buildRadioDeckTracks(): MusicTrack[] {
+  const seen = new Set<string>();
+  const combined: LofiStation[] = [
+    ...LOFI_STATIONS,
+    VOSK_ROCK_BOT_STATION,
+    ...EXTRA_RADIOX_STATIONS,
+  ];
+  const out: MusicTrack[] = [];
+  for (const s of combined) {
+    const key = s.streamUrl.toLowerCase();
+    if (seen.has(s.id) || seen.has(key)) continue;
+    seen.add(s.id);
+    seen.add(key);
+    out.push(stationToTrack(s, s.category || s.name));
+  }
+  return out;
+}
+
+export const RADIO_DECK_TRACKS: MusicTrack[] = buildRadioDeckTracks();
 
 function loadJson<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;

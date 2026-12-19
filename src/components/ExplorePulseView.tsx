@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Clock,
   Compass,
   Disc3,
   Film,
@@ -22,9 +23,12 @@ import {
   Repeat2,
   Search,
   Send,
+  Settings,
   Sparkles,
   Trash2,
   Upload,
+  UserCheck,
+  UserPlus,
   Users,
   Volume2,
   VolumeX,
@@ -39,12 +43,21 @@ import {
   fetchPulseBatch,
   formatCompactCount,
   formatRelativeTime,
+  playUploadSuccessChime,
   pulseStore,
+  slugHandle,
 } from '../lib/pulseEngine';
 import { UnreadDmNotification } from './ServerRail';
 import { ReelSharePayload } from '../utils/chatPayloads';
 import { uploadChatFile } from '../lib/supabaseStorage';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
+import { PulseProfileTarget, PulseProfileView } from './PulseProfileView';
+import { HeaderNotificationBell } from './NotificationCenter';
+import { VerifiedBadge } from './OwnerBadge';
+import { PulseCommentsPanel } from './PulseCommentsPanel';
+import { PulseStoriesBar } from './PulseStoriesBar';
+import { PulseUserSearchModal } from './PulseUserSearchModal';
+import { PulseSettingsModal } from './PulseSettingsModal';
 
 interface ExplorePulseViewProps {
   servers: DiscordServer[];
@@ -85,6 +98,42 @@ function formatDuration(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+const SafeThumb: React.FC<{
+  src?: string;
+  alt: string;
+  fallbackText?: string;
+  accent?: string;
+  className?: string;
+  icon?: React.ReactNode;
+}> = ({ src, alt, fallbackText, accent = '#4B55F6', className = '', icon }) => {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (src && !failed) {
+    return (
+      <img
+        src={src}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className={`h-full w-full object-cover ${className}`}
+      />
+    );
+  }
+
+  return (
+    <span
+      className="flex h-full w-full items-center justify-center font-display font-extrabold text-[#11131C]"
+      style={{ backgroundColor: accent }}
+    >
+      {icon ?? (fallbackText || alt || 'VC').slice(0, 2).toUpperCase()}
+    </span>
+  );
+};
+
 export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
   servers,
   members,
@@ -106,6 +155,68 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
   const snap = pulseStore.getSnapshot();
   const isMuted = snap.isMuted;
 
+  const [volume, setVolume] = useState<number>(() => {
+    if (typeof window === 'undefined') return 0.85;
+    const saved = Number(window.localStorage.getItem('voskchat_pulse_volume_v1'));
+    return Number.isFinite(saved) && saved >= 0 && saved <= 1 ? saved : 0.85;
+  });
+  const [showVolumeSlider, setShowVolumeSlider] = useState(false);
+  const volumeHideTimerRef = useRef<number | null>(null);
+  const needsUnmuteGestureRef = useRef(false);
+  const effectiveVolume = isMuted ? 0 : volume;
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('voskchat_pulse_volume_v1', String(volume));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [volume]);
+
+  const updateVolume = useCallback((nextVal: number) => {
+    const clamped = Math.max(0, Math.min(1, nextVal));
+    setVolume(clamped);
+    if (clamped > 0 && pulseStore.getSnapshot().isMuted) {
+      pulseStore.setMuted(false);
+    } else if (clamped === 0 && !pulseStore.getSnapshot().isMuted) {
+      pulseStore.setMuted(true);
+    }
+    if (audioRef.current) {
+      audioRef.current.muted = clamped === 0;
+      audioRef.current.volume = clamped;
+    }
+    Object.values(videoRefs.current).forEach((vid) => {
+      if (!vid) return;
+      vid.muted = clamped === 0;
+      vid.volume = clamped;
+    });
+  }, []);
+
+  const activeDropIdRef = useRef<string | null>(null);
+
+  const handleToggleMute = useCallback(() => {
+    if (isMuted || volume === 0) {
+      const targetVol = volume > 0 ? volume : 0.85;
+      setVolume(targetVol);
+      pulseStore.setMuted(false);
+      needsUnmuteGestureRef.current = false;
+      if (audioRef.current) {
+        audioRef.current.muted = false;
+        audioRef.current.volume = targetVol;
+        audioRef.current.play().catch(() => {});
+      }
+      const activeId = activeDropIdRef.current;
+      if (activeId && videoRefs.current[activeId]) {
+        const vid = videoRefs.current[activeId]!;
+        vid.muted = false;
+        vid.volume = targetVol;
+        vid.play().catch(() => {});
+      }
+    } else {
+      pulseStore.setMuted(true);
+    }
+  }, [isMuted, volume]);
+
   const [activeTab, setActiveTab] = useState<PulseFilterTab>('for_you');
   const [feedDrops, setFeedDrops] = useState<PulseDrop[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -125,6 +236,10 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
   const [shareNote, setShareNote] = useState('');
   const [sentPeerUids, setSentPeerUids] = useState<string[]>([]);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isUserSearchOpen, setIsUserSearchOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [profileTarget, setProfileTarget] = useState<PulseProfileTarget | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [createFile, setCreateFile] = useState<File | null>(null);
   const [createPreviewUrl, setCreatePreviewUrl] = useState('');
   const [createCaption, setCreateCaption] = useState('');
@@ -132,6 +247,89 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
   const [createHashtags, setCreateHashtags] = useState('#VoskPulse #CreatorDrop');
   const [createError, setCreateError] = useState('');
   const [isPublishing, setIsPublishing] = useState(false);
+  const [dropUploadSuccess, setDropUploadSuccess] = useState(false);
+
+  const selfHandle = useMemo(
+    () => slugHandle(selfMember.username || selfMember.displayName),
+    [selfMember.username, selfMember.displayName]
+  );
+
+  const followActor = useMemo(
+    () => ({
+      uid: selfMember.uid,
+      handle: selfHandle,
+      displayName: selfMember.displayName,
+      avatar: selfMember.avatar,
+      accent: '#48E58B',
+    }),
+    [selfMember.uid, selfHandle, selfMember.displayName, selfMember.avatar]
+  );
+
+  const findVoskMemberForDrop = useCallback(
+    (drop: PulseDrop): MemberPresence | null => {
+      if (drop.ownerUid) {
+        const byUid = members.find((m) => m.uid === drop.ownerUid);
+        if (byUid) return byUid;
+      }
+      const norm = drop.creatorHandle.toLowerCase();
+      return (
+        members.find(
+          (m) =>
+            !m.isBot &&
+            (slugHandle(m.username) === norm || m.username.toLowerCase() === norm)
+        ) ?? null
+      );
+    },
+    [members]
+  );
+
+  const openProfileForDrop = useCallback(
+    (drop: PulseDrop) => {
+      const matched = findVoskMemberForDrop(drop);
+      setProfileTarget({
+        handle: drop.creatorHandle,
+        displayName: matched?.displayName || drop.creatorName,
+        avatar: matched?.avatar || drop.creatorAvatar || (drop.mediaKind === 'image' ? drop.posterUrl : undefined),
+        accent: drop.creatorAccent,
+        memberUid: matched?.uid || drop.ownerUid,
+        kind: drop.kind,
+        serverId: drop.serverId,
+        musicTrack: drop.musicTrack,
+      });
+    },
+    [findVoskMemberForDrop]
+  );
+
+  const openMyProfile = useCallback(() => {
+    setProfileTarget({
+      handle: selfHandle,
+      displayName: selfMember.displayName,
+      avatar: selfMember.avatar,
+      accent: '#48E58B',
+      memberUid: selfMember.uid,
+      kind: 'user_drop',
+    });
+  }, [selfHandle, selfMember.displayName, selfMember.avatar, selfMember.uid]);
+
+  const toggleFollowDrop = useCallback(
+    (drop: PulseDrop) => {
+      const matched = findVoskMemberForDrop(drop);
+      pulseStore.toggleFollow(drop.creatorHandle, {
+        artistNameForMusic: drop.kind === 'sound' ? drop.musicTrack?.artist : undefined,
+        actor: followActor,
+        targetProfile: {
+          handle: drop.creatorHandle,
+          displayName: matched?.displayName || drop.creatorName,
+          avatar: matched?.avatar || drop.creatorAvatar,
+          accent: drop.creatorAccent,
+          memberUid: matched?.uid || drop.ownerUid,
+          kind: drop.kind,
+          serverId: drop.serverId,
+        },
+      });
+    },
+    [findVoskMemberForDrop, followActor]
+  );
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const slideRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -210,6 +408,8 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
     const allWithUser = [...snap.userDrops, ...feedDrops];
     const seen = new Set<string>();
     const deduped = allWithUser.filter((d) => {
+      if (pulseStore.isBlocked(d.creatorHandle)) return false;
+      if (!pulseStore.canViewAccount(d.creatorHandle, selfHandle)) return false;
       if (seen.has(d.id)) return false;
       seen.add(d.id);
       return true;
@@ -233,11 +433,12 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
       return deduped.filter((d) => savedSet.has(d.id));
     }
     return snap.userDrops;
-  }, [activeTab, feedDrops, snap.userDrops, snap.savedIds, servers, members, selfMember.uid]);
+  }, [activeTab, feedDrops, snap.userDrops, snap.savedIds, servers, members, selfMember.uid, selfHandle]);
 
   const clampedActiveIndex =
     visibleDrops.length === 0 ? 0 : Math.min(activeIndex, visibleDrops.length - 1);
   const activeDrop = visibleDrops[clampedActiveIndex] ?? null;
+  activeDropIdRef.current = activeDrop?.id ?? null;
 
   // Reset scroll cleanly when tab changes
   useEffect(() => {
@@ -314,11 +515,18 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
     const audio = audioRef.current;
     if (!audio) return;
 
-    if (!activeDrop || activeDrop.mediaKind !== 'audio_stage' || !activeDrop.audioUrl) {
+    if (
+      profileTarget ||
+      !activeDrop ||
+      activeDrop.mediaKind !== 'audio_stage' ||
+      !activeDrop.audioUrl
+    ) {
       audio.pause();
-      if (audio.getAttribute('src')) {
-        audio.removeAttribute('src');
-        audio.load();
+      if (!activeDrop || activeDrop.mediaKind !== 'audio_stage') {
+        if (audio.getAttribute('src')) {
+          audio.removeAttribute('src');
+          audio.load();
+        }
       }
       return;
     }
@@ -333,34 +541,78 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
       audio.src = activeDrop.audioUrl;
       audio.currentTime = 0;
     }
-    audio.muted = isMuted;
-    audio.volume = isMuted ? 0 : 1;
+    audio.muted = effectiveVolume === 0;
+    audio.volume = effectiveVolume;
 
     if (isPaused) {
       audio.pause();
     } else {
       audio.play().catch(() => {
-        // Browser autoplay guard — user can tap play/mute
+        // Autoplay policy blocked unmuted playback: retry muted and unlock on first user interaction
+        needsUnmuteGestureRef.current = true;
+        audio.muted = true;
+        audio.play().catch(() => {});
       });
     }
-  }, [activeDrop, isPaused, isMuted]);
+  }, [activeDrop, isPaused, effectiveVolume, profileTarget]);
 
   // Sync video playback for active user_drop videos
   useEffect(() => {
     Object.entries(videoRefs.current).forEach(([dropId, vid]) => {
       if (!vid) return;
-      if (activeDrop?.id === dropId && activeDrop.mediaKind === 'video') {
-        vid.muted = isMuted;
+      if (!profileTarget && activeDrop?.id === dropId && activeDrop.mediaKind === 'video') {
+        vid.muted = effectiveVolume === 0;
+        vid.volume = effectiveVolume;
         if (isPaused) {
           vid.pause();
         } else {
-          vid.play().catch(() => {});
+          const playPromise = vid.play();
+          if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(() => {
+              // If browser blocked unmuted autoplay, play silently right away and unmute on first gesture
+              needsUnmuteGestureRef.current = true;
+              vid.muted = true;
+              vid.play().catch(() => {});
+            });
+          }
         }
       } else {
         vid.pause();
       }
     });
-  }, [activeDrop, isPaused, isMuted]);
+  }, [activeDrop, isPaused, effectiveVolume, profileTarget]);
+
+  // Automatically unlock audio on the user's very first interaction anywhere on screen
+  useEffect(() => {
+    const unlockSound = () => {
+      if (!needsUnmuteGestureRef.current) return;
+      if (pulseStore.getSnapshot().isMuted || volume === 0) {
+        needsUnmuteGestureRef.current = false;
+        return;
+      }
+      needsUnmuteGestureRef.current = false;
+      if (!isPaused && !profileTarget) {
+        if (activeDrop?.mediaKind === 'audio_stage' && audioRef.current) {
+          audioRef.current.muted = false;
+          audioRef.current.volume = volume;
+          audioRef.current.play().catch(() => {});
+        } else if (activeDrop?.mediaKind === 'video') {
+          const vid = videoRefs.current[activeDrop.id];
+          if (vid) {
+            vid.muted = false;
+            vid.volume = volume;
+            vid.play().catch(() => {});
+          }
+        }
+      }
+    };
+    window.addEventListener('pointerdown', unlockSound, { passive: true });
+    window.addEventListener('keydown', unlockSound, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockSound);
+      window.removeEventListener('keydown', unlockSound);
+    };
+  }, [activeDrop, isPaused, profileTarget, volume]);
 
   // Pause Pulse audio on unmount
   useEffect(() => {
@@ -401,11 +653,13 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
       if (isCreateOpen || shareDrop || commentsDropId) {
         if (e.key === 'Escape') {
           setIsCreateOpen(false);
+          setDropUploadSuccess(false);
           setShareDrop(null);
           setCommentsDropId(null);
         }
         return;
       }
+      if (profileTarget) return;
       if (e.key === 'ArrowDown' || e.key === 'j' || e.key === 'J') {
         e.preventDefault();
         scrollToSlide(clampedActiveIndex + 1);
@@ -429,7 +683,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeDrop, clampedActiveIndex, scrollToSlide, isCreateOpen, shareDrop, commentsDropId]);
+  }, [activeDrop, clampedActiveIndex, scrollToSlide, isCreateOpen, shareDrop, commentsDropId, profileTarget]);
 
   const handleStageTap = (drop: PulseDrop) => {
     const now = Date.now();
@@ -550,6 +804,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
 
     setIsPublishing(true);
     setCreateError('');
+    const startedAt = Date.now();
     try {
       const isVideo = createFile.type.startsWith('video/');
       let mediaUrl = '';
@@ -568,6 +823,11 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
         } else {
           throw new Error('Upload failed. Try a smaller file or check your connection.');
         }
+      }
+
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < 1100) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1100 - elapsed));
       }
 
       const tags = createHashtags
@@ -589,7 +849,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
         hashtags: tags.length > 0 ? tags : ['#VoskPulse'],
         mediaUrl,
         mediaKind: isVideo ? 'video' : 'image',
-        baseLikes: 1,
+        baseLikes: 0,
         baseComments: 0,
         baseReposts: 0,
         baseShares: 0,
@@ -606,9 +866,10 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
       setCreateCaption('');
       setCreateLocation('');
       setCreateHashtags('#VoskPulse #CreatorDrop');
-      setIsCreateOpen(false);
       setActiveTab('for_you');
       setActiveIndex(0);
+      setDropUploadSuccess(true);
+      playUploadSuccessChime();
       scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : 'Could not publish drop.');
@@ -684,7 +945,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
           </div>
         </div>
 
-        {/* Filter chips */}
+        {/* Filter tabs */}
         <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-1">
           {FILTER_TABS.map(({ id, label, icon: Icon }) => {
             const active = activeTab === id;
@@ -693,10 +954,10 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border-2 px-3 py-1.5 text-xs font-extrabold transition-all ${
+                className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-2xl border-2 px-3 text-xs font-extrabold whitespace-nowrap transition-all duration-150 ${
                   active
-                    ? 'border-[#11131C] bg-[#FDE047] text-[#11131C] shadow-[2px_2px_0px_#06070C]'
-                    : 'border-[#2B314E] bg-[#1A1E30] text-[#CBD3F2] hover:border-[#4B55F6] hover:text-white'
+                    ? 'border-[#11131C] bg-[#FDE047] text-[#11131C] shadow-[0_1px_0_rgba(255,255,255,0.55)_inset,2px_2px_0px_#06070C]'
+                    : 'border-[#2B314E] bg-[#1A1E30] text-[#CBD3F2] hover:-translate-y-0.5 hover:border-[#4B55F6] hover:bg-[#232842] hover:text-white active:translate-y-0'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -706,16 +967,91 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
           })}
         </div>
 
-        {/* Create Drop button */}
-        <button
-          type="button"
-          onClick={() => setIsCreateOpen(true)}
-          className="ink-btn inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#48E58B] px-3 py-1.5 text-xs font-extrabold text-[#11131C] transition-transform hover:-translate-y-0.5"
-        >
-          <Plus className="h-4 w-4 stroke-[2.75]" />
-          <span className="hidden sm:inline">Drop</span>
-        </button>
+        {/* Right Header Controls: Search Users + Settings + Bell + My Profile + Drop */}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => setIsUserSearchOpen(true)}
+            title="Search Users & Creators"
+            aria-label="Search users"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#1E2338] text-[#CBD3F2] shadow-[0_1px_0_rgba(255,255,255,0.14)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#48E58B] hover:text-white active:translate-x-[1px] active:translate-y-[1px] active:shadow-none sm:w-auto sm:gap-1.5 sm:px-3"
+          >
+            <Search className="h-4 w-4 stroke-[2.5]" />
+            <span className="hidden text-xs font-extrabold lg:inline">Search</span>
+          </button>
+
+          {(() => {
+            const reqCount = pulseStore.getIncomingFollowRequests(selfHandle).length;
+            return (
+              <button
+                type="button"
+                onClick={() => setIsSettingsOpen(true)}
+                title="Pulse Settings & Privacy"
+                aria-label="Pulse settings"
+                className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#1E2338] text-[#FDE047] shadow-[0_1px_0_rgba(255,255,255,0.14)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#FDE047] hover:text-white active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
+              >
+                <Settings className="h-4 w-4 stroke-[2.5]" />
+                {reqCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-[#11131C] bg-[#FF4D79] px-1 font-mono text-[9px] font-black text-white">
+                    {reqCount}
+                  </span>
+                )}
+              </button>
+            );
+          })()}
+
+          <HeaderNotificationBell className="!h-9 !w-9 !rounded-2xl" />
+
+          <button
+            type="button"
+            onClick={openMyProfile}
+            title="My Pulse Profile"
+            aria-label="Open my Pulse profile"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-2xl border-2 border-[#11131C] bg-[#1E2338] pl-1 pr-1 text-xs font-extrabold text-white shadow-[0_1px_0_rgba(255,255,255,0.14)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#FDE047] hover:bg-[#272D47] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none sm:pr-3"
+          >
+            <DecoratedAvatar
+              src={selfMember.avatar}
+              alt={selfMember.displayName}
+              decorationId={selfMember.avatarDecoration}
+              sizeClass="h-6 w-6"
+              imgClassName="border border-[#11131C] bg-white"
+            />
+            <span className="hidden sm:inline">Profile</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setDropUploadSuccess(false);
+              setIsCreateOpen(true);
+            }}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-2xl border-2 border-[#11131C] bg-[#48E58B] px-3 text-xs font-extrabold text-[#11131C] shadow-[0_1px_0_rgba(255,255,255,0.45)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:brightness-105 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
+          >
+            <Plus className="h-4 w-4 stroke-[2.75]" />
+            <span className="hidden sm:inline">Drop</span>
+          </button>
+        </div>
       </header>
+
+      {/* Instagram-style Stories Bar */}
+      <PulseStoriesBar
+        selfMember={selfMember}
+        members={members}
+        stories={snap.stories ?? []}
+        viewedStoryIds={snap.viewedStoryIds ?? []}
+        likedStoryIds={snap.likedStoryIds ?? []}
+        followedHandles={snap.followedHandles}
+        blockedHandles={snap.blockedHandles ?? []}
+        onOpenDm={onOpenDm}
+        onOpenProfileByHandle={(handle, matched) =>
+          setProfileTarget({
+            handle,
+            displayName: matched?.displayName || `@${handle}`,
+            avatar: matched?.avatar,
+            memberUid: matched?.uid,
+          })
+        }
+      />
 
       {/* Main vertical snap Reels scroller */}
       <div
@@ -723,12 +1059,20 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
         className="no-scrollbar relative z-10 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-contain"
       >
         {isLoading ? (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-6">
-            <div className="flex h-[min(calc(100dvh-160px),680px)] aspect-[9/16] max-w-[calc(100vw-32px)] flex-col items-center justify-center rounded-3xl border-2 border-[#2B314E] bg-[#16192A]/90 shadow-[6px_6px_0px_#06070C]">
-              <Loader2 className="h-9 w-9 animate-spin text-[#48E58B]" />
-              <p className="mt-3 font-display text-sm font-extrabold text-[#CBD3F2]">
-                Loading Voskchat Pulse...
-              </p>
+          <div className="flex h-full w-full items-center justify-center p-4 sm:p-6">
+            <div
+              aria-busy="true"
+              aria-label="Loading Pulse feed"
+              className="relative flex aspect-[9/16] h-full max-h-[660px] max-w-[calc(100vw-32px)] flex-col justify-end overflow-hidden rounded-2xl border border-white/5 bg-[#20232A] p-4 shadow-2xl"
+            >
+              <div className="animate-pulse space-y-2.5">
+                <div className="flex items-center gap-2.5">
+                  <span className="h-9 w-9 shrink-0 rounded-full bg-[#3A3D45]" />
+                  <span className="h-3.5 w-3/5 rounded-md bg-[#3A3D45]" />
+                </div>
+                <span className="block h-3 w-[44%] rounded-md bg-[#3A3D45]" />
+                <span className="block h-3 w-[68%] rounded-md bg-[#3A3D45]" />
+              </div>
             </div>
           </div>
         ) : visibleDrops.length === 0 ? (
@@ -816,94 +1160,159 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                 className="relative flex h-full w-full snap-center snap-always items-center justify-center px-2 py-2.5 sm:px-6 sm:py-3"
               >
                 <div className="flex h-full w-full max-w-[1120px] items-center justify-center gap-4 lg:gap-7">
-                  {/* Desktop LEFT WING: Creator + caption + hashtags */}
-                  <div className="hidden w-[250px] shrink-0 flex-col justify-end self-end pb-8 lg:flex xl:w-[290px]">
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[#11131C] font-display text-sm font-extrabold text-[#11131C] shadow-[2px_2px_0px_#06070C]"
-                        style={{ backgroundColor: drop.creatorAccent }}
-                      >
-                        {drop.creatorAvatar || drop.posterUrl ? (
-                          <img
-                            src={drop.creatorAvatar || drop.posterUrl}
-                            alt={drop.creatorName}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <span>{drop.creatorName.slice(0, 2).toUpperCase()}</span>
-                        )}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate font-display text-sm font-extrabold text-white">
-                            @{drop.creatorHandle}
-                          </span>
-                          <span className="text-[#4B5270]">·</span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              pulseStore.toggleFollow(
-                                drop.creatorHandle,
-                                drop.kind === 'sound' ? drop.musicTrack?.artist : undefined
-                              )
-                            }
-                            className={`shrink-0 text-xs font-extrabold transition-colors ${
-                              followed
-                                ? 'text-[#48E58B] hover:text-[#7CFFB2]'
-                                : 'text-[#8B95FF] hover:text-white'
-                            }`}
+                  {/* Desktop LEFT WING: Creator card + properly aligned caption + tags + actions */}
+                  {(() => {
+                    const matchedMember = findVoskMemberForDrop(drop);
+                    const isSelfDrop =
+                      drop.ownerUid === selfMember.uid ||
+                      drop.creatorHandle.toLowerCase() === selfHandle;
+                    const safeAvatarSrc =
+                      matchedMember?.avatar ||
+                      drop.creatorAvatar ||
+                      (drop.mediaKind === 'audio_stage' || drop.mediaKind === 'image'
+                        ? drop.posterUrl
+                        : undefined);
+
+                    return (
+                      <div className="hidden w-[264px] shrink-0 flex-col justify-end self-end pb-7 lg:flex xl:w-[300px]">
+                        <div className="rounded-[24px] border-2 border-[#11131C] bg-[#141726]/88 p-4 shadow-[5px_5px_0px_#06070C] backdrop-blur-md dark:border-[#323958]">
+                          <div className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => openProfileForDrop(drop)}
+                              aria-label={`View @${drop.creatorHandle} profile`}
+                              className="group/av flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[#11131C] font-display text-sm font-extrabold text-[#11131C] shadow-[2px_2px_0px_#06070C] transition-transform hover:scale-105 hover:border-[#FDE047]"
+                              style={{ backgroundColor: drop.creatorAccent }}
+                            >
+                              <SafeThumb
+                                src={safeAvatarSrc}
+                                alt={drop.creatorName}
+                                fallbackText={drop.creatorName}
+                                accent={drop.creatorAccent}
+                              />
+                            </button>
+
+                            <div className="min-w-0 flex-1">
+                              <button
+                                type="button"
+                                onClick={() => openProfileForDrop(drop)}
+                                className="flex max-w-full items-center gap-1 truncate text-left font-display text-sm font-extrabold text-white hover:text-[#FDE047] hover:underline"
+                              >
+                                <span className="truncate">@{drop.creatorHandle}</span>
+                                {pulseStore.isVerified(drop.creatorHandle, {
+                                  email: matchedMember?.email,
+                                  isOwner: matchedMember?.isOwner,
+                                  hubRole: matchedMember?.hubRole,
+                                }) && <VerifiedBadge size="xs" />}
+                              </button>
+                              <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] font-semibold text-[#94A3B8]">
+                                <MapPin className="h-3 w-3 shrink-0" />
+                                <span className="truncate">{drop.locationOrTag}</span>
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Caption cleanly bounded inside the card so RTL/Persian aligns nicely */}
+                          <p
+                            dir="auto"
+                            className="mt-3 w-full break-words text-sm font-semibold leading-snug text-[#F1F5F9]"
                           >
-                            {followed ? 'Following' : 'Follow'}
-                          </button>
+                            {drop.caption}
+                          </p>
+
+                          {/* Clean unboxed hashtags */}
+                          {drop.hashtags.length > 0 && (
+                            <div className="mt-2.5 flex flex-wrap gap-x-2 gap-y-1 font-mono text-[11px] font-bold text-[#9CA6FF]">
+                              {drop.hashtags.slice(0, 5).map((tag) => (
+                                <span key={tag}>{tag}</span>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Tactile Neo-Cartoon Creator Buttons */}
+                          <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                            {!isSelfDrop && (() => {
+                              const status = pulseStore.getFollowStatus(drop.creatorHandle);
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleFollowDrop(drop)}
+                                  className={`inline-flex h-9 items-center gap-1.5 rounded-2xl border-2 border-[#11131C] px-3.5 text-xs font-extrabold shadow-[2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none ${
+                                    status === 'following' || followed
+                                      ? 'bg-[#48E58B] text-[#11131C] shadow-[0_1px_0_rgba(255,255,255,0.45)_inset,2px_2px_0px_#06070C]'
+                                      : status === 'requested'
+                                        ? 'bg-[#2B314E] text-[#FDE047]'
+                                        : 'bg-[#FDE047] text-[#11131C] shadow-[0_1px_0_rgba(255,255,255,0.55)_inset,2px_2px_0px_#06070C]'
+                                  }`}
+                                >
+                                  {status === 'following' || followed ? (
+                                    <>
+                                      <UserCheck className="h-3.5 w-3.5 stroke-[2.5]" />
+                                      <span>Following</span>
+                                    </>
+                                  ) : status === 'requested' ? (
+                                    <>
+                                      <Clock className="h-3.5 w-3.5 stroke-[2.5]" />
+                                      <span>Requested</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <UserPlus className="h-3.5 w-3.5 stroke-[2.5]" />
+                                      <span>Follow</span>
+                                    </>
+                                  )}
+                                </button>
+                              );
+                            })()}
+
+                            {matchedMember && matchedMember.uid !== selfMember.uid && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenDm(matchedMember.uid)}
+                                title={`Message @${matchedMember.username}`}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-2xl border-2 border-[#11131C] bg-[#4B55F6] px-3 text-xs font-extrabold text-white shadow-[0_1px_0_rgba(255,255,255,0.22)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
+                              >
+                                <Send className="h-3.5 w-3.5" />
+                                <span>DM</span>
+                              </button>
+                            )}
+
+                            {isSelfDrop && (
+                              <button
+                                type="button"
+                                onClick={openMyProfile}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-2xl border-2 border-[#11131C] bg-[#242A44] px-3.5 text-xs font-extrabold text-white shadow-[2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#FDE047]"
+                              >
+                                <span>View Profile</span>
+                              </button>
+                            )}
+
+                            {drop.kind === 'sound' && drop.musicTrack && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenMusicTrack(drop.musicTrack!)}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-2xl border-2 border-[#11131C] bg-[#48E58B] px-3.5 text-xs font-extrabold text-[#11131C] shadow-[0_1px_0_rgba(255,255,255,0.45)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
+                              >
+                                <Music2 className="h-3.5 w-3.5" />
+                                <span>Music Player</span>
+                              </button>
+                            )}
+
+                            {drop.kind === 'server' && drop.serverId && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenServer(drop.serverId!)}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-2xl border-2 border-[#11131C] bg-[#FDE047] px-3.5 text-xs font-extrabold text-[#11131C] shadow-[0_1px_0_rgba(255,255,255,0.55)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
+                              >
+                                <Hash className="h-3.5 w-3.5" />
+                                <span>Open Server</span>
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] font-semibold text-[#94A3B8]">
-                          <MapPin className="h-3 w-3 shrink-0" />
-                          <span className="truncate">{drop.locationOrTag}</span>
-                        </p>
                       </div>
-                    </div>
-
-                    <p
-                      dir="auto"
-                      className="mt-3 text-sm font-semibold leading-snug text-[#EEF2FF]"
-                    >
-                      {drop.caption}
-                    </p>
-
-                    <div className="mt-2.5 flex flex-wrap gap-1.5">
-                      {drop.hashtags.slice(0, 5).map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-md border border-[#2C3352] bg-[#181C2E] px-2 py-0.5 font-mono text-[10px] font-bold text-[#9CA6FF]"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-
-                    <div className="mt-4 flex flex-wrap items-center gap-2">
-                      {drop.kind === 'sound' && drop.musicTrack && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenMusicTrack(drop.musicTrack!)}
-                          className="ink-btn inline-flex items-center gap-1.5 rounded-xl bg-[#48E58B] px-3.5 py-2 text-xs font-extrabold text-[#11131C]"
-                        >
-                          <Music2 className="h-3.5 w-3.5" />
-                          <span>Open in Music Player</span>
-                        </button>
-                      )}
-                      {drop.kind === 'server' && drop.serverId && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenServer(drop.serverId!)}
-                          className="ink-btn inline-flex items-center gap-1.5 rounded-xl bg-[#FDE047] px-3.5 py-2 text-xs font-extrabold text-[#11131C]"
-                        >
-                          <Hash className="h-3.5 w-3.5" />
-                          <span>Open Server</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                    );
+                  })()}
 
                   {/* CENTER 9:16 VERTICAL STAGE */}
                   <div
@@ -914,7 +1323,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                       if (e.key === 'Enter') handleStageTap(drop);
                     }}
                     aria-label={`${drop.creatorName}: ${drop.caption}`}
-                    className="group relative h-[min(calc(100dvh-106px),780px)] w-full max-w-[440px] cursor-pointer overflow-hidden rounded-[26px] border-2 border-[#11131C] bg-[#0B0E18] shadow-[6px_6px_0px_#06070C] select-none sm:aspect-[9/16] sm:w-auto dark:border-[#353D5E]"
+                    className="group relative h-full max-h-[700px] w-full max-w-[440px] cursor-pointer overflow-hidden rounded-[26px] border-2 border-[#11131C] bg-[#0B0E18] shadow-[6px_6px_0px_#06070C] select-none sm:aspect-[9/16] sm:w-auto dark:border-[#353D5E]"
                   >
                     {/* Ambient blurred backdrop */}
                     {drop.mediaUrl && (
@@ -936,7 +1345,34 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                         poster={drop.posterUrl || undefined}
                         loop
                         playsInline
-                        muted={isMuted}
+                        preload="auto"
+                        autoPlay={isActiveSlide && !isPaused && !profileTarget}
+                        muted={effectiveVolume === 0}
+                        onLoadedMetadata={(e) => {
+                          const el = e.currentTarget;
+                          el.volume = effectiveVolume;
+                          el.muted = effectiveVolume === 0;
+                          if (isActiveSlide && !isPaused && !profileTarget) {
+                            el.play().catch(() => {
+                              needsUnmuteGestureRef.current = true;
+                              el.muted = true;
+                              el.play().catch(() => {});
+                            });
+                          }
+                        }}
+                        onCanPlay={(e) => {
+                          if (!isActiveSlide || isPaused || profileTarget) return;
+                          const el = e.currentTarget;
+                          if (el.paused) {
+                            el.volume = effectiveVolume;
+                            el.muted = effectiveVolume === 0;
+                            el.play().catch(() => {
+                              needsUnmuteGestureRef.current = true;
+                              el.muted = true;
+                              el.play().catch(() => {});
+                            });
+                          }
+                        }}
                         onTimeUpdate={(e) => {
                           if (!isActiveSlide) return;
                           const el = e.currentTarget;
@@ -1121,40 +1557,55 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3.5 pb-4 pt-16 lg:pb-3 lg:pt-10">
                       <div className="pointer-events-auto pr-14 lg:hidden">
                         <div className="flex items-center gap-2">
-                          <span
-                            className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[#11131C] text-[10px] font-extrabold text-[#11131C]"
-                            style={{ backgroundColor: drop.creatorAccent }}
-                          >
-                            {drop.creatorAvatar || drop.posterUrl ? (
-                              <img
-                                src={drop.creatorAvatar || drop.posterUrl}
-                                alt=""
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              drop.creatorName.slice(0, 2).toUpperCase()
-                            )}
-                          </span>
-                          <span className="truncate font-display text-xs font-extrabold text-white">
-                            @{drop.creatorHandle}
-                          </span>
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              pulseStore.toggleFollow(
-                                drop.creatorHandle,
-                                drop.kind === 'sound' ? drop.musicTrack?.artist : undefined
-                              );
+                              openProfileForDrop(drop);
                             }}
-                            className={`rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold ${
-                              followed
-                                ? 'border-[#48E58B] bg-[#48E58B]/20 text-[#48E58B]'
-                                : 'border-white/50 bg-black/35 text-white'
-                            }`}
+                            aria-label={`Open @${drop.creatorHandle} profile`}
+                            className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[#11131C] text-[10px] font-extrabold text-[#11131C]"
+                            style={{ backgroundColor: drop.creatorAccent }}
                           >
-                            {followed ? 'Following' : 'Follow'}
+                            <SafeThumb
+                              src={drop.creatorAvatar || (drop.mediaKind !== 'video' ? drop.posterUrl : undefined)}
+                              alt={drop.creatorName}
+                              fallbackText={drop.creatorName}
+                              accent={drop.creatorAccent}
+                            />
                           </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openProfileForDrop(drop);
+                            }}
+                            className="flex min-w-0 items-center gap-1 truncate font-display text-xs font-extrabold text-white hover:underline"
+                          >
+                            <span className="truncate">@{drop.creatorHandle}</span>
+                            {pulseStore.isVerified(drop.creatorHandle, {
+                              email: findVoskMemberForDrop(drop)?.email,
+                              isOwner: findVoskMemberForDrop(drop)?.isOwner,
+                              hubRole: findVoskMemberForDrop(drop)?.hubRole,
+                            }) && <VerifiedBadge size="xs" />}
+                          </button>
+                          {drop.ownerUid !== selfMember.uid &&
+                            drop.creatorHandle.toLowerCase() !== selfHandle && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleFollowDrop(drop);
+                                }}
+                                className={`rounded-xl border-2 border-[#11131C] px-2 py-0.5 text-[10px] font-extrabold shadow-[1.5px_1.5px_0px_#06070C] ${
+                                  followed
+                                    ? 'bg-[#48E58B] text-[#11131C]'
+                                    : 'bg-[#FDE047] text-[#11131C]'
+                                }`}
+                              >
+                                {followed ? 'Following' : 'Follow'}
+                              </button>
+                            )}
                         </div>
                         <p
                           dir="auto"
@@ -1246,23 +1697,104 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Mute toggle button */}
+                    {/* Instagram-style Mute toggle + vertical Volume Slider Pill */}
                     {(drop.mediaKind === 'audio_stage' || drop.mediaKind === 'video') && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          pulseStore.setMuted(!isMuted);
+                      <div
+                        className="absolute bottom-3 right-3 z-30 flex flex-col items-center"
+                        onClick={(e) => e.stopPropagation()}
+                        onMouseEnter={() => {
+                          if (volumeHideTimerRef.current) {
+                            window.clearTimeout(volumeHideTimerRef.current);
+                            volumeHideTimerRef.current = null;
+                          }
+                          setShowVolumeSlider(true);
                         }}
-                        aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
-                        className="absolute bottom-3 right-3 z-30 flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#11131C] bg-black/65 text-white backdrop-blur-sm transition-transform hover:scale-105"
+                        onMouseLeave={() => {
+                          if (volumeHideTimerRef.current) {
+                            window.clearTimeout(volumeHideTimerRef.current);
+                          }
+                          volumeHideTimerRef.current = window.setTimeout(() => {
+                            setShowVolumeSlider(false);
+                          }, 220);
+                        }}
                       >
-                        {isMuted ? (
-                          <VolumeX className="h-4 w-4 text-[#FF6B9E]" />
-                        ) : (
-                          <Volume2 className="h-4 w-4 text-[#48E58B]" />
+                        {showVolumeSlider && (
+                          <div className="mb-2 flex flex-col items-center gap-2 rounded-full border border-white/15 bg-[#242832]/92 px-2 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.55)] backdrop-blur-md">
+                            <div
+                              role="slider"
+                              tabIndex={0}
+                              aria-label="Reel volume"
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-valuenow={Math.round(effectiveVolume * 100)}
+                              onPointerDown={(e) => {
+                                e.stopPropagation();
+                                const targetEl = e.currentTarget;
+                                targetEl.setPointerCapture(e.pointerId);
+                                const applyFromClientY = (clientY: number) => {
+                                  const rect = targetEl.getBoundingClientRect();
+                                  const ratio = 1 - (clientY - rect.top) / rect.height;
+                                  updateVolume(ratio);
+                                };
+                                applyFromClientY(e.clientY);
+                                const onMove = (ev: PointerEvent) => {
+                                  applyFromClientY(ev.clientY);
+                                };
+                                const onUp = () => {
+                                  window.removeEventListener('pointermove', onMove);
+                                  window.removeEventListener('pointerup', onUp);
+                                };
+                                window.addEventListener('pointermove', onMove);
+                                window.addEventListener('pointerup', onUp);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'ArrowUp') {
+                                  e.preventDefault();
+                                  updateVolume(effectiveVolume + 0.08);
+                                } else if (e.key === 'ArrowDown') {
+                                  e.preventDefault();
+                                  updateVolume(effectiveVolume - 0.08);
+                                }
+                              }}
+                              className="relative flex h-24 w-6 cursor-pointer touch-none items-center justify-center focus:outline-none"
+                            >
+                              <div className="relative h-full w-1.5 overflow-hidden rounded-full bg-white/30">
+                                <div
+                                  className="absolute inset-x-0 bottom-0 rounded-full bg-white"
+                                  style={{ height: `${effectiveVolume * 100}%` }}
+                                />
+                              </div>
+                              <span
+                                className="pointer-events-none absolute left-1/2 h-4 w-4 -translate-x-1/2 rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
+                                style={{
+                                  bottom: `calc(${effectiveVolume * 100}% - 8px)`,
+                                }}
+                              />
+                            </div>
+
+                            <span className="font-mono text-[9px] font-bold text-white/80 tabular-nums">
+                              {Math.round(effectiveVolume * 100)}
+                            </span>
+                          </div>
                         )}
-                      </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleMute();
+                            setShowVolumeSlider(true);
+                          }}
+                          aria-label={effectiveVolume === 0 ? 'Unmute audio' : 'Mute audio'}
+                          className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#11131C] bg-black/65 text-white backdrop-blur-sm transition-transform hover:scale-105"
+                        >
+                          {effectiveVolume === 0 ? (
+                            <VolumeX className="h-4 w-4 text-[#FF6B9E]" />
+                          ) : (
+                            <Volume2 className="h-4 w-4 text-[#48E58B]" />
+                          )}
+                        </button>
+                      </div>
                     )}
 
                     {/* Play/Pause compact button for audio/video */}
@@ -1308,24 +1840,29 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                     )}
                   </div>
 
-                  {/* RIGHT VERTICAL ACTION STACK (tablet & desktop) */}
-                  <div className="hidden shrink-0 flex-col items-center gap-4 self-end pb-4 sm:flex">
+                  {/* RIGHT VERTICAL ACTION STACK (upgraded tactile neo-cartoon squircle buttons) */}
+                  <div className="hidden shrink-0 flex-col items-center gap-3 self-end pb-4 sm:flex">
                     <button
                       type="button"
                       onClick={() => pulseStore.toggleLike(drop)}
                       aria-label={liked ? 'Unlike' : 'Like'}
+                      title={liked ? 'Unlike' : 'Like'}
                       className="group flex flex-col items-center gap-1"
                     >
                       <span
-                        className={`ink-btn flex h-11 w-11 items-center justify-center rounded-full transition-transform group-hover:scale-105 ${
+                        className={`flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-[#11131C] shadow-[0_1px_0_rgba(255,255,255,0.16)_inset,3px_3px_0px_#06070C] transition-all duration-150 group-hover:-translate-y-0.5 group-active:translate-x-[2px] group-active:translate-y-[2px] group-active:shadow-none ${
                           liked
-                            ? 'bg-[#FF4D79] text-white'
-                            : 'bg-[#1A1E30] text-white hover:bg-[#252B46]'
+                            ? 'bg-[#FF4D79] text-white shadow-[0_1px_0_rgba(255,255,255,0.35)_inset,3px_3px_0px_#06070C]'
+                            : 'bg-[#1D2238] text-white group-hover:border-[#FF4D79] group-hover:bg-[#2B1F30]'
                         }`}
                       >
-                        <Heart className={`h-5 w-5 ${liked ? 'fill-current' : ''}`} />
+                        <Heart
+                          className={`h-5 w-5 transition-transform duration-150 group-hover:scale-110 ${
+                            liked ? 'fill-current scale-110' : ''
+                          }`}
+                        />
                       </span>
-                      <span className="font-mono text-[11px] font-extrabold text-[#E2E8F0] tabular-nums">
+                      <span className="font-mono text-[11px] font-extrabold leading-none text-[#F1F5F9] tabular-nums">
                         {formatCompactCount(likeCount)}
                       </span>
                     </button>
@@ -1334,32 +1871,34 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                       type="button"
                       onClick={() => setCommentsDropId(drop.id)}
                       aria-label="Open comments"
+                      title="Comments"
                       className="group flex flex-col items-center gap-1"
                     >
-                      <span className="ink-btn flex h-11 w-11 items-center justify-center rounded-full bg-[#1A1E30] text-white transition-transform group-hover:scale-105 group-hover:bg-[#252B46]">
-                        <MessageCircle className="h-5 w-5" />
+                      <span className="flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#1D2238] text-white shadow-[0_1px_0_rgba(255,255,255,0.16)_inset,3px_3px_0px_#06070C] transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-[#38BDF8] group-hover:bg-[#192A3D] group-active:translate-x-[2px] group-active:translate-y-[2px] group-active:shadow-none">
+                        <MessageCircle className="h-5 w-5 transition-transform duration-150 group-hover:scale-110" />
                       </span>
-                      <span className="font-mono text-[11px] font-extrabold text-[#E2E8F0] tabular-nums">
+                      <span className="font-mono text-[11px] font-extrabold leading-none text-[#F1F5F9] tabular-nums">
                         {formatCompactCount(commentCount)}
                       </span>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => pulseStore.toggleRepost(drop.id)}
+                      onClick={() => pulseStore.toggleRepost(drop.id, drop)}
                       aria-label={reposted ? 'Undo repost' : 'Repost'}
+                      title={reposted ? 'Undo repost' : 'Repost'}
                       className="group flex flex-col items-center gap-1"
                     >
                       <span
-                        className={`ink-btn flex h-11 w-11 items-center justify-center rounded-full transition-transform group-hover:scale-105 ${
+                        className={`flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-[#11131C] shadow-[0_1px_0_rgba(255,255,255,0.16)_inset,3px_3px_0px_#06070C] transition-all duration-150 group-hover:-translate-y-0.5 group-active:translate-x-[2px] group-active:translate-y-[2px] group-active:shadow-none ${
                           reposted
-                            ? 'bg-[#48E58B] text-[#11131C]'
-                            : 'bg-[#1A1E30] text-white hover:bg-[#252B46]'
+                            ? 'bg-[#48E58B] text-[#11131C] shadow-[0_1px_0_rgba(255,255,255,0.45)_inset,3px_3px_0px_#06070C]'
+                            : 'bg-[#1D2238] text-white group-hover:border-[#48E58B] group-hover:bg-[#18302A]'
                         }`}
                       >
-                        <Repeat2 className="h-5 w-5" />
+                        <Repeat2 className="h-5 w-5 transition-transform duration-150 group-hover:scale-110" />
                       </span>
-                      <span className="font-mono text-[11px] font-extrabold text-[#E2E8F0] tabular-nums">
+                      <span className="font-mono text-[11px] font-extrabold leading-none text-[#F1F5F9] tabular-nums">
                         {formatCompactCount(repostCount)}
                       </span>
                     </button>
@@ -1373,12 +1912,13 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                         setShareSearch('');
                       }}
                       aria-label="Share to DM"
+                      title="Share to DM"
                       className="group flex flex-col items-center gap-1"
                     >
-                      <span className="ink-btn flex h-11 w-11 items-center justify-center rounded-full bg-[#4B55F6] text-white transition-transform group-hover:scale-105">
-                        <Send className="h-5 w-5" />
+                      <span className="flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[0_1px_0_rgba(255,255,255,0.28)_inset,3px_3px_0px_#06070C] transition-all duration-150 group-hover:-translate-y-0.5 group-hover:brightness-110 group-active:translate-x-[2px] group-active:translate-y-[2px] group-active:shadow-none">
+                        <Send className="h-5 w-5 transition-transform duration-150 group-hover:scale-110" />
                       </span>
-                      <span className="font-mono text-[11px] font-extrabold text-[#E2E8F0] tabular-nums">
+                      <span className="font-mono text-[11px] font-extrabold leading-none text-[#F1F5F9] tabular-nums">
                         {formatCompactCount(shareCount)}
                       </span>
                     </button>
@@ -1387,66 +1927,101 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                       type="button"
                       onClick={() => pulseStore.toggleSave(drop.id)}
                       aria-label={saved ? 'Remove bookmark' : 'Save'}
+                      title={saved ? 'Saved' : 'Save'}
                       className="group flex flex-col items-center gap-1"
                     >
                       <span
-                        className={`ink-btn flex h-11 w-11 items-center justify-center rounded-full transition-transform group-hover:scale-105 ${
+                        className={`flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-[#11131C] shadow-[0_1px_0_rgba(255,255,255,0.16)_inset,3px_3px_0px_#06070C] transition-all duration-150 group-hover:-translate-y-0.5 group-active:translate-x-[2px] group-active:translate-y-[2px] group-active:shadow-none ${
                           saved
-                            ? 'bg-[#FDE047] text-[#11131C]'
-                            : 'bg-[#1A1E30] text-white hover:bg-[#252B46]'
+                            ? 'bg-[#FDE047] text-[#11131C] shadow-[0_1px_0_rgba(255,255,255,0.55)_inset,3px_3px_0px_#06070C]'
+                            : 'bg-[#1D2238] text-white group-hover:border-[#FDE047] group-hover:bg-[#332E19]'
                         }`}
                       >
-                        <Bookmark className={`h-5 w-5 ${saved ? 'fill-current' : ''}`} />
+                        <Bookmark
+                          className={`h-5 w-5 transition-transform duration-150 group-hover:scale-110 ${
+                            saved ? 'fill-current' : ''
+                          }`}
+                        />
                       </span>
                     </button>
 
                     {drop.isUserCreated && drop.ownerUid === selfMember.uid && (
                       <button
                         type="button"
-                        onClick={() => pulseStore.deleteUserDrop(drop.id)}
-                        aria-label="Delete your drop"
-                        title="Delete Drop"
-                        className="ink-btn flex h-10 w-10 items-center justify-center rounded-full bg-[#3A1924] text-[#FF6B9E] hover:bg-[#F43F5E] hover:text-white"
+                        onClick={() => {
+                          if (confirmDeleteId === drop.id) {
+                            pulseStore.deleteUserDrop(drop.id);
+                            setConfirmDeleteId(null);
+                          } else {
+                            setConfirmDeleteId(drop.id);
+                          }
+                        }}
+                        aria-label={confirmDeleteId === drop.id ? 'Confirm delete drop' : 'Delete your drop'}
+                        title={confirmDeleteId === drop.id ? 'Click again to delete' : 'Delete Drop'}
+                        className={`flex h-10 items-center justify-center rounded-2xl border-2 border-[#11131C] px-2.5 text-[10px] font-extrabold shadow-[3px_3px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none ${
+                          confirmDeleteId === drop.id
+                            ? 'bg-[#F43F5E] text-white'
+                            : 'w-11 bg-[#361824] text-[#FDA4AF] hover:border-[#F43F5E] hover:bg-[#F43F5E] hover:text-white'
+                        }`}
                       >
-                        <Trash2 className="h-4 w-4" />
+                        {confirmDeleteId === drop.id ? (
+                          <span>Sure?</span>
+                        ) : (
+                          <Trash2 className="h-4 w-4" />
+                        )}
                       </button>
                     )}
 
-                    {/* Mini spinning disc / creator thumbnail */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (drop.kind === 'sound' && drop.musicTrack) {
-                          onOpenMusicTrack(drop.musicTrack);
-                        } else if (drop.kind === 'server' && drop.serverId) {
-                          onOpenServer(drop.serverId);
-                        }
-                      }}
-                      title={
+                    {/* Fixed Creator / Spinning Disc thumbnail button (never renders video in <img>) */}
+                    {(() => {
+                      const thumbSrc =
                         drop.kind === 'sound'
-                          ? 'Open track in Music Player'
-                          : drop.creatorName
-                      }
-                      className={`mt-1 flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl border-2 border-[#FDE047] bg-[#141726] shadow-[2px_2px_0px_#06070C] ${
-                        drop.kind === 'sound' && isActiveSlide && !isPaused
-                          ? 'animate-spin'
-                          : ''
-                      }`}
-                      style={{
-                        animationDuration: '7s',
-                        backgroundColor: !drop.posterUrl && !drop.mediaUrl ? drop.creatorAccent : undefined,
-                      }}
-                    >
-                      {drop.posterUrl || drop.mediaUrl ? (
-                        <img
-                          src={drop.posterUrl || drop.mediaUrl}
-                          alt={drop.creatorName}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <Disc3 className="h-5 w-5 text-[#11131C]" />
-                      )}
-                    </button>
+                          ? drop.posterUrl || drop.mediaUrl
+                          : drop.kind === 'server'
+                            ? drop.mediaUrl || drop.creatorAvatar
+                            : drop.kind === 'user_drop'
+                              ? drop.creatorAvatar || drop.posterUrl
+                              : drop.posterUrl || drop.mediaUrl;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (drop.kind === 'sound' && drop.musicTrack) {
+                              onOpenMusicTrack(drop.musicTrack);
+                            } else if (drop.kind === 'server' && drop.serverId) {
+                              onOpenServer(drop.serverId);
+                            } else {
+                              openProfileForDrop(drop);
+                            }
+                          }}
+                          title={
+                            drop.kind === 'sound'
+                              ? 'Open track in Music Player'
+                              : drop.kind === 'server'
+                                ? 'Open server'
+                                : `View @${drop.creatorHandle} profile`
+                          }
+                          className={`mt-1 flex h-11 w-11 items-center justify-center overflow-hidden rounded-2xl border-2 border-[#FDE047] bg-[#141726] shadow-[3px_3px_0px_#06070C] transition-transform duration-150 hover:-translate-y-0.5 hover:scale-105 ${
+                            drop.kind === 'sound' && isActiveSlide && !isPaused
+                              ? 'animate-spin'
+                              : ''
+                          }`}
+                          style={{ animationDuration: '7s' }}
+                        >
+                          <SafeThumb
+                            src={thumbSrc}
+                            alt={drop.creatorName}
+                            fallbackText={drop.creatorName}
+                            accent={drop.creatorAccent}
+                            icon={
+                              drop.kind === 'sound' ? (
+                                <Disc3 className="h-5 w-5 text-[#11131C]" />
+                              ) : undefined
+                            }
+                          />
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>
@@ -1463,37 +2038,37 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
 
       {/* Desktop far-right Up / Down navigation arrows */}
       {visibleDrops.length > 1 && (
-        <div className="pointer-events-auto absolute right-5 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-3 md:flex">
+        <div className="pointer-events-auto absolute right-5 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-2.5 md:flex">
           <button
             type="button"
             disabled={clampedActiveIndex <= 0}
             onClick={() => scrollToSlide(clampedActiveIndex - 1)}
             aria-label="Previous drop"
-            className="ink-btn flex h-11 w-11 items-center justify-center rounded-full bg-[#1B1F33] text-white disabled:opacity-35"
+            className="flex h-11 w-11 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#1D2238] text-white shadow-[0_1px_0_rgba(255,255,255,0.16)_inset,3px_3px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#FDE047] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:opacity-35 disabled:hover:translate-y-0"
           >
-            <ChevronUp className="h-5 w-5" />
+            <ChevronUp className="h-5 w-5 stroke-[2.5]" />
           </button>
           <button
             type="button"
             disabled={clampedActiveIndex >= visibleDrops.length - 1}
             onClick={() => scrollToSlide(clampedActiveIndex + 1)}
             aria-label="Next drop"
-            className="ink-btn flex h-11 w-11 items-center justify-center rounded-full bg-[#1B1F33] text-white disabled:opacity-35"
+            className="flex h-11 w-11 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#1D2238] text-white shadow-[0_1px_0_rgba(255,255,255,0.16)_inset,3px_3px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#FDE047] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:opacity-35 disabled:hover:translate-y-0"
           >
-            <ChevronDown className="h-5 w-5" />
+            <ChevronDown className="h-5 w-5 stroke-[2.5]" />
           </button>
         </div>
       )}
 
-      {/* Bottom-right floating Messages pill (matches screenshot aesthetic, uses real unread DMs) */}
+      {/* Bottom-right floating Messages button */}
       {primaryMsgPeerUid && (
         <button
           type="button"
           onClick={() => onOpenDm(primaryMsgPeerUid)}
-          className="ink-btn absolute bottom-4 right-4 z-20 hidden items-center gap-2.5 rounded-full bg-[#1B1F33] px-3.5 py-2 text-white transition-transform hover:-translate-y-0.5 md:flex"
+          className="absolute bottom-4 right-4 z-20 hidden items-center gap-2.5 rounded-2xl border-2 border-[#11131C] bg-[#1D2238] px-3.5 py-2 text-white shadow-[0_1px_0_rgba(255,255,255,0.16)_inset,3px_3px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#48E58B] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none md:flex"
         >
           <span className="relative flex items-center justify-center">
-            <Send className="h-4.5 w-4.5 text-white" />
+            <Send className="h-4 w-4 text-white" />
             {totalUnreadDms > 0 && (
               <span className="absolute -right-2 -top-2 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[9px] font-extrabold text-white tabular-nums">
                 {totalUnreadDms > 99 ? '99+' : totalUnreadDms}
@@ -1508,7 +2083,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                   key={peer.uid}
                   src={peer.avatar}
                   alt={peer.displayName}
-                  className="h-6 w-6 rounded-full border-2 border-[#1B1F33] bg-white object-cover"
+                  className="h-6 w-6 rounded-full border-2 border-[#1D2238] bg-white object-cover"
                 />
               ))}
             </div>
@@ -1516,121 +2091,25 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
         </button>
       )}
 
-      {/* Comments slide-over drawer */}
+      {/* Instagram-style Comments Panel */}
       {commentsDrop && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-xs sm:items-center sm:justify-end"
-          onClick={() => setCommentsDropId(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="flex h-[72dvh] w-full flex-col rounded-t-3xl border-t-2 border-[#353D5E] bg-[#141726] shadow-2xl sm:h-full sm:max-w-[380px] sm:rounded-none sm:border-l-2 sm:border-t-0"
-          >
-            <div className="flex items-center justify-between border-b-2 border-[#252A42] px-4 py-3">
-              <div>
-                <h3 className="font-display text-sm font-extrabold text-white">
-                  Comments ({commentsDrop.baseComments + activeComments.length})
-                </h3>
-                <p className="truncate text-[11px] font-semibold text-[#8E98C2]">
-                  @{commentsDrop.creatorHandle}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCommentsDropId(null)}
-                aria-label="Close comments"
-                className="ink-btn flex h-8 w-8 items-center justify-center rounded-xl bg-[#22273D] text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 space-y-3 overflow-y-auto p-4">
-              {activeComments.length === 0 ? (
-                <div className="flex h-full flex-col items-center justify-center text-center">
-                  <MessageCircle className="h-9 w-9 text-[#4B55F6]/70" />
-                  <p className="mt-2 font-display text-sm font-extrabold text-white">
-                    Start the conversation
-                  </p>
-                  <p className="mt-1 text-xs text-[#94A3B8]">
-                    Drop your reaction below.
-                  </p>
-                </div>
-              ) : (
-                activeComments.map((c) => (
-                  <div
-                    key={c.id}
-                    className="flex items-start gap-2.5 rounded-2xl border border-[#252A42] bg-[#1B1F33] p-3"
-                  >
-                    <img
-                      src={c.authorAvatar}
-                      alt={c.authorName}
-                      className="h-8 w-8 shrink-0 rounded-full border-2 border-[#11131C] bg-white object-cover"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate font-display text-xs font-extrabold text-white">
-                          {c.authorName}
-                        </span>
-                        <span className="shrink-0 font-mono text-[10px] text-[#8E98C2]">
-                          {formatRelativeTime(c.createdAtMs)}
-                        </span>
-                      </div>
-                      <p dir="auto" className="mt-1 text-xs font-medium text-[#E2E8F0]">
-                        {c.text}
-                      </p>
-                    </div>
-                    {c.authorUid === selfMember.uid && (
-                      <button
-                        type="button"
-                        onClick={() => pulseStore.deleteComment(commentsDrop.id, c.id)}
-                        aria-label="Delete comment"
-                        className="shrink-0 text-[#8E98C2] hover:text-[#F43F5E]"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
-
-            <form
-              onSubmit={handleSubmitComment}
-              className="border-t-2 border-[#252A42] bg-[#101320] p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
-            >
-              <div className="mb-2 flex items-center gap-1.5">
-                {QUICK_COMMENT_EMOJIS.map((em) => (
-                  <button
-                    key={em}
-                    type="button"
-                    onClick={() => setCommentDraft((prev) => `${prev}${em}`)}
-                    className="rounded-lg border border-[#2B314E] bg-[#1A1E30] px-2 py-1 text-sm hover:border-[#4B55F6]"
-                  >
-                    {em}
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  dir="auto"
-                  value={commentDraft}
-                  onChange={(e) => setCommentDraft(e.target.value)}
-                  placeholder="Add a comment..."
-                  className="h-10 flex-1 rounded-xl border-2 border-[#2B314E] bg-[#1A1E30] px-3 text-xs font-semibold text-white placeholder-[#8E98C2] focus:border-[#4B55F6] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={!commentDraft.trim()}
-                  className="ink-btn flex h-10 items-center justify-center rounded-xl bg-[#48E58B] px-3.5 text-xs font-extrabold text-[#11131C] disabled:opacity-45"
-                >
-                  Post
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <PulseCommentsPanel
+          drop={commentsDrop}
+          comments={activeComments}
+          selfMember={selfMember}
+          members={members}
+          onClose={() => setCommentsDropId(null)}
+          onOpenAuthorProfile={(c) => {
+            const cmMember = members.find((m) => m.uid === c.authorUid);
+            setCommentsDropId(null);
+            setProfileTarget({
+              handle: cmMember ? slugHandle(cmMember.username) : slugHandle(c.authorName),
+              displayName: c.authorName,
+              avatar: c.authorAvatar,
+              memberUid: c.authorUid,
+            });
+          }}
+        />
       )}
 
       {/* DM Share Modal */}
@@ -1749,8 +2228,79 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
       {isCreateOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
-          onClick={() => !isPublishing && setIsCreateOpen(false)}
+          onClick={() => {
+            if (!isPublishing) {
+              setIsCreateOpen(false);
+              setDropUploadSuccess(false);
+            }
+          }}
         >
+          {isPublishing ? (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="ink-card flex w-full max-w-md flex-col items-center rounded-[28px] bg-[#16192A] px-6 py-12 text-center text-white"
+            >
+              <div className="relative flex h-20 w-20 items-center justify-center">
+                <span className="absolute inset-0 animate-ping rounded-[26px] bg-[#48E58B]/20" />
+                <span className="relative flex h-20 w-20 items-center justify-center rounded-[24px] border-2 border-[#11131C] bg-gradient-to-br from-[#4B55F6] to-[#FF6B9E] text-white shadow-[4px_4px_0px_#06070C]">
+                  <Loader2 className="h-9 w-9 animate-spin stroke-[2.75]" />
+                </span>
+              </div>
+              <h3 className="mt-5 font-display text-xl font-extrabold tracking-tight text-white">
+                Publishing your drop...
+              </h3>
+              <p className="mt-1.5 max-w-xs text-xs font-medium text-[#CBD3F2]">
+                Hang tight while your reel goes live on Voskchat Pulse.
+              </p>
+              <div className="mt-5 h-2.5 w-full max-w-[230px] overflow-hidden rounded-full border border-[#11131C] bg-[#0F121F]">
+                <div className="h-full w-2/3 animate-pulse rounded-full bg-gradient-to-r from-[#48E58B] via-[#38BDF8] to-[#FF6B9E]" />
+              </div>
+            </div>
+          ) : dropUploadSuccess ? (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="ink-card relative flex w-full max-w-md flex-col items-center rounded-[28px] bg-[#16192A] px-6 py-9 text-center text-white"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCreateOpen(false);
+                  setDropUploadSuccess(false);
+                }}
+                aria-label="Close"
+                className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#242840] text-white transition-colors hover:bg-[#323859]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+
+              <div className="flex h-20 w-20 items-center justify-center rounded-[24px] border-2 border-[#11131C] bg-[#3EE58E] text-[#11131C] shadow-[4px_4px_0px_#06070C]">
+                <Check className="h-10 w-10 stroke-[3.5]" />
+              </div>
+
+              <h3 className="mt-5 font-display text-2xl font-extrabold tracking-tight text-white">
+                Drop Uploaded!
+              </h3>
+              <p className="mt-1.5 max-w-xs text-sm font-medium text-[#CBD3F2]">
+                Your Pulse drop is live and ready for everyone to watch.
+              </p>
+
+              <div className="mt-4 inline-flex items-center gap-2 rounded-full border-2 border-[#FACC15] bg-[#2C2610] px-4 py-1.5 font-mono text-xs font-extrabold text-[#FDE047]">
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>@{selfHandle} · Published on Pulse</span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCreateOpen(false);
+                  setDropUploadSuccess(false);
+                }}
+                className="mt-6 h-12 w-full rounded-2xl border-2 border-[#11131C] bg-gradient-to-r from-[#FF5B9E] to-[#FF9D5C] font-display text-sm font-extrabold text-white shadow-[0_1px_0_rgba(255,255,255,0.35)_inset,3px_3px_0px_#06070C] transition-all hover:brightness-105 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
+              >
+                Back to Pulse
+              </button>
+            </div>
+          ) : (
           <form
             onSubmit={handlePublishDrop}
             onClick={(e) => e.stopPropagation()}
@@ -1766,7 +2316,10 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
               <button
                 type="button"
                 disabled={isPublishing}
-                onClick={() => setIsCreateOpen(false)}
+                onClick={() => {
+                  setIsCreateOpen(false);
+                  setDropUploadSuccess(false);
+                }}
                 aria-label="Close creator"
                 className="ink-btn flex h-8 w-8 items-center justify-center rounded-xl bg-[#22273D] text-white"
               >
@@ -1879,8 +2432,75 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
               </button>
             </div>
           </form>
+          )}
         </div>
       )}
+
+      {/* Instagram-style Cartoon Pulse Profile Overlay */}
+      {profileTarget && (
+        <div className="absolute inset-0 z-40">
+          <PulseProfileView
+            target={profileTarget}
+            selfMember={selfMember}
+            members={members}
+            servers={servers}
+            allKnownDrops={[...snap.userDrops, ...feedDrops]}
+            onBack={() => setProfileTarget(null)}
+            onOpenProfile={(nextTarget) => setProfileTarget(nextTarget)}
+            onOpenDm={onOpenDm}
+            onOpenSettings={() => setIsSettingsOpen(true)}
+            onOpenCreateDrop={() => setIsCreateOpen(true)}
+            onOpenShareDrop={(dropToShare) => {
+              setShareDrop(dropToShare);
+              setSentPeerUids([]);
+              setShareNote('');
+              setShareSearch('');
+            }}
+            onOpenMusicTrack={onOpenMusicTrack}
+            onOpenServer={onOpenServer}
+            onJumpToFeedDrop={(dropId) => {
+              setProfileTarget(null);
+              const idx = visibleDrops.findIndex((d) => d.id === dropId);
+              if (idx >= 0) {
+                window.setTimeout(() => {
+                  scrollToSlide(idx);
+                }, 100);
+              } else {
+                setActiveTab('for_you');
+              }
+            }}
+          />
+        </div>
+      )}
+
+      {/* Pulse User Search Modal */}
+      <PulseUserSearchModal
+        isOpen={isUserSearchOpen}
+        onClose={() => setIsUserSearchOpen(false)}
+        selfMember={selfMember}
+        members={members}
+        servers={servers}
+        allKnownDrops={[...snap.userDrops, ...feedDrops]}
+        onSelectProfile={(target) => setProfileTarget(target)}
+      />
+
+      {/* Pulse User Settings & Privacy Modal */}
+      <PulseSettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        selfMember={selfMember}
+        onOpenProfileByHandle={(handle) => {
+          const matched = members.find(
+            (m) => slugHandle(m.username || m.displayName) === slugHandle(handle)
+          );
+          setProfileTarget({
+            handle,
+            displayName: matched?.displayName || `@${handle}`,
+            avatar: matched?.avatar,
+            memberUid: matched?.uid,
+          });
+        }}
+      />
     </div>
   );
 };

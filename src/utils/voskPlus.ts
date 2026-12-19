@@ -6,7 +6,7 @@ import {
 
 export const VOSKPLUS_ASSETS = {
   heroBanner: '/src/assets/images/voskplus_hero_banner_1797613357704.jpg',
-  mascotJetpack: '/src/assets/images/voskplus_mascot_jetpack_1797613356139.jpg',
+  mascotJetpack: '/src/assets/images/voskplus_mascot_jetpack_transparent.png',
   engineEarly: '/src/assets/images/voskplus_engine_early_1797613357016.jpg',
   emojiGame: '/src/assets/images/voskplus_emoji_game_1797613357364.jpg',
   hdStream: '/src/assets/images/voskplus_hd_stream_1797613359282.jpg',

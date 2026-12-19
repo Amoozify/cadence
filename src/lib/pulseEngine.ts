@@ -10,7 +10,13 @@ export interface PulseComment {
   authorUid: string;
   authorName: string;
   authorAvatar: string;
+  authorVoskPlusTier?: 'basic' | 'plus' | null;
   text: string;
+  gifUrl?: string;
+  parentId?: string | null;
+  replyToAuthorName?: string;
+  replyToUid?: string;
+  likedByUids?: string[];
   createdAtMs: number;
 }
 
@@ -48,18 +54,110 @@ export interface PulseDrop {
   ownerUid?: string;
 }
 
+export interface PulseFollowerRecord {
+  uid: string;
+  handle: string;
+  displayName: string;
+  avatar?: string;
+  accent?: string;
+  followedAtMs: number;
+}
+
+export interface PulseFollowedProfile {
+  handle: string;
+  displayName: string;
+  avatar?: string;
+  accent?: string;
+  memberUid?: string;
+  kind?: PulseDropKind;
+  serverId?: string;
+  followedAtMs: number;
+}
+
+export interface PulseStoryReply {
+  id: string;
+  authorUid: string;
+  authorHandle: string;
+  authorName: string;
+  authorAvatar?: string;
+  text: string;
+  createdAtMs: number;
+}
+
+export interface PulseStory {
+  id: string;
+  authorUid: string;
+  authorHandle: string;
+  authorName: string;
+  authorAvatar?: string;
+  mediaUrl?: string;
+  mediaKind: 'image' | 'video' | 'text';
+  caption?: string;
+  backgroundGradient?: string;
+  createdAtMs: number;
+  expiresAtMs: number;
+  replies?: PulseStoryReply[];
+}
+
+export type PulseAudience = 'everyone' | 'followers' | 'none';
+
+export interface PulseAccountSettings {
+  isPrivate: boolean;
+  commentPermission: PulseAudience;
+  storyReplyPermission: PulseAudience;
+  allowReposts: boolean;
+  showActivityStatus: boolean;
+  hideLikeCounts: boolean;
+  autoPlayWithSound: boolean;
+}
+
+export const DEFAULT_PULSE_SETTINGS: PulseAccountSettings = {
+  isPrivate: false,
+  commentPermission: 'everyone',
+  storyReplyPermission: 'everyone',
+  allowReposts: true,
+  showActivityStatus: true,
+  hideLikeCounts: false,
+  autoPlayWithSound: true,
+};
+
+export interface PulseFollowRequest {
+  uid: string;
+  handle: string;
+  displayName: string;
+  avatar?: string;
+  accent?: string;
+  requestedAtMs: number;
+}
+
+export const STORY_TTL_MS = 24 * 60 * 60 * 1000;
+
 interface StoredPulseState {
   likedIds: string[];
   repostedIds: string[];
   savedIds: string[];
   followedHandles: string[];
+  followersByHandle: Record<string, PulseFollowerRecord[]>;
+  followedProfilesByHandle: Record<string, PulseFollowedProfile>;
+  profileBiosByHandle: Record<string, string>;
+  settingsByHandle: Record<string, PulseAccountSettings>;
+  followRequestsByTargetHandle: Record<string, PulseFollowRequest[]>;
+  outgoingFollowRequests: string[];
+  repostedDropsCache: Record<string, PulseDrop>;
   commentsByDropId: Record<string, PulseComment[]>;
   userDrops: PulseDrop[];
+  stories: PulseStory[];
+  viewedStoryIds: string[];
+  likedStoryIds: string[];
   shareCounts: Record<string, number>;
+  verifiedHandles: string[];
+  suspendedHandles: string[];
+  blockedHandles: string[];
   isMuted: boolean;
 }
 
 const STORAGE_KEY = 'voskchat_pulse_state_v1';
+const MAX_CACHED_REPOSTS = 60;
 
 const ACCENT_PALETTE = [
   '#4B55F6',
@@ -88,7 +186,7 @@ function stableHash(seed: string): number {
   return Math.abs(hash);
 }
 
-function slugHandle(name: string): string {
+export function slugHandle(name: string): string {
   const clean = name
     .toLowerCase()
     .replace(/[^a-z0-9_]+/g, '_')
@@ -97,15 +195,58 @@ function slugHandle(name: string): string {
   return clean || 'creator';
 }
 
+export const ROOT_OWNER_HANDLES = new Set([
+  'forverlaster',
+  'foreverlaster',
+  'forverlaster_gmail_com',
+]);
+
+export function isRootOwnerPulseIdentity(params: {
+  handle?: string | null;
+  email?: string | null;
+  isOwner?: boolean;
+  hubRole?: string | null;
+}): boolean {
+  const email = (params.email || '').trim().toLowerCase();
+  if (email === 'forverlaster@gmail.com') return true;
+  if (params.isOwner || params.hubRole === 'owner') return true;
+  const h = slugHandle((params.handle || '').replace(/^@/, ''));
+  if (ROOT_OWNER_HANDLES.has(h)) return true;
+  return false;
+}
+
+function zeroFakeCounts(drop: PulseDrop): PulseDrop {
+  return {
+    ...drop,
+    baseLikes: 0,
+    baseComments: 0,
+    baseReposts: 0,
+    baseShares: 0,
+  };
+}
+
 function readInitialState(): StoredPulseState {
   const empty: StoredPulseState = {
     likedIds: [],
     repostedIds: [],
     savedIds: [],
     followedHandles: [],
+    followersByHandle: {},
+    followedProfilesByHandle: {},
+    profileBiosByHandle: {},
+    settingsByHandle: {},
+    followRequestsByTargetHandle: {},
+    outgoingFollowRequests: [],
+    repostedDropsCache: {},
     commentsByDropId: {},
     userDrops: [],
+    stories: [],
+    viewedStoryIds: [],
+    likedStoryIds: [],
     shareCounts: {},
+    verifiedHandles: ['forverlaster', 'foreverlaster'],
+    suspendedHandles: [],
+    blockedHandles: [],
     isMuted: false,
   };
   if (typeof window === 'undefined') return empty;
@@ -113,22 +254,94 @@ function readInitialState(): StoredPulseState {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return empty;
     const parsed = JSON.parse(raw) as Partial<StoredPulseState>;
+    const rawUserDrops = Array.isArray(parsed.userDrops) ? parsed.userDrops : [];
+    const rawRepostCache =
+      parsed.repostedDropsCache && typeof parsed.repostedDropsCache === 'object'
+        ? parsed.repostedDropsCache
+        : {};
+    const sanitizedCache: Record<string, PulseDrop> = {};
+    Object.entries(rawRepostCache).forEach(([id, drop]) => {
+      if (drop && typeof drop === 'object' && typeof drop.id === 'string') {
+        sanitizedCache[id] = zeroFakeCounts(drop);
+      }
+    });
+    const rawVerified = Array.isArray(parsed.verifiedHandles)
+      ? parsed.verifiedHandles.map((h) => slugHandle(String(h).replace(/^@/, '')))
+      : [];
+    const verifiedSet = new Set<string>(['forverlaster', 'foreverlaster', ...rawVerified]);
+    const rawSuspended = Array.isArray(parsed.suspendedHandles)
+      ? parsed.suspendedHandles
+          .map((h) => slugHandle(String(h).replace(/^@/, '')))
+          .filter((h) => !ROOT_OWNER_HANDLES.has(h))
+      : [];
+
     return {
       likedIds: Array.isArray(parsed.likedIds) ? parsed.likedIds.map(String) : [],
       repostedIds: Array.isArray(parsed.repostedIds) ? parsed.repostedIds.map(String) : [],
       savedIds: Array.isArray(parsed.savedIds) ? parsed.savedIds.map(String) : [],
       followedHandles: Array.isArray(parsed.followedHandles)
-        ? parsed.followedHandles.map(String)
+        ? parsed.followedHandles.map((h) => String(h).toLowerCase())
         : [],
+      followersByHandle:
+        parsed.followersByHandle && typeof parsed.followersByHandle === 'object'
+          ? parsed.followersByHandle
+          : {},
+      followedProfilesByHandle:
+        parsed.followedProfilesByHandle && typeof parsed.followedProfilesByHandle === 'object'
+          ? parsed.followedProfilesByHandle
+          : {},
+      profileBiosByHandle:
+        parsed.profileBiosByHandle && typeof parsed.profileBiosByHandle === 'object'
+          ? parsed.profileBiosByHandle
+          : {},
+      settingsByHandle:
+        parsed.settingsByHandle && typeof parsed.settingsByHandle === 'object'
+          ? parsed.settingsByHandle
+          : {},
+      followRequestsByTargetHandle:
+        parsed.followRequestsByTargetHandle &&
+        typeof parsed.followRequestsByTargetHandle === 'object'
+          ? parsed.followRequestsByTargetHandle
+          : {},
+      outgoingFollowRequests: Array.isArray(parsed.outgoingFollowRequests)
+        ? parsed.outgoingFollowRequests.map((h) => String(h).toLowerCase())
+        : [],
+      repostedDropsCache: sanitizedCache,
       commentsByDropId:
         parsed.commentsByDropId && typeof parsed.commentsByDropId === 'object'
           ? parsed.commentsByDropId
           : {},
-      userDrops: Array.isArray(parsed.userDrops) ? parsed.userDrops : [],
+      userDrops: rawUserDrops.map(zeroFakeCounts),
+      stories: Array.isArray(parsed.stories)
+        ? parsed.stories.filter(
+            (s): s is PulseStory =>
+              Boolean(s) &&
+              typeof s.id === 'string' &&
+              typeof s.authorHandle === 'string' &&
+              Number(s.expiresAtMs) > Date.now()
+          )
+        : [],
+      viewedStoryIds: Array.isArray(parsed.viewedStoryIds)
+        ? parsed.viewedStoryIds.map(String)
+        : [],
+      likedStoryIds: Array.isArray(parsed.likedStoryIds)
+        ? parsed.likedStoryIds.map(String)
+        : [],
       shareCounts:
         parsed.shareCounts && typeof parsed.shareCounts === 'object'
           ? parsed.shareCounts
           : {},
+      verifiedHandles: Array.from(verifiedSet),
+      suspendedHandles: Array.from(new Set(rawSuspended)),
+      blockedHandles: Array.isArray(parsed.blockedHandles)
+        ? Array.from(
+            new Set(
+              parsed.blockedHandles.map((h) =>
+                slugHandle(String(h).replace(/^@/, ''))
+              )
+            )
+          )
+        : [],
       isMuted: typeof parsed.isMuted === 'boolean' ? parsed.isMuted : false,
     };
   } catch {
@@ -164,9 +377,56 @@ export function formatRelativeTime(tsMs: number): string {
   return `${Math.floor(diffSec / 86400)}d`;
 }
 
+export function playUploadSuccessChime(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const playNote = (freq: number, start: number, duration: number, peak: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + duration + 0.03);
+    };
+
+    playNote(587.33, now, 0.16, 0.075);
+    playNote(880, now + 0.09, 0.24, 0.085);
+
+    window.setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 550);
+  } catch {
+    // Ignore audio errors cleanly
+  }
+}
+
 class PulseStore {
   private state: StoredPulseState = readInitialState();
   private listeners = new Set<() => void>();
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', (e) => {
+        if (e.key === STORAGE_KEY) {
+          this.state = readInitialState();
+          this.listeners.forEach((cb) => cb());
+        }
+      });
+    }
+  }
 
   subscribe(cb: () => void): () => void {
     this.listeners.add(cb);
@@ -200,6 +460,40 @@ class PulseStore {
     return this.state.followedHandles.includes(handle.toLowerCase());
   }
 
+  getFollowers(handle: string): PulseFollowerRecord[] {
+    return this.state.followersByHandle[handle.toLowerCase()] ?? [];
+  }
+
+  getFollowedProfiles(): PulseFollowedProfile[] {
+    return this.state.followedHandles.map((norm) => {
+      const saved = this.state.followedProfilesByHandle[norm];
+      if (saved) return saved;
+      return {
+        handle: norm,
+        displayName: norm,
+        accent: pickAccent(norm),
+        followedAtMs: Date.now(),
+      };
+    });
+  }
+
+  getProfileBio(handle: string): string {
+    return this.state.profileBiosByHandle[handle.toLowerCase()] ?? '';
+  }
+
+  setProfileBio(handle: string, bio: string): void {
+    const norm = handle.toLowerCase();
+    const trimmed = bio.trim().slice(0, 180);
+    this.state = {
+      ...this.state,
+      profileBiosByHandle: {
+        ...this.state.profileBiosByHandle,
+        [norm]: trimmed,
+      },
+    };
+    this.emit();
+  }
+
   getComments(dropId: string): PulseComment[] {
     return this.state.commentsByDropId[dropId] ?? [];
   }
@@ -224,12 +518,27 @@ class PulseStore {
     return shouldLike;
   }
 
-  toggleRepost(dropId: string): boolean {
+  toggleRepost(dropId: string, dropSnapshot?: PulseDrop): boolean {
     const exists = this.state.repostedIds.includes(dropId);
     const repostedIds = exists
       ? this.state.repostedIds.filter((x) => x !== dropId)
       : [dropId, ...this.state.repostedIds];
-    this.state = { ...this.state, repostedIds };
+
+    const nextCache = { ...this.state.repostedDropsCache };
+    if (exists) {
+      delete nextCache[dropId];
+    } else if (dropSnapshot && !dropSnapshot.mediaUrl.startsWith('data:')) {
+      nextCache[dropId] = zeroFakeCounts(dropSnapshot);
+      const keys = Object.keys(nextCache);
+      if (keys.length > MAX_CACHED_REPOSTS) {
+        const keep = new Set(repostedIds.slice(0, MAX_CACHED_REPOSTS));
+        keys.forEach((k) => {
+          if (!keep.has(k)) delete nextCache[k];
+        });
+      }
+    }
+
+    this.state = { ...this.state, repostedIds, repostedDropsCache: nextCache };
     this.emit();
     return !exists;
   }
@@ -244,18 +553,241 @@ class PulseStore {
     return !exists;
   }
 
-  toggleFollow(handle: string, artistNameForMusic?: string): boolean {
+  toggleFollow(
+    handle: string,
+    options?: {
+      artistNameForMusic?: string;
+      actor?: {
+        uid: string;
+        handle: string;
+        displayName: string;
+        avatar?: string;
+        accent?: string;
+      };
+      targetProfile?: Omit<PulseFollowedProfile, 'followedAtMs'>;
+    }
+  ): boolean {
     const norm = handle.toLowerCase();
-    const exists = this.state.followedHandles.includes(norm);
+    const slugKey = slugHandle(norm.replace(/^@/, ''));
+    const isAlreadyFollowing = this.state.followedHandles.includes(norm);
+    const isAlreadyRequested = (this.state.outgoingFollowRequests ?? []).includes(slugKey);
+    const targetPrivate = this.isPrivate(slugKey);
+
+    // For private accounts when not already following, toggle a follow request instead
+    if (!isAlreadyFollowing && targetPrivate) {
+      const nextOutgoing = new Set(this.state.outgoingFollowRequests ?? []);
+      const nextReqMap = { ...(this.state.followRequestsByTargetHandle ?? {}) };
+      const existingReqs = nextReqMap[slugKey] ?? [];
+      if (isAlreadyRequested) {
+        nextOutgoing.delete(slugKey);
+        if (options?.actor) {
+          const actorNorm = slugHandle(options.actor.handle);
+          nextReqMap[slugKey] = existingReqs.filter(
+            (r) => r.uid !== options.actor!.uid && slugHandle(r.handle) !== actorNorm
+          );
+        }
+      } else {
+        nextOutgoing.add(slugKey);
+        if (options?.actor) {
+          const actor = options.actor;
+          const actorNorm = slugHandle(actor.handle);
+          if (!existingReqs.some((r) => r.uid === actor.uid || slugHandle(r.handle) === actorNorm)) {
+            nextReqMap[slugKey] = [
+              {
+                uid: actor.uid,
+                handle: actorNorm,
+                displayName: actor.displayName,
+                avatar: actor.avatar,
+                accent: actor.accent ?? pickAccent(actorNorm),
+                requestedAtMs: Date.now(),
+              },
+              ...existingReqs,
+            ];
+          }
+        }
+      }
+      this.state = {
+        ...this.state,
+        outgoingFollowRequests: Array.from(nextOutgoing),
+        followRequestsByTargetHandle: nextReqMap,
+      };
+      this.emit();
+      return false;
+    }
+
+    const exists = isAlreadyFollowing;
     const followedHandles = exists
       ? this.state.followedHandles.filter((x) => x !== norm)
       : [norm, ...this.state.followedHandles];
-    this.state = { ...this.state, followedHandles };
-    if (artistNameForMusic) {
-      musicTasteEngine.toggleFollowArtist({ name: artistNameForMusic });
+
+    const nextFollowersByHandle = { ...this.state.followersByHandle };
+    if (options?.actor) {
+      const actor = options.actor;
+      const actorNorm = actor.handle.toLowerCase();
+      const existingList = nextFollowersByHandle[norm] ?? [];
+      if (exists) {
+        nextFollowersByHandle[norm] = existingList.filter(
+          (f) => f.uid !== actor.uid && f.handle.toLowerCase() !== actorNorm
+        );
+      } else {
+        const already = existingList.some(
+          (f) => f.uid === actor.uid || f.handle.toLowerCase() === actorNorm
+        );
+        if (!already) {
+          nextFollowersByHandle[norm] = [
+            {
+              uid: actor.uid,
+              handle: actorNorm,
+              displayName: actor.displayName,
+              avatar: actor.avatar,
+              accent: actor.accent ?? pickAccent(actorNorm),
+              followedAtMs: Date.now(),
+            },
+            ...existingList,
+          ];
+        }
+      }
+    }
+
+    const nextFollowedProfiles = { ...this.state.followedProfilesByHandle };
+    if (exists) {
+      delete nextFollowedProfiles[norm];
+    } else if (options?.targetProfile) {
+      nextFollowedProfiles[norm] = {
+        ...options.targetProfile,
+        handle: norm,
+        followedAtMs: Date.now(),
+      };
+    }
+
+    // Clear any stale outgoing request once followed/unfollowed
+    const nextOutgoing = (this.state.outgoingFollowRequests ?? []).filter((h) => h !== slugKey);
+
+    this.state = {
+      ...this.state,
+      followedHandles,
+      followersByHandle: nextFollowersByHandle,
+      followedProfilesByHandle: nextFollowedProfiles,
+      outgoingFollowRequests: nextOutgoing,
+    };
+    if (options?.artistNameForMusic) {
+      musicTasteEngine.toggleFollowArtist({ name: options.artistNameForMusic });
     }
     this.emit();
     return !exists;
+  }
+
+  getSettings(handle: string): PulseAccountSettings {
+    const key = slugHandle((handle || '').replace(/^@/, ''));
+    const stored = (this.state.settingsByHandle ?? {})[key];
+    return { ...DEFAULT_PULSE_SETTINGS, ...(stored ?? {}) };
+  }
+
+  updateSettings(
+    handle: string,
+    patch: Partial<PulseAccountSettings>
+  ): PulseAccountSettings {
+    const key = slugHandle((handle || '').replace(/^@/, ''));
+    const next: PulseAccountSettings = {
+      ...this.getSettings(key),
+      ...patch,
+    };
+    this.state = {
+      ...this.state,
+      settingsByHandle: {
+        ...(this.state.settingsByHandle ?? {}),
+        [key]: next,
+      },
+      isMuted:
+        typeof patch.autoPlayWithSound === 'boolean'
+          ? !patch.autoPlayWithSound
+          : this.state.isMuted,
+    };
+    this.emit();
+    return next;
+  }
+
+  isPrivate(handle: string): boolean {
+    return this.getSettings(handle).isPrivate;
+  }
+
+  hasPendingFollowRequest(targetHandle: string): boolean {
+    const key = slugHandle((targetHandle || '').replace(/^@/, ''));
+    return (this.state.outgoingFollowRequests ?? []).includes(key);
+  }
+
+  getFollowStatus(targetHandle: string): 'following' | 'requested' | 'none' {
+    if (this.isFollowed(targetHandle)) return 'following';
+    if (this.hasPendingFollowRequest(targetHandle)) return 'requested';
+    return 'none';
+  }
+
+  getIncomingFollowRequests(targetHandle: string): PulseFollowRequest[] {
+    const key = slugHandle((targetHandle || '').replace(/^@/, ''));
+    return (this.state.followRequestsByTargetHandle ?? {})[key] ?? [];
+  }
+
+  acceptFollowRequest(targetHandle: string, requesterHandle: string): void {
+    const tKey = slugHandle((targetHandle || '').replace(/^@/, ''));
+    const rKey = slugHandle((requesterHandle || '').replace(/^@/, ''));
+    const currentReqs = (this.state.followRequestsByTargetHandle ?? {})[tKey] ?? [];
+    const req = currentReqs.find((r) => slugHandle(r.handle) === rKey);
+    if (!req) return;
+
+    const nextReqMap = {
+      ...(this.state.followRequestsByTargetHandle ?? {}),
+      [tKey]: currentReqs.filter((r) => slugHandle(r.handle) !== rKey),
+    };
+
+    const existingFollowers = this.state.followersByHandle[tKey] ?? [];
+    const alreadyFollower = existingFollowers.some(
+      (f) => f.uid === req.uid || slugHandle(f.handle) === rKey
+    );
+    const nextFollowersByHandle = {
+      ...this.state.followersByHandle,
+      [tKey]: alreadyFollower
+        ? existingFollowers
+        : [
+            {
+              uid: req.uid,
+              handle: rKey,
+              displayName: req.displayName,
+              avatar: req.avatar,
+              accent: req.accent ?? pickAccent(rKey),
+              followedAtMs: Date.now(),
+            },
+            ...existingFollowers,
+          ],
+    };
+
+    this.state = {
+      ...this.state,
+      followRequestsByTargetHandle: nextReqMap,
+      followersByHandle: nextFollowersByHandle,
+    };
+    this.emit();
+  }
+
+  declineFollowRequest(targetHandle: string, requesterHandle: string): void {
+    const tKey = slugHandle((targetHandle || '').replace(/^@/, ''));
+    const rKey = slugHandle((requesterHandle || '').replace(/^@/, ''));
+    const currentReqs = (this.state.followRequestsByTargetHandle ?? {})[tKey] ?? [];
+    this.state = {
+      ...this.state,
+      followRequestsByTargetHandle: {
+        ...(this.state.followRequestsByTargetHandle ?? {}),
+        [tKey]: currentReqs.filter((r) => slugHandle(r.handle) !== rKey),
+      },
+    };
+    this.emit();
+  }
+
+  canViewAccount(targetHandle: string, selfHandle: string): boolean {
+    const tKey = slugHandle((targetHandle || '').replace(/^@/, ''));
+    const sKey = slugHandle((selfHandle || '').replace(/^@/, ''));
+    if (tKey === sKey) return true;
+    if (!this.isPrivate(tKey)) return true;
+    return this.isFollowed(tKey) || this.isFollowed(targetHandle);
   }
 
   recordShare(drop: PulseDrop): void {
@@ -300,29 +832,271 @@ class PulseStore {
       ...this.state,
       commentsByDropId: {
         ...this.state.commentsByDropId,
-        [dropId]: existing.filter((c) => c.id !== commentId),
+        [dropId]: existing.filter(
+          (c) => c.id !== commentId && c.parentId !== commentId
+        ),
       },
     };
     this.emit();
   }
 
+  toggleCommentLike(dropId: string, commentId: string, uid: string): void {
+    if (!uid) return;
+    const existing = this.state.commentsByDropId[dropId] ?? [];
+    const next = existing.map((c) => {
+      if (c.id !== commentId) return c;
+      const likes = new Set(c.likedByUids ?? []);
+      if (likes.has(uid)) {
+        likes.delete(uid);
+      } else {
+        likes.add(uid);
+      }
+      return { ...c, likedByUids: Array.from(likes) };
+    });
+    this.state = {
+      ...this.state,
+      commentsByDropId: {
+        ...this.state.commentsByDropId,
+        [dropId]: next,
+      },
+    };
+    this.emit();
+  }
+
+  isVerified(
+    handle: string,
+    extra?: { email?: string | null; isOwner?: boolean; hubRole?: string | null }
+  ): boolean {
+    if (
+      isRootOwnerPulseIdentity({
+        handle,
+        email: extra?.email,
+        isOwner: extra?.isOwner,
+        hubRole: extra?.hubRole,
+      })
+    ) {
+      return true;
+    }
+    const key = slugHandle((handle || '').replace(/^@/, ''));
+    return this.state.verifiedHandles.includes(key);
+  }
+
+  setVerified(handle: string, verified: boolean): void {
+    const key = slugHandle((handle || '').replace(/^@/, ''));
+    if (!key) return;
+    if (ROOT_OWNER_HANDLES.has(key) && !verified) return;
+    const next = new Set(this.state.verifiedHandles);
+    if (verified) {
+      next.add(key);
+    } else {
+      next.delete(key);
+    }
+    this.state = {
+      ...this.state,
+      verifiedHandles: Array.from(next),
+    };
+    this.emit();
+  }
+
+  isSuspended(handle: string): boolean {
+    const key = slugHandle((handle || '').replace(/^@/, ''));
+    if (ROOT_OWNER_HANDLES.has(key)) return false;
+    return this.state.suspendedHandles.includes(key);
+  }
+
+  setSuspended(handle: string, suspended: boolean): void {
+    const key = slugHandle((handle || '').replace(/^@/, ''));
+    if (!key) return;
+    if (ROOT_OWNER_HANDLES.has(key)) return;
+    const next = new Set(this.state.suspendedHandles);
+    if (suspended) {
+      next.add(key);
+    } else {
+      next.delete(key);
+    }
+    this.state = {
+      ...this.state,
+      suspendedHandles: Array.from(next),
+    };
+    this.emit();
+  }
+
+  isBlocked(handle: string): boolean {
+    const key = slugHandle((handle || '').replace(/^@/, ''));
+    return this.state.blockedHandles.includes(key);
+  }
+
+  getBlockedHandles(): string[] {
+    return this.state.blockedHandles;
+  }
+
+  toggleBlock(handle: string): boolean {
+    const key = slugHandle((handle || '').replace(/^@/, ''));
+    if (!key) return false;
+    const nextBlocked = new Set(this.state.blockedHandles);
+    let nowBlocked = false;
+    if (nextBlocked.has(key)) {
+      nextBlocked.delete(key);
+      nowBlocked = false;
+    } else {
+      nextBlocked.add(key);
+      nowBlocked = true;
+    }
+    let nextFollowed = this.state.followedHandles;
+    let nextFollowedProfiles = this.state.followedProfilesByHandle;
+    if (nowBlocked) {
+      nextFollowed = this.state.followedHandles.filter((h) => h !== key);
+      if (this.state.followedProfilesByHandle[key]) {
+        nextFollowedProfiles = { ...this.state.followedProfilesByHandle };
+        delete nextFollowedProfiles[key];
+      }
+    }
+    this.state = {
+      ...this.state,
+      blockedHandles: Array.from(nextBlocked),
+      followedHandles: nextFollowed,
+      followedProfilesByHandle: nextFollowedProfiles,
+    };
+    this.emit();
+    return nowBlocked;
+  }
+
+  deleteAllDropsByHandle(handle: string): number {
+    const key = slugHandle((handle || '').replace(/^@/, ''));
+    const before = this.state.userDrops.length;
+    const removedIds = new Set(
+      this.state.userDrops
+        .filter((d) => slugHandle(d.creatorHandle) === key)
+        .map((d) => d.id)
+    );
+    if (removedIds.size === 0) return 0;
+    const nextCache = { ...this.state.repostedDropsCache };
+    removedIds.forEach((id) => delete nextCache[id]);
+    this.state = {
+      ...this.state,
+      userDrops: this.state.userDrops.filter((d) => !removedIds.has(d.id)),
+      savedIds: this.state.savedIds.filter((id) => !removedIds.has(id)),
+      likedIds: this.state.likedIds.filter((id) => !removedIds.has(id)),
+      repostedIds: this.state.repostedIds.filter((id) => !removedIds.has(id)),
+      repostedDropsCache: nextCache,
+    };
+    this.emit();
+    return before - this.state.userDrops.length;
+  }
+
   publishUserDrop(drop: PulseDrop): void {
     this.state = {
       ...this.state,
-      userDrops: [drop, ...this.state.userDrops],
+      userDrops: [zeroFakeCounts(drop), ...this.state.userDrops],
     };
     this.emit();
   }
 
   deleteUserDrop(dropId: string): void {
+    const nextCache = { ...this.state.repostedDropsCache };
+    delete nextCache[dropId];
     this.state = {
       ...this.state,
       userDrops: this.state.userDrops.filter((d) => d.id !== dropId),
       savedIds: this.state.savedIds.filter((id) => id !== dropId),
       likedIds: this.state.likedIds.filter((id) => id !== dropId),
       repostedIds: this.state.repostedIds.filter((id) => id !== dropId),
+      repostedDropsCache: nextCache,
     };
     this.emit();
+  }
+
+  getActiveStories(): PulseStory[] {
+    const now = Date.now();
+    return (this.state.stories ?? []).filter((s) => s.expiresAtMs > now);
+  }
+
+  isStoryViewed(storyId: string): boolean {
+    return (this.state.viewedStoryIds ?? []).includes(storyId);
+  }
+
+  isStoryLiked(storyId: string): boolean {
+    return (this.state.likedStoryIds ?? []).includes(storyId);
+  }
+
+  publishStory(
+    input: Omit<PulseStory, 'id' | 'createdAtMs' | 'expiresAtMs'>
+  ): PulseStory {
+    const now = Date.now();
+    const created: PulseStory = {
+      ...input,
+      id: `pstory_${now}_${Math.random().toString(36).slice(2, 7)}`,
+      authorHandle: slugHandle(input.authorHandle),
+      createdAtMs: now,
+      expiresAtMs: now + STORY_TTL_MS,
+    };
+    const active = this.getActiveStories();
+    this.state = {
+      ...this.state,
+      stories: [created, ...active],
+    };
+    this.emit();
+    return created;
+  }
+
+  deleteStory(storyId: string): void {
+    this.state = {
+      ...this.state,
+      stories: (this.state.stories ?? []).filter((s) => s.id !== storyId),
+      viewedStoryIds: (this.state.viewedStoryIds ?? []).filter((id) => id !== storyId),
+      likedStoryIds: (this.state.likedStoryIds ?? []).filter((id) => id !== storyId),
+    };
+    this.emit();
+  }
+
+  markStoryViewed(storyId: string): void {
+    const current = this.state.viewedStoryIds ?? [];
+    if (current.includes(storyId)) return;
+    this.state = {
+      ...this.state,
+      viewedStoryIds: [...current, storyId],
+    };
+    this.emit();
+  }
+
+  toggleStoryLike(storyId: string): boolean {
+    const current = this.state.likedStoryIds ?? [];
+    const exists = current.includes(storyId);
+    this.state = {
+      ...this.state,
+      likedStoryIds: exists
+        ? current.filter((id) => id !== storyId)
+        : [...current, storyId],
+    };
+    this.emit();
+    return !exists;
+  }
+
+  addStoryReply(
+    storyId: string,
+    reply: Omit<PulseStoryReply, 'id' | 'createdAtMs'>
+  ): PulseStoryReply | null {
+    const cleanText = reply.text.trim();
+    if (!cleanText) return null;
+    const created: PulseStoryReply = {
+      ...reply,
+      text: cleanText,
+      id: `srep_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      createdAtMs: Date.now(),
+    };
+    const nextStories = (this.state.stories ?? []).map((st) => {
+      if (st.id !== storyId) return st;
+      return {
+        ...st,
+        replies: [...(st.replies ?? []), created],
+      };
+    });
+    this.state = {
+      ...this.state,
+      stories: nextStories,
+    };
+    this.emit();
+    return created;
   }
 }
 
@@ -354,10 +1128,10 @@ function mapTrackToPulseDrop(track: MusicTrack): PulseDrop {
     audioUrl: track.streamUrl,
     mediaKind: 'audio_stage',
     durationSec: track.durationSec || 180,
-    baseLikes: Math.max(42, track.plays ? Math.min(98000, Math.round(track.plays / 18)) : 240 + (h % 6400)),
-    baseComments: 12 + (h % 240),
-    baseReposts: 8 + (h % 180),
-    baseShares: 15 + (h % 410),
+    baseLikes: 0,
+    baseComments: 0,
+    baseReposts: 0,
+    baseShares: 0,
     createdAtMs: Date.now() - (h % 72) * 3600_000,
     musicTrack: track,
   };
@@ -406,10 +1180,10 @@ async function fetchTrendingClipDrops(offset: number, limit = 8): Promise<PulseD
           mediaUrl: item.url,
           posterUrl: item.previewUrl || item.url,
           mediaKind: 'image' as const,
-          baseLikes: 180 + (h % 14200),
-          baseComments: 18 + (h % 310),
-          baseReposts: 14 + (h % 260),
-          baseShares: 22 + (h % 890),
+          baseLikes: 0,
+          baseComments: 0,
+          baseReposts: 0,
+          baseShares: 0,
           createdAtMs: Date.now() - (h % 48) * 3600_000,
         };
       });
@@ -456,10 +1230,10 @@ export function buildServerPulseDrops(
       hashtags: ['#Community', '#VoiceLounge', '#VoskServer'],
       mediaUrl: srv.iconUrl || '',
       mediaKind: 'server_stage',
-      baseLikes: Math.max(48, srv.memberIds.length * 14 + (h % 180)),
-      baseComments: 4 + (h % 40),
-      baseReposts: 3 + (h % 25),
-      baseShares: 6 + (h % 55),
+      baseLikes: 0,
+      baseComments: 0,
+      baseReposts: 0,
+      baseShares: 0,
       createdAtMs: Date.now() - (h % 16) * 3600_000,
       serverId: srv.id,
       serverCode: srv.shortCode,

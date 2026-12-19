@@ -5,6 +5,7 @@ import {
   Flame,
   Link2,
   Loader2,
+  Lock,
   RefreshCw,
   Search,
   Smile,
@@ -217,6 +218,8 @@ const SuperEmojiThumb: React.FC<{
 interface EmojiGifPickerProps {
   initialTab?: 'emoji' | 'super' | 'gif' | 'sticker';
   reactionMode?: boolean;
+  superLocked?: boolean;
+  superLockedMessage?: string;
   onSelectEmoji: (emoji: string) => void;
   onSelectSticker?: (sticker: ReactionSticker) => void;
   onSendGifUrl?: (gifUrl: string) => void;
@@ -227,6 +230,8 @@ interface EmojiGifPickerProps {
 export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
   initialTab = 'emoji',
   reactionMode = false,
+  superLocked = false,
+  superLockedMessage = 'Vosk+ badge required to post Super Emojis.',
   onSelectEmoji,
   onSelectSticker,
   onSendGifUrl,
@@ -542,7 +547,14 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
     onSelectEmoji(emoji);
   };
 
+  const [superLockPulse, setSuperLockPulse] = useState(false);
+
   const handlePickSuperEmoji = (item: SuperEmojiItem) => {
+    if (superLocked) {
+      setSuperLockPulse(true);
+      window.setTimeout(() => setSuperLockPulse(false), 600);
+      return;
+    }
     const token = encodeCustomEmojiToken(item.name, item.url);
     setRecentEmojis(saveRecentEmoji(token));
     onSelectEmoji(token);
@@ -628,10 +640,14 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
                   : 'text-[#11131C] hover:bg-[#DCE0FF] dark:text-[#CBD3F2] dark:hover:bg-[#2C3352]'
               }`}
             >
-              <Zap className="h-3.5 w-3.5" />
+              {superLocked ? (
+                <Lock className="h-3.5 w-3.5" />
+              ) : (
+                <Zap className="h-3.5 w-3.5" />
+              )}
               <span>Super</span>
               <span className="rounded bg-black/20 px-1 font-mono text-[9px] font-extrabold leading-tight">
-                10K+
+                {superLocked ? 'V+' : '10K+'}
               </span>
             </button>
             {!reactionMode && (
@@ -963,6 +979,18 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
               </select>
             )}
           </div>
+
+          {/* Super Emoji Vosk+ Lock Banner */}
+          {superLocked && (
+            <div
+              className={`mx-2.5 mt-2 flex items-center gap-2 rounded-xl border border-[#EC4899]/50 bg-gradient-to-r from-[#6D28D9]/20 via-[#A855F7]/20 to-[#EC4899]/20 px-3 py-2 text-[11px] font-bold text-[#11131C] transition-transform dark:text-[#F5D0FE] ${
+                superLockPulse ? 'scale-[1.02] ring-2 ring-[#EC4899]' : ''
+              }`}
+            >
+              <Lock className="h-3.5 w-3.5 shrink-0 text-[#EC4899]" />
+              <span className="leading-snug">{superLockedMessage}</span>
+            </div>
+          )}
 
           {/* Super Emoji Grid */}
           <div

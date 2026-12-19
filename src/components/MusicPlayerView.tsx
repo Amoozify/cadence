@@ -28,6 +28,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { HeaderNotificationBell } from './NotificationCenter';
 import {
   MusicDailyData,
   MusicDeckSnapshot,
@@ -267,6 +268,8 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
     string | null
   >(null);
   const [turntableArtFailed, setTurntableArtFailed] = useState<boolean>(false);
+  const [radioCategory, setRadioCategory] = useState<string>('All');
+  const [radioSearch, setRadioSearch] = useState<string>('');
 
   const requestSeqRef = useRef(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -1025,6 +1028,8 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
         </form>
 
         <div className="flex shrink-0 items-center gap-2">
+          <HeaderNotificationBell className="!h-9 !w-9" />
+
           {onToggleRightPanel && (
             <button
               type="button"
@@ -1883,71 +1888,158 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
           )}
 
           {/* LIVE RADIO TAB */}
-          {tab === 'radio' && (
-            <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {RADIO_DECK_TRACKS.map((station, idx) => {
-                const isActive = snap.currentTrack?.id === station.id;
-                const isPlaying = isActive && snap.isPlaying;
-                return (
-                  <button
-                    key={station.id}
-                    type="button"
-                    onClick={() =>
-                      musicDeckEngine.playTrack(station, RADIO_DECK_TRACKS)
-                    }
-                    className={`ink-card flex flex-col justify-between rounded-2xl bg-gradient-to-br ${RADIO_GRADIENTS[idx % RADIO_GRADIENTS.length]} p-5 text-left text-white transition-transform hover:-translate-y-0.5`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <Radio className="h-7 w-7 text-white" />
-                      <div className="flex items-center gap-2">
-                        {onShareTrackToDm && (
-                          <span
-                            role="button"
-                            tabIndex={0}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setShareTrack(station);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                setShareTrack(station);
-                              }
-                            }}
-                            title="Share radio to DM"
-                            className="flex h-7 w-7 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white/90 text-[#11131C] hover:bg-[#FDE047]"
-                          >
-                            <Send className="h-3.5 w-3.5" />
-                          </span>
-                        )}
-                        <span className="font-mono text-[11px] font-extrabold tracking-wide text-white/90">
-                          {isPlaying ? 'PLAYING' : '24/7 LIVE'}
-                        </span>
-                      </div>
+          {tab === 'radio' && (() => {
+            const categoryOrder = [
+              'All',
+              'English',
+              'Persian',
+              'Chilling',
+              'Hype',
+              'Our Choice',
+              'Other',
+            ];
+            const counts: Record<string, number> = { All: RADIO_DECK_TRACKS.length };
+            for (const s of RADIO_DECK_TRACKS) {
+              const cat = s.genre || 'Other';
+              counts[cat] = (counts[cat] || 0) + 1;
+            }
+            const query = radioSearch.trim().toLowerCase();
+            const filtered = RADIO_DECK_TRACKS.filter((s) => {
+              const matchesCat = radioCategory === 'All' || s.genre === radioCategory;
+              if (!matchesCat) return false;
+              if (!query) return true;
+              return (
+                s.title.toLowerCase().includes(query) ||
+                s.artist.toLowerCase().includes(query) ||
+                s.genre.toLowerCase().includes(query)
+              );
+            });
+            return (
+              <div className="space-y-4">
+                <div className="ink-card flex flex-col gap-3 rounded-2xl bg-white p-3.5 dark:bg-[#171B2A]">
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="relative flex-1 sm:max-w-xs">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+                      <input
+                        type="text"
+                        value={radioSearch}
+                        onChange={(e) => setRadioSearch(e.target.value)}
+                        placeholder="Search 39 live stations..."
+                        className="w-full rounded-xl border-2 border-[#11131C] bg-[#F4F6FC] py-2 pl-9 pr-8 text-xs font-bold text-[#11131C] placeholder:text-[#64748B] focus:outline-none dark:border-[#07090E] dark:bg-[#0F1320] dark:text-[#F1F4FF]"
+                      />
+                      {radioSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setRadioSearch('')}
+                          aria-label="Clear station search"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#11131C] dark:hover:text-white"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
-                    <div className="mt-6 flex items-end justify-between gap-3">
-                      <div className="min-w-0">
-                        <h3 className="truncate font-display text-xl font-extrabold">
-                          {station.title}
-                        </h3>
-                        <p className="truncate text-xs font-semibold text-white/85">
-                          {station.artist}
-                        </p>
-                      </div>
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-white text-[#11131C] shadow-[2px_2px_0px_#11131C]">
-                        {isPlaying ? (
-                          <Pause className="h-4 w-4 fill-current" />
-                        ) : (
-                          <Play className="h-4 w-4 fill-current" />
-                        )}
-                      </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {categoryOrder
+                        .filter((cat) => (counts[cat] || 0) > 0)
+                        .map((cat) => {
+                          const active = radioCategory === cat;
+                          return (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() => setRadioCategory(cat)}
+                              className={`ink-btn rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition-colors ${
+                                active
+                                  ? 'bg-[#FDE047] text-[#11131C]'
+                                  : 'bg-[#F4F6FC] text-[#4B5270] hover:bg-[#E2E8F0] dark:bg-[#0F1320] dark:text-[#C7D2FE] dark:hover:bg-[#1E2438]'
+                              }`}
+                            >
+                              {cat} ({counts[cat] || 0})
+                            </button>
+                          );
+                        })}
                     </div>
-                  </button>
-                );
-              })}
-            </section>
-          )}
+                  </div>
+                </div>
+
+                {filtered.length === 0 ? (
+                  <div className="ink-card rounded-2xl bg-white py-12 text-center dark:bg-[#171B2A]">
+                    <Radio className="mx-auto mb-2 h-8 w-8 text-[#94A3B8]" />
+                    <p className="text-sm font-bold text-[#4B5270] dark:text-[#9CA6D1]">
+                      No live stations matched your filter.
+                    </p>
+                  </div>
+                ) : (
+                  <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {filtered.map((station) => {
+                      const stationIndex = RADIO_DECK_TRACKS.findIndex(
+                        (s) => s.id === station.id
+                      );
+                      const isActive = snap.currentTrack?.id === station.id;
+                      const isPlaying = isActive && snap.isPlaying;
+                      return (
+                        <button
+                          key={station.id}
+                          type="button"
+                          onClick={() =>
+                            musicDeckEngine.playTrack(station, RADIO_DECK_TRACKS)
+                          }
+                          className={`ink-card flex flex-col justify-between rounded-2xl bg-gradient-to-br ${RADIO_GRADIENTS[(stationIndex >= 0 ? stationIndex : 0) % RADIO_GRADIENTS.length]} p-5 text-left text-white transition-transform hover:-translate-y-0.5`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <Radio className="h-7 w-7 text-white" />
+                            <div className="flex items-center gap-2">
+                              {onShareTrackToDm && (
+                                <span
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setShareTrack(station);
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setShareTrack(station);
+                                    }
+                                  }}
+                                  title="Share radio to DM"
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white/90 text-[#11131C] hover:bg-[#FDE047]"
+                                >
+                                  <Send className="h-3.5 w-3.5" />
+                                </span>
+                              )}
+                              <span className="font-mono text-[11px] font-extrabold tracking-wide text-white/90">
+                                {isPlaying ? 'PLAYING' : '24/7 LIVE'}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="mt-6 flex items-end justify-between gap-3">
+                            <div className="min-w-0">
+                              <h3 className="truncate font-display text-xl font-extrabold">
+                                {station.title}
+                              </h3>
+                              <p className="truncate text-xs font-semibold text-white/85">
+                                {station.artist}
+                              </p>
+                            </div>
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-white text-[#11131C] shadow-[2px_2px_0px_#11131C]">
+                              {isPlaying ? (
+                                <Pause className="h-4 w-4 fill-current" />
+                              ) : (
+                                <Play className="h-4 w-4 fill-current" />
+                              )}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </section>
+                )}
+              </div>
+            );
+          })()}
 
           {/* LIKED SONGS TAB */}
           {tab === 'liked' && (

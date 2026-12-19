@@ -28,6 +28,7 @@ import { MusicChannelKind } from '../utils/onboardingValidation';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { LofiChillScene } from './LofiChillScene';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
+import { HeaderNotificationBell } from './NotificationCenter';
 
 export interface RemoteScreenShareItem {
   uid: string;
@@ -421,6 +422,8 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
             <MessageSquare className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Show Chat</span>
           </button>
+
+          <HeaderNotificationBell />
 
           <button
             type="button"

@@ -99,14 +99,79 @@ export const TwemojiIcon: React.FC<{
 const EMOJI_SEGMENT_REGEX =
   /(?:\[\[ce:[^|\]]+\|https:\/\/[^\]\s]+\]\]|\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*)/gu;
 
+const INLINE_LINK_REGEX =
+  /((?:https?:\/\/|www\.)[^\s<>"'`\]]+)/gi;
+
+function buildSafeHref(raw: string): { display: string; href: string; trailing: string } | null {
+  const trailingMatch = raw.match(/[.,!?;:)\]}،؛]+$/);
+  const trailing = trailingMatch ? trailingMatch[0] : '';
+  const display = trailing ? raw.slice(0, -trailing.length) : raw;
+  if (!display) return null;
+  const candidate = /^https?:\/\//i.test(display) ? display : `https://${display}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!parsed.hostname || !parsed.hostname.includes('.')) return null;
+    return { display, href: parsed.toString(), trailing };
+  } catch {
+    return null;
+  }
+}
+
+export function renderTextWithBlueLinks(
+  text: string,
+  keyPrefix = 'lnk'
+): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  let cursor = 0;
+  let m: RegExpExecArray | null;
+  INLINE_LINK_REGEX.lastIndex = 0;
+
+  while ((m = INLINE_LINK_REGEX.exec(text)) !== null) {
+    const start = m.index;
+    const raw = m[1];
+    const info = buildSafeHref(raw);
+    if (!info) continue;
+
+    if (start > cursor) {
+      out.push(text.slice(cursor, start));
+    }
+
+    out.push(
+      <a
+        key={`${keyPrefix}-${start}`}
+        href={info.href}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(e) => e.stopPropagation()}
+        className="font-semibold text-[#1D4ED8] underline decoration-[#1D4ED8]/55 underline-offset-2 break-all transition-colors hover:text-[#1E40AF] hover:decoration-current dark:text-[#38BDF8] dark:decoration-[#38BDF8]/55 dark:hover:text-[#7DD3FC]"
+      >
+        {info.display}
+      </a>
+    );
+
+    if (info.trailing) {
+      out.push(info.trailing);
+    }
+    cursor = start + raw.length;
+  }
+
+  if (cursor < text.length) {
+    out.push(text.slice(cursor));
+  }
+  return out.length > 0 ? out : [text];
+}
+
 export const TwemojiText: React.FC<{
   text: string;
   emojiClassName?: string;
   customEmojiClassName?: string;
+  linkify?: boolean;
 }> = ({
   text,
   emojiClassName = 'inline-block h-[1.25em] w-[1.25em] align-[-0.24em] mx-[0.06em]',
   customEmojiClassName = 'inline-block h-[1.5em] w-[1.5em] align-[-0.34em] mx-[0.08em]',
+  linkify = true,
 }) => {
   if (!text) return null;
 
@@ -128,7 +193,12 @@ export const TwemojiText: React.FC<{
     const idx = match.index;
     const token = match[0];
     if (idx > lastIndex) {
-      nodes.push(text.slice(lastIndex, idx));
+      const segment = text.slice(lastIndex, idx);
+      if (linkify) {
+        nodes.push(...renderTextWithBlueLinks(segment, `tw-lnk-${lastIndex}`));
+      } else {
+        nodes.push(segment);
+      }
     }
     const isCustom = token.startsWith('[[ce:');
     const resolvedClass = isJumboEmojiOnly
@@ -150,7 +220,12 @@ export const TwemojiText: React.FC<{
   }
 
   if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
+    const segment = text.slice(lastIndex);
+    if (linkify) {
+      nodes.push(...renderTextWithBlueLinks(segment, `tw-lnk-${lastIndex}`));
+    } else {
+      nodes.push(segment);
+    }
   }
 
   return <>{nodes.length > 0 ? nodes : text}</>;

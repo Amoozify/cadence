@@ -21,6 +21,7 @@ import {
 } from '../utils/voskPlus';
 import { VoskPlusBadge } from './OwnerBadge';
 import { VcoinBalanceButton } from './VcoinBalancePopover';
+import { HeaderNotificationBell } from './NotificationCenter';
 
 export const DAILY_CLAIM_REWARD_VCOIN = 200;
 export const VOICE_HOUR_REWARD_VCOIN = 100;
@@ -261,6 +262,8 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
             variant="labeled"
             labelText="Vcoin"
           />
+
+          <HeaderNotificationBell className="!h-9 !w-9" />
 
           <button
             type="button"

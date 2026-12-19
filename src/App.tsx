@@ -176,6 +176,12 @@ import { ShopView } from './components/ShopView';
 import { VoskPlusView } from './components/VoskPlusView';
 import { MusicPlayerView } from './components/MusicPlayerView';
 import { ExplorePulseView } from './components/ExplorePulseView';
+import {
+  AppNotificationItem,
+  NotificationDrawer,
+  NotificationsProvider,
+} from './components/NotificationCenter';
+import { pulseStore, slugHandle } from './lib/pulseEngine';
 import { musicDeckEngine } from './lib/musicDeckEngine';
 import { musicTasteEngine } from './lib/musicTasteEngine';
 import { AppWorldThemeOverlay } from './components/AppWorldThemeOverlay';
@@ -6751,6 +6757,229 @@ export default function App() {
     allMembersWithSelf,
   ]);
 
+  const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [readNotifIds, setReadNotifIds] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem('voskchat_read_notifs_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [pulseNotifTick, setPulseNotifTick] = useState(0);
+
+  useEffect(() => pulseStore.subscribe(() => setPulseNotifTick((t) => t + 1)), []);
+
+  const persistReadNotifIds = useCallback((next: string[]) => {
+    const trimmed = next.slice(-200);
+    setReadNotifIds(trimmed);
+    try {
+      window.localStorage.setItem('voskchat_read_notifs_v1', JSON.stringify(trimmed));
+    } catch {
+      // Ignore quota errors
+    }
+  }, []);
+
+  const notificationItems = useMemo<AppNotificationItem[]>(() => {
+    const list: AppNotificationItem[] = [];
+    const readSet = new Set(readNotifIds);
+    const selfHandle = slugHandle(selfMember.username || selfMember.displayName);
+
+    // 1. Unread Direct Messages
+    unreadDmNotifications.forEach(({ peer, count }) => {
+      const latest = dmMessages
+        .filter((m) => m.fromUid === peer.uid && m.toUid === selfUid)
+        .sort((a, b) => b.createdAtMs - a.createdAtMs)[0];
+      const id = `dm_${peer.uid}_${latest?.createdAtMs ?? count}`;
+      list.push({
+        id,
+        category: 'dm',
+        title: `${peer.displayName}${count > 1 ? ` (${count})` : ''}`,
+        body: latest ? summarizeMessageForSearch(latest.content) || 'Sent a message' : 'Sent you a direct message',
+        avatar: peer.avatar,
+        accent: '#4B55F6',
+        createdAtMs: latest?.createdAtMs ?? Date.now(),
+        unread: !readSet.has(id),
+        actionLabel: 'Open DM',
+        onAction: () => {
+          setNavMode('home');
+          setDestination({ kind: 'dm', peerUid: peer.uid });
+        },
+      });
+    });
+
+    // 2. Incoming Gifts (Vcoin, Decorations, Vosk+)
+    pendingGifts.forEach((gift) => {
+      const id = `gift_${gift.id}`;
+      const giftLabel =
+        gift.giftKind === 'decoration'
+          ? `Sent "${gift.decorationName || 'Avatar Decoration'}"`
+          : gift.giftKind === 'voskplus'
+            ? `Gifted Vosk+ ${gift.voskPlusTier === 'plus' ? 'Plus' : 'Basic'}`
+            : `Sent you ${gift.amount} Vcoin`;
+      list.push({
+        id,
+        category: 'gift',
+        title: `Gift from ${gift.fromName}`,
+        body: gift.note ? `${giftLabel} — "${gift.note}"` : giftLabel,
+        avatar: gift.fromAvatar,
+        accent: '#FDE047',
+        createdAtMs: gift.createdAtMs,
+        unread: !readSet.has(id),
+        actionLabel: 'Claim Gift',
+        onAction: () => setIsGiftModalOpen(true),
+      });
+    });
+
+    // 3. Pending Incoming Friend Requests
+    friendRelations
+      .filter((r) => r.status === 'pending' && r.toUid === selfUid)
+      .forEach((rel) => {
+        const sender = allMembersWithSelf.find((m) => m.uid === rel.fromUid);
+        const id = `friend_req_${rel.id}`;
+        list.push({
+          id,
+          category: 'friend',
+          title: sender?.displayName || 'Friend Request',
+          body: sender
+            ? `@${sender.username} wants to be friends on Voskchat`
+            : 'Sent you a friend request',
+          avatar: sender?.avatar,
+          accent: '#FF6B9E',
+          createdAtMs: Date.now() - 1000,
+          unread: !readSet.has(id),
+          actionLabel: 'Accept',
+          onAction: () => {
+            handleAcceptFriend(rel.id);
+          },
+          secondaryActionLabel: 'View Friends',
+          onSecondaryAction: () => {
+            setIsNotifOpen(false);
+            setNavMode('home');
+            setDestination({ kind: 'friends' });
+          },
+        });
+      });
+
+    // 4. Server @mentions
+    Object.entries(mentionUnreadByChannel).forEach(([chKey, count]) => {
+      if (!count || count <= 0) return;
+      const [srvId, chId] = chKey.split(':');
+      const srv = servers.find((s) => s.id === srvId);
+      const ch = srv?.textChannels.find((c) => c.id === chId);
+      if (!srv || !ch) return;
+      const id = `mention_${chKey}_${count}`;
+      list.push({
+        id,
+        category: 'mention',
+        title: `Mentioned in #${ch.name}`,
+        body: `${count} unread mention${count > 1 ? 's' : ''} in ${srv.name}`,
+        avatar: srv.iconUrl,
+        accent: '#FB923C',
+        createdAtMs: Date.now() - 2000,
+        unread: !readSet.has(id),
+        actionLabel: 'Go to Channel',
+        onAction: () => {
+          setNavMode('server');
+          setActiveServerId(srv.id);
+          setDestination({ kind: 'text', serverId: srv.id, channelId: ch.id });
+        },
+      });
+    });
+
+    // 5. Real Pulse Followers
+    const followers = pulseStore.getFollowers(selfHandle);
+    followers.forEach((f) => {
+      const id = `pulse_follow_${f.uid}_${f.followedAtMs}`;
+      list.push({
+        id,
+        category: 'follow',
+        title: `${f.displayName} followed you`,
+        body: `@${f.handle} started following your Pulse profile`,
+        avatar: f.avatar,
+        accent: '#48E58B',
+        createdAtMs: f.followedAtMs,
+        unread: !readSet.has(id),
+        actionLabel: 'Open Pulse',
+        onAction: () => {
+          setFocusedPulseId(null);
+          setNavMode('home');
+          setDestination({ kind: 'explore' });
+        },
+      });
+    });
+
+    // 6. Real Pulse Comments by other users on your drops
+    const pulseSnap = pulseStore.getSnapshot();
+    const myDropIds = new Set(
+      pulseSnap.userDrops
+        .filter((d) => d.ownerUid === selfUid || d.creatorHandle.toLowerCase() === selfHandle)
+        .map((d) => d.id)
+    );
+    Object.entries(pulseSnap.commentsByDropId).forEach(([dropId, comments]) => {
+      if (!myDropIds.has(dropId)) return;
+      comments
+        .filter((c) => c.authorUid !== selfUid)
+        .slice(0, 5)
+        .forEach((c) => {
+          const id = `pulse_comment_${c.id}`;
+          list.push({
+            id,
+            category: 'pulse',
+            title: `${c.authorName} commented`,
+            body: c.text,
+            avatar: c.authorAvatar,
+            accent: '#38BDF8',
+            createdAtMs: c.createdAtMs,
+            unread: !readSet.has(id),
+            actionLabel: 'View Drop',
+            onAction: () => {
+              setFocusedPulseId(dropId);
+              setNavMode('home');
+              setDestination({ kind: 'explore' });
+            },
+          });
+        });
+    });
+
+    return list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+  }, [
+    readNotifIds,
+    unreadDmNotifications,
+    dmMessages,
+    selfUid,
+    pendingGifts,
+    friendRelations,
+    allMembersWithSelf,
+    mentionUnreadByChannel,
+    servers,
+    selfMember.username,
+    selfMember.displayName,
+    pulseNotifTick,
+  ]);
+
+  const notificationsContextValue = useMemo(
+    () => ({
+      items: notificationItems,
+      unreadCount: notificationItems.filter((i) => i.unread).length,
+      isOpen: isNotifOpen,
+      toggleOpen: () => setIsNotifOpen((v) => !v),
+      setOpen: setIsNotifOpen,
+      markRead: (id: string) => {
+        if (!readNotifIds.includes(id)) {
+          persistReadNotifIds([...readNotifIds, id]);
+        }
+      },
+      markAllRead: () => {
+        const merged = new Set([...readNotifIds, ...notificationItems.map((i) => i.id)]);
+        persistReadNotifIds(Array.from(merged));
+      },
+    }),
+    [notificationItems, isNotifOpen, readNotifIds, persistReadNotifIds]
+  );
+
   const handleSaveProfile = async (draft: OnboardingDraft) => {
     setOnboardingError(null);
     setIsSavingOnboarding(true);
@@ -9680,6 +9909,7 @@ export default function App() {
       : serverMembers;
 
   return (
+    <NotificationsProvider value={notificationsContextValue}>
     <div
       className={`fixed inset-0 flex h-[100dvh] w-full overflow-hidden overscroll-none text-[#11131C] dark:text-[#F1F4FF] ${
         christmasMode
@@ -10241,6 +10471,10 @@ export default function App() {
             setNavMode('home');
             setDestination({ kind: 'dm', peerUid });
           }}
+          onOpenMusic={() => {
+            setNavMode('home');
+            setDestination({ kind: 'music' });
+          }}
           onJoinVoice={(serverId, channelId) => {
             setNavMode('server');
             setActiveServerId(serverId);
@@ -10500,6 +10734,8 @@ export default function App() {
             />
           );
         })()}
+      <NotificationDrawer />
     </div>
+    </NotificationsProvider>
   );
 }

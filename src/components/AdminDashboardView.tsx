@@ -39,6 +39,7 @@ import { DEFAULT_COMMUNITY_SERVER } from '../utils/onboardingValidation';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, ManagerBadge, OwnerBadge } from './OwnerBadge';
 import { VcoinLogoIcon } from './QuestsView';
+import { AdminPulseSection } from './AdminPulseSection';
 
 export interface AdminUserRecord {
   uid: string;
@@ -1681,6 +1682,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </div>
           )}
         </section>
+
+        <AdminPulseSection members={members} />
       </div>
     </div>
   );
