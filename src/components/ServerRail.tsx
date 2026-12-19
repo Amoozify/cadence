@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Compass, Globe, MonitorUp, Plus, Users, Volume2 } from 'lucide-react';
+import { Globe, MonitorUp, Plus, Users, Volume2 } from 'lucide-react';
+import { ReelsIcon } from './ReelsIcon';
 import { DiscordServer, MemberPresence } from '../types/voice';
 import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
 import { SantaHatSvg } from './ChristmasThemeOverlay';
@@ -312,15 +313,15 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                 aria-label="Explore Pulse"
                 title="Explore Pulse"
                 aria-current={isExploreActive ? 'page' : undefined}
-                className={`ink-btn flex h-11 w-11 items-center justify-center bg-gradient-to-br from-[#FDE047] via-[#FF6B9E] to-[#4B55F6] text-[#11131C] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#FDE047] ${
+                className={`ink-btn flex h-11 w-11 items-center justify-center bg-gradient-to-br from-[#FF9F43] via-[#F43F5E] to-[#6366F1] text-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#FDE047] ${
                   isExploreActive
                     ? 'rounded-xl ring-2 ring-[#FDE047] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#FDE047] dark:ring-offset-[#131622]'
                     : 'rounded-full'
                 }`}
               >
-                <Compass
-                  className={`h-5 w-5 stroke-[2.5] transition-transform duration-300 ${
-                    isExploreActive ? 'rotate-45' : ''
+                <ReelsIcon
+                  className={`h-[22px] w-[22px] drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)] transition-transform duration-200 ${
+                    isExploreActive ? 'scale-105' : ''
                   }`}
                 />
               </button>

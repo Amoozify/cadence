@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Compass, Disc3, Play, Users } from 'lucide-react';
+import { Disc3, Play, Users } from 'lucide-react';
+import { ReelsIcon } from './ReelsIcon';
 import { ReelSharePayload } from '../utils/chatPayloads';
 import { pulseStore } from '../lib/pulseEngine';
 import { VerifiedBadge } from './OwnerBadge';
@@ -90,7 +91,7 @@ export const ReelShareEmbed: React.FC<ReelShareEmbedProps> = ({
             className="inline-flex items-center gap-1 rounded-lg border-[1.5px] border-[#11131C] px-2 py-0.5 font-mono text-[9.5px] font-extrabold tracking-wider text-[#11131C] shadow-[2px_2px_0px_#06070C]"
             style={{ backgroundColor: accent === '#4B55F6' ? '#FDE047' : accent }}
           >
-            <Compass className="h-2.5 w-2.5" />
+            <ReelsIcon className="h-3 w-3" />
             <span>{kindLabel}</span>
           </span>
 
@@ -126,7 +127,7 @@ export const ReelShareEmbed: React.FC<ReelShareEmbedProps> = ({
           </div>
 
           <div className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-gradient-to-r from-[#FF6B9E] to-[#FF9F68] px-3 py-2 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#06070C] transition-transform group-hover:-translate-y-0.5">
-            <Compass className="h-3.5 w-3.5" />
+            <ReelsIcon className="h-3.5 w-3.5" />
             <span>Open in Pulse</span>
           </div>
         </div>

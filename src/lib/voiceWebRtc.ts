@@ -35,13 +35,76 @@ export type VoiceSignalPayload =
     };
 
 const ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun2.l.google.com:19302' },
   { urls: 'stun:stun3.l.google.com:19302' },
   { urls: 'stun:stun4.l.google.com:19302' },
-  { urls: 'stun:stun.cloudflare.com:3478' },
 ];
+
+const ICE_CACHE_TTL_MS = 10 * 60 * 1000;
+let cachedTurnIceServers: RTCIceServer[] | null = null;
+let cachedTurnExpiresAt = 0;
+let turnFetchInFlight: Promise<RTCIceServer[]> | null = null;
+
+function hasTurnUrls(servers: RTCIceServer[]): boolean {
+  return servers.some((s) => {
+    const urls = Array.isArray(s.urls) ? s.urls : [s.urls];
+    return urls.some(
+      (u) =>
+        typeof u === 'string' &&
+        (u.startsWith('turn:') || u.startsWith('turns:'))
+    );
+  });
+}
+
+async function fetchDynamicIceServers(): Promise<RTCIceServer[]> {
+  if (cachedTurnIceServers && cachedTurnExpiresAt > Date.now()) {
+    return cachedTurnIceServers;
+  }
+  if (turnFetchInFlight) {
+    return turnFetchInFlight;
+  }
+  turnFetchInFlight = (async () => {
+    try {
+      const session = await supabaseAuth.ensureFreshSession().catch(() => null);
+      const token = session?.access_token;
+      const headers: Record<string, string> = { Accept: 'application/json' };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const res = await fetch('/api/turn/credentials', {
+        method: 'GET',
+        headers,
+        cache: 'no-store',
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok) return ICE_SERVERS;
+      const data = (await res.json()) as {
+        iceServers?: RTCIceServer[];
+        configured?: boolean;
+      };
+      const turnServers = Array.isArray(data?.iceServers)
+        ? data.iceServers
+        : [];
+      if (turnServers.length === 0) {
+        cachedTurnIceServers = ICE_SERVERS;
+        cachedTurnExpiresAt = Date.now() + 2 * 60 * 1000;
+        return ICE_SERVERS;
+      }
+      const merged: RTCIceServer[] = [...turnServers, ...ICE_SERVERS];
+      cachedTurnIceServers = merged;
+      cachedTurnExpiresAt = Date.now() + ICE_CACHE_TTL_MS;
+      return merged;
+    } catch {
+      return ICE_SERVERS;
+    } finally {
+      turnFetchInFlight = null;
+    }
+  })();
+  return turnFetchInFlight;
+}
 
 const RELAY_TARGET_SAMPLE_RATE = 16000;
 const RELAY_FRAME_SAMPLES = 960; // 60ms @ 16kHz (~16.6 packets/sec, ~33% less bandwidth, wideband speech)
@@ -570,6 +633,8 @@ export class VoiceWebRtcManager {
   private screenRelayCapture: { grabFrame: () => Promise<ImageBitmap> } | null = null;
   private screenRelayCaptureTrackId: string | null = null;
   private supportsWebpEncode: boolean | null = null;
+  private iceServers: RTCIceServer[] = cachedTurnIceServers ?? ICE_SERVERS;
+  private hasTurnServer = hasTurnUrls(this.iceServers);
 
   constructor(options: VoiceWebRtcOptions) {
     this.roomId = options.roomId;
@@ -584,6 +649,31 @@ export class VoiceWebRtcManager {
     this.onPeerModeChange = options.onPeerModeChange;
 
     this.connectSocket();
+    void this.refreshIceServers();
+  }
+
+  private async refreshIceServers(): Promise<void> {
+    const servers = await fetchDynamicIceServers();
+    if (this.destroyed) return;
+    const upgradedToTurn = !this.hasTurnServer && hasTurnUrls(servers);
+    this.iceServers = servers;
+    this.hasTurnServer = hasTurnUrls(servers);
+    if (!upgradedToTurn) return;
+
+    this.peers.forEach((entry) => {
+      if (entry.pc.signalingState === 'closed' || entry.p2pConnected) return;
+      try {
+        entry.pc.setConfiguration({
+          iceServers: this.iceServers,
+          iceCandidatePoolSize: 6,
+          bundlePolicy: 'max-bundle',
+          rtcpMuxPolicy: 'require',
+        });
+        entry.pc.restartIce();
+      } catch {
+        // Ignore browsers that restrict setConfiguration
+      }
+    });
   }
 
   private nextRef(): string {
@@ -2162,8 +2252,8 @@ export class VoiceWebRtcManager {
     if (existing) return existing;
 
     const pc = new RTCPeerConnection({
-      iceServers: ICE_SERVERS,
-      iceCandidatePoolSize: 4,
+      iceServers: this.iceServers,
+      iceCandidatePoolSize: this.hasTurnServer ? 6 : 4,
       bundlePolicy: 'max-bundle',
       rtcpMuxPolicy: 'require',
     });
@@ -2207,7 +2297,8 @@ export class VoiceWebRtcManager {
     this.peers.set(peerUid, entry);
     this.onPeerModeChange?.(peerUid, 'connecting');
 
-    // If direct WebRTC P2P cannot traverse NAT/VPN within 3.5s, enable WebSocket audio & screen relay
+    // If direct WebRTC P2P / TURN cannot traverse NAT/VPN in time, enable WebSocket audio & screen relay
+    const fallbackDelayMs = this.hasTurnServer ? 6000 : 3500;
     entry.relayTimer = window.setTimeout(() => {
       if (!this.destroyed && this.peers.has(peerUid) && !entry.p2pConnected) {
         entry.relayFallbackActive = true;
@@ -2215,7 +2306,7 @@ export class VoiceWebRtcManager {
         this.refreshRelayCaptureState();
         this.refreshScreenRelayState();
       }
-    }, 3500);
+    }, fallbackDelayMs);
 
     pc.onicecandidate = (evt) => {
       if (evt.candidate) {

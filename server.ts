@@ -5,6 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { registerR2Routes } from './server/r2.ts';
+import { registerTurnRoutes } from './server/turn.ts';
 import {
   resolveMusicDaily,
   resolveMusicHome,
@@ -704,6 +705,7 @@ async function startServer() {
   });
 
   registerR2Routes(app);
+  registerTurnRoutes(app);
 
   app.get('/api/ping', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');

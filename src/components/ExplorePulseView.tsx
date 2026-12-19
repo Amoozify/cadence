@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  Compass,
   Disc3,
   Film,
   Flame,
@@ -59,6 +58,7 @@ import { PulseCommentsPanel } from './PulseCommentsPanel';
 import { PulseStoriesBar } from './PulseStoriesBar';
 import { PulseUserSearchModal } from './PulseUserSearchModal';
 import { PulseSettingsModal } from './PulseSettingsModal';
+import { ReelsIcon } from './ReelsIcon';
 
 interface ExplorePulseViewProps {
   servers: DiscordServer[];
@@ -991,8 +991,8 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
           )}
 
           <div className="flex shrink-0 items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl border-2 border-[#11131C] bg-gradient-to-br from-[#FDE047] via-[#FF6B9E] to-[#4B55F6] text-[#11131C] shadow-[2px_2px_0px_#06070C]">
-              <Compass className="h-4.5 w-4.5 stroke-[2.5]" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl border-2 border-[#11131C] bg-gradient-to-br from-[#FF9F43] via-[#F43F5E] to-[#6366F1] text-white shadow-[2px_2px_0px_#06070C]">
+              <ReelsIcon className="h-[18px] w-[18px] drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]" />
             </span>
             <div className="hidden sm:block">
               <h1 className="font-display text-sm font-extrabold leading-none tracking-tight text-white">
