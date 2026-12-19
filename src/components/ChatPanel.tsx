@@ -69,6 +69,7 @@ import { HubRoleBadge, VoskPlusBadge, VoskPlusIcon } from './OwnerBadge';
 import { VcoinLogoIcon } from './QuestsView';
 import { TwemojiIcon, TwemojiText } from './Twemoji';
 import { MusicShareEmbed } from './MusicShareEmbed';
+import { ReelShareEmbed } from './ReelShareEmbed';
 
 export interface DisplayMessage {
   id: string;
@@ -136,6 +137,7 @@ interface ChatPanelProps {
   typingUsers?: Array<{ uid: string; displayName: string }>;
   onTypingChange?: (isTyping: boolean) => void;
   onOpenMusicPlayer?: () => void;
+  onOpenExplore?: (reelId?: string) => void;
 }
 
 const SLASH_MUSIC_BOTS: Array<{
@@ -686,6 +688,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   typingUsers = [],
   onTypingChange,
   onOpenMusicPlayer,
+  onOpenExplore,
 }) => {
   const [draft, setDraft] = useState('');
   const [caretPos, setCaretPos] = useState<number>(0);
@@ -1885,6 +1888,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             : `Vcoin Gift (+${parsedCand.giftReceipt.amount})`
           : parsedCand.musicShare
           ? `♪ ${parsedCand.musicShare.title} — ${parsedCand.musicShare.artist}`
+          : parsedCand.reelShare
+          ? `✦ Pulse Drop (@${parsedCand.reelShare.creatorHandle})`
           : parsedCand.attachments.length > 0
           ? `[${parsedCand.attachments[0].name}]`
           : 'Attachment');
@@ -2705,6 +2710,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                             />
                           )}
 
+                          {parsed.reelShare && (
+                            <ReelShareEmbed
+                              reel={parsed.reelShare}
+                              onOpenExplore={onOpenExplore}
+                            />
+                          )}
+
                           {parsed.attachments.length > 0 && (
                             <div className="flex flex-col items-start gap-1.5">
                               {parsed.attachments.map((att) => (
@@ -2933,7 +2945,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       {onEditMessage &&
                         msg.authorUid === selfUid &&
                         !(parsed.giftReceipt && !parsed.body) &&
-                        !(parsed.musicShare && !parsed.body) && (
+                        !(parsed.musicShare && !parsed.body) &&
+                        !(parsed.reelShare && !parsed.body) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -3331,6 +3344,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   if (p.body) return stripCustomEmojiTokensForDisplay(p.body);
                   if (p.giftReceipt) return `Vcoin Gift (+${p.giftReceipt.amount})`;
                   if (p.musicShare) return `♪ ${p.musicShare.title} — ${p.musicShare.artist}`;
+                  if (p.reelShare) return `✦ Pulse Drop (@${p.reelShare.creatorHandle})`;
                   return p.attachments[0]?.name || 'Attachment';
                 })()}
               </span>

@@ -19,6 +19,7 @@ export type CenterDestination =
   | { kind: 'shop' }
   | { kind: 'voskplus' }
   | { kind: 'music' }
+  | { kind: 'explore' }
   | { kind: 'admin' }
   | { kind: 'dm'; peerUid: string }
   | { kind: 'text'; serverId: string; channelId: string }

@@ -47,11 +47,25 @@ export interface MusicSharePayload {
   note?: string;
 }
 
+export interface ReelSharePayload {
+  id: string;
+  kind: 'sound' | 'clip' | 'server' | 'user_drop';
+  creatorHandle: string;
+  creatorName: string;
+  creatorAccent?: string;
+  caption: string;
+  mediaUrl: string;
+  posterUrl?: string;
+  mediaKind: 'image' | 'video' | 'audio_stage' | 'server_stage';
+  note?: string;
+}
+
 export interface ParsedRichMessage {
   replyTo: { authorName: string; messageId?: string; snippet: string } | null;
   attachments: ChatAttachment[];
   giftReceipt: VcoinGiftReceiptPayload | null;
   musicShare: MusicSharePayload | null;
+  reelShare: ReelSharePayload | null;
   body: string;
   isEdited: boolean;
 }
@@ -62,6 +76,8 @@ const GIFT_PREFIX = '[[vcoin_gift:';
 const GIFT_SUFFIX = ']]';
 const MUSIC_PREFIX = '[[music_share:';
 const MUSIC_SUFFIX = ']]';
+const REEL_PREFIX = '[[reel_share:';
+const REEL_SUFFIX = ']]';
 const EDITED_MARKER = '[[edited]]';
 
 const TEXT_EXTENSIONS = new Set([
@@ -372,6 +388,75 @@ function tryParseMusicShareLine(line: string): MusicSharePayload | null {
   return parseMusicShareJson(jsonRaw);
 }
 
+const INLINE_REEL_REGEX = /\[\[reel_share:\s*(\{[\s\S]*?\})\s*\]\]/;
+
+function sanitizeMediaOrDataUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed.slice(0, 600);
+  if (/^data:(image|video)\//i.test(trimmed) && trimmed.length <= 2_200_000) return trimmed;
+  return '';
+}
+
+function parseReelShareJson(jsonRaw: string): ReelSharePayload | null {
+  try {
+    const parsed = JSON.parse(jsonRaw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const caption =
+      typeof parsed.caption === 'string' ? parsed.caption.trim().slice(0, 220) : '';
+    const creatorHandle =
+      typeof parsed.creatorHandle === 'string' && parsed.creatorHandle.trim()
+        ? parsed.creatorHandle.trim().slice(0, 40)
+        : 'creator';
+    if (!caption) return null;
+    const kind: ReelSharePayload['kind'] =
+      parsed.kind === 'sound' || parsed.kind === 'server' || parsed.kind === 'user_drop'
+        ? parsed.kind
+        : 'clip';
+    const mediaKind: ReelSharePayload['mediaKind'] =
+      parsed.mediaKind === 'video' ||
+      parsed.mediaKind === 'audio_stage' ||
+      parsed.mediaKind === 'server_stage'
+        ? parsed.mediaKind
+        : 'image';
+    return {
+      id:
+        typeof parsed.id === 'string' && parsed.id.trim()
+          ? parsed.id.trim().slice(0, 120)
+          : `reel-${Math.random().toString(36).slice(2, 8)}`,
+      kind,
+      creatorHandle,
+      creatorName:
+        typeof parsed.creatorName === 'string' && parsed.creatorName.trim()
+          ? parsed.creatorName.trim().slice(0, 80)
+          : creatorHandle,
+      creatorAccent:
+        typeof parsed.creatorAccent === 'string' && /^#[0-9a-f]{3,8}$/i.test(parsed.creatorAccent)
+          ? parsed.creatorAccent
+          : '#4B55F6',
+      caption,
+      mediaUrl: sanitizeMediaOrDataUrl(parsed.mediaUrl),
+      posterUrl: sanitizeMediaOrDataUrl(parsed.posterUrl) || undefined,
+      mediaKind,
+      note:
+        typeof parsed.note === 'string' && parsed.note.trim()
+          ? parsed.note.trim().slice(0, 220)
+          : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function tryParseReelShareLine(line: string): ReelSharePayload | null {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith(REEL_PREFIX) || !trimmed.endsWith(REEL_SUFFIX)) {
+    return null;
+  }
+  const jsonRaw = trimmed.slice(REEL_PREFIX.length, -REEL_SUFFIX.length);
+  return parseReelShareJson(jsonRaw);
+}
+
 export function parseRichMessage(rawContent: string): ParsedRichMessage {
   const normalized = String(rawContent ?? '').replace(/\r\n/g, '\n');
   const { replyTo, body: afterReply } = parseReplyMessage(normalized);
@@ -381,6 +466,7 @@ export function parseRichMessage(rawContent: string): ParsedRichMessage {
   const remainingLines: string[] = [];
   let giftReceipt: VcoinGiftReceiptPayload | null = null;
   let musicShare: MusicSharePayload | null = null;
+  let reelShare: ReelSharePayload | null = null;
   let isEdited = false;
 
   for (const line of lines) {
@@ -426,6 +512,25 @@ export function parseRichMessage(rawContent: string): ParsedRichMessage {
       }
     }
 
+    const parsedReel = tryParseReelShareLine(line);
+    if (parsedReel) {
+      reelShare = parsedReel;
+      continue;
+    }
+
+    const inlineReelMatch = line.match(INLINE_REEL_REGEX);
+    if (inlineReelMatch) {
+      const inlineReel = parseReelShareJson(inlineReelMatch[1]);
+      if (inlineReel) {
+        reelShare = inlineReel;
+        const cleanedLine = line.replace(INLINE_REEL_REGEX, '').trim();
+        if (cleanedLine) {
+          remainingLines.push(cleanedLine);
+        }
+        continue;
+      }
+    }
+
     const parsed = tryParseAttachmentLine(line);
     if (parsed) {
       collectedAttachments.push(...parsed);
@@ -439,11 +544,13 @@ export function parseRichMessage(rawContent: string): ParsedRichMessage {
     attachments: collectedAttachments,
     giftReceipt,
     musicShare,
+    reelShare,
     body:
       collectedAttachments.length > 0 ||
       isEdited ||
       Boolean(giftReceipt) ||
-      Boolean(musicShare)
+      Boolean(musicShare) ||
+      Boolean(reelShare)
         ? remainingLines.join('\n').trim()
         : afterReply,
     isEdited,
@@ -455,6 +562,7 @@ export function encodeRichMessage(options: {
   attachments?: ChatAttachment[];
   giftReceipt?: VcoinGiftReceiptPayload | null;
   musicShare?: MusicSharePayload | null;
+  reelShare?: ReelSharePayload | null;
   body: string;
   edited?: boolean;
 }): string {
@@ -465,7 +573,8 @@ export function encodeRichMessage(options: {
     !cleanBody &&
     attachments.length === 0 &&
     !options.giftReceipt &&
-    !options.musicShare
+    !options.musicShare &&
+    !options.reelShare
   ) {
     return '';
   }
@@ -485,6 +594,8 @@ export function encodeRichMessage(options: {
             : `Vcoin Gift (+${parsedTarget.giftReceipt.amount})`
         : parsedTarget.musicShare
         ? `♪ ${parsedTarget.musicShare.title} — ${parsedTarget.musicShare.artist}`
+        : parsedTarget.reelShare
+        ? `✦ Pulse Drop (@${parsedTarget.reelShare.creatorHandle})`
         : parsedTarget.attachments.length > 0
         ? `[${parsedTarget.attachments[0].name}]`
         : 'Attachment');
@@ -516,6 +627,10 @@ export function encodeRichMessage(options: {
     segments.push(`${MUSIC_PREFIX}${JSON.stringify(options.musicShare)}${MUSIC_SUFFIX}`);
   }
 
+  if (options.reelShare) {
+    segments.push(`${REEL_PREFIX}${JSON.stringify(options.reelShare)}${REEL_SUFFIX}`);
+  }
+
   if (attachments.length > 0) {
     segments.push(`${ATT_PREFIX}${JSON.stringify(attachments)}${ATT_SUFFIX}`);
   }
@@ -543,6 +658,7 @@ export function rebuildEditedMessageContent(
     attachments: parsed.attachments,
     giftReceipt: parsed.giftReceipt,
     musicShare: parsed.musicShare,
+    reelShare: parsed.reelShare,
     body: nextBody,
     edited: true,
   });
@@ -557,5 +673,8 @@ export function summarizeMessageForSearch(rawContent: string): string {
   const musicText = parsed.musicShare
     ? `music song ${parsed.musicShare.title} ${parsed.musicShare.artist} ${parsed.musicShare.genre ?? ''} ${parsed.musicShare.note ?? ''}`
     : '';
-  return `${stripCustomEmojiTokensForDisplay(parsed.body)} ${attNames} ${giftText} ${musicText}`.trim();
+  const reelText = parsed.reelShare
+    ? `pulse reel drop ${parsed.reelShare.creatorHandle} ${parsed.reelShare.caption} ${parsed.reelShare.note ?? ''}`
+    : '';
+  return `${stripCustomEmojiTokensForDisplay(parsed.body)} ${attNames} ${giftText} ${musicText} ${reelText}`.trim();
 }

@@ -175,6 +175,7 @@ import { SendVcoinGiftModal } from './components/SendVcoinGiftModal';
 import { ShopView } from './components/ShopView';
 import { VoskPlusView } from './components/VoskPlusView';
 import { MusicPlayerView } from './components/MusicPlayerView';
+import { ExplorePulseView } from './components/ExplorePulseView';
 import { musicDeckEngine } from './lib/musicDeckEngine';
 import { musicTasteEngine } from './lib/musicTasteEngine';
 import { AppWorldThemeOverlay } from './components/AppWorldThemeOverlay';
@@ -749,6 +750,7 @@ export default function App() {
 
   // Navigation & Voice State
   const [navMode, setNavMode] = useState<'home' | 'server'>('home');
+  const [focusedPulseId, setFocusedPulseId] = useState<string | null>(null);
   const [activeServerId, setActiveServerId] = useState<string>(
     DEFAULT_COMMUNITY_SERVER.id
   );
@@ -9193,6 +9195,51 @@ export default function App() {
       );
     }
 
+    if (destination.kind === 'explore') {
+      return (
+        <ExplorePulseView
+          servers={servers}
+          members={allMembersWithSelf}
+          friendPeerUids={acceptedFriends}
+          selfMember={selfMember}
+          unreadDmNotifications={unreadDmNotifications}
+          recentDmPeers={dmPeers}
+          focusedDropId={focusedPulseId}
+          onClearFocusedDrop={() => setFocusedPulseId(null)}
+          onShareReelToDm={(peerUid, reel) => {
+            const payload = encodeRichMessage({
+              replyTo: null,
+              reelShare: reel,
+              body: '',
+            });
+            handleSendDm(peerUid, payload);
+          }}
+          onOpenDm={(peerUid) => {
+            setNavMode('home');
+            setDestination({ kind: 'dm', peerUid });
+          }}
+          onOpenMusicTrack={(track) => {
+            musicDeckEngine.playTrack(track);
+            setNavMode('home');
+            setDestination({ kind: 'music' });
+          }}
+          onOpenServer={(srvId) => {
+            setNavMode('server');
+            setActiveServerId(srvId);
+            const target = servers.find((s) => s.id === srvId);
+            if (target?.textChannels[0]) {
+              setDestination({
+                kind: 'text',
+                serverId: srvId,
+                channelId: target.textChannels[0].id,
+              });
+            }
+          }}
+          onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+        />
+      );
+    }
+
     if (destination.kind === 'friends') {
       return (
         <FriendsView
@@ -9295,6 +9342,11 @@ export default function App() {
           onOpenMusicPlayer={() => {
             setNavMode('home');
             setDestination({ kind: 'music' });
+          }}
+          onOpenExplore={(reelId) => {
+            setFocusedPulseId(reelId ?? null);
+            setNavMode('home');
+            setDestination({ kind: 'explore' });
           }}
         />
       );
@@ -9607,6 +9659,11 @@ export default function App() {
             isTyping
           )
         }
+        onOpenExplore={(reelId) => {
+          setFocusedPulseId(reelId ?? null);
+          setNavMode('home');
+          setDestination({ kind: 'explore' });
+        }}
       />
     );
   };
@@ -9644,7 +9701,8 @@ export default function App() {
           members={allMembersWithSelf}
           activeServerId={activeServer?.id ?? null}
           activeVoiceServerId={activeVoice?.serverId ?? null}
-          isHomeActive={navMode === 'home'}
+          isHomeActive={navMode === 'home' && destination.kind !== 'explore'}
+          isExploreActive={destination.kind === 'explore'}
           unreadByServer={unreadByServer}
           mentionUnreadByServer={mentionUnreadByServer}
           unreadDmNotifications={unreadDmNotifications}
@@ -9652,6 +9710,11 @@ export default function App() {
           onSelectHome={() => {
             setNavMode('home');
             setDestination({ kind: 'friends' });
+          }}
+          onSelectExplore={() => {
+            setFocusedPulseId(null);
+            setNavMode('home');
+            setDestination({ kind: 'explore' });
           }}
           onSelectDm={(peerUid) => {
             setNavMode('home');
@@ -9671,6 +9734,7 @@ export default function App() {
           }}
           onOpenCreateServer={() => setIsCreateServerOpen(true)}
         />
+        {destination.kind !== 'explore' && (
         <ChannelSidebar
           mode={navMode}
           server={activeServer}
@@ -9760,6 +9824,7 @@ export default function App() {
           selfSpeaking={selfSpeaking}
           speakingUids={remoteSpeakingMap}
         />
+        )}
       </div>
 
       {/* Mobile Drawer */}
@@ -9775,7 +9840,8 @@ export default function App() {
               members={allMembersWithSelf}
               activeServerId={activeServer?.id ?? null}
               activeVoiceServerId={activeVoice?.serverId ?? null}
-              isHomeActive={navMode === 'home'}
+              isHomeActive={navMode === 'home' && destination.kind !== 'explore'}
+              isExploreActive={destination.kind === 'explore'}
               unreadByServer={unreadByServer}
               mentionUnreadByServer={mentionUnreadByServer}
               unreadDmNotifications={unreadDmNotifications}
@@ -9783,6 +9849,12 @@ export default function App() {
               onSelectHome={() => {
                 setNavMode('home');
                 setDestination({ kind: 'friends' });
+                setIsMobileSidebarOpen(false);
+              }}
+              onSelectExplore={() => {
+                setFocusedPulseId(null);
+                setNavMode('home');
+                setDestination({ kind: 'explore' });
                 setIsMobileSidebarOpen(false);
               }}
               onSelectDm={(peerUid) => {
@@ -10067,7 +10139,8 @@ export default function App() {
       {isRightPanelOpen &&
         destination.kind !== 'admin' &&
         destination.kind !== 'voskplus' &&
-        destination.kind !== 'music' && (
+        destination.kind !== 'music' &&
+        destination.kind !== 'explore' && (
         <div className="fixed inset-y-0 right-0 z-30 flex lg:static lg:z-auto">
           <RightPanel
             mode={

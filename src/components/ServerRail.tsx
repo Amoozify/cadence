@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Globe, MonitorUp, Plus, Users, Volume2 } from 'lucide-react';
+import { Compass, Globe, MonitorUp, Plus, Users, Volume2 } from 'lucide-react';
 import { DiscordServer, MemberPresence } from '../types/voice';
 import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
 import { SantaHatSvg } from './ChristmasThemeOverlay';
@@ -15,11 +15,13 @@ interface ServerRailProps {
   activeServerId: string | null;
   activeVoiceServerId?: string | null;
   isHomeActive: boolean;
+  isExploreActive?: boolean;
   unreadByServer?: Record<string, number>;
   mentionUnreadByServer?: Record<string, number>;
   unreadDmNotifications?: UnreadDmNotification[];
   christmasMode?: boolean;
   onSelectHome: () => void;
+  onSelectExplore?: () => void;
   onSelectDm?: (peerUid: string) => void;
   onSelectServer: (serverId: string) => void;
   onOpenCreateServer: () => void;
@@ -38,11 +40,13 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   activeServerId,
   activeVoiceServerId = null,
   isHomeActive,
+  isExploreActive = false,
   unreadByServer = {},
   mentionUnreadByServer = {},
   unreadDmNotifications = [],
   christmasMode = true,
   onSelectHome,
+  onSelectExplore,
   onSelectDm,
   onSelectServer,
   onOpenCreateServer,
@@ -288,6 +292,41 @@ export const ServerRail: React.FC<ServerRailProps> = ({
         >
           <Plus className="h-5 w-5 stroke-[2.5]" />
         </button>
+
+        {onSelectExplore && (
+          <>
+            <div
+              className="my-0.5 h-[2px] w-7 rounded-full bg-[#11131C]/20 dark:bg-white/15"
+              aria-hidden="true"
+            />
+            <div className="relative flex items-center">
+              {isExploreActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -left-3 h-7 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#FDE047]"
+                />
+              )}
+              <button
+                type="button"
+                onClick={onSelectExplore}
+                aria-label="Explore Pulse"
+                title="Explore Pulse"
+                aria-current={isExploreActive ? 'page' : undefined}
+                className={`ink-btn flex h-11 w-11 items-center justify-center bg-gradient-to-br from-[#FDE047] via-[#FF6B9E] to-[#4B55F6] text-[#11131C] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#FDE047] ${
+                  isExploreActive
+                    ? 'rounded-xl ring-2 ring-[#FDE047] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#FDE047] dark:ring-offset-[#131622]'
+                    : 'rounded-full'
+                }`}
+              >
+                <Compass
+                  className={`h-5 w-5 stroke-[2.5] transition-transform duration-300 ${
+                    isExploreActive ? 'rotate-45' : ''
+                  }`}
+                />
+              </button>
+            </div>
+          </>
+        )}
       </nav>
 
       {/* Discord-style Floating Server Activity Hover Popover */}
