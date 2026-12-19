@@ -43,18 +43,21 @@ const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
-const RELAY_TARGET_SAMPLE_RATE = 24000;
-const RELAY_FRAME_SAMPLES = 1200; // 50ms @ 24kHz (20 packets/sec when speaking)
+const RELAY_TARGET_SAMPLE_RATE = 16000;
+const RELAY_FRAME_SAMPLES = 960; // 60ms @ 16kHz (~16.6 packets/sec, ~33% less bandwidth, wideband speech)
+const RELAY_MAX_WS_BUFFERED_BYTES = 24_000; // Drop stale audio frames instead of queuing multi-second lag
 
 const RELAY_CAPTURE_WORKLET_CODE = `
 class CadenceRelayCaptureProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
     const opts = (options && options.processorOptions) || {};
-    this.targetRate = opts.targetRate || 24000;
-    this.frameSize = opts.frameSize || 1200;
+    this.targetRate = opts.targetRate || 16000;
+    this.frameSize = opts.frameSize || 960;
     this.ratio = sampleRate / this.targetRate;
-    this.lpAlpha = Math.min(1, (2 * Math.PI * 10500) / Math.max(8000, sampleRate));
+    // Anti-alias low-pass just below Nyquist (targetRate / 2)
+    const cutoffHz = Math.min(7200, this.targetRate * 0.45);
+    this.lpAlpha = Math.min(1, (2 * Math.PI * cutoffHz) / Math.max(8000, sampleRate));
     this.lpState = 0;
     this.srcCursor = 0;
     this.prevSrc = 0;
@@ -64,7 +67,7 @@ class CadenceRelayCaptureProcessor extends AudioWorkletProcessor {
     this.prevFrame = new Float32Array(this.frameSize);
     this.hasPrevFrame = false;
     this.hangover = 0;
-    this.maxHangover = 8; // 8 * 50ms = 400ms hangover
+    this.maxHangover = 6; // 6 * 60ms = 360ms hangover
   }
 
   emitFrame(buf, fadeIn, fadeOut) {
@@ -156,7 +159,7 @@ const RELAY_PLAYBACK_WORKLET_CODE = `
 class CadenceRelayPlaybackProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.cap = Math.max(24000, Math.ceil(sampleRate * 1.6));
+    this.cap = Math.max(16000, Math.ceil(sampleRate * 0.9));
     this.ring = new Float32Array(this.cap);
     this.writePtr = 0;
     this.readPtr = 0;
@@ -164,11 +167,11 @@ class CadenceRelayPlaybackProcessor extends AudioWorkletProcessor {
     this.playing = false;
     this.lastSample = 0;
     this.fadeInRemaining = 0;
-    this.fadeInTotal = Math.max(1, Math.round(sampleRate * 0.008));
-    this.primeTarget = Math.round(sampleRate * 0.085); // 85ms adaptive jitter lead
-    this.softMax = Math.round(sampleRate * 0.21);      // 210ms smooth speed-up threshold
-    this.hardMax = Math.round(sampleRate * 0.36);      // 360ms hard catch-up cap
-    this.keepOnTrim = Math.round(sampleRate * 0.10);   // 100ms kept after trim
+    this.fadeInTotal = Math.max(1, Math.round(sampleRate * 0.006));
+    this.primeTarget = Math.round(sampleRate * 0.070); // 70ms jitter lead
+    this.softMax = Math.round(sampleRate * 0.165);     // 165ms smooth speed-up threshold
+    this.hardMax = Math.round(sampleRate * 0.270);     // 270ms hard catch-up cap
+    this.keepOnTrim = Math.round(sampleRate * 0.080);  // 80ms kept after trim
     this.frac = 0;
 
     this.port.onmessage = (evt) => {
@@ -229,7 +232,7 @@ class CadenceRelayPlaybackProcessor extends AudioWorkletProcessor {
       this.fadeInRemaining = this.fadeInTotal;
     }
 
-    const step = this.available > this.softMax ? 1.045 : 1.0;
+    const step = this.available > this.softMax ? 1.07 : 1.0;
 
     for (let i = 0; i < len; i++) {
       if (this.available <= 1) {
@@ -302,11 +305,13 @@ function tuneOpusSdp(sdp: string): string {
         kv.set(trimmed.slice(0, eq).trim(), trimmed.slice(eq + 1).trim());
       }
     });
+    kv.set('stereo', '0');
+    kv.set('sprop-stereo', '0');
+    kv.set('minptime', '10');
+    kv.set('ptime', '20');
     kv.set('useinbandfec', '1');
-    kv.set('usedtx', '0');
-    if (!kv.has('maxaveragebitrate')) {
-      kv.set('maxaveragebitrate', '48000');
-    }
+    kv.set('usedtx', '1');
+    kv.set('maxaveragebitrate', '32000');
     const serialized = Array.from(kv.entries())
       .map(([k, v]) => `${k}=${v}`)
       .join(';');
@@ -321,7 +326,7 @@ function tuneOpusSdp(sdp: string): string {
       updated.splice(
         rtpmapIdx + 1,
         0,
-        `${fmtpPrefix}minptime=10;useinbandfec=1;usedtx=0;maxaveragebitrate=48000`
+        `${fmtpPrefix}minptime=10;ptime=20;stereo=0;sprop-stereo=0;useinbandfec=1;usedtx=1;maxaveragebitrate=32000`
       );
     }
   }
@@ -350,12 +355,16 @@ interface PeerEntry {
   relayCtx: CanvasRenderingContext2D | null;
   relayVideoStream: MediaStream | null;
   relayFrameImg: HTMLImageElement | null;
+  relayFrameDecoding: boolean;
+  relayPendingFrame: { w: number; h: number; dataUrl: string } | null;
   analyserTimer: number | null;
   analyserSource: MediaStreamAudioSourceNode | null;
   p2pSpeaking: boolean;
   p2pConnected: boolean;
   relayFallbackActive: boolean;
   relayTimer: number | null;
+  disconnectTimer: number | null;
+  lastRelaySeq: number;
   relayNextPlayTime: number;
   relaySpeakTimeout: number | null;
   relayWorkletNode: AudioWorkletNode | null;
@@ -443,14 +452,19 @@ function encodeMuLawSample(sample: number): number {
   return (~(sign | (exponent << 4) | mantissa)) & 0xff;
 }
 
-function decodeMuLawSample(uVal: number): number {
-  const val = (~uVal) & 0xff;
+const MU_LAW_DECODE_TABLE = new Float32Array(256);
+for (let i = 0; i < 256; i++) {
+  const val = (~i) & 0xff;
   const sign = val & 0x80;
   const exponent = (val >> 4) & 0x07;
   const mantissa = val & 0x0f;
   let sample = ((mantissa << 3) + 0x84) << exponent;
   sample -= 0x84;
-  return (sign !== 0 ? -sample : sample) / 32768;
+  MU_LAW_DECODE_TABLE[i] = (sign !== 0 ? -sample : sample) / 32768;
+}
+
+function decodeMuLawSample(uVal: number): number {
+  return MU_LAW_DECODE_TABLE[uVal & 0xff];
 }
 
 function resampleLinear(
@@ -553,6 +567,9 @@ export class VoiceWebRtcManager {
   private screenRelayCanvas: HTMLCanvasElement | null = null;
   private screenRelayCtx: CanvasRenderingContext2D | null = null;
   private screenRelayLastSentAt = 0;
+  private screenRelayCapture: { grabFrame: () => Promise<ImageBitmap> } | null = null;
+  private screenRelayCaptureTrackId: string | null = null;
+  private supportsWebpEncode: boolean | null = null;
 
   constructor(options: VoiceWebRtcOptions) {
     this.roomId = options.roomId;
@@ -793,24 +810,199 @@ export class VoiceWebRtcManager {
   public setLocalAudioStream(stream: MediaStream | null): void {
     this.localAudioStream = stream;
     const track = stream?.getAudioTracks()[0] ?? null;
+    if (track && 'contentHint' in track) {
+      try {
+        track.contentHint = 'speech';
+      } catch {
+        // Ignore unsupported contentHint
+      }
+    }
 
     this.peers.forEach((entry) => {
       const transceiver = this.findAudioTransceiver(entry);
       if (transceiver) {
         transceiver.direction = 'sendrecv';
-        void transceiver.sender.replaceTrack(track).catch(() => undefined);
+        void transceiver.sender
+          .replaceTrack(track)
+          .then(() => this.applyAudioSenderQoS(transceiver.sender))
+          .catch(() => undefined);
       } else if (
         track &&
         stream &&
         (this.selfUid > entry.uid || entry.pc.remoteDescription !== null)
       ) {
         const added = entry.pc.addTrack(track, stream);
+        this.applyAudioSenderQoS(added);
         entry.audioTransceiver =
           entry.pc.getTransceivers().find((t) => t.sender === added) ?? null;
       }
     });
 
     this.refreshRelayCaptureState();
+  }
+
+  private applyAudioSenderQoS(sender: RTCRtpSender | null | undefined): void {
+    if (!sender || typeof sender.getParameters !== 'function') return;
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) {
+        params.encodings = [{}];
+      }
+      const enc = params.encodings[0] as RTCRtpEncodingParameters & {
+        priority?: 'very-low' | 'low' | 'medium' | 'high';
+        networkPriority?: 'very-low' | 'low' | 'medium' | 'high';
+      };
+      enc.maxBitrate = 40_000;
+      enc.priority = 'high';
+      enc.networkPriority = 'high';
+      void sender.setParameters(params).catch(() => undefined);
+    } catch {
+      // Ignore unsupported RTP sender parameters
+    }
+  }
+
+  private applyAudioReceiverLowLatency(receiver: RTCRtpReceiver | null | undefined): void {
+    if (!receiver) return;
+    const rx = receiver as RTCRtpReceiver & {
+      playoutDelayHint?: number;
+      jitterBufferTarget?: number;
+    };
+    try {
+      if ('playoutDelayHint' in rx) {
+        rx.playoutDelayHint = 0.04;
+      }
+    } catch {
+      // Ignore unsupported playoutDelayHint
+    }
+    try {
+      if ('jitterBufferTarget' in rx) {
+        rx.jitterBufferTarget = 40;
+      }
+    } catch {
+      // Ignore unsupported jitterBufferTarget
+    }
+  }
+
+  private preferVideoCodecs(
+    transceiver: RTCRtpTransceiver | null | undefined
+  ): void {
+    if (
+      !transceiver ||
+      typeof transceiver.setCodecPreferences !== 'function' ||
+      typeof RTCRtpSender === 'undefined' ||
+      typeof RTCRtpSender.getCapabilities !== 'function'
+    ) {
+      return;
+    }
+    try {
+      const caps = RTCRtpSender.getCapabilities('video');
+      if (!caps || !caps.codecs || caps.codecs.length === 0) return;
+      const rank = (mime: string, sdpFmtp = ''): number => {
+        const lower = mime.toLowerCase();
+        if (lower === 'video/h264') {
+          // Prefer baseline/constrained-baseline for ultra-low-latency HW encode/decode
+          return sdpFmtp.includes('42e01f') ? 0 : 1;
+        }
+        if (lower === 'video/vp8') return 2;
+        if (lower === 'video/vp9') return 3;
+        if (lower === 'video/av1') return 4;
+        if (lower === 'video/rtx' || lower === 'video/red' || lower === 'video/ulpfec') {
+          return 5;
+        }
+        return 6;
+      };
+      const sorted = [...caps.codecs].sort(
+        (a, b) => rank(a.mimeType, a.sdpFmtpLine) - rank(b.mimeType, b.sdpFmtpLine)
+      );
+      transceiver.setCodecPreferences(sorted);
+    } catch {
+      // Ignore unsupported setCodecPreferences
+    }
+  }
+
+  private applyVideoSenderQoS(
+    pc: RTCPeerConnection,
+    sender: RTCRtpSender | null | undefined
+  ): void {
+    if (!sender) return;
+    const transceiver = pc
+      .getTransceivers()
+      .find((t) => t.sender === sender);
+    this.preferVideoCodecs(transceiver);
+
+    if (typeof sender.getParameters !== 'function') return;
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) {
+        params.encodings = [{}];
+      }
+      const enc = params.encodings[0] as RTCRtpEncodingParameters & {
+        priority?: 'very-low' | 'low' | 'medium' | 'high';
+        networkPriority?: 'very-low' | 'low' | 'medium' | 'high';
+      };
+      const settings = sender.track?.getSettings?.();
+      const targetFps =
+        typeof settings?.frameRate === 'number' && settings.frameRate > 35
+          ? 60
+          : 30;
+      enc.maxBitrate = 3_500_000;
+      enc.maxFramerate = targetFps;
+      // Keep voice prioritized over video so streaming never causes voice lag
+      enc.priority = 'medium';
+      enc.networkPriority = 'medium';
+      if ('degradationPreference' in params) {
+        params.degradationPreference = 'maintain-framerate';
+      }
+      void sender.setParameters(params).catch(() => undefined);
+    } catch {
+      // Ignore unsupported video sender parameters
+    }
+  }
+
+  private applyScreenAudioSenderQoS(
+    sender: RTCRtpSender | null | undefined
+  ): void {
+    if (!sender || typeof sender.getParameters !== 'function') return;
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) {
+        params.encodings = [{}];
+      }
+      const enc = params.encodings[0] as RTCRtpEncodingParameters & {
+        priority?: 'very-low' | 'low' | 'medium' | 'high';
+        networkPriority?: 'very-low' | 'low' | 'medium' | 'high';
+      };
+      enc.maxBitrate = 96_000;
+      enc.priority = 'medium';
+      enc.networkPriority = 'medium';
+      void sender.setParameters(params).catch(() => undefined);
+    } catch {
+      // Ignore unsupported screen audio sender parameters
+    }
+  }
+
+  private applyVideoReceiverLowLatency(
+    receiver: RTCRtpReceiver | null | undefined
+  ): void {
+    if (!receiver) return;
+    const rx = receiver as RTCRtpReceiver & {
+      playoutDelayHint?: number;
+      jitterBufferTarget?: number;
+    };
+    try {
+      if ('playoutDelayHint' in rx) {
+        rx.playoutDelayHint = 0.05;
+      }
+    } catch {
+      // Ignore unsupported playoutDelayHint
+    }
+    try {
+      if ('jitterBufferTarget' in rx) {
+        rx.jitterBufferTarget = 50;
+      }
+    } catch {
+      // Ignore unsupported jitterBufferTarget
+    }
   }
 
   public setLocalScreenStream(stream: MediaStream | null): void {
@@ -821,11 +1013,29 @@ export class VoiceWebRtcManager {
     const screenAudioTrack = stream?.getAudioTracks()[0] ?? null;
     const nextScreenAudioTrackId = screenAudioTrack?.id ?? null;
 
+    if (track && 'contentHint' in track) {
+      try {
+        track.contentHint = 'motion';
+      } catch {
+        // Ignore unsupported contentHint
+      }
+    }
+    if (screenAudioTrack && 'contentHint' in screenAudioTrack) {
+      try {
+        screenAudioTrack.contentHint = 'music';
+      } catch {
+        // Ignore unsupported contentHint
+      }
+    }
+
     this.peers.forEach((entry) => {
       if (entry.pc.signalingState === 'closed') return;
       if (track && stream) {
         if (entry.videoSender) {
-          void entry.videoSender.replaceTrack(track).catch(() => undefined);
+          void entry.videoSender
+            .replaceTrack(track)
+            .then(() => this.applyVideoSenderQoS(entry.pc, entry.videoSender))
+            .catch(() => undefined);
           const transceiver = entry.pc
             .getTransceivers()
             .find((t) => t.sender === entry.videoSender);
@@ -840,6 +1050,7 @@ export class VoiceWebRtcManager {
           }
         } else {
           entry.videoSender = entry.pc.addTrack(track, stream);
+          this.applyVideoSenderQoS(entry.pc, entry.videoSender);
           if (entry.pc.signalingState !== 'stable') {
             entry.needsNegotiation = true;
           }
@@ -860,6 +1071,7 @@ export class VoiceWebRtcManager {
         if (entry.screenAudioSender) {
           void entry.screenAudioSender
             .replaceTrack(screenAudioTrack)
+            .then(() => this.applyScreenAudioSenderQoS(entry.screenAudioSender))
             .catch(() => undefined);
           const transceiver = entry.pc
             .getTransceivers()
@@ -873,6 +1085,7 @@ export class VoiceWebRtcManager {
           }
         } else {
           entry.screenAudioSender = entry.pc.addTrack(screenAudioTrack, stream);
+          this.applyScreenAudioSenderQoS(entry.screenAudioSender);
           if (entry.pc.signalingState !== 'stable') {
             entry.needsNegotiation = true;
           }
@@ -1101,8 +1314,19 @@ export class VoiceWebRtcManager {
       void this.captureAndSendScreenFrame(true);
       this.screenRelayTimer = window.setInterval(() => {
         void this.captureAndSendScreenFrame(false);
-      }, 260);
+      }, 160);
     }
+  }
+
+  private checkWebpEncodeSupport(canvas: HTMLCanvasElement): boolean {
+    if (this.supportsWebpEncode !== null) return this.supportsWebpEncode;
+    try {
+      const probe = canvas.toDataURL('image/webp', 0.5);
+      this.supportsWebpEncode = probe.startsWith('data:image/webp');
+    } catch {
+      this.supportsWebpEncode = false;
+    }
+    return this.supportsWebpEncode;
   }
 
   private async captureAndSendScreenFrame(force: boolean): Promise<void> {
@@ -1114,12 +1338,21 @@ export class VoiceWebRtcManager {
     ) {
       return;
     }
-    const now = Date.now();
-    if (!force && now - this.screenRelayLastSentAt < 220) {
+    const buffered = this.ws ? this.ws.bufferedAmount : 0;
+    // Never let screen-share frames saturate the WebSocket and delay live voice packets
+    if (buffered > 18_000) {
       return;
     }
-    // Never let large screen-share JPEGs saturate the WebSocket and delay live voice packets
-    if (this.ws && this.ws.bufferedAmount > 48_000) {
+    const prioritizeVoice = this.anyPeerNeedsRelay();
+    const minInterval = prioritizeVoice
+      ? buffered < 4_000
+        ? 220
+        : 360
+      : buffered < 4_000
+      ? 160
+      : 280;
+    const now = Date.now();
+    if (!force && now - this.screenRelayLastSentAt < minInterval) {
       return;
     }
     if (typeof document === 'undefined') return;
@@ -1129,7 +1362,9 @@ export class VoiceWebRtcManager {
 
     if (!this.screenRelayCanvas) {
       this.screenRelayCanvas = document.createElement('canvas');
-      this.screenRelayCtx = this.screenRelayCanvas.getContext('2d');
+      this.screenRelayCtx = this.screenRelayCanvas.getContext('2d', {
+        alpha: false,
+      });
     }
     const canvas = this.screenRelayCanvas;
     const ctx = this.screenRelayCtx;
@@ -1140,42 +1375,54 @@ export class VoiceWebRtcManager {
     let srcH = 0;
     let grabbedBitmap: ImageBitmap | null = null;
 
-    // Prefer ImageCapture.grabFrame() because it reads directly from the capture track without DOM compositing quirks
-    const ImageCaptureCtor = (
-      window as unknown as {
-        ImageCapture?: new (t: MediaStreamTrack) => {
-          grabFrame: () => Promise<ImageBitmap>;
-        };
-      }
-    ).ImageCapture;
-    if (typeof ImageCaptureCtor === 'function') {
-      try {
-        const cap = new ImageCaptureCtor(track);
-        grabbedBitmap = await cap.grabFrame();
-        if (grabbedBitmap && grabbedBitmap.width > 0 && grabbedBitmap.height > 0) {
-          frameSource = grabbedBitmap;
-          srcW = grabbedBitmap.width;
-          srcH = grabbedBitmap.height;
-        }
-      } catch {
-        grabbedBitmap = null;
-      }
-    }
-
-    if (!frameSource) {
-      const video = this.screenRelayVideo;
-      if (
-        !video ||
-        video.readyState < 2 ||
-        video.videoWidth <= 0 ||
-        video.videoHeight <= 0
-      ) {
-        return;
-      }
+    // Prefer live <video> element draw first (zero IPC/ImageBitmap allocation overhead per frame)
+    const video = this.screenRelayVideo;
+    if (
+      video &&
+      video.readyState >= 2 &&
+      video.videoWidth > 0 &&
+      video.videoHeight > 0
+    ) {
       frameSource = video;
       srcW = video.videoWidth;
       srcH = video.videoHeight;
+    } else {
+      // Fallback to a cached ImageCapture instance if the hidden video isn't producing frames yet
+      const ImageCaptureCtor = (
+        window as unknown as {
+          ImageCapture?: new (t: MediaStreamTrack) => {
+            grabFrame: () => Promise<ImageBitmap>;
+          };
+        }
+      ).ImageCapture;
+      if (typeof ImageCaptureCtor === 'function') {
+        try {
+          if (
+            !this.screenRelayCapture ||
+            this.screenRelayCaptureTrackId !== track.id
+          ) {
+            this.screenRelayCapture = new ImageCaptureCtor(track);
+            this.screenRelayCaptureTrackId = track.id;
+          }
+          grabbedBitmap = await this.screenRelayCapture.grabFrame();
+          if (grabbedBitmap && grabbedBitmap.width > 0 && grabbedBitmap.height > 0) {
+            frameSource = grabbedBitmap;
+            srcW = grabbedBitmap.width;
+            srcH = grabbedBitmap.height;
+          }
+        } catch {
+          grabbedBitmap = null;
+          this.screenRelayCapture = null;
+          this.screenRelayCaptureTrackId = null;
+        }
+      }
     }
+
+    if (!frameSource) return;
+
+    const mime = this.checkWebpEncodeSupport(canvas)
+      ? 'image/webp'
+      : 'image/jpeg';
 
     const encodeAt = (
       maxWidth: number,
@@ -1189,22 +1436,26 @@ export class VoiceWebRtcManager {
         canvas.height = h;
       }
       ctx.drawImage(frameSource!, 0, 0, w, h);
-      const data = canvas.toDataURL('image/jpeg', quality);
+      const data = canvas.toDataURL(mime, quality);
       return { w, h, data };
     };
 
     try {
-      let encoded = encodeAt(720, 0.56);
-      if (encoded && encoded.data.length > 68_000) {
-        encoded = encodeAt(640, 0.4);
+      const congested = buffered >= 4_000;
+      let encoded = prioritizeVoice
+        ? congested
+          ? encodeAt(520, 0.4)
+          : encodeAt(640, mime === 'image/webp' ? 0.56 : 0.5)
+        : encodeAt(800, mime === 'image/webp' ? 0.66 : 0.6);
+      const softLimit = prioritizeVoice ? 46_000 : 78_000;
+      const hardLimit = prioritizeVoice ? 62_000 : 120_000;
+      if (encoded && encoded.data.length > softLimit) {
+        encoded = encodeAt(prioritizeVoice ? 512 : 640, 0.38);
       }
-      if (encoded && encoded.data.length > 88_000) {
-        encoded = encodeAt(480, 0.34);
+      if (encoded && encoded.data.length > hardLimit) {
+        encoded = encodeAt(420, 0.3);
       }
-      if (encoded && encoded.data.length > 96_000) {
-        encoded = encodeAt(360, 0.28);
-      }
-      if (!encoded || encoded.data.length > 120_000) {
+      if (!encoded || encoded.data.length > hardLimit) {
         return;
       }
       this.screenRelayLastSentAt = Date.now();
@@ -1241,6 +1492,8 @@ export class VoiceWebRtcManager {
     }
     this.screenRelayCanvas = null;
     this.screenRelayCtx = null;
+    this.screenRelayCapture = null;
+    this.screenRelayCaptureTrackId = null;
   }
 
   private clearPeerRelayVideo(entry: PeerEntry): void {
@@ -1260,6 +1513,8 @@ export class VoiceWebRtcManager {
     }
     entry.relayCtx = null;
     entry.relayFrameImg = null;
+    entry.relayFrameDecoding = false;
+    entry.relayPendingFrame = null;
     this.onRemoteRelayFrameCleared?.(entry.uid);
   }
 
@@ -1276,47 +1531,77 @@ export class VoiceWebRtcManager {
       return;
     }
 
-    this.onRemoteRelayFrame?.(entry.uid, dataUrl);
+    // Only emit dataUrl fallback to React while canvas captureStream isn't active,
+    // avoiding full-app re-renders on every relay frame.
+    if (!entry.relayVideoStream) {
+      this.onRemoteRelayFrame?.(entry.uid, dataUrl);
+    }
 
     if (!entry.relayCanvas) {
       entry.relayCanvas = document.createElement('canvas');
       entry.relayCanvas.width = Math.max(160, Math.min(1280, w || 720));
       entry.relayCanvas.height = Math.max(90, Math.min(720, h || 405));
-      entry.relayCtx = entry.relayCanvas.getContext('2d');
+      entry.relayCtx = entry.relayCanvas.getContext('2d', { alpha: false });
       const host = getScreenCaptureHostElement();
       host?.appendChild(entry.relayCanvas);
+    }
+
+    if (entry.relayFrameDecoding) {
+      // Keep only the newest waiting frame so decoding never builds a stale backlog
+      entry.relayPendingFrame = { w, h, dataUrl };
+      return;
     }
 
     if (!entry.relayFrameImg) {
       entry.relayFrameImg = new Image();
     }
     const img = entry.relayFrameImg;
+
+    const finishDecode = () => {
+      entry.relayFrameDecoding = false;
+      const pending = entry.relayPendingFrame;
+      entry.relayPendingFrame = null;
+      if (
+        pending &&
+        !this.destroyed &&
+        this.peers.has(entry.uid) &&
+        !(entry.p2pConnected && entry.hasLiveP2pVideo)
+      ) {
+        this.renderRelayScreenFrame(entry, pending.w, pending.h, pending.dataUrl);
+      }
+    };
+
+    entry.relayFrameDecoding = true;
     img.onload = () => {
       if (
-        this.destroyed ||
-        !this.peers.has(entry.uid) ||
-        !entry.relayCanvas ||
-        !entry.relayCtx ||
-        (entry.p2pConnected && entry.hasLiveP2pVideo)
+        !this.destroyed &&
+        this.peers.has(entry.uid) &&
+        entry.relayCanvas &&
+        entry.relayCtx &&
+        !(entry.p2pConnected && entry.hasLiveP2pVideo)
       ) {
-        return;
-      }
-      const targetW = img.naturalWidth || w || 720;
-      const targetH = img.naturalHeight || h || 405;
-      if (entry.relayCanvas.width !== targetW || entry.relayCanvas.height !== targetH) {
-        entry.relayCanvas.width = targetW;
-        entry.relayCanvas.height = targetH;
-      }
-      entry.relayCtx.drawImage(img, 0, 0, targetW, targetH);
+        const targetW = img.naturalWidth || w || 720;
+        const targetH = img.naturalHeight || h || 405;
+        if (entry.relayCanvas.width !== targetW || entry.relayCanvas.height !== targetH) {
+          entry.relayCanvas.width = targetW;
+          entry.relayCanvas.height = targetH;
+        }
+        entry.relayCtx.drawImage(img, 0, 0, targetW, targetH);
 
-      if (
-        !entry.relayVideoStream &&
-        typeof entry.relayCanvas.captureStream === 'function'
-      ) {
-        const relayStream = entry.relayCanvas.captureStream(10);
-        entry.relayVideoStream = relayStream;
-        this.onRemoteVideoStream(entry.uid, relayStream);
+        if (
+          !entry.relayVideoStream &&
+          typeof entry.relayCanvas.captureStream === 'function'
+        ) {
+          const relayStream = entry.relayCanvas.captureStream(15);
+          entry.relayVideoStream = relayStream;
+          this.onRemoteVideoStream(entry.uid, relayStream);
+          this.onRemoteRelayFrameCleared?.(entry.uid);
+        }
       }
+      finishDecode();
+    };
+    img.onerror = () => {
+      finishDecode();
     };
     img.src = dataUrl;
   }
@@ -1376,6 +1661,10 @@ export class VoiceWebRtcManager {
       sTrack && sTrack.readyState === 'live' && sTrack.enabled
     );
     if ((!micActive && !screenAudioActive) || !this.anyPeerNeedsRelay()) {
+      return;
+    }
+    // Drop stale audio instead of flooding TCP send buffer during lag spikes
+    if (this.ws && this.ws.bufferedAmount > RELAY_MAX_WS_BUFFERED_BYTES) {
       return;
     }
 
@@ -1520,9 +1809,10 @@ export class VoiceWebRtcManager {
         this.relayPrevFrame = null;
         this.relayHangoverFrames = 0;
         this.relayLpState = 0;
+        const cutoffHz = Math.min(7200, RELAY_TARGET_SAMPLE_RATE * 0.45);
         const lpAlpha = Math.min(
           1,
-          (2 * Math.PI * 10500) / Math.max(8000, ctx.sampleRate)
+          (2 * Math.PI * cutoffHz) / Math.max(8000, ctx.sampleRate)
         );
 
         processor.onaudioprocess = (evt) => {
@@ -1574,12 +1864,12 @@ export class VoiceWebRtcManager {
                   this.relayPrevFrame = null;
                 }
                 this.sendRelayAudioFrame(frame);
-                this.relayHangoverFrames = 8;
+                this.relayHangoverFrames = 6;
               } else {
                 this.relayPrevFrame = frame;
               }
             } else if (isOpen) {
-              this.relayHangoverFrames = 8;
+              this.relayHangoverFrames = 6;
               this.sendRelayAudioFrame(frame);
             } else {
               this.relayHangoverFrames -= 1;
@@ -1670,7 +1960,12 @@ export class VoiceWebRtcManager {
     }
   }
 
-  private playRelayAudioChunk(entry: PeerEntry, sr: number, b64: string): void {
+  private playRelayAudioChunk(
+    entry: PeerEntry,
+    sr: number,
+    b64: string,
+    seq?: number
+  ): void {
     const pref = this.getPeerPref(entry.uid);
     if (
       this.destroyed ||
@@ -1680,6 +1975,18 @@ export class VoiceWebRtcManager {
       entry.p2pConnected
     ) {
       return;
+    }
+
+    // Drop duplicate / out-of-order stale frames (still allow resets if peer reconnected)
+    if (typeof seq === 'number' && Number.isFinite(seq)) {
+      if (
+        entry.lastRelaySeq > 0 &&
+        seq <= entry.lastRelaySeq &&
+        seq > entry.lastRelaySeq - 200
+      ) {
+        return;
+      }
+      entry.lastRelaySeq = seq;
     }
 
     try {
@@ -1709,6 +2016,13 @@ export class VoiceWebRtcManager {
         typeof AudioWorkletNode !== 'undefined'
       ) {
         if (!entry.relayWorkletNode || !entry.relayGainNode) {
+          if (entry.relayGainNode) {
+            try {
+              entry.relayGainNode.disconnect();
+            } catch {
+              // Ignore disconnect error
+            }
+          }
           const workletNode = new AudioWorkletNode(
             ctx,
             'cadence-relay-playback',
@@ -1736,12 +2050,21 @@ export class VoiceWebRtcManager {
           [transferable.buffer]
         );
       } else {
-        // Smooth fallback scheduler while worklet warms up or if AudioWorklet is unavailable
+        // Reuse one GainNode per peer while worklet warms up or if AudioWorklet is unavailable
+        if (!entry.relayGainNode) {
+          const gainNode = ctx.createGain();
+          gainNode.gain.value = Math.max(0, Math.min(2, pref.volume / 100));
+          gainNode.connect(ctx.destination);
+          entry.relayGainNode = gainNode;
+        } else {
+          entry.relayGainNode.gain.value = Math.max(0, Math.min(2, pref.volume / 100));
+        }
+
         const now = ctx.currentTime;
         const gapReset =
-          entry.relayNextPlayTime < now || entry.relayNextPlayTime > now + 0.28;
+          entry.relayNextPlayTime < now || entry.relayNextPlayTime > now + 0.22;
         if (gapReset) {
-          entry.relayNextPlayTime = now + 0.085;
+          entry.relayNextPlayTime = now + 0.065;
           const fadeSamples = Math.min(decoded.length, Math.round(srcRate * 0.005));
           for (let i = 0; i < fadeSamples; i++) {
             decoded[i] *= i / fadeSamples;
@@ -1751,10 +2074,14 @@ export class VoiceWebRtcManager {
         buffer.getChannelData(0).set(decoded);
         const source = ctx.createBufferSource();
         source.buffer = buffer;
-        const gainNode = ctx.createGain();
-        gainNode.gain.value = Math.max(0, Math.min(2, pref.volume / 100));
-        source.connect(gainNode);
-        gainNode.connect(ctx.destination);
+        source.connect(entry.relayGainNode);
+        source.onended = () => {
+          try {
+            source.disconnect();
+          } catch {
+            // Ignore disconnect error
+          }
+        };
         source.start(entry.relayNextPlayTime);
         entry.relayNextPlayTime += buffer.duration;
       }
@@ -1862,12 +2189,16 @@ export class VoiceWebRtcManager {
       relayCtx: null,
       relayVideoStream: null,
       relayFrameImg: null,
+      relayFrameDecoding: false,
+      relayPendingFrame: null,
       analyserTimer: null,
       analyserSource: null,
       p2pSpeaking: false,
       p2pConnected: false,
       relayFallbackActive: false,
       relayTimer: null,
+      disconnectTimer: null,
+      lastRelaySeq: 0,
       relayNextPlayTime: 0,
       relaySpeakTimeout: null,
       relayWorkletNode: null,
@@ -1918,6 +2249,7 @@ export class VoiceWebRtcManager {
       const track = evt.track;
 
       if (track.kind === 'audio') {
+        this.applyAudioReceiverLowLatency(evt.receiver);
         const existingPrimaryId = entry.audioStream?.getAudioTracks()[0]?.id;
         if (!entry.audioStream || existingPrimaryId === track.id) {
           const audioStream = new MediaStream([track]);
@@ -1938,6 +2270,7 @@ export class VoiceWebRtcManager {
           };
         }
       } else if (track.kind === 'video') {
+        this.applyVideoReceiverLowLatency(evt.receiver);
         const videoStream = new MediaStream([track]);
         entry.videoStream = videoStream;
         entry.hasLiveP2pVideo = !track.muted && track.readyState === 'live';
@@ -1971,24 +2304,44 @@ export class VoiceWebRtcManager {
         pc.iceConnectionState === 'connected' ||
         pc.iceConnectionState === 'completed';
 
-      if (connected && !entry.p2pConnected) {
-        entry.p2pConnected = true;
-        entry.relayFallbackActive = false;
-        if (entry.relayWorkletNode) {
-          try {
-            entry.relayWorkletNode.port.postMessage({ type: 'flush' });
-          } catch {
-            // Ignore flush errors
-          }
+      if (connected) {
+        if (entry.disconnectTimer !== null) {
+          window.clearTimeout(entry.disconnectTimer);
+          entry.disconnectTimer = null;
         }
-        this.onPeerModeChange?.(peerUid, 'p2p');
-        this.refreshRelayCaptureState();
-        this.refreshScreenRelayState();
+        if (entry.relayTimer !== null) {
+          window.clearTimeout(entry.relayTimer);
+          entry.relayTimer = null;
+        }
+        if (!entry.p2pConnected) {
+          entry.p2pConnected = true;
+          entry.relayFallbackActive = false;
+          entry.lastRelaySeq = 0;
+          if (entry.relayWorkletNode) {
+            try {
+              entry.relayWorkletNode.port.postMessage({ type: 'flush' });
+            } catch {
+              // Ignore flush errors
+            }
+          }
+          this.onPeerModeChange?.(peerUid, 'p2p');
+          if (entry.videoSender) {
+            this.applyVideoSenderQoS(pc, entry.videoSender);
+          }
+          if (entry.screenAudioSender) {
+            this.applyScreenAudioSenderQoS(entry.screenAudioSender);
+          }
+          this.refreshRelayCaptureState();
+          this.refreshScreenRelayState();
+        }
       } else if (
         pc.connectionState === 'failed' ||
-        pc.iceConnectionState === 'failed' ||
-        pc.connectionState === 'disconnected'
+        pc.iceConnectionState === 'failed'
       ) {
+        if (entry.disconnectTimer !== null) {
+          window.clearTimeout(entry.disconnectTimer);
+          entry.disconnectTimer = null;
+        }
         entry.p2pConnected = false;
         entry.relayFallbackActive = true;
         this.onPeerModeChange?.(peerUid, 'relay');
@@ -2000,6 +2353,27 @@ export class VoiceWebRtcManager {
           } catch {
             // Ignore restartIce errors
           }
+        }
+      } else if (pc.connectionState === 'disconnected') {
+        // Grace period so brief P2P hiccups don't flap straight into slow TCP relay
+        if (entry.disconnectTimer === null) {
+          entry.disconnectTimer = window.setTimeout(() => {
+            entry.disconnectTimer = null;
+            if (
+              this.destroyed ||
+              !this.peers.has(peerUid) ||
+              pc.connectionState === 'connected' ||
+              pc.iceConnectionState === 'connected' ||
+              pc.iceConnectionState === 'completed'
+            ) {
+              return;
+            }
+            entry.p2pConnected = false;
+            entry.relayFallbackActive = true;
+            this.onPeerModeChange?.(peerUid, 'relay');
+            this.refreshRelayCaptureState();
+            this.refreshScreenRelayState();
+          }, 1800);
         }
       }
     };
@@ -2019,6 +2393,7 @@ export class VoiceWebRtcManager {
       const videoTrack = this.localScreenStream?.getVideoTracks()[0];
       if (videoTrack && this.localScreenStream) {
         entry.videoSender = pc.addTrack(videoTrack, this.localScreenStream);
+        this.applyVideoSenderQoS(pc, entry.videoSender);
       }
       const screenAudioTrack = this.localScreenStream?.getAudioTracks()[0];
       if (screenAudioTrack && this.localScreenStream) {
@@ -2026,6 +2401,7 @@ export class VoiceWebRtcManager {
           screenAudioTrack,
           this.localScreenStream
         );
+        this.applyScreenAudioSenderQoS(entry.screenAudioSender);
       }
     }
 
@@ -2091,7 +2467,7 @@ export class VoiceWebRtcManager {
           .webkitAudioContext;
       if (AudioCtx) {
         if (!this.p2pAnalyserCtx) {
-          this.p2pAnalyserCtx = new AudioCtx();
+          this.p2pAnalyserCtx = new AudioCtx({ latencyHint: 'interactive' });
         }
         const ctx = this.p2pAnalyserCtx;
         if (ctx.state === 'suspended') {
@@ -2100,37 +2476,41 @@ export class VoiceWebRtcManager {
         const src = ctx.createMediaStreamSource(stream);
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
-        analyser.smoothingTimeConstant = 0.45;
         src.connect(analyser);
         entry.analyserSource = src;
-        const buf = new Uint8Array(analyser.frequencyBinCount);
-        const speechBins = Math.min(buf.length, 48);
+        const buf = new Uint8Array(analyser.fftSize);
         let lastSpokeAt = 0;
 
         entry.analyserTimer = window.setInterval(() => {
-          if (this.isDeafened || !entry.p2pConnected) {
+          if (
+            this.isDeafened ||
+            !entry.p2pConnected ||
+            (typeof document !== 'undefined' && document.hidden)
+          ) {
             if (entry.p2pSpeaking) {
               entry.p2pSpeaking = false;
               this.onRemoteSpeakingChange(entry.uid, false);
             }
             return;
           }
-          analyser.getByteFrequencyData(buf);
-          let sum = 0;
-          for (let i = 1; i < speechBins; i++) {
-            sum += buf[i];
+          // Lightweight time-domain RMS (no FFT) to avoid audio/main-thread jank
+          analyser.getByteTimeDomainData(buf);
+          let sumSq = 0;
+          for (let i = 0; i < buf.length; i++) {
+            const v = (buf[i] - 128) / 128;
+            sumSq += v * v;
           }
-          const avg = sum / Math.max(1, speechBins - 1);
+          const rms = Math.sqrt(sumSq / buf.length);
           const now = Date.now();
-          if (avg > 8) {
+          if (rms > 0.022) {
             lastSpokeAt = now;
           }
-          const speaking = avg > 8 || now - lastSpokeAt < 260;
+          const speaking = rms > 0.022 || now - lastSpokeAt < 260;
           if (speaking !== entry.p2pSpeaking) {
             entry.p2pSpeaking = speaking;
             this.onRemoteSpeakingChange(entry.uid, speaking);
           }
-        }, 85);
+        }, 120);
       }
     } catch {
       // AudioContext unavailable
@@ -2149,7 +2529,7 @@ export class VoiceWebRtcManager {
           this.refreshRelayCaptureState();
           this.refreshScreenRelayState();
         }
-        this.playRelayAudioChunk(entry, signal.sr, signal.data);
+        this.playRelayAudioChunk(entry, signal.sr, signal.data, signal.seq);
       }
       return;
     }
@@ -2191,7 +2571,14 @@ export class VoiceWebRtcManager {
             try {
               existing.makingOffer = true;
               const offer = await existing.pc.createOffer();
-              await existing.pc.setLocalDescription(offer);
+              const tunedSdp = offer.sdp ? tuneOpusSdp(offer.sdp) : undefined;
+              try {
+                await existing.pc.setLocalDescription(
+                  tunedSdp ? { type: offer.type, sdp: tunedSdp } : offer
+                );
+              } catch {
+                await existing.pc.setLocalDescription(offer);
+              }
               if (existing.pc.localDescription) {
                 this.sendSignal({
                   kind: 'sdp',
@@ -2256,12 +2643,15 @@ export class VoiceWebRtcManager {
             this.localScreenStream
           );
         }
+        this.applyScreenAudioSenderQoS(entry.screenAudioSender);
       }
       if (entry.videoSender) {
         if (entry.videoSender.track !== videoTrack) {
           await entry.videoSender.replaceTrack(videoTrack).catch(() => undefined);
+          this.applyVideoSenderQoS(entry.pc, entry.videoSender);
           await this.negotiatePeer(entry);
         } else if (entry.pc.signalingState === 'stable' && !entry.makingOffer) {
+          this.applyVideoSenderQoS(entry.pc, entry.videoSender);
           await this.negotiatePeer(entry);
         }
       } else {
@@ -2269,6 +2659,7 @@ export class VoiceWebRtcManager {
           videoTrack,
           this.localScreenStream
         );
+        this.applyVideoSenderQoS(entry.pc, entry.videoSender);
         await this.negotiatePeer(entry);
       }
       this.refreshScreenRelayState();
@@ -2369,6 +2760,7 @@ export class VoiceWebRtcManager {
               }
             } else {
               entry.videoSender = pc.addTrack(videoTrack, this.localScreenStream);
+              this.applyVideoSenderQoS(pc, entry.videoSender);
               needsRenegotiate = true;
             }
             if (screenAudioTrack) {
@@ -2381,6 +2773,7 @@ export class VoiceWebRtcManager {
                 await entry.screenAudioSender
                   .replaceTrack(screenAudioTrack)
                   .catch(() => undefined);
+                this.applyScreenAudioSenderQoS(entry.screenAudioSender);
                 if (
                   existingScreenAudioTransceiver.mid === null ||
                   (existingScreenAudioTransceiver.currentDirection !==
@@ -2400,6 +2793,7 @@ export class VoiceWebRtcManager {
                   screenAudioTrack,
                   this.localScreenStream
                 );
+                this.applyScreenAudioSenderQoS(entry.screenAudioSender);
                 needsRenegotiate = true;
               }
             }
@@ -2433,6 +2827,9 @@ export class VoiceWebRtcManager {
 
     if (entry.relayTimer !== null) {
       window.clearTimeout(entry.relayTimer);
+    }
+    if (entry.disconnectTimer !== null) {
+      window.clearTimeout(entry.disconnectTimer);
     }
     if (entry.relaySpeakTimeout !== null) {
       window.clearTimeout(entry.relaySpeakTimeout);

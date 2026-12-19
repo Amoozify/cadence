@@ -243,7 +243,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
             />
           )}
 
-          <div className="relative flex items-center justify-end gap-1.5 p-2.5">
+          <div className="relative z-20 flex items-center justify-end gap-1.5 p-2.5">
             {!isSelf && !isBot && (
               <>
                 {isFriend ? (
@@ -362,14 +362,14 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
         </div>
 
         {/* Avatar & Speech Bubble Status */}
-        <div className="px-4 pb-4">
+        <div className="pb-4 pl-5 pr-4">
           <div className="relative z-10 flex items-start gap-3">
             <div className="relative -mt-10 shrink-0">
               <DecoratedAvatar
                 src={member.avatar}
                 alt={member.displayName}
                 decorationId={member.avatarDecoration}
-                sizeClass="h-[76px] w-[76px]"
+                sizeClass="h-[72px] w-[72px]"
                 imgClassName="border-[3px] border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
                 statusDotClass={STATUS_DOT[member.status]}
                 statusDotSizeClass="h-5 w-5 border-[3px]"

@@ -2938,6 +2938,13 @@ export default function App() {
         setMicError(null);
         stream.getAudioTracks().forEach((track) => {
           track.enabled = !isMutedOrDeafenedRef.current;
+          if ('contentHint' in track) {
+            try {
+              track.contentHint = 'speech';
+            } catch {
+              // Ignore unsupported contentHint
+            }
+          }
         });
         micStreamRef.current = stream;
         voiceRtcRef.current?.setLocalAudioStream(stream);
@@ -2946,46 +2953,48 @@ export default function App() {
           window.AudioContext ||
           (window as unknown as { webkitAudioContext: typeof AudioContext })
             .webkitAudioContext;
-        audioCtx = new AudioCtx();
+        audioCtx = new AudioCtx({ latencyHint: 'interactive' });
         if (audioCtx.state === 'suspended') {
           void audioCtx.resume().catch(() => undefined);
         }
         const source = audioCtx.createMediaStreamSource(stream);
         const analyser = audioCtx.createAnalyser();
         analyser.fftSize = 256;
-        analyser.smoothingTimeConstant = 0.45;
         source.connect(analyser);
-        const buf = new Uint8Array(analyser.frequencyBinCount);
-        const speechBins = Math.min(buf.length, 48);
+        const buf = new Uint8Array(analyser.fftSize);
         let lastSpokeAt = 0;
         let currentSpeaking = false;
 
         const tick = () => {
-          if (isMutedOrDeafenedRef.current) {
+          if (
+            isMutedOrDeafenedRef.current ||
+            (typeof document !== 'undefined' && document.hidden)
+          ) {
             if (currentSpeaking) {
               currentSpeaking = false;
               setSelfSpeaking(false);
             }
             return;
           }
-          analyser.getByteFrequencyData(buf);
-          let sum = 0;
-          for (let i = 1; i < speechBins; i++) {
-            sum += buf[i];
+          analyser.getByteTimeDomainData(buf);
+          let sumSq = 0;
+          for (let i = 0; i < buf.length; i++) {
+            const v = (buf[i] - 128) / 128;
+            sumSq += v * v;
           }
-          const avg = sum / Math.max(1, speechBins - 1);
+          const rms = Math.sqrt(sumSq / buf.length);
           const now = Date.now();
-          if (avg > 11) {
+          if (rms > 0.025) {
             lastSpokeAt = now;
           }
-          const nextSpeaking = avg > 11 || now - lastSpokeAt < 260;
+          const nextSpeaking = rms > 0.025 || now - lastSpokeAt < 260;
           if (nextSpeaking !== currentSpeaking) {
             currentSpeaking = nextSpeaking;
             setSelfSpeaking(nextSpeaking);
           }
         };
 
-        micRafRef.current = window.setInterval(tick, 75);
+        micRafRef.current = window.setInterval(tick, 110);
       })
       .catch(() => {
         if (!cancelled) {
@@ -7686,17 +7695,49 @@ export default function App() {
         let stream: MediaStream;
         try {
           stream = await navigator.mediaDevices.getDisplayMedia({
-            video: true,
-            audio: true,
+            video: {
+              frameRate: { ideal: 60, max: 60 },
+              width: { ideal: 1920, max: 1920 },
+              height: { ideal: 1080, max: 1080 },
+            },
+            audio: {
+              echoCancellation: false,
+              noiseSuppression: false,
+              autoGainControl: false,
+            },
           });
         } catch {
-          stream = await navigator.mediaDevices.getDisplayMedia({
-            video: true,
-            audio: false,
-          });
+          try {
+            stream = await navigator.mediaDevices.getDisplayMedia({
+              video: true,
+              audio: true,
+            });
+          } catch {
+            stream = await navigator.mediaDevices.getDisplayMedia({
+              video: true,
+              audio: false,
+            });
+          }
         }
 
-        stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+        const vTrack = stream.getVideoTracks()[0];
+        if (vTrack && 'contentHint' in vTrack) {
+          try {
+            vTrack.contentHint = 'motion';
+          } catch {
+            // Ignore unsupported contentHint
+          }
+        }
+        const aTrack = stream.getAudioTracks()[0];
+        if (aTrack && 'contentHint' in aTrack) {
+          try {
+            aTrack.contentHint = 'music';
+          } catch {
+            // Ignore unsupported contentHint
+          }
+        }
+
+        vTrack?.addEventListener('ended', () => {
           setScreenStream(null);
           setIsSharingScreen(false);
           if (authUser) {
@@ -10576,6 +10617,10 @@ export default function App() {
                   channelId: target.textChannels[0].id,
                 });
               }
+            }}
+            onOpenMusic={() => {
+              setNavMode('home');
+              setDestination({ kind: 'music' });
             }}
             onJoinVoice={handleJoinVoice}
             onInspectMember={(member) => openMemberProfile(member.uid)}

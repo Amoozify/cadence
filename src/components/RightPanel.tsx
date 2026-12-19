@@ -26,6 +26,8 @@ import {
 } from '../utils/onboardingValidation';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
+import { resolveProfileThemeStyle } from '../utils/profileThemes';
+import { ListeningActivityCard } from './ListeningActivityCard';
 
 interface RightPanelProps {
   mode: 'friends' | 'dm' | 'server';
@@ -38,6 +40,7 @@ interface RightPanelProps {
   onAcceptFriend?: (relationId: string) => void;
   onRemoveRelation?: (relationId: string) => void;
   onSelectServer?: (serverId: string) => void;
+  onOpenMusic?: () => void;
   onJoinVoice: (serverId: string, channelId: string) => void;
   onInspectMember: (member: MemberPresence) => void;
   onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
@@ -84,6 +87,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   onAcceptFriend,
   onRemoveRelation,
   onSelectServer,
+  onOpenMusic,
   onJoinVoice,
   onInspectMember,
   onContextMenuMember,
@@ -107,6 +111,8 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   }, [dmPeer?.uid]);
 
   if (mode === 'dm' && dmPeer) {
+    const isSelf = dmPeer.uid === selfUid;
+    const isBot = Boolean(dmPeer.isBot);
     const relation = relations.find(
       (r) =>
         (r.fromUid === selfUid && r.toUid === dmPeer.uid) ||
@@ -115,7 +121,18 @@ export const RightPanel: React.FC<RightPanelProps> = ({
     const isFriend = relation?.status === 'accepted';
     const isPending = relation?.status === 'pending';
     const isIncomingPending = isPending && relation?.toUid === selfUid;
-    const mutualServers = computeMutualServers(servers, selfUid, dmPeer.uid);
+    const mutualServers = isBot
+      ? servers.filter((s) => s.id === dmPeer.activeVoiceServerId)
+      : computeMutualServers(servers, selfUid, dmPeer.uid);
+    const memberSinceLabel = formatMemberSince(dmPeer.createdAt);
+    const profileThemeStyle = resolveProfileThemeStyle(dmPeer.profileTheme);
+    const themedCardStyle = profileThemeStyle
+      ? {
+          backgroundColor: profileThemeStyle.surfaceBg,
+          borderColor: profileThemeStyle.surfaceBorder,
+          color: profileThemeStyle.textColor,
+        }
+      : undefined;
 
     const peerVoiceSrv = dmPeer.activeVoiceServerId
       ? servers.find((s) => s.id === dmPeer.activeVoiceServerId)
@@ -146,23 +163,36 @@ export const RightPanel: React.FC<RightPanelProps> = ({
     return (
       <aside
         aria-label={`${dmPeer.displayName} profile sidebar`}
-        className="flex h-full w-72 shrink-0 flex-col border-l-2 border-[#11131C] bg-[#D5DAFF] dark:border-[#323958] dark:bg-[#171B2A]"
+        style={
+          profileThemeStyle
+            ? {
+                backgroundImage: profileThemeStyle.cardBackground,
+                color: profileThemeStyle.textColor,
+                borderColor: profileThemeStyle.isDarkText
+                  ? '#11131C'
+                  : profileThemeStyle.accent,
+              }
+            : undefined
+        }
+        className="flex h-full w-72 shrink-0 flex-col border-l-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:text-[#F1F4FF]"
       >
-        {/* Scrollable Banner + Profile Details (so -mt-10 avatar never clips!) */}
-        <div className="flex-1 overflow-y-auto">
-          {/* Top Banner matching Discord DM Sidebar */}
+        {/* Scrollable Banner + Profile Details */}
+        <div className="flex-1 overflow-y-auto overflow-x-hidden">
+          {/* Top Banner */}
           <div
             className="relative h-24 border-b-2 border-[#11131C] bg-[#A5AEFF] bg-cover bg-center dark:border-[#323958] dark:bg-[#2F379E]"
             style={
               dmPeer.banner
                 ? { backgroundImage: `url(${dmPeer.banner})` }
+                : profileThemeStyle
+                ? { backgroundImage: profileThemeStyle.bannerBackground }
                 : undefined
             }
           >
-            {!dmPeer.banner && (
+            {!dmPeer.banner && !profileThemeStyle && (
               <div
                 aria-hidden="true"
-                className="absolute inset-0 opacity-25"
+                className="pointer-events-none absolute inset-0 overflow-hidden opacity-25"
                 style={{
                   backgroundImage:
                     'radial-gradient(#4B55F6 1.5px, transparent 1.5px)',
@@ -171,43 +201,47 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               />
             )}
 
-            <div className="relative flex items-center justify-end gap-1.5 p-2.5">
-              {isFriend ? (
-                <span
-                  title="Friends"
-                  className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E]"
-                >
-                  <UserCheck className="h-4 w-4" />
-                </span>
-              ) : isIncomingPending && relation && onAcceptFriend ? (
-                <button
-                  type="button"
-                  onClick={() => onAcceptFriend(relation.id)}
-                  aria-label="Accept friend request"
-                  title="Accept Friend Request"
-                  className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E]"
-                >
-                  <Check className="h-4 w-4" />
-                </button>
-              ) : isPending ? (
-                <span
-                  title="Friend Request Pending"
-                  className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-white text-[#4B5270] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#B8C1E6]"
-                >
-                  <Clock className="h-4 w-4" />
-                </span>
-              ) : (
-                onSendFriendRequest && (
-                  <button
-                    type="button"
-                    onClick={() => void onSendFriendRequest(dmPeer.uid)}
-                    aria-label={`Add ${dmPeer.displayName} as friend`}
-                    title="Add Friend"
-                    className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#11131C]/80 text-white shadow-[1.5px_1.5px_0px_#11131C] hover:bg-[#4B55F6]"
-                  >
-                    <UserPlus className="h-4 w-4" />
-                  </button>
-                )
+            <div className="relative z-20 flex items-center justify-end gap-1.5 p-2.5">
+              {!isSelf && !isBot && (
+                <>
+                  {isFriend ? (
+                    <span
+                      title="Friends"
+                      className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E]"
+                    >
+                      <UserCheck className="h-4 w-4" />
+                    </span>
+                  ) : isIncomingPending && relation && onAcceptFriend ? (
+                    <button
+                      type="button"
+                      onClick={() => onAcceptFriend(relation.id)}
+                      aria-label="Accept friend request"
+                      title="Accept Friend Request"
+                      className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E]"
+                    >
+                      <Check className="h-4 w-4" />
+                    </button>
+                  ) : isPending ? (
+                    <span
+                      title="Friend Request Pending"
+                      className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-white text-[#4B5270] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#B8C1E6]"
+                    >
+                      <Clock className="h-4 w-4" />
+                    </span>
+                  ) : (
+                    onSendFriendRequest && (
+                      <button
+                        type="button"
+                        onClick={() => void onSendFriendRequest(dmPeer.uid)}
+                        aria-label={`Add ${dmPeer.displayName} as friend`}
+                        title="Add Friend"
+                        className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#11131C]/80 text-white shadow-[1.5px_1.5px_0px_#11131C] hover:bg-[#4B55F6]"
+                      >
+                        <UserPlus className="h-4 w-4" />
+                      </button>
+                    )
+                  )}
+                </>
               )}
 
               <div className="relative">
@@ -215,13 +249,14 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   type="button"
                   onClick={() => setMoreOpen((v) => !v)}
                   aria-label="More user actions"
+                  title="More"
                   className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#11131C]/80 text-white hover:bg-[#11131C]"
                 >
                   <MoreHorizontal className="h-4 w-4" />
                 </button>
 
                 {moreOpen && (
-                  <div className="absolute right-0 top-9 z-20 w-44 overflow-hidden rounded-xl border-2 border-[#11131C] bg-white p-1 shadow-[3px_3px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1A1F30] dark:shadow-[3px_3px_0px_#06070C]">
+                  <div className="absolute right-0 top-9 z-30 w-44 overflow-hidden rounded-xl border-2 border-[#11131C] bg-white p-1 shadow-[3px_3px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1A1F30] dark:shadow-[3px_3px_0px_#06070C]">
                     <button
                       type="button"
                       onClick={() => void handleCopyId()}
@@ -234,7 +269,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                       )}
                       <span>{copiedId ? 'Copied ID!' : 'Copy User ID'}</span>
                     </button>
-                    {relation && onRemoveRelation && (
+                    {!isSelf && relation && onRemoveRelation && (
                       <button
                         type="button"
                         onClick={() => {
@@ -257,7 +292,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 type="button"
                 onClick={onCloseMobile}
                 aria-label="Close profile sidebar"
-                className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-white text-[#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] lg:hidden"
+                className="flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF] dark:hover:bg-[#3A1924] lg:hidden"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -265,14 +300,14 @@ export const RightPanel: React.FC<RightPanelProps> = ({
           </div>
 
           {/* Profile Details */}
-          <div className="space-y-3 px-4 pb-4">
-            <div className="relative z-10 flex items-end gap-2.5">
+          <div className="space-y-3 pb-4 pl-5 pr-4">
+            <div className="relative z-10 flex items-start gap-3">
               <div className="relative -mt-10 shrink-0">
                 <DecoratedAvatar
                   src={dmPeer.avatar}
                   alt={dmPeer.displayName}
                   decorationId={dmPeer.avatarDecoration}
-                  sizeClass="h-[76px] w-[76px]"
+                  sizeClass="h-[72px] w-[72px]"
                   imgClassName="border-[3px] border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
                   statusDotClass={STATUS_DOT[dmPeer.status]}
                   statusDotSizeClass="h-5 w-5 border-[3px]"
@@ -280,50 +315,149 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 />
               </div>
 
-              {dmPeer.customStatus && (
-                <div className="-mt-3 min-w-0 flex-1 rounded-xl border-2 border-[#11131C] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C]">
-                  <p className="line-clamp-2 break-words">{dmPeer.customStatus}</p>
+              {dmPeer.customStatus ? (
+                <div
+                  style={themedCardStyle}
+                  className="mt-2 min-w-0 flex-1 rounded-xl border-2 border-[#11131C] bg-white px-2.5 py-1.5 text-[11px] font-semibold leading-snug text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C]"
+                >
+                  <p dir="auto" className="line-clamp-2 break-words">
+                    {dmPeer.customStatus}
+                  </p>
+                </div>
+              ) : (
+                <div
+                  style={themedCardStyle}
+                  className="mt-2 inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-2.5 py-1 text-[11px] font-bold text-[#3B4260] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#CBD3F2] dark:shadow-[2px_2px_0px_#06070C]"
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${STATUS_DOT[dmPeer.status]}`}
+                  />
+                  <span>{STATUS_LABEL[dmPeer.status]}</span>
                 </div>
               )}
             </div>
 
             <div>
-              <div className="flex items-center gap-1.5">
-                <h2 className="truncate font-display text-lg font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                  {dmPeer.displayName}
-                </h2>
-                <HubRoleBadge role={dmPeer.hubRole} isOwner={dmPeer.isOwner} size="sm" />
-                <VoskPlusBadge tier={dmPeer.voskPlusTier} size="sm" />
-              </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                <span className="font-mono text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">
-                  @{dmPeer.username}
-                </span>
-                {isFriend && (
-                  <span className="rounded border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#11131C] dark:border-[#07090E]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <h2
+                    style={
+                      profileThemeStyle
+                        ? { color: profileThemeStyle.textColor }
+                        : undefined
+                    }
+                    className="truncate font-display text-lg font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
+                  >
+                    {dmPeer.displayName}
+                  </h2>
+                  <HubRoleBadge role={dmPeer.hubRole} isOwner={dmPeer.isOwner} size="sm" />
+                  <VoskPlusBadge tier={dmPeer.voskPlusTier} size="sm" />
+                </div>
+                {isBot && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded border border-[#11131C] bg-[#4B55F6] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white dark:border-[#07090E]">
+                    <Bot className="h-2.5 w-2.5" />
+                    BOT
+                  </span>
+                )}
+                {isSelf && (
+                  <span className="shrink-0 rounded border border-[#11131C] bg-[#A5AEFF] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E]">
+                    YOU
+                  </span>
+                )}
+                {isFriend && !isBot && (
+                  <span className="shrink-0 rounded border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] dark:border-[#07090E]">
                     FRIEND
                   </span>
                 )}
               </div>
+              <p
+                style={
+                  profileThemeStyle
+                    ? { color: profileThemeStyle.subTextColor }
+                    : undefined
+                }
+                className="mt-0.5 font-mono text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]"
+              >
+                @{dmPeer.username}
+              </p>
             </div>
 
-            {(() => {
-              const memberSinceLabel = formatMemberSince(dmPeer.createdAt);
-              if (!memberSinceLabel) return null;
-              return (
-                <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
-                  <p className="text-[11px] font-bold text-[#4B5270] dark:text-[#9CA6CF]">
-                    Member Since
-                  </p>
-                  <p className="mt-0.5 text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                    {memberSinceLabel}
-                  </p>
-                </div>
-              );
-            })()}
+            {/* About Me / Bio */}
+            {dmPeer.aboutMe?.trim() && (
+              <div
+                style={themedCardStyle}
+                className="rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[2px_2px_0px_#06070C]"
+              >
+                <p
+                  style={
+                    profileThemeStyle
+                      ? { color: profileThemeStyle.subTextColor }
+                      : undefined
+                  }
+                  className="text-[11px] font-bold text-[#4B5270] dark:text-[#9CA6CF]"
+                >
+                  About Me
+                </p>
+                <p
+                  dir="auto"
+                  style={
+                    profileThemeStyle
+                      ? { color: profileThemeStyle.textColor }
+                      : undefined
+                  }
+                  className="mt-0.5 whitespace-pre-wrap break-words text-xs font-semibold leading-relaxed text-[#11131C] dark:text-[#E5EAFF]"
+                >
+                  {dmPeer.aboutMe.trim()}
+                </p>
+              </div>
+            )}
+
+            {/* Member Since */}
+            {memberSinceLabel && (
+              <div
+                style={themedCardStyle}
+                className="rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[2px_2px_0px_#06070C]"
+              >
+                <p
+                  style={
+                    profileThemeStyle
+                      ? { color: profileThemeStyle.subTextColor }
+                      : undefined
+                  }
+                  className="text-[11px] font-bold text-[#4B5270] dark:text-[#9CA6CF]"
+                >
+                  Member Since
+                </p>
+                <p
+                  style={
+                    profileThemeStyle
+                      ? { color: profileThemeStyle.textColor }
+                      : undefined
+                  }
+                  className="mt-0.5 text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
+                >
+                  {memberSinceLabel}
+                </p>
+              </div>
+            )}
+
+            {/* Live Music Activity */}
+            {(isSelf || dmPeer.listeningActivity) && (
+              <ListeningActivityCard
+                compact
+                remoteActivity={isSelf ? undefined : dmPeer.listeningActivity}
+                onOpenMusic={onOpenMusic}
+                styleOverride={themedCardStyle}
+                textColor={profileThemeStyle?.textColor}
+                subTextColor={profileThemeStyle?.subTextColor}
+              />
+            )}
 
             {/* Mutual Servers Card */}
-            <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
+            <div
+              style={themedCardStyle}
+              className="rounded-xl border-2 border-[#11131C] bg-white p-3 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[2px_2px_0px_#06070C]"
+            >
               <button
                 type="button"
                 onClick={() => setShowMutualList((v) => !v)}
@@ -334,19 +468,34 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                     {mutualServers.slice(0, 3).map((srv) => (
                       <span
                         key={srv.id}
+                        title={srv.name}
                         className="flex h-6 w-6 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#4B55F6] font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]"
                       >
                         {srv.shortCode}
                       </span>
                     ))}
                   </div>
-                  <span className="text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                  <span
+                    style={
+                      profileThemeStyle
+                        ? { color: profileThemeStyle.textColor }
+                        : undefined
+                    }
+                    className="text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
+                  >
                     {mutualServers.length} Mutual{' '}
                     {mutualServers.length === 1 ? 'Server' : 'Servers'}
                   </span>
                 </div>
                 {mutualServers.length > 0 && (
-                  <span className="font-mono text-[10px] font-bold text-[#4B55F6] dark:text-[#8B95FF]">
+                  <span
+                    style={
+                      profileThemeStyle
+                        ? { color: profileThemeStyle.subTextColor }
+                        : undefined
+                    }
+                    className="font-mono text-[10px] font-bold text-[#4B55F6] dark:text-[#8B95FF]"
+                  >
                     {showMutualList ? 'Hide' : 'View'}
                   </span>
                 )}
@@ -359,7 +508,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                       key={srv.id}
                       type="button"
                       onClick={() => onSelectServer?.(srv.id)}
-                      className="flex w-full items-center gap-2 rounded-lg border border-[#11131C]/20 bg-white px-2 py-1.5 text-left text-xs font-bold text-[#11131C] hover:bg-[#DCE0FF] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
+                      className="flex w-full items-center gap-2 rounded-lg border border-[#11131C]/20 bg-[#ECEEFF] px-2 py-1.5 text-left text-xs font-bold text-[#11131C] hover:bg-[#DCE0FF] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
                     >
                       <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[#11131C] bg-[#4B55F6] font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]">
                         {srv.shortCode}
@@ -371,27 +520,26 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               )}
             </div>
 
-            {/* Status & Voice Presence Card */}
-            <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
-              <p className="font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#8E98C2]">
-                Status
-              </p>
-              <div className="mt-1 flex items-center gap-2">
-                <span
-                  className={`h-2.5 w-2.5 rounded-full border border-[#11131C] dark:border-[#07090E] ${
-                    STATUS_DOT[dmPeer.status]
-                  }`}
-                />
-                <span className="text-xs font-bold text-[#11131C] dark:text-[#F1F4FF]">
-                  {STATUS_LABEL[dmPeer.status]}
-                </span>
-              </div>
-
-              {peerVoiceSrv && peerVoiceCh && (
+            {/* Active Voice Channel Presence Card */}
+            {peerVoiceSrv && peerVoiceCh && (
+              <div
+                style={themedCardStyle}
+                className="rounded-xl border-2 border-[#11131C] bg-white p-3 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[2px_2px_0px_#06070C]"
+              >
+                <p
+                  style={
+                    profileThemeStyle
+                      ? { color: profileThemeStyle.subTextColor }
+                      : undefined
+                  }
+                  className="font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#8E98C2]"
+                >
+                  In Voice Channel
+                </p>
                 <button
                   type="button"
                   onClick={() => onJoinVoice(peerVoiceSrv.id, peerVoiceCh.id)}
-                  className="mt-2.5 flex w-full items-center justify-between rounded-lg border-[1.5px] border-[#11131C] bg-[#A5AEFF] px-2.5 py-1.5 text-left text-xs font-bold text-[#11131C] hover:bg-[#48E58B] dark:border-[#07090E]"
+                  className="mt-2 flex w-full items-center justify-between rounded-lg border-[1.5px] border-[#11131C] bg-[#A5AEFF] px-2.5 py-1.5 text-left text-xs font-bold text-[#11131C] hover:bg-[#48E58B] dark:border-[#07090E]"
                 >
                   <span className="flex items-center gap-1.5 truncate">
                     <Volume2 className="h-3.5 w-3.5 shrink-0" />
@@ -403,13 +551,21 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                     Join
                   </span>
                 </button>
-              )}
-            </div>
+              </div>
+            )}
 
             {/* Personal Note Card */}
-            <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
+            <div
+              style={themedCardStyle}
+              className="rounded-xl border-2 border-[#11131C] bg-white p-3 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[2px_2px_0px_#06070C]"
+            >
               <label
                 htmlFor={`dm-note-${dmPeer.uid}`}
+                style={
+                  profileThemeStyle
+                    ? { color: profileThemeStyle.subTextColor }
+                    : undefined
+                }
                 className="block font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#8E98C2]"
               >
                 Note
@@ -421,18 +577,25 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 value={note}
                 onChange={(e) => handleNoteChange(e.target.value)}
                 placeholder="Click to add a private note..."
-                className="mt-1.5 w-full resize-none rounded-lg border border-[#11131C]/20 bg-white px-2 py-1.5 text-xs font-medium text-[#11131C] placeholder:text-[#64748B] focus:border-[#4B55F6] focus:outline-none dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2] dark:focus:border-[#8B95FF]"
+                className="mt-1.5 w-full resize-none rounded-lg border border-[#11131C]/20 bg-[#ECEEFF]/60 px-2 py-1.5 text-xs font-medium text-[#11131C] placeholder:text-[#64748B] focus:border-[#4B55F6] focus:outline-none dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2] dark:focus:border-[#8B95FF]"
               />
             </div>
           </div>
         </div>
 
         {/* Sticky Footer CTA matching Discord "View Full Profile" */}
-        <div className="shrink-0 border-t-2 border-[#11131C]/15 p-3 dark:border-[#323958]">
+        <div
+          style={
+            profileThemeStyle
+              ? { borderColor: profileThemeStyle.surfaceBorder }
+              : undefined
+          }
+          className="shrink-0 border-t-2 border-[#11131C]/15 p-3 dark:border-[#323958]"
+        >
           <button
             type="button"
             onClick={() => onInspectMember(dmPeer)}
-            className="ink-btn w-full rounded-xl bg-[#ECEEFF] py-2.5 text-xs font-extrabold text-[#11131C] hover:bg-[#A5AEFF] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#4B55F6]"
+            className="ink-btn w-full rounded-xl bg-white py-2.5 text-xs font-extrabold text-[#11131C] hover:bg-[#A5AEFF] dark:bg-[#171B2A] dark:text-[#F1F4FF] dark:hover:bg-[#4B55F6]"
           >
             View Full Profile
           </button>

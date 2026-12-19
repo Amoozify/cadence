@@ -88,7 +88,7 @@ const ScreenShareVideoCard: React.FC<{
   stream: MediaStream | null;
   relayFrameUrl?: string | null;
   onStopWatching?: () => void;
-}> = ({ title, stream, relayFrameUrl, onStopWatching }) => {
+}> = React.memo(({ title, stream, relayFrameUrl, onStopWatching }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -106,9 +106,18 @@ const ScreenShareVideoCard: React.FC<{
     el.playsInline = true;
     el.srcObject = stream;
 
+    let frameCheckTimer: number | null = null;
+    const stopFrameCheck = () => {
+      if (frameCheckTimer !== null) {
+        window.clearInterval(frameCheckTimer);
+        frameCheckTimer = null;
+      }
+    };
+
     const checkFrames = () => {
       if (el.videoWidth > 0 && el.videoHeight > 0) {
         setHasFrames(true);
+        stopFrameCheck();
       }
     };
 
@@ -128,12 +137,14 @@ const ScreenShareVideoCard: React.FC<{
     el.addEventListener('canplay', tryPlay);
     el.addEventListener('playing', tryPlay);
 
-    const frameCheckTimer = window.setInterval(() => {
-      checkFrames();
-    }, 350);
+    if (el.videoWidth <= 0 || el.videoHeight <= 0) {
+      frameCheckTimer = window.setInterval(() => {
+        checkFrames();
+      }, 300);
+    }
 
     return () => {
-      window.clearInterval(frameCheckTimer);
+      stopFrameCheck();
       tracks.forEach((t) => t.removeEventListener('unmute', handleUnmute));
       el.removeEventListener('loadedmetadata', tryPlay);
       el.removeEventListener('loadeddata', tryPlay);
@@ -261,7 +272,8 @@ const ScreenShareVideoCard: React.FC<{
       </div>
     </div>
   );
-};
+});
+ScreenShareVideoCard.displayName = 'ScreenShareVideoCard';
 
 export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   serverName,
