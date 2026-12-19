@@ -1976,14 +1976,21 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                         (s) => s.id === station.id
                       );
                       const isActive = snap.currentTrack?.id === station.id;
-                      const isPlaying = isActive && snap.isPlaying;
+                      const isStationLoading = isActive && snap.isLoading;
+                      const isPlaying = isActive && snap.isPlaying && !snap.isLoading;
                       return (
                         <button
                           key={station.id}
                           type="button"
-                          onClick={() =>
-                            musicDeckEngine.playTrack(station, RADIO_DECK_TRACKS)
-                          }
+                          onClick={() => {
+                            if (isActive && (snap.isPlaying || snap.isLoading)) {
+                              musicDeckEngine.pause();
+                            } else if (isActive) {
+                              musicDeckEngine.togglePlay();
+                            } else {
+                              musicDeckEngine.playTrack(station, RADIO_DECK_TRACKS);
+                            }
+                          }}
                           className={`ink-card flex flex-col justify-between rounded-2xl bg-gradient-to-br ${RADIO_GRADIENTS[(stationIndex >= 0 ? stationIndex : 0) % RADIO_GRADIENTS.length]} p-5 text-left text-white transition-transform hover:-translate-y-0.5`}
                         >
                           <div className="flex items-start justify-between gap-2">
@@ -2011,7 +2018,11 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                                 </span>
                               )}
                               <span className="font-mono text-[11px] font-extrabold tracking-wide text-white/90">
-                                {isPlaying ? 'PLAYING' : '24/7 LIVE'}
+                                {isStationLoading
+                                  ? 'LOADING...'
+                                  : isPlaying
+                                    ? 'PLAYING'
+                                    : '24/7 LIVE'}
                               </span>
                             </div>
                           </div>
@@ -2024,12 +2035,22 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                                 {station.artist}
                               </p>
                             </div>
-                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-white text-[#11131C] shadow-[2px_2px_0px_#11131C]">
-                              {isPlaying ? (
-                                <Pause className="h-4 w-4 fill-current" />
-                              ) : (
-                                <Play className="h-4 w-4 fill-current" />
+                            <span className="relative flex h-10 w-10 shrink-0 items-center justify-center">
+                              {isStationLoading && (
+                                <span
+                                  aria-hidden="true"
+                                  className="pointer-events-none absolute -inset-[5px] animate-spin rounded-full border-[3px] border-white/30 border-t-[#FDE047] border-r-white shadow-[0_0_12px_rgba(253,224,71,0.55)]"
+                                />
                               )}
+                              <span className="relative flex h-10 w-10 items-center justify-center rounded-xl border-2 border-[#11131C] bg-white text-[#11131C] shadow-[2px_2px_0px_#11131C]">
+                                {isStationLoading ? (
+                                  <Loader2 className="h-4 w-4 animate-spin" />
+                                ) : isPlaying ? (
+                                  <Pause className="h-4 w-4 fill-current" />
+                                ) : (
+                                  <Play className="h-4 w-4 fill-current" />
+                                )}
+                              </span>
                             </span>
                           </div>
                         </button>
@@ -2368,14 +2389,30 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                   musicDeckEngine.togglePlay();
                 }
               }}
-              aria-label={snap.isPlaying ? 'Pause' : 'Play'}
-              className="ink-btn flex h-9 w-9 items-center justify-center rounded-xl bg-[#48E58B] text-[#11131C]"
+              aria-label={
+                snap.isLoading
+                  ? 'Loading'
+                  : snap.isPlaying
+                    ? 'Pause'
+                    : 'Play'
+              }
+              className="relative flex h-9 w-9 items-center justify-center"
             >
-              {snap.isPlaying ? (
-                <Pause className="h-4 w-4 fill-current" />
-              ) : (
-                <Play className="h-4 w-4 fill-current" />
+              {snap.isLoading && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-[4px] animate-spin rounded-full border-[2.5px] border-[#48E58B]/25 border-t-[#11131C] border-r-[#48E58B] dark:border-t-[#FDE047]"
+                />
               )}
+              <span className="ink-btn relative flex h-9 w-9 items-center justify-center rounded-xl bg-[#48E58B] text-[#11131C]">
+                {snap.isLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : snap.isPlaying ? (
+                  <Pause className="h-4 w-4 fill-current" />
+                ) : (
+                  <Play className="h-4 w-4 fill-current" />
+                )}
+              </span>
             </button>
             <button
               type="button"

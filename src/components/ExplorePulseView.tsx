@@ -49,7 +49,7 @@ import {
 } from '../lib/pulseEngine';
 import { UnreadDmNotification } from './ServerRail';
 import { ReelSharePayload } from '../utils/chatPayloads';
-import { uploadChatFile } from '../lib/supabaseStorage';
+import { uploadPulseMediaToR2 } from '../lib/supabaseStorage';
 import { supabaseDb } from '../lib/supabaseDb';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { PulseProfileTarget, PulseProfileView } from './PulseProfileView';
@@ -820,23 +820,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
     const startedAt = Date.now();
     try {
       const isVideo = createFile.type.startsWith('video/');
-      let mediaUrl = '';
-      try {
-        const uploaded = await uploadChatFile(createFile, selfMember.uid);
-        mediaUrl = uploaded.url;
-      } catch {
-        // Fallback for small local preview if cloud storage is temporarily unavailable
-        if (createFile.size <= 1.8 * 1024 * 1024) {
-          mediaUrl = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result || ''));
-            reader.onerror = () => reject(new Error('Failed to read file'));
-            reader.readAsDataURL(createFile);
-          });
-        } else {
-          throw new Error('Upload failed. Try a smaller file or check your connection.');
-        }
-      }
+      const mediaUrl = await uploadPulseMediaToR2(createFile);
 
       const elapsed = Date.now() - startedAt;
       if (elapsed < 1100) {
@@ -934,7 +918,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
       />
 
       {/* Top floating header bar */}
-      <header className="relative z-20 flex shrink-0 items-center gap-2.5 border-b-2 border-[#252A42] bg-[#121522]/90 px-3 py-2.5 backdrop-blur-md sm:px-4">
+      <header className="relative z-20 flex shrink-0 items-center gap-2.5 border-b-2 border-[#252A42] bg-[#121522]/90 px-3 py-1.5 backdrop-blur-md sm:px-4">
         {onOpenMobileSidebar && (
           <button
             type="button"
@@ -1057,6 +1041,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
         likedStoryIds={snap.likedStoryIds ?? []}
         followedHandles={snap.followedHandles}
         blockedHandles={snap.blockedHandles ?? []}
+        floatingOnDesktop
         onOpenDm={onOpenDm}
         onOpenProfileByHandle={(handle, matched) =>
           setProfileTarget({
@@ -1074,19 +1059,66 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
         className="no-scrollbar relative z-10 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-contain"
       >
         {isLoading ? (
-          <div className="flex h-full w-full items-center justify-center p-2 sm:p-4">
-            <div
-              aria-busy="true"
-              aria-label="Loading Pulse feed"
-              className="relative flex aspect-[9/16] h-full max-h-[880px] max-w-[min(520px,calc(100vw-24px))] flex-col justify-end overflow-hidden rounded-[28px] border border-white/5 bg-[#20232A] p-4 shadow-2xl"
-            >
-              <div className="animate-pulse space-y-2.5">
-                <div className="flex items-center gap-2.5">
-                  <span className="h-9 w-9 shrink-0 rounded-full bg-[#3A3D45]" />
-                  <span className="h-3.5 w-3/5 rounded-md bg-[#3A3D45]" />
+          <div
+            aria-busy="true"
+            aria-label="Loading Pulse feed"
+            className="flex h-full w-full items-center justify-center px-2 py-1.5 sm:py-2"
+          >
+            <div className="relative h-full w-full max-w-[calc(100%-8px)] sm:aspect-[9/16] sm:h-full sm:w-auto sm:max-w-[calc(100%-148px)] lg:max-w-[calc(100%-560px)] xl:max-w-[calc(100%-660px)]">
+              {/* Left creator card skeleton */}
+              <div className="absolute bottom-2 right-full mr-4 hidden w-[240px] flex-col justify-end lg:flex xl:mr-5 xl:w-[290px]">
+                <div className="rounded-[22px] border-2 border-[#323958] bg-[#141726]/88 p-4 shadow-[5px_5px_0px_#06070C] backdrop-blur-md">
+                  <div className="animate-pulse">
+                    <div className="flex items-center gap-2.5">
+                      <span className="h-12 w-12 shrink-0 rounded-full bg-[#3A3D45]" />
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <span className="block h-3.5 w-3/4 rounded-md bg-[#3A3D45]" />
+                        <span className="block h-2.5 w-1/2 rounded-md bg-[#2E3240]" />
+                      </div>
+                    </div>
+                    <div className="mt-3.5 space-y-2">
+                      <span className="block h-3 w-full rounded-md bg-[#3A3D45]" />
+                      <span className="block h-3 w-5/6 rounded-md bg-[#3A3D45]" />
+                      <span className="block h-3 w-2/3 rounded-md bg-[#3A3D45]" />
+                    </div>
+                    <div className="mt-3 flex gap-2">
+                      <span className="h-2.5 w-14 rounded-md bg-[#2E3240]" />
+                      <span className="h-2.5 w-12 rounded-md bg-[#2E3240]" />
+                      <span className="h-2.5 w-16 rounded-md bg-[#2E3240]" />
+                    </div>
+                    <div className="mt-3.5 flex items-center gap-2">
+                      <span className="h-9 w-24 rounded-2xl bg-[#3A3D45]" />
+                      <span className="h-9 w-28 rounded-2xl bg-[#2E3240]" />
+                    </div>
+                  </div>
                 </div>
-                <span className="block h-3 w-[44%] rounded-md bg-[#3A3D45]" />
-                <span className="block h-3 w-[68%] rounded-md bg-[#3A3D45]" />
+              </div>
+
+              {/* Center 9:16 Reels skeleton */}
+              <div className="relative flex h-full w-full flex-col justify-end overflow-hidden rounded-[22px] border border-white/5 bg-[#20232A] p-4 shadow-2xl">
+                <div className="animate-pulse space-y-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <span className="h-9 w-9 shrink-0 rounded-full bg-[#3A3D45]" />
+                    <span className="h-3.5 w-3/5 rounded-md bg-[#3A3D45]" />
+                  </div>
+                  <span className="block h-3 w-[44%] rounded-md bg-[#3A3D45]" />
+                  <span className="block h-3 w-[68%] rounded-md bg-[#3A3D45]" />
+                </div>
+              </div>
+
+              {/* Right vertical action stack skeleton */}
+              <div className="absolute bottom-2 left-full ml-3.5 hidden flex-col items-center gap-3 sm:flex">
+                <div className="animate-pulse flex flex-col items-center gap-3">
+                  {[true, true, true, true, false].map((hasCount, i) => (
+                    <div key={i} className="flex flex-col items-center gap-1.5">
+                      <span className="h-12 w-12 rounded-2xl border-2 border-[#11131C] bg-[#1D2238] shadow-[3px_3px_0px_#06070C]" />
+                      {hasCount && (
+                        <span className="h-2.5 w-5 rounded bg-[#2E3240]" />
+                      )}
+                    </div>
+                  ))}
+                  <span className="mt-1 h-11 w-11 rounded-2xl border-2 border-[#FDE047]/40 bg-[#1D2238] shadow-[3px_3px_0px_#06070C]" />
+                </div>
               </div>
             </div>
           </div>
@@ -1172,12 +1204,11 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                   slideRefs.current[idx] = el;
                 }}
                 data-pulse-idx={idx}
-                className="relative flex h-full w-full snap-center snap-always items-center justify-center px-2 py-1.5 sm:px-4 sm:py-2"
+                className="relative flex h-full w-full snap-center snap-always items-center justify-center px-2 py-1.5 sm:py-2"
               >
-                <div className="flex h-full w-full max-w-[1440px] items-center justify-center gap-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-center sm:gap-5 lg:gap-7">
-                  {/* Symmetric spacer on tablet so the 9:16 stage stays truly centered */}
-                  <div className="hidden sm:block lg:hidden" aria-hidden="true" />
-                  {/* Desktop LEFT WING: Creator card + properly aligned caption + tags + actions */}
+                {/* Exact centered 9:16 stage anchor — left creator card & right actions attach outside without shifting center */}
+                <div className="relative h-full w-full max-w-[calc(100%-8px)] sm:aspect-[9/16] sm:h-full sm:w-auto sm:max-w-[calc(100%-148px)] lg:max-w-[calc(100%-560px)] xl:max-w-[calc(100%-660px)]">
+                  {/* Desktop LEFT WING: Creator card anchored beside bottom-left edge of the reel */}
                   {(() => {
                     const matchedMember = findVoskMemberForDrop(drop);
                     const isSelfDrop =
@@ -1191,8 +1222,8 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                         : undefined);
 
                     return (
-                      <div className="hidden w-full max-w-[260px] shrink-0 flex-col justify-end justify-self-end self-end pb-5 lg:flex xl:max-w-[300px]">
-                        <div className="rounded-[24px] border-2 border-[#11131C] bg-[#141726]/88 p-4 shadow-[5px_5px_0px_#06070C] backdrop-blur-md dark:border-[#323958]">
+                      <div className="absolute bottom-2 right-full mr-4 hidden w-[240px] flex-col justify-end lg:flex xl:mr-5 xl:w-[290px]">
+                        <div className="rounded-[22px] border-2 border-[#11131C] bg-[#141726]/88 p-4 shadow-[5px_5px_0px_#06070C] backdrop-blur-md dark:border-[#323958]">
                           <div className="flex items-center gap-2.5">
                             <button
                               type="button"
@@ -1340,7 +1371,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                       if (e.key === 'Enter') handleStageTap(drop);
                     }}
                     aria-label={`${drop.creatorName}: ${drop.caption}`}
-                    className="group relative h-full max-h-[900px] w-full max-w-[min(520px,calc(100vw-20px))] cursor-pointer justify-self-center overflow-hidden rounded-[28px] border-2 border-[#11131C] bg-[#0B0E18] shadow-[6px_6px_0px_#06070C] select-none sm:aspect-[9/16] sm:w-auto sm:max-w-[520px] dark:border-[#353D5E]"
+                    className="group relative h-full w-full cursor-pointer overflow-hidden rounded-[22px] border-2 border-[#11131C] bg-[#0B0E18] shadow-[6px_6px_0px_#06070C] select-none dark:border-[#353D5E]"
                   >
                     {/* Ambient blurred backdrop */}
                     {drop.mediaUrl && (
@@ -1406,15 +1437,15 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                           background: `linear-gradient(160deg, ${drop.creatorAccent}44 0%, #101322CC 52%, #070910EE 100%)`,
                         }}
                       >
-                        {/* Spinning Vinyl + Album Art */}
-                        <div className="relative flex h-60 w-60 items-center justify-center sm:h-72 sm:w-72">
+                        {/* Spinning Vinyl + Album Art (fluidly scales with full-height 9:16 card) */}
+                        <div className="relative flex aspect-square w-[64%] max-w-[320px] items-center justify-center">
                           <div
                             className={`absolute inset-0 rounded-full border-4 border-[#11131C] bg-[radial-gradient(circle,#1F2438_0%,#0B0D14_58%,#1A1E2E_72%,#0A0C12_100%)] shadow-[0_12px_36px_rgba(0,0,0,0.65)] ${
                               isActiveSlide && !isPaused ? 'animate-spin' : ''
                             }`}
                             style={{ animationDuration: '9s' }}
                           />
-                          <div className="relative z-10 h-36 w-36 overflow-hidden rounded-full border-4 border-[#FDE047] bg-[#1A1E30] shadow-inner sm:h-40 sm:w-40">
+                          <div className="relative z-10 aspect-square w-[58%] overflow-hidden rounded-full border-4 border-[#FDE047] bg-[#1A1E30] shadow-inner">
                             {drop.mediaUrl ? (
                               <img
                                 src={drop.mediaUrl}
@@ -1456,7 +1487,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                         </div>
 
                         {/* Track Info Card */}
-                        <div className="mt-6 w-full max-w-[300px] rounded-2xl border-2 border-white/15 bg-black/45 px-4 py-3 text-center backdrop-blur-md">
+                        <div className="mt-6 w-[84%] max-w-[330px] rounded-2xl border-2 border-white/15 bg-black/45 px-4 py-3 text-center backdrop-blur-md">
                           <p
                             dir="auto"
                             className="line-clamp-2 font-display text-lg font-extrabold leading-tight text-white"
@@ -1857,8 +1888,8 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                     )}
                   </div>
 
-                  {/* RIGHT VERTICAL ACTION STACK (upgraded tactile neo-cartoon squircle buttons) */}
-                  <div className="hidden shrink-0 flex-col items-center gap-3 justify-self-start self-end pb-4 sm:flex">
+                  {/* RIGHT VERTICAL ACTION STACK anchored outside right edge of the reel */}
+                  <div className="absolute bottom-2 left-full ml-3.5 hidden flex-col items-center gap-3 sm:flex">
                     <button
                       type="button"
                       onClick={() => pulseStore.toggleLike(drop)}

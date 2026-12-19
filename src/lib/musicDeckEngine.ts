@@ -207,6 +207,7 @@ class MusicDeckEngine {
 
     el.addEventListener('pause', () => {
       this.isPlaying = false;
+      this.isLoading = false;
       this.emit();
     });
 

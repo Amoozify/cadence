@@ -210,7 +210,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 aria-label="Hang out, talk in voice, and chat in cartoon style."
                 className="hero-animated-title mt-4 font-display font-extrabold leading-[1.06] tracking-tight text-[#11131C] dark:text-[#F1F4FF]"
                 style={{
-                  fontSize: 'clamp(2.25rem, 4vw, 3.75rem)',
+                  fontSize: 'clamp(1.95rem, 3.45vw, 3.25rem)',
                   textWrap: 'balance',
                 }}
               >

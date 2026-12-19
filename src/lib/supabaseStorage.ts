@@ -77,14 +77,16 @@ function sanitizeFilename(name: string): string {
   return clean.slice(-80) || 'file';
 }
 
-async function tryUploadToCloudflareR2(
+async function tryUploadToCloudflareR2Detailed(
   body: Blob,
   filename: string,
   contentType: string,
-  category: 'chat' | 'avatar' | 'banner'
-): Promise<string | null> {
+  category: 'chat' | 'avatar' | 'banner' | 'pulse'
+): Promise<{ url: string | null; error?: string }> {
   const session = await supabaseAuth.ensureFreshSession();
-  if (!session?.access_token) return null;
+  if (!session?.access_token) {
+    return { url: null, error: 'Please sign in again before uploading.' };
+  }
 
   try {
     const presignRes = await fetch('/api/r2/presign', {
@@ -108,7 +110,13 @@ async function tryUploadToCloudflareR2(
           'Cloudflare R2 is not configured on the server; falling back to Supabase Storage.'
         );
       }
-      return null;
+      return {
+        url: null,
+        error:
+          presignRes.status === 503
+            ? 'Cloudflare R2 storage is not configured on the server yet.'
+            : `Cloudflare R2 upload could not start (${presignRes.status}).`,
+      };
     }
 
     const presign = (await presignRes.json()) as {
@@ -117,7 +125,7 @@ async function tryUploadToCloudflareR2(
       contentType?: string;
     };
     if (!presign.uploadUrl || !presign.publicUrl) {
-      return null;
+      return { url: null, error: 'Cloudflare R2 returned an invalid upload URL.' };
     }
 
     const putRes = await fetch(presign.uploadUrl, {
@@ -136,10 +144,13 @@ async function tryUploadToCloudflareR2(
           `Cloudflare R2 upload failed (${putRes.status}). Check your R2 CORS policy for PUT requests.`
         );
       }
-      return null;
+      return {
+        url: null,
+        error: `Cloudflare R2 upload failed (${putRes.status}). Check R2 CORS settings for PUT requests.`,
+      };
     }
 
-    return presign.publicUrl;
+    return { url: presign.publicUrl };
   } catch {
     if (!r2PutErrorWarningLogged) {
       r2PutErrorWarningLogged = true;
@@ -147,8 +158,27 @@ async function tryUploadToCloudflareR2(
         'Cloudflare R2 direct upload could not complete. Check your R2 CORS policy and R2_PUBLIC_URL.'
       );
     }
-    return null;
+    return {
+      url: null,
+      error:
+        'Cloudflare R2 upload could not complete. Check your R2 CORS policy and public URL.',
+    };
   }
+}
+
+async function tryUploadToCloudflareR2(
+  body: Blob,
+  filename: string,
+  contentType: string,
+  category: 'chat' | 'avatar' | 'banner' | 'pulse'
+): Promise<string | null> {
+  const result = await tryUploadToCloudflareR2Detailed(
+    body,
+    filename,
+    contentType,
+    category
+  );
+  return result.url;
 }
 
 async function tryUploadToSupabaseStorage(
@@ -281,6 +311,51 @@ export async function uploadChatFile(
     url: dataUrl,
     previewText,
   };
+}
+
+/**
+ * Upload Pulse Reels/post media strictly to Cloudflare R2 (zero egress).
+ * Never falls back to Supabase Storage or inline Base64 database rows.
+ */
+export async function uploadPulseMediaToR2(file: File): Promise<string> {
+  const mime = file.type.toLowerCase();
+  const isMedia =
+    mime.startsWith('image/') ||
+    mime.startsWith('video/') ||
+    /\.(png|jpe?g|gif|webp|avif|bmp|mp4|webm|mov|m4v)$/i.test(file.name);
+  if (!isMedia) {
+    throw new Error('Please choose a valid image, GIF, or video file.');
+  }
+  if (file.size > STORAGE_MAX_BYTES) {
+    throw new Error(`"${file.name}" exceeds the 50 MB upload limit.`);
+  }
+
+  let preparedBlob: Blob = file;
+  let preparedName = file.name;
+  let preparedMime = file.type || 'application/octet-stream';
+
+  if (mime.startsWith('image/') && mime !== 'image/gif') {
+    const compressed = await compressStaticImageIfNeeded(file);
+    if (compressed !== file) {
+      preparedBlob = compressed;
+      preparedMime = compressed.type || 'image/webp';
+      preparedName = file.name.replace(/\.[^.]+$/, '') + '.webp';
+    }
+  }
+
+  const result = await tryUploadToCloudflareR2Detailed(
+    preparedBlob,
+    preparedName,
+    preparedMime,
+    'pulse'
+  );
+  if (!result.url) {
+    throw new Error(
+      result.error ||
+        'Pulse media must be uploaded to Cloudflare R2. Please verify your R2 settings.'
+    );
+  }
+  return result.url;
 }
 
 async function compressProfileImage(

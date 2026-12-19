@@ -94,6 +94,7 @@ interface PulseStoriesBarProps {
   blockedHandles: string[];
   onOpenDm: (peerUid: string) => void;
   onOpenProfileByHandle: (handle: string, member?: MemberPresence | null) => void;
+  floatingOnDesktop?: boolean;
 }
 
 export const PulseStoriesBar: React.FC<PulseStoriesBarProps> = ({
@@ -106,6 +107,7 @@ export const PulseStoriesBar: React.FC<PulseStoriesBarProps> = ({
   blockedHandles,
   onOpenDm,
   onOpenProfileByHandle,
+  floatingOnDesktop = false,
 }) => {
   const selfHandle = useMemo(
     () => slugHandle(selfMember.username || selfMember.displayName),
@@ -514,8 +516,20 @@ export const PulseStoriesBar: React.FC<PulseStoriesBarProps> = ({
   return (
     <>
       {/* Transparent Floating Instagram-style Stories Strip */}
-      <div className="relative z-20 shrink-0 bg-transparent">
-        <div className="relative mx-auto flex max-w-[1160px] items-center px-3 py-1.5 sm:px-5">
+      <div
+        className={
+          floatingOnDesktop
+            ? 'relative z-20 shrink-0 bg-transparent lg:pointer-events-none lg:absolute lg:left-3 lg:top-[58px] lg:max-w-[260px] xl:left-5 xl:max-w-[320px]'
+            : 'relative z-20 shrink-0 bg-transparent'
+        }
+      >
+        <div
+          className={
+            floatingOnDesktop
+              ? 'relative mx-auto flex max-w-[1160px] items-center px-3 py-1.5 sm:px-5 lg:pointer-events-auto lg:mx-0 lg:px-1 lg:py-1'
+              : 'relative mx-auto flex max-w-[1160px] items-center px-3 py-1.5 sm:px-5'
+          }
+        >
           {canScrollLeft && (
             <button
               type="button"

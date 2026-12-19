@@ -8,8 +8,13 @@ const MAX_CHAT_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
 const MAX_PROFILE_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
 const PRESIGN_EXPIRES_SECONDS = 300; // 5 minutes
 
-type UploadCategory = 'chat' | 'avatar' | 'banner';
-const ALLOWED_CATEGORIES = new Set<UploadCategory>(['chat', 'avatar', 'banner']);
+type UploadCategory = 'chat' | 'avatar' | 'banner' | 'pulse';
+const ALLOWED_CATEGORIES = new Set<UploadCategory>([
+  'chat',
+  'avatar',
+  'banner',
+  'pulse',
+]);
 
 const UNSAFE_INLINE_MIMES = new Set([
   'text/html',
@@ -197,6 +202,17 @@ function sanitizeContentType(
     return raw;
   }
 
+  if (category === 'pulse') {
+    if (
+      !validMimePattern.test(raw) ||
+      (!raw.startsWith('image/') && !raw.startsWith('video/')) ||
+      UNSAFE_INLINE_MIMES.has(raw)
+    ) {
+      return null;
+    }
+    return raw;
+  }
+
   if (!raw || !validMimePattern.test(raw) || UNSAFE_INLINE_MIMES.has(raw)) {
     return 'application/octet-stream';
   }
@@ -277,7 +293,9 @@ export async function POST(request: Request): Promise<Response> {
 
   const size = Number(body.size);
   const maxBytes =
-    category === 'chat' ? MAX_CHAT_UPLOAD_BYTES : MAX_PROFILE_UPLOAD_BYTES;
+    category === 'chat' || category === 'pulse'
+      ? MAX_CHAT_UPLOAD_BYTES
+      : MAX_PROFILE_UPLOAD_BYTES;
   if (!Number.isFinite(size) || size <= 0 || size > maxBytes) {
     return Response.json(
       {
@@ -292,7 +310,12 @@ export async function POST(request: Request): Promise<Response> {
   const contentType = sanitizeContentType(body.contentType, category);
   if (!contentType) {
     return Response.json(
-      { error: 'Unsupported image content type for profile media.' },
+      {
+        error:
+          category === 'pulse'
+            ? 'Unsupported media type for Pulse posts. Use an image, GIF, or video.'
+            : 'Unsupported image content type for profile media.',
+      },
       { status: 400 }
     );
   }
