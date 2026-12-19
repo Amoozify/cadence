@@ -240,7 +240,10 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
   };
 
   const handleUploadLogo = async (file: File) => {
-    if (!file.type.startsWith('image/')) {
+    const looksLikeImage =
+      file.type.startsWith('image/') ||
+      /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.name || '');
+    if (!looksLikeImage) {
       setErrorMsg('Please select an image file for the server logo.');
       return;
     }
@@ -1485,9 +1488,13 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
           maxDataUrlBytes={44_000}
           onCancel={() => setCropSourceUrl(null)}
           onApply={(croppedDataUrl) => {
-            setDraft((prev) => ({ ...prev, iconUrl: croppedDataUrl }));
+            const nextDraft: DiscordServer = {
+              ...draft,
+              iconUrl: croppedDataUrl,
+            };
+            setDraft(nextDraft);
             setCropSourceUrl(null);
-            showToast('Logo cropped! Click Save Overview to apply.');
+            void persistServerDraft(nextDraft, 'Server logo cropped & saved!');
           }}
         />
       )}

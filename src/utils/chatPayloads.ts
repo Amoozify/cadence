@@ -221,6 +221,32 @@ export function stripCustomEmojiTokensForDisplay(text: string): string {
   );
 }
 
+export function formatReplySnippetForDisplay(rawSnippet: string): string {
+  if (!rawSnippet) return '';
+  let text = stripCustomEmojiTokensForDisplay(rawSnippet);
+  if (text.includes('[[music_share:')) {
+    const titleMatch = text.match(/"title"\s*:\s*"([^"]+)"/);
+    const artistMatch = text.match(/"artist"\s*:\s*"([^"]+)"/);
+    if (titleMatch?.[1]) {
+      return artistMatch?.[1]
+        ? `♪ ${titleMatch[1]} — ${artistMatch[1]}`
+        : `♪ ${titleMatch[1]}`;
+    }
+    return '♪ Shared track';
+  }
+  if (text.includes('[[reel_share:')) {
+    const handleMatch = text.match(/"creatorHandle"\s*:\s*"([^"]+)"/);
+    return handleMatch?.[1]
+      ? `✦ Pulse Drop (@${handleMatch[1]})`
+      : '✦ Pulse Drop';
+  }
+  if (text.includes('[[vcoin_gift:')) {
+    return 'Vcoin Gift';
+  }
+  text = text.replace(/\[\[att:[\s\S]*$/, 'Attachment');
+  return text;
+}
+
 export function toProxiedMediaUrl(rawUrl: string): string {
   return `/api/giphy/media?url=${encodeURIComponent(rawUrl.trim())}`;
 }

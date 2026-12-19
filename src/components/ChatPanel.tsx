@@ -47,6 +47,7 @@ import {
   ChatAttachment,
   encodeRichMessage,
   formatFileSize,
+  formatReplySnippetForDisplay,
   getFileExtension,
   isProxiedGifCdnUrl,
   parseCustomEmojiToken,
@@ -1820,77 +1821,140 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   };
 
   const renderMessageText = (text: string) => {
-    const urlRe = /((?:https?:\/\/|www\.)[^\s<>"'`\]]+)/gi;
-    const out: React.ReactNode[] = [];
-    let cursor = 0;
-    let m: RegExpExecArray | null;
-    urlRe.lastIndex = 0;
+    const trimmed = text.trim();
+    const ceMatches = trimmed.match(/\[\[ce:[^|\]]+\|https:\/\/[^\]\s]+\]\]/g);
+    const nonCeText = trimmed
+      .replace(/\[\[ce:[^|\]]+\|https:\/\/[^\]\s]+\]\]/g, '')
+      .trim();
+    const isJumboCustomEmojiOnly =
+      ceMatches !== null &&
+      ceMatches.length > 0 &&
+      ceMatches.length <= 4 &&
+      nonCeText.length === 0;
 
-    while ((m = urlRe.exec(text)) !== null) {
-      const start = m.index;
-      const raw = m[1];
-      const trailingMatch = raw.match(/[.,!?;:)\]}،؛]+$/);
-      const trailing = trailingMatch ? trailingMatch[0] : '';
-      const display = trailing ? raw.slice(0, -trailing.length) : raw;
-      const candidate = /^https?:\/\//i.test(display)
-        ? display
-        : `https://${display}`;
+    const renderPlainSegment = (segment: string, segPrefix: string) => {
+      const urlRe = /((?:https?:\/\/|www\.)[^\s<>"'`\]]+)/gi;
+      const parts: React.ReactNode[] = [];
+      let cursor = 0;
+      let m: RegExpExecArray | null;
+      urlRe.lastIndex = 0;
 
-      let safeHref = '';
-      try {
-        const parsedUrl = new URL(candidate);
-        if (
-          (parsedUrl.protocol === 'http:' ||
-            parsedUrl.protocol === 'https:') &&
-          parsedUrl.hostname.includes('.')
-        ) {
-          safeHref = parsedUrl.toString();
+      while ((m = urlRe.exec(segment)) !== null) {
+        const start = m.index;
+        const raw = m[1];
+        const trailingMatch = raw.match(/[.,!?;:)\]}،؛]+$/);
+        const trailing = trailingMatch ? trailingMatch[0] : '';
+        const display = trailing ? raw.slice(0, -trailing.length) : raw;
+        const candidate = /^https?:\/\//i.test(display)
+          ? display
+          : `https://${display}`;
+
+        let safeHref = '';
+        try {
+          const parsedUrl = new URL(candidate);
+          if (
+            (parsedUrl.protocol === 'http:' ||
+              parsedUrl.protocol === 'https:') &&
+            parsedUrl.hostname.includes('.')
+          ) {
+            safeHref = parsedUrl.toString();
+          }
+        } catch {
+          safeHref = '';
         }
-      } catch {
-        safeHref = '';
+
+        if (!safeHref) continue;
+
+        if (start > cursor) {
+          parts.push(
+            <React.Fragment key={`${segPrefix}-seg-${cursor}`}>
+              {renderMentionsAndEmoji(
+                segment.slice(cursor, start),
+                `${segPrefix}-s${cursor}`
+              )}
+            </React.Fragment>
+          );
+        }
+
+        parts.push(
+          <a
+            key={`${segPrefix}-url-${start}`}
+            href={safeHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="font-semibold text-[#1D4ED8] underline decoration-[#1D4ED8]/55 underline-offset-2 break-all transition-colors hover:text-[#1E40AF] hover:decoration-current dark:text-[#38BDF8] dark:decoration-[#38BDF8]/55 dark:hover:text-[#7DD3FC]"
+          >
+            {display}
+          </a>
+        );
+
+        if (trailing) {
+          parts.push(
+            <React.Fragment key={`${segPrefix}-tr-${start}`}>
+              {trailing}
+            </React.Fragment>
+          );
+        }
+
+        cursor = start + raw.length;
       }
 
-      if (!safeHref) continue;
-
-      if (start > cursor) {
-        out.push(
-          <React.Fragment key={`seg-${cursor}`}>
-            {renderMentionsAndEmoji(text.slice(cursor, start), `s${cursor}`)}
+      if (cursor < segment.length) {
+        parts.push(
+          <React.Fragment key={`${segPrefix}-seg-${cursor}`}>
+            {renderMentionsAndEmoji(
+              segment.slice(cursor),
+              `${segPrefix}-s${cursor}`
+            )}
           </React.Fragment>
         );
       }
 
-      out.push(
-        <a
-          key={`url-${start}`}
-          href={safeHref}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(e) => e.stopPropagation()}
-          className="font-semibold text-[#1D4ED8] underline decoration-[#1D4ED8]/55 underline-offset-2 break-all transition-colors hover:text-[#1E40AF] hover:decoration-current dark:text-[#38BDF8] dark:decoration-[#38BDF8]/55 dark:hover:text-[#7DD3FC]"
-        >
-          {display}
-        </a>
-      );
+      return parts.length > 0
+        ? parts
+        : renderMentionsAndEmoji(segment, `${segPrefix}-s0`);
+    };
 
-      if (trailing) {
+    // Split out inline custom emoji tokens BEFORE URL linkification so their URLs stay intact
+    const out: React.ReactNode[] = [];
+    let ceCursor = 0;
+    let ceMatch: RegExpExecArray | null;
+    INLINE_CE_REGEX.lastIndex = 0;
+
+    while ((ceMatch = INLINE_CE_REGEX.exec(text)) !== null) {
+      const token = ceMatch[0];
+      const idx = ceMatch.index;
+      if (idx > ceCursor) {
         out.push(
-          <React.Fragment key={`tr-${start}`}>{trailing}</React.Fragment>
+          <React.Fragment key={`ce-txt-${ceCursor}`}>
+            {renderPlainSegment(text.slice(ceCursor, idx), `p${ceCursor}`)}
+          </React.Fragment>
         );
       }
-
-      cursor = start + raw.length;
+      out.push(
+        <TwemojiIcon
+          key={`ce-ico-${idx}`}
+          emoji={token}
+          className={
+            isJumboCustomEmojiOnly
+              ? 'inline-block h-10 w-10 align-middle mx-0.5 my-0.5'
+              : 'inline-block h-[1.5em] w-[1.5em] align-[-0.34em] mx-[0.08em]'
+          }
+        />
+      );
+      ceCursor = idx + token.length;
     }
 
-    if (cursor < text.length) {
+    if (ceCursor < text.length) {
       out.push(
-        <React.Fragment key={`seg-${cursor}`}>
-          {renderMentionsAndEmoji(text.slice(cursor), `s${cursor}`)}
+        <React.Fragment key={`ce-txt-${ceCursor}`}>
+          {renderPlainSegment(text.slice(ceCursor), `p${ceCursor}`)}
         </React.Fragment>
       );
     }
 
-    return out.length > 0 ? out : renderMentionsAndEmoji(text, 's0');
+    return out.length > 0 ? out : renderPlainSegment(text, 'p0');
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -2548,7 +2612,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                                 dir="auto"
                                 className="truncate text-[11px] font-medium text-[#3B4260] dark:text-[#B8C1E6]"
                               >
-                                {parsed.replyTo.snippet}
+                                {formatReplySnippetForDisplay(parsed.replyTo.snippet)}
                               </span>
                             </>
                           )}

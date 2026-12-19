@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Image as ImageIcon, Loader2, RotateCw, X } from 'lucide-react';
 
 interface ImageCropModalProps {
@@ -56,6 +57,10 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
 
+  // Keep latest transform values in a ref so ResizeObserver & native wheel never read stale closures
+  const stateRef = useRef({ zoom: 1, rotDeg: 0, pan: { x: 0, y: 0 }, imgLoaded: false });
+  stateRef.current = { zoom, rotDeg, pan, imgLoaded };
+
   const clampPanFor = useCallback(
     (
       nextPan: { x: number; y: number },
@@ -86,6 +91,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
   // Load image cleanly
   useEffect(() => {
     let active = true;
+    imgRef.current = null;
     setImgLoaded(false);
     setLoadError(null);
     setApplyError(null);
@@ -93,8 +99,9 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     setRotDeg(0);
     setPan({ x: 0, y: 0 });
 
+    const isRemote = /^https?:\/\//i.test(imageSrc);
     const img = new Image();
-    if (/^https?:\/\//i.test(imageSrc)) {
+    if (isRemote) {
       img.crossOrigin = 'anonymous';
     }
     img.onload = () => {
@@ -104,7 +111,11 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     };
     img.onerror = () => {
       if (!active) return;
-      setLoadError('Unable to load this image for cropping.');
+      setLoadError(
+        isRemote
+          ? 'Unable to crop this remote image directly. Click Upload Logo to pick it from your device.'
+          : 'Unable to load this image for cropping.'
+      );
     };
     img.src = imageSrc;
 
@@ -125,9 +136,11 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     viewSizeRef.current = { w, h };
 
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
+    const targetW = Math.round(w * dpr);
+    const targetH = Math.round(h * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
     }
 
     const ctx = canvas.getContext('2d');
@@ -146,18 +159,19 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     const cropR = cropD / 2;
 
     const img = imgRef.current;
-    if (imgLoaded && img) {
+    const cur = stateRef.current;
+    if (cur.imgLoaded && img) {
       const { effW, effH } = getEffectiveDims(
         img.naturalWidth || 1,
         img.naturalHeight || 1,
-        rotDeg
+        cur.rotDeg
       );
       const baseScale = Math.max(cropD / effW, cropD / effH);
-      const scale = baseScale * zoom;
+      const scale = baseScale * cur.zoom;
 
       ctx.save();
-      ctx.translate(cx + pan.x, cy + pan.y);
-      ctx.rotate((rotDeg * Math.PI) / 180);
+      ctx.translate(cx + cur.pan.x, cy + cur.pan.y);
+      ctx.rotate((cur.rotDeg * Math.PI) / 180);
       ctx.scale(scale, scale);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
@@ -174,9 +188,9 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     ctx.fill('evenodd');
     ctx.restore();
 
-    // Subtle square guide ticks showing active rounded-square corner area
+    // Subtle dashed square guide showing the rounded-square active server icon corners
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
     ctx.strokeRect(cx - cropR, cy - cropR, cropD, cropD);
@@ -190,22 +204,48 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     ctx.arc(cx, cy, cropR, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
-  }, [imgLoaded, pan.x, pan.y, rotDeg, zoom]);
+  }, []);
+
+  const drawRef = useRef(drawPreview);
+  drawRef.current = drawPreview;
 
   useEffect(() => {
     drawPreview();
-  }, [drawPreview]);
+  }, [drawPreview, imgLoaded, pan.x, pan.y, rotDeg, zoom]);
 
+  // Attach ResizeObserver once so dragging never reconnects it
   useEffect(() => {
     const container = containerRef.current;
     if (!container || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
-      drawPreview();
-      setPan((cur) => clampPanFor(cur, zoom, rotDeg));
+      drawRef.current();
+      const cur = stateRef.current;
+      if (cur.imgLoaded) {
+        const clamped = clampPanFor(cur.pan, cur.zoom, cur.rotDeg);
+        if (clamped.x !== cur.pan.x || clamped.y !== cur.pan.y) {
+          setPan(clamped);
+        }
+      }
     });
     ro.observe(container);
     return () => ro.disconnect();
-  }, [clampPanFor, drawPreview, rotDeg, zoom]);
+  }, [clampPanFor]);
+
+  // Native non-passive wheel listener so zoom never scrolls the page or triggers passive warnings
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => {
+      const cur = stateRef.current;
+      if (!cur.imgLoaded) return;
+      e.preventDefault();
+      const nextZoom = clamp(cur.zoom - e.deltaY * 0.0018, MIN_ZOOM, MAX_ZOOM);
+      setZoom(nextZoom);
+      setPan((p) => clampPanFor(p, nextZoom, cur.rotDeg));
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [clampPanFor]);
 
   // Escape key closes the cropper cleanly
   useEffect(() => {
@@ -222,16 +262,18 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
   const updateZoom = useCallback(
     (nextZoomRaw: number) => {
       const nextZoom = clamp(nextZoomRaw, MIN_ZOOM, MAX_ZOOM);
+      const curRot = stateRef.current.rotDeg;
       setZoom(nextZoom);
-      setPan((cur) => clampPanFor(cur, nextZoom, rotDeg));
+      setPan((cur) => clampPanFor(cur, nextZoom, curRot));
     },
-    [clampPanFor, rotDeg]
+    [clampPanFor]
   );
 
   const handleRotate = () => {
-    const nextRot = (rotDeg + 90) % 360;
+    const nextRot = (stateRef.current.rotDeg + 90) % 360;
+    const curZoom = stateRef.current.zoom;
     setRotDeg(nextRot);
-    setPan((cur) => clampPanFor(cur, zoom, nextRot));
+    setPan((cur) => clampPanFor(cur, curZoom, nextRot));
   };
 
   const handleReset = () => {
@@ -242,8 +284,12 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!imgLoaded) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    if (!stateRef.current.imgLoaded) return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Some browsers/iframes may throw on synthetic pointer capture
+    }
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     if (pointersRef.current.size === 1) {
@@ -252,14 +298,15 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     } else if (pointersRef.current.size === 2) {
       const pts = Array.from(pointersRef.current.values());
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      pinchStartRef.current = { dist: Math.max(1, dist), zoom };
+      pinchStartRef.current = { dist: Math.max(1, dist), zoom: stateRef.current.zoom };
       setIsDragging(false);
     }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const prev = pointersRef.current.get(e.pointerId);
-    if (!prev || !imgLoaded) return;
+    const cur = stateRef.current;
+    if (!prev || !cur.imgLoaded) return;
 
     const dx = e.clientX - prev.x;
     const dy = e.clientY - prev.y;
@@ -274,16 +321,23 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
         MAX_ZOOM
       );
       setZoom(nextZoom);
-      setPan((cur) => clampPanFor(cur, nextZoom, rotDeg));
+      setPan((p) => clampPanFor(p, nextZoom, cur.rotDeg));
       return;
     }
 
     if (pointersRef.current.size === 1) {
-      setPan((cur) => clampPanFor({ x: cur.x + dx, y: cur.y + dy }, zoom, rotDeg));
+      setPan((p) => clampPanFor({ x: p.x + dx, y: p.y + dy }, cur.zoom, cur.rotDeg));
     }
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore release errors
+    }
     pointersRef.current.delete(e.pointerId);
     if (pointersRef.current.size < 2) {
       pinchStartRef.current = null;
@@ -293,30 +347,24 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     }
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    if (!imgLoaded) return;
-    e.preventDefault();
-    const delta = -e.deltaY * 0.0018;
-    updateZoom(zoom + delta);
-  };
-
   const handleApply = () => {
     const img = imgRef.current;
-    if (!img || !imgLoaded) return;
+    if (!img || !stateRef.current.imgLoaded) return;
     setApplyError(null);
 
     try {
       const { w, h } = viewSizeRef.current;
       const cropD = computeCropDiameter(w, h);
+      const { zoom: curZoom, rotDeg: curRot, pan: curPan } = stateRef.current;
       const { effW, effH } = getEffectiveDims(
         img.naturalWidth || 1,
         img.naturalHeight || 1,
-        rotDeg
+        curRot
       );
       const baseScale = Math.max(cropD / effW, cropD / effH);
-      const scale = baseScale * zoom;
+      const scale = baseScale * curZoom;
 
-      const renderToDataUrl = (dim: number, mime: string, quality?: number): string => {
+      const renderToDataUrl = (dim: number, mime: string, quality: number): string => {
         const out = document.createElement('canvas');
         out.width = dim;
         out.height = dim;
@@ -327,8 +375,8 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
         const ratio = dim / cropD;
         octx.imageSmoothingEnabled = true;
         octx.imageSmoothingQuality = 'high';
-        octx.translate(dim / 2 + pan.x * ratio, dim / 2 + pan.y * ratio);
-        octx.rotate((rotDeg * Math.PI) / 180);
+        octx.translate(dim / 2 + curPan.x * ratio, dim / 2 + curPan.y * ratio);
+        octx.rotate((curRot * Math.PI) / 180);
         octx.scale(scale * ratio, scale * ratio);
         octx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
         return out.toDataURL(mime, quality);
@@ -358,12 +406,12 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     }
   };
 
-  return (
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="image-crop-modal-title"
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-[#090B12]/78 p-3 backdrop-blur-xs sm:p-4"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-[#090B12]/80 p-3 backdrop-blur-xs sm:p-4"
     >
       <div className="ink-card flex w-full max-w-[460px] flex-col overflow-hidden rounded-2xl bg-[#ECEEFF] dark:bg-[#1E2336]">
         {/* Header */}
@@ -396,7 +444,6 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
-              onWheel={handleWheel}
               onDoubleClick={handleReset}
               className={`h-full w-full touch-none select-none ${
                 imgLoaded
@@ -414,7 +461,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
             )}
 
             {loadError && (
-              <div className="absolute inset-0 flex items-center justify-center bg-[#11131C]/90 px-6 text-center text-xs font-bold text-[#FDA4AF]">
+              <div className="absolute inset-0 flex items-center justify-center bg-[#11131C]/92 px-6 text-center text-xs font-bold leading-relaxed text-[#FDA4AF]">
                 {loadError}
               </div>
             )}
@@ -509,4 +556,9 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalContent, document.body);
+  }
+  return modalContent;
 };

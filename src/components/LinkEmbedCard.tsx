@@ -11,7 +11,9 @@ const URL_EXTRACT_RE = /https?:\/\/[^\s<>"'`)\]]+/gi;
 
 export function extractEmbedUrlsFromText(text: string, limit = 2): string[] {
   if (!text) return [];
-  const matches = text.match(URL_EXTRACT_RE);
+  // Never create external link preview cards for inline custom emoji tokens
+  const stripped = text.replace(/\[\[ce:[^|\]]+\|https:\/\/[^\]\s]+\]\]/g, ' ');
+  const matches = stripped.match(URL_EXTRACT_RE);
   if (!matches) return [];
   const seen = new Set<string>();
   const out: string[] = [];
@@ -21,13 +23,15 @@ export function extractEmbedUrlsFromText(text: string, limit = 2): string[] {
     try {
       const parsed = new URL(cleaned);
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
-      // Skip internal GIF CDN links or Vosk invite codes handled separately
+      // Skip internal GIF/emote CDN links or Vosk invite codes handled separately
       const host = parsed.hostname.toLowerCase();
       if (
         host.endsWith('giphy.com') ||
         host.endsWith('giphy.io') ||
         host.endsWith('tenor.com') ||
-        host.endsWith('emoji.gg')
+        host.endsWith('emoji.gg') ||
+        host.endsWith('7tv.app') ||
+        host.endsWith('frankerfacez.com')
       ) {
         continue;
       }

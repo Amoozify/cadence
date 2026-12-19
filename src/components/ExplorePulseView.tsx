@@ -101,6 +101,24 @@ function formatDuration(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+function formatDropTimestamp(createdAtMs: number): string {
+  if (!Number.isFinite(createdAtMs) || createdAtMs <= 0) return '';
+  const diffMs = Math.max(0, Date.now() - createdAtMs);
+  const diffSec = Math.floor(diffMs / 1000);
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} min ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 30) return diffDay === 1 ? '1 day ago' : `${diffDay} days ago`;
+  return new Date(createdAtMs).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
 const SafeThumb: React.FC<{
   src?: string;
   alt: string;
@@ -1299,6 +1317,19 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                               <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] font-semibold text-[#94A3B8]">
                                 <MapPin className="h-3 w-3 shrink-0" />
                                 <span className="truncate">{drop.locationOrTag}</span>
+                                {drop.createdAtMs > 0 && (
+                                  <>
+                                    <span aria-hidden="true" className="shrink-0 opacity-60">
+                                      ·
+                                    </span>
+                                    <span
+                                      title={new Date(drop.createdAtMs).toLocaleString()}
+                                      className="shrink-0 font-medium text-[#CBD5E1]"
+                                    >
+                                      {formatDropTimestamp(drop.createdAtMs)}
+                                    </span>
+                                  </>
+                                )}
                               </p>
                             </div>
                           </div>
@@ -1684,6 +1715,14 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                               hubRole: findVoskMemberForDrop(drop)?.hubRole,
                             }) && <VerifiedBadge size="xs" />}
                           </button>
+                          {drop.createdAtMs > 0 && (
+                            <span
+                              title={new Date(drop.createdAtMs).toLocaleString()}
+                              className="shrink-0 text-[10px] font-semibold text-white/75"
+                            >
+                              · {formatDropTimestamp(drop.createdAtMs)}
+                            </span>
+                          )}
                           {drop.ownerUid !== selfMember.uid &&
                             drop.creatorHandle.toLowerCase() !== selfHandle && (
                               <button
