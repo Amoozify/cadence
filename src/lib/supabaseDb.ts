@@ -409,6 +409,10 @@ export const DEFAULT_USER_QUEST_STATE: UserQuestState = {
   dailyStreak: 0,
   voiceSecondsProgress: 0,
   voiceQuestsClaimedCount: 0,
+  streamSecondsProgress: 0,
+  streamQuestsClaimedCount: 0,
+  textMessagesProgress: 0,
+  textQuestTier: 0,
   ownedDecorations: [],
   equippedDecorationId: null,
   purchaseInvoices: [],
@@ -1984,6 +1988,22 @@ export const supabaseDb = {
             0,
             Math.floor(Number(parsed.voiceQuestsClaimedCount ?? 0)) || 0
           ),
+          streamSecondsProgress: Math.max(
+            0,
+            Math.floor(Number(parsed.streamSecondsProgress ?? 0)) || 0
+          ),
+          streamQuestsClaimedCount: Math.max(
+            0,
+            Math.floor(Number(parsed.streamQuestsClaimedCount ?? 0)) || 0
+          ),
+          textMessagesProgress: Math.max(
+            0,
+            Math.floor(Number(parsed.textMessagesProgress ?? 0)) || 0
+          ),
+          textQuestTier: Math.max(
+            0,
+            Math.floor(Number(parsed.textQuestTier ?? 0)) || 0
+          ),
           ownedDecorations: sanitizeOwnedDecorations(parsed.ownedDecorations),
           equippedDecorationId: normalizeDecorationId(parsed.equippedDecorationId),
           purchaseInvoices: sanitizePurchaseInvoices(parsed.purchaseInvoices),
@@ -2017,6 +2037,22 @@ export const supabaseDb = {
       voiceQuestsClaimedCount: Math.max(
         0,
         Math.floor(Number(state.voiceQuestsClaimedCount) || 0)
+      ),
+      streamSecondsProgress: Math.max(
+        0,
+        Math.floor(Number(state.streamSecondsProgress ?? 0) || 0)
+      ),
+      streamQuestsClaimedCount: Math.max(
+        0,
+        Math.floor(Number(state.streamQuestsClaimedCount ?? 0) || 0)
+      ),
+      textMessagesProgress: Math.max(
+        0,
+        Math.floor(Number(state.textMessagesProgress ?? 0) || 0)
+      ),
+      textQuestTier: Math.max(
+        0,
+        Math.floor(Number(state.textQuestTier ?? 0) || 0)
       ),
       ownedDecorations: owned,
       equippedDecorationId: equipped,

@@ -5,6 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { registerR2Routes } from './server/r2.ts';
+import { resolveMusicRequest } from './api/music.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -698,6 +699,37 @@ async function startServer() {
   });
 
   registerR2Routes(app);
+
+  app.get('/api/ping', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.status(204).end();
+  });
+
+  app.head('/api/ping', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.status(204).end();
+  });
+
+  app.get('/api/music', async (req: Request, res: Response) => {
+    try {
+      const mode = String(req.query.mode ?? 'trending');
+      const genre = String(req.query.genre ?? 'All');
+      const q = String(req.query.q ?? '');
+      const limit = Number.parseInt(String(req.query.limit ?? '24'), 10) || 24;
+      const tracks = await resolveMusicRequest({ mode, genre, q, limit });
+      res.setHeader('Cache-Control', 'public, max-age=120');
+      res.json({ tracks });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Music lookup failed.',
+        tracks: [],
+      });
+    }
+  });
 
   app.all('/api/*', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API route not found.' });

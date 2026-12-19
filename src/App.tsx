@@ -80,13 +80,19 @@ import {
   sanitizeChannelPermissionRoles,
 } from './utils/channelPermissions';
 import {
+  playAdminGrantCue,
   playChatMessageCue,
   playDirectMessageCue,
   playEveryoneMentionCue,
+  playGiftClaimCue,
+  playGiftReceiveCue,
+  playGiftSendCue,
   playIncomingCallRing,
   playOutgoingRingbackCue,
   playPeerJoinCue,
   playPeerLeaveCue,
+  playQuestClaimCue,
+  playShopPurchaseCue,
   playVoiceJoinCue,
   playVoiceLeaveCue,
   setAudioThemeMode,
@@ -138,8 +144,11 @@ import {
   DAILY_CLAIM_COOLDOWN_MS,
   DAILY_CLAIM_REWARD_VCOIN,
   QuestsView,
+  STREAM_QUEST_GOAL_SECONDS,
+  STREAM_QUEST_REWARD_VCOIN,
   VOICE_HOUR_GOAL_SECONDS,
   VOICE_HOUR_REWARD_VCOIN,
+  getTextQuestGoalAndReward,
 } from './components/QuestsView';
 import { VoiceRoomView } from './components/VoiceRoomView';
 import { ChatPanel, DisplayMessage } from './components/ChatPanel';
@@ -165,6 +174,8 @@ import { VcoinGiftModal } from './components/VcoinGiftModal';
 import { SendVcoinGiftModal } from './components/SendVcoinGiftModal';
 import { ShopView } from './components/ShopView';
 import { VoskPlusView } from './components/VoskPlusView';
+import { MusicPlayerView } from './components/MusicPlayerView';
+import { musicDeckEngine } from './lib/musicDeckEngine';
 import { AppWorldThemeOverlay } from './components/AppWorldThemeOverlay';
 import { MemberContextMenu } from './components/MemberContextMenu';
 import {
@@ -288,13 +299,29 @@ function loadQuestState(uid: string): UserQuestState {
         Math.floor(Number(parsed.lastDailyClaimAtMs ?? 0)) || 0
       ),
       dailyStreak: Math.max(0, Math.floor(Number(parsed.dailyStreak ?? 0)) || 0),
-      voiceSecondsProgress: Math.max(
-        0,
-        Math.floor(Number(parsed.voiceSecondsProgress ?? 0)) || 0
+      voiceSecondsProgress: Math.min(
+        VOICE_HOUR_GOAL_SECONDS,
+        Math.max(0, Math.floor(Number(parsed.voiceSecondsProgress ?? 0)) || 0)
       ),
       voiceQuestsClaimedCount: Math.max(
         0,
         Math.floor(Number(parsed.voiceQuestsClaimedCount ?? 0)) || 0
+      ),
+      streamSecondsProgress: Math.min(
+        STREAM_QUEST_GOAL_SECONDS,
+        Math.max(0, Math.floor(Number(parsed.streamSecondsProgress ?? 0)) || 0)
+      ),
+      streamQuestsClaimedCount: Math.max(
+        0,
+        Math.floor(Number(parsed.streamQuestsClaimedCount ?? 0)) || 0
+      ),
+      textMessagesProgress: Math.max(
+        0,
+        Math.floor(Number(parsed.textMessagesProgress ?? 0)) || 0
+      ),
+      textQuestTier: Math.max(
+        0,
+        Math.floor(Number(parsed.textQuestTier ?? 0)) || 0
       ),
       ownedDecorations: sanitizeOwnedDecorations(parsed.ownedDecorations),
       equippedDecorationId: normalizeDecorationId(parsed.equippedDecorationId),
@@ -754,6 +781,15 @@ export default function App() {
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [isMusicDeckPlaying, setIsMusicDeckPlaying] = useState(false);
+
+  useEffect(() => {
+    return musicDeckEngine.subscribe((snap) => {
+      setIsMusicDeckPlaying((prev) =>
+        prev === snap.isPlaying ? prev : snap.isPlaying
+      );
+    });
+  }, []);
 
   // Modals & Popovers
   const [channelModalTarget, setChannelModalTarget] = useState<{
@@ -4231,6 +4267,49 @@ export default function App() {
             ).slice(-200);
             mergedClaimedGifts.forEach((id) => claimedGiftIdsRef.current.add(id));
             saveClaimedGiftIds(uid, Array.from(claimedGiftIdsRef.current));
+            const baseVoiceCount = base.voiceQuestsClaimedCount;
+            const remoteVoiceCount = remote.voiceQuestsClaimedCount;
+            const mergedVoiceCount = Math.max(baseVoiceCount, remoteVoiceCount);
+            const mergedVoiceSeconds = Math.min(
+              VOICE_HOUR_GOAL_SECONDS,
+              baseVoiceCount > remoteVoiceCount
+                ? base.voiceSecondsProgress
+                : remoteVoiceCount > baseVoiceCount
+                ? remote.voiceSecondsProgress
+                : Math.max(base.voiceSecondsProgress, remote.voiceSecondsProgress)
+            );
+
+            const baseStreamCount = Math.max(0, Math.floor(base.streamQuestsClaimedCount ?? 0) || 0);
+            const remoteStreamCount = Math.max(0, Math.floor(remote.streamQuestsClaimedCount ?? 0) || 0);
+            const mergedStreamCount = Math.max(baseStreamCount, remoteStreamCount);
+            const mergedStreamSeconds = Math.min(
+              STREAM_QUEST_GOAL_SECONDS,
+              baseStreamCount > remoteStreamCount
+                ? Math.max(0, base.streamSecondsProgress ?? 0)
+                : remoteStreamCount > baseStreamCount
+                ? Math.max(0, remote.streamSecondsProgress ?? 0)
+                : Math.max(
+                    base.streamSecondsProgress ?? 0,
+                    remote.streamSecondsProgress ?? 0
+                  )
+            );
+
+            const baseTextTier = Math.max(0, Math.floor(base.textQuestTier ?? 0) || 0);
+            const remoteTextTier = Math.max(0, Math.floor(remote.textQuestTier ?? 0) || 0);
+            const mergedTextTier = Math.max(baseTextTier, remoteTextTier);
+            const mergedTextGoal = getTextQuestGoalAndReward(mergedTextTier).goal;
+            const mergedTextMessages = Math.min(
+              mergedTextGoal,
+              baseTextTier > remoteTextTier
+                ? Math.max(0, base.textMessagesProgress ?? 0)
+                : remoteTextTier > baseTextTier
+                ? Math.max(0, remote.textMessagesProgress ?? 0)
+                : Math.max(
+                    base.textMessagesProgress ?? 0,
+                    remote.textMessagesProgress ?? 0
+                  )
+            );
+
             const merged: UserQuestState = {
               vcoinBalance: Math.max(base.vcoinBalance, remote.vcoinBalance),
               lastDailyClaimAtMs: Math.max(
@@ -4238,14 +4317,12 @@ export default function App() {
                 remote.lastDailyClaimAtMs
               ),
               dailyStreak: Math.max(base.dailyStreak, remote.dailyStreak),
-              voiceSecondsProgress: Math.max(
-                base.voiceSecondsProgress,
-                remote.voiceSecondsProgress
-              ),
-              voiceQuestsClaimedCount: Math.max(
-                base.voiceQuestsClaimedCount,
-                remote.voiceQuestsClaimedCount
-              ),
+              voiceSecondsProgress: mergedVoiceSeconds,
+              voiceQuestsClaimedCount: mergedVoiceCount,
+              streamSecondsProgress: mergedStreamSeconds,
+              streamQuestsClaimedCount: mergedStreamCount,
+              textMessagesProgress: mergedTextMessages,
+              textQuestTier: mergedTextTier,
               ownedDecorations: mergedOwned,
               equippedDecorationId:
                 mergedEquipped && mergedOwned.includes(mergedEquipped)
@@ -4304,17 +4381,31 @@ export default function App() {
     };
   }, [questState, selfUid, authUser, questHydratedUid]);
 
-  // Track 1-second progress for Voice Lounge Hangout quest while in a voice channel
+  // Track 1-second progress for Voice Lounge Hangout & Streaming quests (strictly capped until claimed)
   useEffect(() => {
     if (!activeVoice) return;
     const timer = window.setInterval(() => {
-      setQuestState((prev) => ({
-        ...prev,
-        voiceSecondsProgress: prev.voiceSecondsProgress + 1,
-      }));
+      setQuestState((prev) => {
+        const curVoice = Math.max(0, prev.voiceSecondsProgress);
+        const curStream = Math.max(0, prev.streamSecondsProgress ?? 0);
+        const nextVoice =
+          curVoice < VOICE_HOUR_GOAL_SECONDS
+            ? Math.min(VOICE_HOUR_GOAL_SECONDS, curVoice + 1)
+            : curVoice;
+        const nextStream =
+          isSharingScreen && curStream < STREAM_QUEST_GOAL_SECONDS
+            ? Math.min(STREAM_QUEST_GOAL_SECONDS, curStream + 1)
+            : curStream;
+        if (nextVoice === curVoice && nextStream === curStream) return prev;
+        return {
+          ...prev,
+          voiceSecondsProgress: nextVoice,
+          streamSecondsProgress: nextStream,
+        };
+      });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [activeVoice?.serverId, activeVoice?.channelId]);
+  }, [activeVoice?.serverId, activeVoice?.channelId, isSharingScreen]);
 
   const activeVoskPlusTier = useMemo(
     () => getActiveVoskPlusTier(questState.voskPlus),
@@ -4394,8 +4485,37 @@ export default function App() {
       Date.now() - questState.lastDailyClaimAtMs >= DAILY_CLAIM_COOLDOWN_MS;
     const voiceReady =
       questState.voiceSecondsProgress >= VOICE_HOUR_GOAL_SECONDS;
-    return (dailyReady ? 1 : 0) + (voiceReady ? 1 : 0);
-  }, [questState.lastDailyClaimAtMs, questState.voiceSecondsProgress]);
+    const streamReady =
+      (questState.streamSecondsProgress ?? 0) >= STREAM_QUEST_GOAL_SECONDS;
+    const { goal: textGoal } = getTextQuestGoalAndReward(
+      questState.textQuestTier ?? 0
+    );
+    const textReady = (questState.textMessagesProgress ?? 0) >= textGoal;
+    return (
+      (dailyReady ? 1 : 0) +
+      (voiceReady ? 1 : 0) +
+      (streamReady ? 1 : 0) +
+      (textReady ? 1 : 0)
+    );
+  }, [
+    questState.lastDailyClaimAtMs,
+    questState.voiceSecondsProgress,
+    questState.streamSecondsProgress,
+    questState.textMessagesProgress,
+    questState.textQuestTier,
+  ]);
+
+  const incrementTextQuestProgress = useCallback(() => {
+    setQuestState((prev) => {
+      const { goal } = getTextQuestGoalAndReward(prev.textQuestTier ?? 0);
+      const cur = Math.max(0, Math.floor(prev.textMessagesProgress ?? 0) || 0);
+      if (cur >= goal) return prev;
+      return {
+        ...prev,
+        textMessagesProgress: Math.min(goal, cur + 1),
+      };
+    });
+  }, []);
 
   const handleClaimDailyQuest = () => {
     const now = Date.now();
@@ -4424,7 +4544,7 @@ export default function App() {
       lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
       void supabaseDb.saveUserQuestState(authUser.uid, nextState).catch(() => undefined);
     }
-    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+    playQuestClaimCue(isDeafened || userProfile?.soundEnabled === false);
   };
 
   const handleClaimVoiceHourQuest = () => {
@@ -4437,10 +4557,7 @@ export default function App() {
     const nextState: UserQuestState = {
       ...cur,
       vcoinBalance: cur.vcoinBalance + rewardAmount,
-      voiceSecondsProgress: Math.max(
-        0,
-        cur.voiceSecondsProgress - VOICE_HOUR_GOAL_SECONDS
-      ),
+      voiceSecondsProgress: 0,
       voiceQuestsClaimedCount: cur.voiceQuestsClaimedCount + 1,
     };
     setQuestState(nextState);
@@ -4449,7 +4566,54 @@ export default function App() {
       lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
       void supabaseDb.saveUserQuestState(authUser.uid, nextState).catch(() => undefined);
     }
-    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+    playQuestClaimCue(isDeafened || userProfile?.soundEnabled === false);
+  };
+
+  const handleClaimStreamQuest = () => {
+    const cur = questStateRef.current;
+    if ((cur.streamSecondsProgress ?? 0) < STREAM_QUEST_GOAL_SECONDS) return;
+    const rewardAmount = getVcoinWithMultiplier(
+      STREAM_QUEST_REWARD_VCOIN,
+      getActiveVoskPlusTier(cur.voskPlus)
+    );
+    const nextState: UserQuestState = {
+      ...cur,
+      vcoinBalance: cur.vcoinBalance + rewardAmount,
+      streamSecondsProgress: 0,
+      streamQuestsClaimedCount:
+        Math.max(0, Math.floor(cur.streamQuestsClaimedCount ?? 0) || 0) + 1,
+    };
+    setQuestState(nextState);
+    saveQuestStateLocal(selfUid, nextState);
+    if (authUser) {
+      lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+      void supabaseDb.saveUserQuestState(authUser.uid, nextState).catch(() => undefined);
+    }
+    playQuestClaimCue(isDeafened || userProfile?.soundEnabled === false);
+  };
+
+  const handleClaimTextQuest = () => {
+    const cur = questStateRef.current;
+    const curTier = Math.max(0, Math.floor(cur.textQuestTier ?? 0) || 0);
+    const { goal, reward } = getTextQuestGoalAndReward(curTier);
+    if ((cur.textMessagesProgress ?? 0) < goal) return;
+    const rewardAmount = getVcoinWithMultiplier(
+      reward,
+      getActiveVoskPlusTier(cur.voskPlus)
+    );
+    const nextState: UserQuestState = {
+      ...cur,
+      vcoinBalance: cur.vcoinBalance + rewardAmount,
+      textMessagesProgress: 0,
+      textQuestTier: curTier + 1,
+    };
+    setQuestState(nextState);
+    saveQuestStateLocal(selfUid, nextState);
+    if (authUser) {
+      lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+      void supabaseDb.saveUserQuestState(authUser.uid, nextState).catch(() => undefined);
+    }
+    playQuestClaimCue(isDeafened || userProfile?.soundEnabled === false);
   };
 
   // Poll pending Vcoin gifts from Supabase
@@ -4491,7 +4655,7 @@ export default function App() {
           if (unclaimed.length > 0 && !autoOpenedGiftBatchRef.current) {
             autoOpenedGiftBatchRef.current = true;
             setIsGiftModalOpen(true);
-            playEveryoneMentionCue(
+            playGiftReceiveCue(
               isDeafened || userProfile?.soundEnabled === false
             );
           }
@@ -4567,7 +4731,7 @@ export default function App() {
         uid: selfUid,
         decorationId: decoId,
       });
-      playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+      playGiftClaimCue(isDeafened || userProfile?.soundEnabled === false);
       return;
     }
 
@@ -4627,7 +4791,7 @@ export default function App() {
         tier: nextSubscription.tier,
         expiresAtMs: nextSubscription.expiresAtMs,
       });
-      playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+      playGiftClaimCue(isDeafened || userProfile?.soundEnabled === false);
       return;
     }
 
@@ -4645,7 +4809,7 @@ export default function App() {
         supabaseDb.claimVcoinGift(authUser.uid, gift.id).catch(() => undefined),
       ]);
     }
-    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+    playGiftClaimCue(isDeafened || userProfile?.soundEnabled === false);
   };
 
   const handleSendVcoinGift = async (
@@ -4744,7 +4908,7 @@ export default function App() {
       body: '',
     });
     handleSendDm(recipient.uid, receiptPayload);
-    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+    playGiftSendCue(isDeafened || userProfile?.soundEnabled === false);
   };
 
   const handleGiftDecoration = async (
@@ -4839,7 +5003,7 @@ export default function App() {
       body: '',
     });
     handleSendDm(recipient.uid, receiptPayload);
-    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+    playGiftSendCue(isDeafened || userProfile?.soundEnabled === false);
     return invoice;
   };
 
@@ -4905,7 +5069,7 @@ export default function App() {
       uid: selfUid,
       decorationId: item.id,
     });
-    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+    playShopPurchaseCue(isDeafened || userProfile?.soundEnabled === false);
     return invoice;
   };
 
@@ -5010,7 +5174,7 @@ export default function App() {
       expiresAtMs: nextSubscription.expiresAtMs,
     });
 
-    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+    playShopPurchaseCue(isDeafened || userProfile?.soundEnabled === false);
     return invoice;
   };
 
@@ -5108,7 +5272,7 @@ export default function App() {
       body: '',
     });
     handleSendDm(recipient.uid, receiptPayload);
-    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+    playGiftSendCue(isDeafened || userProfile?.soundEnabled === false);
     return invoice;
   };
 
@@ -5215,7 +5379,7 @@ export default function App() {
         .saveUserQuestState(authUser.uid, nextState)
         .catch(() => undefined);
     }
-    playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+    playAdminGrantCue(isDeafened || userProfile?.soundEnabled === false);
   };
 
   const handleSetSummonedVoiceBot = (
@@ -5788,7 +5952,7 @@ export default function App() {
         prev.some((x) => x.id === incoming.id) ? prev : [...prev, incoming]
       );
       setIsGiftModalOpen(true);
-      playEveryoneMentionCue(isDeafened || userProfile?.soundEnabled === false);
+      playGiftReceiveCue(isDeafened || userProfile?.soundEnabled === false);
     } else if (signal.kind === 'typing_indicator') {
       if (!signal.fromUid || signal.fromUid === selfUid) return;
       if (signal.scope === 'dm') {
@@ -7640,6 +7804,7 @@ export default function App() {
     };
 
     pendingLocalChannelMsgIdsRef.current.add(id);
+    incrementTextQuestProgress();
     setChannelMessages((prev) => {
       const next = sortChannelMsgsChronologically([...prev, msg]);
       saveCachedServerMessages(serverId, next);
@@ -8158,6 +8323,7 @@ export default function App() {
     };
 
     pendingLocalDmIdsRef.current.add(id);
+    incrementTextQuestProgress();
     setDmMessages((prev) => {
       const next = sortDmsChronologically([...prev, dm]);
       saveCachedDmMessages(selfUid, next);
@@ -8885,9 +9051,12 @@ export default function App() {
           activeVoskPlusTier={activeVoskPlusTier}
           pendingGifts={pendingGifts}
           isInVoiceChannel={Boolean(activeVoice)}
+          isStreamingInVoice={Boolean(activeVoice && isSharingScreen)}
           activeVoiceChannelName={activeVoiceChannel?.name ?? null}
           onClaimDaily={handleClaimDailyQuest}
           onClaimVoiceHour={handleClaimVoiceHourQuest}
+          onClaimStream={handleClaimStreamQuest}
+          onClaimText={handleClaimTextQuest}
           onClaimGift={(gift) => void handleClaimVcoinGift(gift)}
           onOpenShop={() => {
             setNavMode('home');
@@ -8977,6 +9146,16 @@ export default function App() {
             setSettingsInitialTab('invoices');
             setIsSettingsOpen(true);
           }}
+          onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+          isRightPanelOpen={isRightPanelOpen}
+          onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
+        />
+      );
+    }
+
+    if (destination.kind === 'music') {
+      return (
+        <MusicPlayerView
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           isRightPanelOpen={isRightPanelOpen}
           onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
@@ -9486,6 +9665,11 @@ export default function App() {
             setNavMode('home');
             setDestination({ kind: 'voskplus' });
           }}
+          onSelectMusic={() => {
+            setNavMode('home');
+            setDestination({ kind: 'music' });
+          }}
+          isMusicPlaying={isMusicDeckPlaying}
           activeVoskPlusTier={getActiveVoskPlusTier(questState.voskPlus)}
           ownedDecorationsCount={questState.ownedDecorations?.length ?? 0}
           questsClaimableCount={questsClaimableCount}
@@ -9509,6 +9693,9 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onToggleDeafen={handleToggleDeafen}
           onDisconnectVoice={() => handleDisconnectVoice()}
+          getVoiceRttMs={() =>
+            voiceRtcRef.current?.getActiveVoiceRttMs() ?? Promise.resolve(null)
+          }
           onOpenQuickSearch={() => setIsQuickSearchOpen(true)}
           onOpenSettings={() => {
             setSettingsInitialTab('profile');
@@ -9619,6 +9806,12 @@ export default function App() {
                 setDestination({ kind: 'voskplus' });
                 setIsMobileSidebarOpen(false);
               }}
+              onSelectMusic={() => {
+                setNavMode('home');
+                setDestination({ kind: 'music' });
+                setIsMobileSidebarOpen(false);
+              }}
+              isMusicPlaying={isMusicDeckPlaying}
               activeVoskPlusTier={getActiveVoskPlusTier(questState.voskPlus)}
               ownedDecorationsCount={questState.ownedDecorations?.length ?? 0}
               questsClaimableCount={questsClaimableCount}
@@ -9648,6 +9841,9 @@ export default function App() {
               onToggleMute={handleToggleMute}
               onToggleDeafen={handleToggleDeafen}
               onDisconnectVoice={() => handleDisconnectVoice()}
+              getVoiceRttMs={() =>
+                voiceRtcRef.current?.getActiveVoiceRttMs() ?? Promise.resolve(null)
+              }
               onOpenQuickSearch={() => {
                 setIsMobileSidebarOpen(false);
                 setIsQuickSearchOpen(true);
@@ -9836,7 +10032,8 @@ export default function App() {
       {/* Right Active Now / DM Profile / Members Sidebar */}
       {isRightPanelOpen &&
         destination.kind !== 'admin' &&
-        destination.kind !== 'voskplus' && (
+        destination.kind !== 'voskplus' &&
+        destination.kind !== 'music' && (
         <div className="fixed inset-y-0 right-0 z-30 flex lg:static lg:z-auto">
           <RightPanel
             mode={

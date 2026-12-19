@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
   ArrowUpRight,
   Check,
   Clock,
@@ -1668,7 +1669,7 @@ export const VoskPlusView: React.FC<VoskPlusViewProps> = ({
         </div>
       </div>
 
-      {/* CHECKOUT MODAL (App-Matched Dual Theme) */}
+      {/* CHECKOUT / GIFT MODAL (Matched to Gift Vcoin Design) */}
       {checkoutState && (() => {
         const plan = VOSK_PLUS_PLANS[checkoutState.tier];
         const quote =
@@ -1687,200 +1688,321 @@ export const VoskPlusView: React.FC<VoskPlusViewProps> = ({
                 isAlreadyCovered: false,
               };
         const canAfford = questState.vcoinBalance >= quote.price;
+        const remainingBalance = Math.max(0, questState.vcoinBalance - quote.price);
 
         return (
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Vosk+ Checkout"
+            aria-label={checkoutState.mode === 'gift' ? `Gift ${plan.name}` : 'Vosk+ Checkout'}
             onClick={() => !submittingCheckout && setCheckoutState(null)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="ink-card w-full max-w-md overflow-hidden rounded-3xl bg-white text-[#11131C] dark:bg-[#1E2235] dark:text-white"
+              className="relative w-full max-w-[390px] max-h-[92vh] overflow-y-auto overflow-x-hidden rounded-3xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[6px_6px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1B2032] dark:text-[#F1F4FF] dark:shadow-[6px_6px_0px_#06070C]"
             >
-              <div className="flex items-center justify-between border-b-2 border-[#11131C]/12 bg-[#D8DCFF] px-5 py-4 dark:border-white/10 dark:bg-[#161929]">
-                <div className="flex items-center gap-2.5">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#4B55F6] text-white dark:border-[#07090E]">
+              {/* Close Button */}
+              <button
+                type="button"
+                disabled={submittingCheckout}
+                onClick={() => setCheckoutState(null)}
+                aria-label="Close checkout"
+                className="absolute right-3 top-3 z-10 flex h-7 w-7 items-center justify-center rounded-lg border-2 border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8] disabled:opacity-50 dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#3A1924]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+
+              {/* Top Indigo Hero Banner (compact, matching Gift Vcoin modal) */}
+              <div className="relative overflow-hidden border-b-2 border-[#11131C] bg-gradient-to-br from-[#3F48E8] via-[#4B55F6] to-[#6366F1] px-4 pt-3.5 pb-3 text-white dark:border-[#323958]">
+                <div className="flex items-center justify-between pr-8">
+                  <div className="inline-flex items-center gap-1 rounded-full border border-[#11131C] bg-[#FDE047] px-2 py-0.5 font-mono text-[9px] font-extrabold text-[#11131C]">
                     {checkoutState.mode === 'gift' ? (
-                      <Gift className="h-4 w-4" />
+                      <Gift className="h-2.5 w-2.5" />
                     ) : (
-                      <VoskPlusIcon className="h-4 w-4" />
+                      <VoskPlusIcon className="h-2.5 w-2.5" />
                     )}
-                  </span>
-                  <div>
-                    <h3 className="font-display text-base font-extrabold">
+                    <span>
                       {checkoutState.mode === 'gift'
-                        ? `Gift ${plan.name}`
+                        ? 'GIFT VOSK+'
                         : quote.isUpgrade
-                        ? `Upgrade to ${plan.name}`
-                        : `Subscribe to ${plan.name}`}
-                    </h3>
-                    <p className="text-[11px] font-medium text-[#3B4260] dark:text-[#9CA5CE]">
-                      Paid in Vcoin · Instant activation
-                    </p>
+                        ? 'UPGRADE PLAN'
+                        : 'VOSK+ PLAN'}
+                    </span>
+                  </div>
+
+                  <div className="inline-flex items-center gap-1 rounded-lg border-[1.5px] border-[#11131C] bg-[#151928]/85 px-2 py-0.5">
+                    <VcoinLogoIcon className="h-3.5 w-3.5" />
+                    <span className="font-mono text-[10px] font-extrabold text-[#FDE047] tabular-nums">
+                      {questState.vcoinBalance.toLocaleString()}
+                    </span>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={submittingCheckout}
-                  onClick={() => setCheckoutState(null)}
-                  aria-label="Close checkout"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-black/10 dark:hover:bg-white/10"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+
+                {checkoutState.mode === 'gift' ? (
+                  <>
+                    <div className="mt-2.5 flex items-center justify-center gap-3">
+                      <div className="flex flex-col items-center">
+                        <img
+                          src={selfMember.avatar}
+                          alt={selfMember.displayName}
+                          className="h-10 w-10 rounded-full border-2 border-[#11131C] bg-white object-cover shadow-[2px_2px_0px_#11131C]"
+                        />
+                        <span className="mt-0.5 max-w-[72px] truncate text-[10px] font-bold text-white/90">
+                          You
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1 rounded-full border-2 border-[#11131C] bg-[#FDE047] px-2 py-0.5 text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C]">
+                        <VoskPlusIcon className="h-3 w-3" />
+                        <span className="font-mono text-[10px] font-extrabold">
+                          {plan.name}
+                        </span>
+                        <ArrowRight className="h-3 w-3 stroke-[2.5]" />
+                      </div>
+
+                      <div className="flex flex-col items-center">
+                        {selectedRecipient ? (
+                          <img
+                            src={selectedRecipient.avatar}
+                            alt={selectedRecipient.displayName}
+                            className="h-10 w-10 rounded-full border-2 border-[#11131C] bg-white object-cover shadow-[2px_2px_0px_#11131C]"
+                          />
+                        ) : (
+                          <div className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-dashed border-white/60 bg-white/15">
+                            <Gift className="h-4 w-4 text-white/80" />
+                          </div>
+                        )}
+                        <span className="mt-0.5 max-w-[84px] truncate text-[10px] font-extrabold text-white">
+                          {selectedRecipient ? selectedRecipient.displayName : 'Pick friend'}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="mt-1.5 text-center text-[11px] font-semibold text-white/90">
+                      {selectedRecipient ? (
+                        <>
+                          Gift{' '}
+                          <span className="font-extrabold text-[#FEF08A]">
+                            {checkoutState.billing === 'yearly' ? '1 Year' : '30 Days'}
+                          </span>{' '}
+                          of {plan.name} to{' '}
+                          <span className="font-extrabold text-[#FEF08A]">
+                            @{selectedRecipient.username}
+                          </span>
+                        </>
+                      ) : (
+                        'Choose a friend below to send instant Vosk+ perks'
+                      )}
+                    </p>
+                  </>
+                ) : (
+                  <div className="mt-2.5 flex items-center gap-2.5">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#FDE047] text-[#11131C] shadow-[2px_2px_0px_#11131C]">
+                      <VoskPlusIcon className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h3 className="font-display text-base font-extrabold leading-tight">
+                        {quote.isUpgrade ? `Upgrade to ${plan.name}` : `Subscribe to ${plan.name}`}
+                      </h3>
+                      <p className="text-[11px] font-semibold text-white/85">
+                        Paid in Vcoin · Instant activation
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              <div className="space-y-4 p-5">
-                <div className="grid grid-cols-2 gap-2">
-                  {(['basic', 'plus'] as const).map((tierOption) => {
-                    const optionQuote =
-                      checkoutState.mode === 'self'
-                        ? getVoskPlusUpgradePrice(
-                            questState.voskPlus,
-                            tierOption,
-                            checkoutState.billing
-                          )
-                        : { isAlreadyCovered: false };
-                    const disabledOption =
-                      checkoutState.mode === 'self' &&
-                      optionQuote.isAlreadyCovered;
-                    const selected = checkoutState.tier === tierOption;
+              {/* Clean Compact Lower Body */}
+              <div className="space-y-2.5 p-4">
+                {/* Plan Tier Chips */}
+                <div>
+                  <span className="mb-1 block font-mono text-[9px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#8E98C2]">
+                    Select Plan
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(['basic', 'plus'] as const).map((tierOption) => {
+                      const optionQuote =
+                        checkoutState.mode === 'self'
+                          ? getVoskPlusUpgradePrice(
+                              questState.voskPlus,
+                              tierOption,
+                              checkoutState.billing
+                            )
+                          : { isAlreadyCovered: false };
+                      const disabledOption =
+                        checkoutState.mode === 'self' &&
+                        optionQuote.isAlreadyCovered;
+                      const selected = checkoutState.tier === tierOption;
+                      return (
+                        <button
+                          key={tierOption}
+                          type="button"
+                          disabled={disabledOption}
+                          onClick={() =>
+                            setCheckoutState((prev) =>
+                              prev ? { ...prev, tier: tierOption } : prev
+                            )
+                          }
+                          className={`rounded-xl border-2 px-2.5 py-1.5 text-left transition-transform ${
+                            disabledOption
+                              ? 'cursor-not-allowed border-[#11131C]/15 bg-white/40 text-[#64748B]/60 dark:border-[#323958] dark:bg-[#141826]/60'
+                              : selected
+                              ? '-translate-y-0.5 border-[#11131C] bg-[#FDE047] text-[#11131C] shadow-[2px_2px_0px_#11131C]'
+                              : 'border-[#11131C] bg-white text-[#11131C] hover:bg-[#FEF9C3] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#2E3654]'
+                          }`}
+                        >
+                          <p className="font-display text-xs font-extrabold leading-tight">
+                            {VOSK_PLUS_PLANS[tierOption].name}
+                          </p>
+                          <p
+                            className={`font-mono text-[10px] font-bold tabular-nums ${
+                              selected
+                                ? 'text-[#11131C]/80'
+                                : 'text-[#4B5270] dark:text-[#9CA5CE]'
+                            }`}
+                          >
+                            {disabledOption
+                              ? 'Already active'
+                              : `${getVoskPlusPrice(tierOption, checkoutState.billing).toLocaleString()} Vcoin`}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Billing Chips */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(['monthly', 'yearly'] as const).map((billOpt) => {
+                    const selected = checkoutState.billing === billOpt;
                     return (
                       <button
-                        key={tierOption}
+                        key={billOpt}
                         type="button"
-                        disabled={disabledOption}
                         onClick={() =>
                           setCheckoutState((prev) =>
-                            prev ? { ...prev, tier: tierOption } : prev
+                            prev ? { ...prev, billing: billOpt } : prev
                           )
                         }
-                        className={`rounded-xl border-2 px-3 py-2 text-left transition-colors ${
-                          disabledOption
-                            ? 'cursor-not-allowed border-[#CBD5E1] opacity-45 dark:border-white/10'
-                            : selected
-                            ? 'border-[#4B55F6] bg-[#ECEEFF] dark:border-[#818CF8] dark:bg-[#2F3559]'
-                            : 'border-[#D1D5F0] bg-[#F5F6FF] hover:border-[#4B55F6]/60 dark:border-[#323958] dark:bg-[#191D30]'
+                        className={`rounded-xl border-2 px-2.5 py-1.5 text-[11px] font-extrabold transition-colors ${
+                          selected
+                            ? 'border-[#11131C] bg-[#4B55F6] text-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E]'
+                            : 'border-[#11131C]/20 bg-white text-[#3B4260] hover:border-[#4B55F6]/50 dark:border-[#353D5E] dark:bg-[#141826] dark:text-[#9CA5CE]'
                         }`}
                       >
-                        <p className="font-display text-xs font-extrabold">
-                          {VOSK_PLUS_PLANS[tierOption].name}
-                        </p>
-                        <p className="font-mono text-[10px] text-[#4B5270] tabular-nums dark:text-[#9CA5CE]">
-                          {disabledOption
-                            ? 'Already active'
-                            : `${getVoskPlusPrice(tierOption, checkoutState.billing).toLocaleString()} Vcoin`}
-                        </p>
+                        {billOpt === 'yearly' ? 'Yearly · Save 17%' : 'Monthly · 30d'}
                       </button>
                     );
                   })}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  {(['monthly', 'yearly'] as const).map((billOpt) => (
-                    <button
-                      key={billOpt}
-                      type="button"
-                      onClick={() =>
-                        setCheckoutState((prev) =>
-                          prev ? { ...prev, billing: billOpt } : prev
-                        )
-                      }
-                      className={`rounded-xl border-2 px-3 py-2 text-xs font-bold ${
-                        checkoutState.billing === billOpt
-                          ? 'border-[#4B55F6] bg-[#ECEEFF] text-[#4B55F6] dark:border-[#818CF8] dark:bg-[#2F3559] dark:text-white'
-                          : 'border-[#D1D5F0] bg-[#F5F6FF] text-[#4B5270] dark:border-[#323958] dark:bg-[#191D30] dark:text-[#9CA5CE]'
-                      }`}
-                    >
-                      {billOpt === 'yearly' ? 'Yearly (Save 17%)' : 'Monthly (30d)'}
-                    </button>
-                  ))}
-                </div>
-
+                {/* Recipient Selector (Gift Mode) */}
                 {checkoutState.mode === 'gift' && (
-                  <div className="space-y-2 rounded-2xl border-2 border-[#D1D5F0] bg-[#F5F6FF] p-3 dark:border-[#323958] dark:bg-[#161929]">
-                    <label className="block text-xs font-bold text-[#3B4260] dark:text-[#9CA5CE]">
-                      Select recipient
-                    </label>
-                    <div className="flex items-center gap-2 rounded-xl border border-[#C9CFFF] bg-white px-2.5 py-1.5 dark:border-[#323958] dark:bg-[#1E2235]">
-                      <Search className="h-3.5 w-3.5 text-[#64748B]" />
+                  <div className="space-y-1.5">
+                    <span className="block font-mono text-[9px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#8E98C2]">
+                      Recipient
+                    </span>
+                    <div className="flex items-center gap-2 rounded-xl border-2 border-[#11131C]/25 bg-white px-2.5 py-1.5 focus-within:border-[#4B55F6] dark:border-[#353D5E] dark:bg-[#141826]">
+                      <Search className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
                       <input
                         type="text"
                         value={giftSearch}
                         onChange={(e) => setGiftSearch(e.target.value)}
                         placeholder="Search members..."
-                        className="min-w-0 flex-1 bg-transparent text-xs font-semibold focus:outline-none"
+                        className="min-w-0 flex-1 bg-transparent text-xs font-semibold text-[#11131C] placeholder:text-[#64748B] focus:outline-none dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2]"
                       />
                     </div>
-                    <div className="max-h-32 space-y-1 overflow-y-auto">
+                    <div className="max-h-24 space-y-1 overflow-y-auto pr-1">
                       {filteredRecipients.length === 0 ? (
-                        <p className="py-3 text-center text-xs text-[#64748B]">
+                        <p className="py-2 text-center text-xs font-semibold text-[#64748B]">
                           No members available to gift.
                         </p>
                       ) : (
-                        filteredRecipients.map((m) => (
-                          <button
-                            key={m.uid}
-                            type="button"
-                            onClick={() => setSelectedRecipientUid(m.uid)}
-                            className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-xs ${
-                              selectedRecipientUid === m.uid
-                                ? 'bg-[#4B55F6] text-white'
-                                : 'hover:bg-[#ECEEFF] dark:hover:bg-white/10'
-                            }`}
-                          >
-                            <DecoratedAvatar
-                              src={m.avatar}
-                              alt={m.displayName}
-                              decorationId={m.avatarDecoration}
-                              sizeClass="h-6 w-6"
-                            />
-                            <span className="truncate font-bold">
-                              {m.displayName}
-                            </span>
-                            <span className="truncate font-mono text-[10px] opacity-75">
-                              @{m.username}
-                            </span>
-                          </button>
-                        ))
+                        filteredRecipients.map((m) => {
+                          const isSelected = selectedRecipientUid === m.uid;
+                          return (
+                            <button
+                              key={m.uid}
+                              type="button"
+                              onClick={() => setSelectedRecipientUid(m.uid)}
+                              className={`flex w-full items-center gap-2 rounded-lg border px-2 py-1 text-left text-xs transition-colors ${
+                                isSelected
+                                  ? 'border-[#11131C] bg-[#FDE047] text-[#11131C] font-extrabold dark:border-[#FACC15]'
+                                  : 'border-transparent hover:bg-white/80 dark:hover:bg-[#242A42]'
+                              }`}
+                            >
+                              <DecoratedAvatar
+                                src={m.avatar}
+                                alt={m.displayName}
+                                decorationId={m.avatarDecoration}
+                                sizeClass="h-5 w-5"
+                              />
+                              <span className="truncate font-bold">
+                                {m.displayName}
+                              </span>
+                              <span
+                                className={`truncate font-mono text-[10px] ${
+                                  isSelected ? 'text-[#11131C]/75' : 'text-[#64748B] dark:text-[#8E98C2]'
+                                }`}
+                              >
+                                @{m.username}
+                              </span>
+                              {isSelected && (
+                                <Check className="ml-auto h-3 w-3 shrink-0 stroke-[3]" />
+                              )}
+                            </button>
+                          );
+                        })
                       )}
                     </div>
+                  </div>
+                )}
+
+                {/* Gift Message (Gift Mode) */}
+                {checkoutState.mode === 'gift' && (
+                  <div>
+                    <label
+                      htmlFor="voskplus-gift-note"
+                      className="mb-1 block font-mono text-[9px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#8E98C2]"
+                    >
+                      Gift Message (Optional)
+                    </label>
                     <input
+                      id="voskplus-gift-note"
                       type="text"
                       maxLength={80}
+                      dir="auto"
                       value={giftNote}
                       onChange={(e) => setGiftNote(e.target.value)}
-                      placeholder="Add a personal gift note..."
-                      className="w-full rounded-xl border border-[#C9CFFF] bg-white px-3 py-2 text-xs font-semibold placeholder:text-[#94A3B8] focus:outline-none dark:border-[#323958] dark:bg-[#1E2235]"
+                      placeholder="Enjoy Vosk+ on me!"
+                      className="w-full rounded-xl border-2 border-[#11131C]/25 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#11131C] placeholder:text-[#64748B] focus:border-[#4B55F6] focus:outline-none dark:border-[#353D5E] dark:bg-[#141826] dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2]"
                     />
                   </div>
                 )}
 
-                <div className="flex items-center justify-between rounded-2xl bg-[#ECEEFF] px-4 py-3 dark:bg-[#161929]">
-                  <div>
-                    <p className="text-xs font-bold text-[#3B4260] dark:text-[#9CA5CE]">
-                      Total due
-                    </p>
-                    <p className="font-mono text-[10px] text-[#4B5270] tabular-nums dark:text-[#8E98C2]">
-                      Wallet: {questState.vcoinBalance.toLocaleString()} Vcoin
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5 font-display text-lg font-extrabold text-[#11131C] tabular-nums dark:text-[#FDE047]">
-                    <VcoinLogoIcon className="h-5 w-5" />
-                    <span>{quote.price.toLocaleString()}</span>
-                  </div>
+                {/* Wallet Summary Strip (matching Gift Vcoin) */}
+                <div className="flex items-center justify-between rounded-xl border border-[#11131C]/15 bg-[#D8DCFF]/80 px-2.5 py-1.5 font-mono text-[11px] font-bold text-[#2A304A] dark:border-[#323958] dark:bg-[#141826] dark:text-[#B8C1E6]">
+                  <span>Balance after {checkoutState.mode === 'gift' ? 'gift' : 'purchase'}</span>
+                  <span
+                    className={`font-extrabold tabular-nums ${
+                      !canAfford
+                        ? 'text-[#E11D48] dark:text-[#FB7185]'
+                        : 'text-[#15803D] dark:text-[#48E58B]'
+                    }`}
+                  >
+                    {!canAfford
+                      ? 'Insufficient Vcoin'
+                      : `${remainingBalance.toLocaleString()} Vcoin`}
+                  </span>
                 </div>
 
                 {checkoutError && (
-                  <p className="rounded-xl border border-[#F43F5E]/50 bg-[#FFE4E8] px-3 py-2 text-xs font-bold text-[#9F1239] dark:bg-[#3A1924] dark:text-[#FDA4AF]">
+                  <p className="rounded-xl border border-[#F43F5E]/40 bg-[#FFE4E8] px-2.5 py-1.5 text-[11px] font-bold text-[#9F1239] dark:bg-[#3A1924] dark:text-[#FDA4AF]">
                     {checkoutError}
                   </p>
                 )}
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 pt-0.5">
                   {!canAfford && (
                     <button
                       type="button"
@@ -1901,19 +2023,26 @@ export const VoskPlusView: React.FC<VoskPlusViewProps> = ({
                       (checkoutState.mode === 'gift' && !selectedRecipient)
                     }
                     onClick={() => void handleConfirmCheckout()}
-                    className="ink-btn inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#4B55F6] py-2.5 text-xs font-extrabold text-white hover:bg-[#3B44D9] disabled:opacity-50"
+                    className="ink-btn flex flex-[1.6] items-center justify-center gap-1.5 rounded-xl bg-[#48E58B] py-2.5 text-xs font-extrabold text-[#11131C] disabled:opacity-45"
                   >
                     {submittingCheckout ? (
                       <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>Processing...</span>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Sending...</span>
                       </>
                     ) : (
-                      <span>
-                        {checkoutState.mode === 'gift'
-                          ? `Send Gift (${quote.price.toLocaleString()} V)`
-                          : `Confirm (${quote.price.toLocaleString()} V)`}
-                      </span>
+                      <>
+                        {checkoutState.mode === 'gift' ? (
+                          <Gift className="h-3.5 w-3.5" />
+                        ) : (
+                          <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                        )}
+                        <span>
+                          {checkoutState.mode === 'gift'
+                            ? `Send ${plan.name} (${quote.price.toLocaleString()} V)`
+                            : `Activate (${quote.price.toLocaleString()} V)`}
+                        </span>
+                      </>
                     )}
                   </button>
                 </div>
@@ -1923,7 +2052,7 @@ export const VoskPlusView: React.FC<VoskPlusViewProps> = ({
         );
       })()}
 
-      {/* RECEIPT MODAL (App-Matched Dual Theme) */}
+      {/* RECEIPT MODAL (Matched to Sent Vcoin Celebration) */}
       {successReceipt && (
         <div
           role="dialog"
@@ -1934,22 +2063,48 @@ export const VoskPlusView: React.FC<VoskPlusViewProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="ink-card w-full max-w-sm overflow-hidden rounded-3xl bg-white p-6 text-center text-[#11131C] dark:bg-[#1E2235] dark:text-white"
+            className="relative w-full max-w-md overflow-hidden rounded-3xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 text-center text-[#11131C] shadow-[8px_8px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1B2032] dark:text-[#F1F4FF] dark:shadow-[8px_8px_0px_#06070C]"
           >
-            <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#07090E]">
-              <ShieldCheck className="h-7 w-7" />
+            <button
+              type="button"
+              onClick={() => setSuccessReceipt(null)}
+              aria-label="Close receipt"
+              className="absolute right-3.5 top-3.5 flex h-8 w-8 items-center justify-center rounded-xl border-2 border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            <div className="mx-auto mb-3 flex h-20 w-20 items-center justify-center rounded-3xl border-2 border-[#11131C] bg-gradient-to-br from-[#48E58B] to-[#10B981] text-[#11131C] shadow-[4px_4px_0px_#11131C] dark:border-[#07090E]">
+              <Check className="h-10 w-10 stroke-[3]" />
             </div>
-            <h3 className="font-display text-xl font-extrabold">
+
+            <h3 className="mt-2 font-display text-2xl font-extrabold">
               {successReceipt.mode === 'gift'
-                ? `Gift sent to ${successReceipt.recipientName}`
-                : `${VOSK_PLUS_PLANS[successReceipt.tier].name} activated`}
+                ? `Sent ${VOSK_PLUS_PLANS[successReceipt.tier].name}!`
+                : `${VOSK_PLUS_PLANS[successReceipt.tier].name} Activated!`}
             </h3>
-            <p className="mt-1 text-xs font-medium text-[#3B4260] dark:text-[#CBD3F2]">
-              {successReceipt.invoice.itemName}
+            <p className="mt-1.5 text-xs font-semibold text-[#3B4260] dark:text-[#B8C1E6]">
+              {successReceipt.mode === 'gift' ? (
+                <>
+                  <span className="font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                    {successReceipt.recipientName}
+                  </span>{' '}
+                  received a {successReceipt.invoice.itemName} Gift Box to open right now.
+                </>
+              ) : (
+                successReceipt.invoice.itemName
+              )}
             </p>
 
-            <div className="mt-4 flex items-center justify-between rounded-xl bg-[#ECEEFF] px-3 py-2 text-xs dark:bg-[#161929]">
-              <span className="font-mono text-[#3B4260] dark:text-[#9CA5CE]">
+            <div className="mt-4 inline-flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#FFFBEB] px-3.5 py-1.5 dark:border-[#FACC15]/60 dark:bg-[#2B2410]">
+              <VcoinLogoIcon className="h-5 w-5" />
+              <span className="font-mono text-xs font-extrabold text-[#11131C] tabular-nums dark:text-[#FDE047]">
+                Your Balance: {questState.vcoinBalance.toLocaleString()} Vcoin
+              </span>
+            </div>
+
+            <div className="mt-3 flex items-center justify-between rounded-xl border border-[#11131C]/15 bg-[#D8DCFF]/80 px-3 py-2 text-xs dark:border-[#323958] dark:bg-[#141826]">
+              <span className="font-mono text-[11px] font-bold text-[#3B4260] dark:text-[#9CA5CE]">
                 {successReceipt.invoice.invoiceId}
               </span>
               <button
@@ -1976,7 +2131,7 @@ export const VoskPlusView: React.FC<VoskPlusViewProps> = ({
             <button
               type="button"
               onClick={() => setSuccessReceipt(null)}
-              className="ink-btn mt-4 w-full rounded-xl bg-[#48E58B] py-2.5 text-xs font-extrabold text-[#11131C]"
+              className="ink-btn mt-5 w-full rounded-2xl bg-[#4B55F6] py-3 text-sm font-extrabold text-white"
             >
               Done
             </button>

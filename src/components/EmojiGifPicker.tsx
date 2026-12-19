@@ -9,6 +9,7 @@ import {
   Search,
   Smile,
   Sparkles,
+  Star,
   Upload,
   X,
   Zap,
@@ -29,6 +30,7 @@ import {
 import { TwemojiIcon } from './Twemoji';
 
 const RECENT_STORAGE_KEY = 'cadence_recent_emojis';
+const FAVORITE_SUPER_EMOJIS_KEY = 'cadence_favorite_super_emojis_v1';
 const DEFAULT_RECENTS = ['😂', '🔥', '❤️', '👍', '💀', '😭', '🙌', '🥳'];
 
 const GIPHY_QUICK_CATEGORIES = [
@@ -59,12 +61,45 @@ export interface SuperEmojiItem {
   url: string;
   animated: boolean;
   category: string;
-  source: 'emoji.gg' | '7tv';
+  source: 'emoji.gg' | '7tv' | 'ffz';
   faves: number;
   author: string;
 }
 
-type SuperSortMode = 'featured' | 'popular' | 'animated';
+type SuperSortMode = 'favorites' | 'featured' | 'popular' | 'animated';
+
+function loadFavoriteSuperEmojis(): SuperEmojiItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(FAVORITE_SUPER_EMOJIS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (x): x is SuperEmojiItem =>
+          Boolean(x) &&
+          typeof x.id === 'string' &&
+          typeof x.name === 'string' &&
+          typeof x.url === 'string' &&
+          x.url.startsWith('https://')
+      )
+      .slice(0, 200);
+  } catch {
+    return [];
+  }
+}
+
+function saveFavoriteSuperEmojis(items: SuperEmojiItem[]): void {
+  try {
+    window.localStorage.setItem(
+      FAVORITE_SUPER_EMOJIS_KEY,
+      JSON.stringify(items.slice(0, 200))
+    );
+  } catch {
+    // Ignore storage error
+  }
+}
 
 function loadRecentEmojis(): string[] {
   if (typeof window === 'undefined') return DEFAULT_RECENTS;
@@ -232,6 +267,41 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
   const [superError, setSuperError] = useState<string | null>(null);
   const [hoveredSuperEmoji, setHoveredSuperEmoji] =
     useState<SuperEmojiItem | null>(null);
+  const [favoriteSuperEmojis, setFavoriteSuperEmojis] = useState<SuperEmojiItem[]>(
+    loadFavoriteSuperEmojis
+  );
+
+  const favoriteIdSet = useMemo(
+    () => new Set(favoriteSuperEmojis.map((f) => f.url)),
+    [favoriteSuperEmojis]
+  );
+
+  const toggleFavoriteSuperEmoji = useCallback(
+    (item: SuperEmojiItem, event?: React.MouseEvent) => {
+      event?.stopPropagation();
+      event?.preventDefault();
+      setFavoriteSuperEmojis((prev) => {
+        const exists = prev.some((f) => f.url === item.url);
+        const next = exists
+          ? prev.filter((f) => f.url !== item.url)
+          : [item, ...prev.filter((f) => f.url !== item.url)].slice(0, 200);
+        saveFavoriteSuperEmojis(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const filteredFavoriteSuperEmojis = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return favoriteSuperEmojis;
+    return favoriteSuperEmojis.filter(
+      (f) =>
+        f.name.toLowerCase().includes(q) ||
+        f.category.toLowerCase().includes(q) ||
+        f.author.toLowerCase().includes(q)
+    );
+  }, [favoriteSuperEmojis, query]);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -442,7 +512,7 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
   }, [tab, query, reactionMode, loadGiphyGifs]);
 
   useEffect(() => {
-    if (tab !== 'super') return;
+    if (tab !== 'super' || superSort === 'favorites') return;
     const trimmed = query.trim();
     const timer = window.setTimeout(
       () => {
@@ -821,16 +891,18 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
         <div className="flex min-h-0 flex-1 flex-col">
           {/* Sort Chips + Category Selector */}
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-[#11131C]/12 bg-[#E4E7FF] px-2.5 py-2 dark:border-[#323958] dark:bg-[#191E30]">
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
               {(
                 [
                   { id: 'featured', label: 'Featured', Icon: Sparkles },
                   { id: 'popular', label: 'Popular', Icon: Flame },
                   { id: 'animated', label: 'Animated', Icon: Zap },
+                  { id: 'favorites', label: 'Favorites', Icon: Star },
                 ] as const
               ).map((chip) => {
                 const active = superSort === chip.id;
                 const Icon = chip.Icon;
+                const isFavChip = chip.id === 'favorites';
                 return (
                   <button
                     key={chip.id}
@@ -838,33 +910,58 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
                     onClick={() => setSuperSort(chip.id)}
                     className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-extrabold transition-colors ${
                       active
-                        ? 'border-[#11131C] bg-gradient-to-r from-[#6D28D9] to-[#EC4899] text-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#A78BFA] dark:shadow-none'
+                        ? isFavChip
+                          ? 'border-[#11131C] bg-[#FDE047] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#FACC15] dark:shadow-none'
+                          : 'border-[#11131C] bg-gradient-to-r from-[#6D28D9] to-[#EC4899] text-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#A78BFA] dark:shadow-none'
                         : 'border-[#11131C]/20 bg-white/85 text-[#2E344D] hover:bg-white dark:border-[#353D5E] dark:bg-[#232940] dark:text-[#CBD3F2] dark:hover:bg-[#2D3553]'
                     }`}
                   >
-                    <Icon className="h-3 w-3" />
+                    <Icon
+                      className={`h-3 w-3 ${
+                        isFavChip
+                          ? active
+                            ? 'fill-[#11131C] text-[#11131C]'
+                            : favoriteSuperEmojis.length > 0
+                            ? 'fill-[#FACC15] text-[#F59E0B]'
+                            : ''
+                          : ''
+                      }`}
+                    />
                     <span>{chip.label}</span>
+                    {isFavChip && favoriteSuperEmojis.length > 0 && (
+                      <span
+                        className={`rounded-full px-1 font-mono text-[9px] tabular-nums ${
+                          active
+                            ? 'bg-[#11131C]/15 text-[#11131C]'
+                            : 'bg-[#FDE047]/25 text-[#B45309] dark:text-[#FDE047]'
+                        }`}
+                      >
+                        {favoriteSuperEmojis.length}
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
 
-            <select
-              aria-label="Filter Super Emojis by category"
-              value={superCategory}
-              onChange={(e) => setSuperCategory(e.target.value)}
-              className="max-w-[138px] rounded-lg border-[1.5px] border-[#11131C]/25 bg-white px-2 py-1 text-[11px] font-bold text-[#11131C] focus:border-[#4B55F6] focus:outline-none dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF]"
-            >
-              <option value="All">All Categories</option>
-              <option value="Animated">Animated Only</option>
-              {superCategories
-                .filter((c) => c !== 'Animated')
-                .map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-            </select>
+            {superSort !== 'favorites' && (
+              <select
+                aria-label="Filter Super Emojis by category"
+                value={superCategory}
+                onChange={(e) => setSuperCategory(e.target.value)}
+                className="max-w-[126px] rounded-lg border-[1.5px] border-[#11131C]/25 bg-white px-2 py-1 text-[11px] font-bold text-[#11131C] focus:border-[#4B55F6] focus:outline-none dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF]"
+              >
+                <option value="All">All Categories</option>
+                <option value="Animated">Animated Only</option>
+                {superCategories
+                  .filter((c) => c !== 'Animated')
+                  .map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+              </select>
+            )}
           </div>
 
           {/* Super Emoji Grid */}
@@ -872,7 +969,81 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
             ref={superScrollRef}
             className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2"
           >
-            {superLoading ? (
+            {superSort === 'favorites' ? (
+              filteredFavoriteSuperEmojis.length === 0 ? (
+                <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
+                  <Star className="h-7 w-7 text-[#F59E0B] dark:text-[#FDE047]" />
+                  <p className="text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                    {favoriteSuperEmojis.length === 0
+                      ? 'No favorite Super Emojis yet'
+                      : `No favorites matched “${query.trim()}”`}
+                  </p>
+                  <p className="max-w-[240px] text-[11px] font-semibold text-[#4B5270] dark:text-[#8E98C2]">
+                    {favoriteSuperEmojis.length === 0
+                      ? 'Hover any Super Emoji and click the star icon to save it here.'
+                      : 'Try clearing the search box to see all your favorites.'}
+                  </p>
+                  {favoriteSuperEmojis.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSuperSort('featured')}
+                      className="mt-1 rounded-lg border border-[#11131C] bg-[#FDE047] px-2.5 py-1 text-[11px] font-extrabold text-[#11131C]"
+                    >
+                      Browse Super Emojis
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="mb-1.5 flex items-center justify-between px-0.5">
+                    <span className="font-mono text-[10px] font-extrabold uppercase tracking-wider text-[#3B4260] dark:text-[#8E98C2]">
+                      {filteredFavoriteSuperEmojis.length} Favorite
+                      {filteredFavoriteSuperEmojis.length === 1 ? '' : 's'}
+                    </span>
+                    <span className="font-mono text-[10px] font-bold text-[#B45309] dark:text-[#FDE047]">
+                      {reactionMode ? 'Click to react' : 'Click to insert'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-6 gap-1.5">
+                    {filteredFavoriteSuperEmojis.map((item) => (
+                      <div
+                        key={`fav-${item.url}`}
+                        className="group relative"
+                      >
+                        <button
+                          type="button"
+                          onMouseEnter={() => setHoveredSuperEmoji(item)}
+                          onClick={() => handlePickSuperEmoji(item)}
+                          title={`:${item.name}: (${item.category})`}
+                          className="relative flex h-12 w-full items-center justify-center rounded-xl border border-transparent bg-white/60 p-1.5 transition-all hover:scale-105 hover:border-[#F59E0B] hover:bg-white dark:bg-[#242A42]/80 dark:hover:border-[#FDE047] dark:hover:bg-[#2D3554]"
+                        >
+                          <SuperEmojiThumb
+                            url={item.url}
+                            name={item.name}
+                            className="h-8 w-8"
+                          />
+                          {item.animated && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#EC4899]"
+                            />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => toggleFavoriteSuperEmoji(item, e)}
+                          aria-label={`Remove :${item.name}: from favorites`}
+                          title="Remove from favorites"
+                          className="absolute -left-0.5 -top-0.5 z-10 flex h-4 w-4 items-center justify-center rounded-full border border-[#11131C]/40 bg-[#FDE047] text-[#11131C] opacity-0 transition-opacity hover:scale-110 group-hover:opacity-100"
+                        >
+                          <Star className="h-2.5 w-2.5 fill-[#11131C]" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )
+            ) : superLoading ? (
               <div className="grid grid-cols-6 gap-1.5">
                 {Array.from({ length: 24 }).map((_, idx) => (
                   <div
@@ -934,28 +1105,51 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
                 </div>
 
                 <div className="grid grid-cols-6 gap-1.5">
-                  {superEmojis.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onMouseEnter={() => setHoveredSuperEmoji(item)}
-                      onClick={() => handlePickSuperEmoji(item)}
-                      title={`:${item.name}: (${item.category})`}
-                      className="group relative flex h-12 w-full items-center justify-center rounded-xl border border-transparent bg-white/60 p-1.5 transition-all hover:scale-105 hover:border-[#6D28D9] hover:bg-white dark:bg-[#242A42]/80 dark:hover:border-[#A78BFA] dark:hover:bg-[#2D3554]"
-                    >
-                      <SuperEmojiThumb
-                        url={item.url}
-                        name={item.name}
-                        className="h-8 w-8"
-                      />
-                      {item.animated && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#EC4899]"
-                        />
-                      )}
-                    </button>
-                  ))}
+                  {superEmojis.map((item) => {
+                    const isFav = favoriteIdSet.has(item.url);
+                    return (
+                      <div key={item.id} className="group relative">
+                        <button
+                          type="button"
+                          onMouseEnter={() => setHoveredSuperEmoji(item)}
+                          onClick={() => handlePickSuperEmoji(item)}
+                          title={`:${item.name}: (${item.category})`}
+                          className="relative flex h-12 w-full items-center justify-center rounded-xl border border-transparent bg-white/60 p-1.5 transition-all hover:scale-105 hover:border-[#6D28D9] hover:bg-white dark:bg-[#242A42]/80 dark:hover:border-[#A78BFA] dark:hover:bg-[#2D3554]"
+                        >
+                          <SuperEmojiThumb
+                            url={item.url}
+                            name={item.name}
+                            className="h-8 w-8"
+                          />
+                          {item.animated && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#EC4899]"
+                            />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => toggleFavoriteSuperEmoji(item, e)}
+                          aria-label={
+                            isFav
+                              ? `Remove :${item.name}: from favorites`
+                              : `Add :${item.name}: to favorites`
+                          }
+                          title={isFav ? 'Remove favorite' : 'Add to favorites'}
+                          className={`absolute -left-0.5 -top-0.5 z-10 flex h-4 w-4 items-center justify-center rounded-full border transition-all hover:scale-110 ${
+                            isFav
+                              ? 'border-[#11131C]/50 bg-[#FDE047] text-[#11131C] opacity-100'
+                              : 'border-[#11131C]/20 bg-white/95 text-[#64748B] opacity-0 group-hover:opacity-100 dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#FDE047]'
+                          }`}
+                        >
+                          <Star
+                            className={`h-2.5 w-2.5 ${isFav ? 'fill-[#11131C]' : ''}`}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {superEmojis.length < superTotalCount && (
@@ -994,13 +1188,13 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
           {/* Super Emoji Preview Footer */}
           <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-t-2 border-[#11131C]/15 bg-[#D8DCFF] px-3 dark:border-[#323958] dark:bg-[#171B2A]">
             {hoveredSuperEmoji ? (
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
                 <SuperEmojiThumb
                   url={hoveredSuperEmoji.url}
                   name={hoveredSuperEmoji.name}
                   className="h-7 w-7 shrink-0"
                 />
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="truncate font-mono text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                       :{hoveredSuperEmoji.name}:
@@ -1015,6 +1209,33 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
                     {hoveredSuperEmoji.category} · by {hoveredSuperEmoji.author}
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={(e) => toggleFavoriteSuperEmoji(hoveredSuperEmoji, e)}
+                  aria-label={
+                    favoriteIdSet.has(hoveredSuperEmoji.url)
+                      ? 'Remove from favorites'
+                      : 'Add to favorites'
+                  }
+                  title={
+                    favoriteIdSet.has(hoveredSuperEmoji.url)
+                      ? 'Remove from favorites'
+                      : 'Add to favorites'
+                  }
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                    favoriteIdSet.has(hoveredSuperEmoji.url)
+                      ? 'border-[#11131C]/40 bg-[#FDE047] text-[#11131C]'
+                      : 'border-[#11131C]/20 bg-white/80 text-[#64748B] hover:text-[#F59E0B] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#CBD3F2]'
+                  }`}
+                >
+                  <Star
+                    className={`h-3.5 w-3.5 ${
+                      favoriteIdSet.has(hoveredSuperEmoji.url)
+                        ? 'fill-[#11131C]'
+                        : ''
+                    }`}
+                  />
+                </button>
               </div>
             ) : (
               <span className="text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]">

@@ -18,6 +18,7 @@ export type CenterDestination =
   | { kind: 'quests' }
   | { kind: 'shop' }
   | { kind: 'voskplus' }
+  | { kind: 'music' }
   | { kind: 'admin' }
   | { kind: 'dm'; peerUid: string }
   | { kind: 'text'; serverId: string; channelId: string }
@@ -40,6 +41,10 @@ export interface UserQuestState {
   dailyStreak: number;
   voiceSecondsProgress: number;
   voiceQuestsClaimedCount: number;
+  streamSecondsProgress?: number;
+  streamQuestsClaimedCount?: number;
+  textMessagesProgress?: number;
+  textQuestTier?: number;
   ownedDecorations?: string[];
   equippedDecorationId?: string | null;
   purchaseInvoices?: PurchaseInvoice[];

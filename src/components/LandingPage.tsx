@@ -22,6 +22,7 @@ import {
 } from './ChristmasThemeOverlay';
 import { LandingShowcaseSections } from './LandingShowcaseSections';
 import { VcoinLogoIcon } from './QuestsView';
+import cartoonSantaBuddyImg from '../assets/images/cartoon_santa_buddy.png';
 
 interface LandingPageProps {
   isAuthenticated: boolean;
@@ -255,21 +256,38 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             <div className="lg:col-span-6 flex items-center justify-center py-4">
               <div className="relative flex flex-col items-center justify-center">
-                <div className="voskchat-hero-mascot relative h-64 w-64 sm:h-80 sm:w-80 select-none">
-                  {christmasMode && (
-                    <SantaHatSvg className="pointer-events-none absolute top-[2%] left-[31%] z-20 h-auto w-[43%] rotate-[5deg] drop-shadow-[0_6px_10px_rgba(0,0,0,0.32)]" />
-                  )}
-                  <img
-                    src={CADENCE_LOGO_SRC}
-                    alt="Voskchat mascot"
-                    className={`relative z-10 h-full w-full object-contain filter ${
-                      christmasMode
-                        ? 'drop-shadow-[0_16px_28px_rgba(220,38,38,0.28)]'
-                        : 'drop-shadow-[0_16px_28px_rgba(75,85,246,0.3)]'
+                <div className="voskchat-hero-mascot flex items-end justify-center overflow-visible">
+                  <div
+                    className={`relative h-52 w-52 shrink-0 select-none sm:h-72 sm:w-72 ${
+                      christmasMode ? 'translate-y-[16.2%]' : ''
                     }`}
-                  />
+                  >
+                    {christmasMode && (
+                      <SantaHatSvg className="pointer-events-none absolute top-[2%] left-[31%] z-20 h-auto w-[43%] rotate-[5deg] drop-shadow-[0_6px_10px_rgba(0,0,0,0.32)]" />
+                    )}
+                    <img
+                      src={CADENCE_LOGO_SRC}
+                      alt="Voskchat mascot"
+                      className={`relative z-10 h-full w-full object-contain filter ${
+                        christmasMode
+                          ? 'drop-shadow-[0_16px_28px_rgba(220,38,38,0.28)]'
+                          : 'drop-shadow-[0_16px_28px_rgba(75,85,246,0.3)]'
+                      }`}
+                    />
+                  </div>
+                  {christmasMode && (
+                    <img
+                      src={cartoonSantaBuddyImg}
+                      alt="Cartoon Santa Claus waving"
+                      className="-ml-10 h-[144px] w-[144px] shrink-0 select-none object-contain filter drop-shadow-[0_14px_24px_rgba(220,38,38,0.28)] sm:-ml-14 sm:h-[200px] sm:w-[200px]"
+                    />
+                  )}
                 </div>
-                <div className="voskchat-mascot-shadow mt-2 h-4 w-48 rounded-full bg-[#11131C]/25 blur-[2px] dark:bg-[#22C55E]/25" />
+                <div
+                  className={`voskchat-mascot-shadow mt-2 h-4 rounded-full bg-[#11131C]/25 blur-[2px] dark:bg-[#22C55E]/25 ${
+                    christmasMode ? 'w-72 sm:w-96' : 'w-48'
+                  }`}
+                />
               </div>
             </div>
           </div>

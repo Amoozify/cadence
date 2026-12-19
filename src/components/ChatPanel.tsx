@@ -48,6 +48,7 @@ import {
   formatFileSize,
   getFileExtension,
   isProxiedGifCdnUrl,
+  parseCustomEmojiToken,
   parseRichMessage,
   rebuildEditedMessageContent,
   stripCustomEmojiTokensForDisplay,
@@ -209,6 +210,205 @@ const STATUS_DOT: Record<MemberPresence['status'], string> = {
   dnd: 'bg-[#F43F5E]',
   offline: 'bg-[#94A3B8]',
 };
+
+const INLINE_CE_REGEX = /\[\[ce:([^|\]]+)\|(https:\/\/[^\]\s]+)\]\]/g;
+
+function createInlineSuperEmojiImg(
+  token: string,
+  name: string,
+  url: string
+): HTMLImageElement {
+  const img = document.createElement('img');
+  img.src = url;
+  img.alt = `:${name}:`;
+  img.title = `:${name}:`;
+  img.draggable = false;
+  img.setAttribute('contenteditable', 'false');
+  img.setAttribute('data-ce-token', token);
+  img.setAttribute('referrerpolicy', 'no-referrer');
+  img.className =
+    'inline-block h-[22px] w-[22px] align-middle mx-[2px] -mt-[2px] object-contain select-none rounded-sm';
+  img.onerror = () => {
+    if (!img.dataset.proxied) {
+      img.dataset.proxied = '1';
+      img.src = toProxiedMediaUrl(url);
+    }
+  };
+  return img;
+}
+
+function appendTextAndBreaks(parent: HTMLElement, segment: string) {
+  const parts = segment.split('\n');
+  parts.forEach((part, idx) => {
+    if (part.length > 0) {
+      parent.appendChild(document.createTextNode(part));
+    }
+    if (idx < parts.length - 1) {
+      parent.appendChild(document.createElement('br'));
+    }
+  });
+}
+
+function serializeRichComposerNode(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return (node.nodeValue ?? '').replace(/\u200B/g, '');
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) return '';
+  const el = node as HTMLElement;
+  if (el.tagName === 'IMG') {
+    const token = el.getAttribute('data-ce-token');
+    return token ?? el.getAttribute('alt') ?? '';
+  }
+  if (el.tagName === 'BR') {
+    return '\n';
+  }
+  let out = '';
+  el.childNodes.forEach((child) => {
+    out += serializeRichComposerNode(child);
+  });
+  return out;
+}
+
+function serializeRichComposer(root: HTMLElement): string {
+  let out = '';
+  const children = Array.from(root.childNodes);
+  for (let i = 0; i < children.length; i += 1) {
+    const child = children[i];
+    if (
+      child.nodeType === Node.ELEMENT_NODE &&
+      (child as HTMLElement).tagName === 'DIV'
+    ) {
+      if (i > 0 && !out.endsWith('\n')) out += '\n';
+      out += serializeRichComposerNode(child);
+    } else {
+      out += serializeRichComposerNode(child);
+    }
+  }
+  return out === '\n' ? '' : out.replace(/\u200B/g, '');
+}
+
+function getSerializedSelectionRange(
+  root: HTMLElement
+): { start: number; end: number } | null {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return null;
+  const range = sel.getRangeAt(0);
+  if (
+    !root.contains(range.startContainer) ||
+    !root.contains(range.endContainer)
+  ) {
+    return null;
+  }
+
+  const computeOffset = (container: Node, offset: number): number => {
+    const pre = document.createRange();
+    pre.selectNodeContents(root);
+    pre.setEnd(container, offset);
+    const fragment = pre.cloneContents();
+    const temp = document.createElement('div');
+    temp.appendChild(fragment);
+    return serializeRichComposer(temp).length;
+  };
+
+  const a = computeOffset(range.startContainer, range.startOffset);
+  const b = computeOffset(range.endContainer, range.endOffset);
+  return { start: Math.min(a, b), end: Math.max(a, b) };
+}
+
+function renderTextWithSuperEmojisInto(root: HTMLElement, text: string) {
+  root.innerHTML = '';
+  if (!text) return;
+  INLINE_CE_REGEX.lastIndex = 0;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = INLINE_CE_REGEX.exec(text)) !== null) {
+    const [full] = match;
+    if (match.index > lastIndex) {
+      appendTextAndBreaks(root, text.slice(lastIndex, match.index));
+    }
+    const parsed = parseCustomEmojiToken(full);
+    if (parsed) {
+      root.appendChild(createInlineSuperEmojiImg(full, parsed.name, parsed.url));
+    } else {
+      appendTextAndBreaks(root, full);
+    }
+    lastIndex = match.index + full.length;
+  }
+  if (lastIndex < text.length) {
+    appendTextAndBreaks(root, text.slice(lastIndex));
+  }
+}
+
+function setSerializedCaretPos(root: HTMLElement, targetPos: number) {
+  const sel = window.getSelection();
+  if (!sel) return;
+
+  let remaining = Math.max(0, targetPos);
+  const children = Array.from(root.childNodes);
+  const range = document.createRange();
+
+  for (let i = 0; i < children.length; i += 1) {
+    const child = children[i];
+    if (child.nodeType === Node.TEXT_NODE) {
+      const len = (child.nodeValue ?? '').length;
+      if (remaining <= len) {
+        range.setStart(child, remaining);
+        range.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        return;
+      }
+      remaining -= len;
+    } else if (child.nodeType === Node.ELEMENT_NODE) {
+      const el = child as HTMLElement;
+      if (el.tagName === 'IMG') {
+        const tokenLen = (
+          el.getAttribute('data-ce-token') ??
+          el.getAttribute('alt') ??
+          ''
+        ).length;
+        if (remaining === 0) {
+          range.setStartBefore(el);
+          range.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(range);
+          return;
+        }
+        if (remaining <= tokenLen) {
+          range.setStartAfter(el);
+          range.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(range);
+          return;
+        }
+        remaining -= tokenLen;
+      } else if (el.tagName === 'BR') {
+        if (remaining === 0) {
+          range.setStartBefore(el);
+          range.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(range);
+          return;
+        }
+        if (remaining === 1) {
+          range.setStartAfter(el);
+          range.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(range);
+          return;
+        }
+        remaining -= 1;
+      } else {
+        remaining -= serializeRichComposerNode(el).length;
+      }
+    }
+  }
+
+  range.selectNodeContents(root);
+  range.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
 
 const AttachmentCard: React.FC<{
   att: ChatAttachment;
@@ -537,7 +737,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
   const messagesContentRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLDivElement | null>(null);
+  const lastSelectionRef = useRef<{ start: number; end: number } | null>(null);
+  const lastRenderedDraftRef = useRef<string>('');
   const slashPillInputRef = useRef<HTMLInputElement | null>(null);
   const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -589,6 +791,54 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       }
     };
   }, []);
+
+  useEffect(() => {
+    const handleSelectionChange = () => {
+      const root = inputRef.current;
+      if (!root) return;
+      const range = getSerializedSelectionRange(root);
+      if (range) {
+        lastSelectionRef.current = range;
+        setCaretPos(range.end);
+      }
+    };
+    document.addEventListener('selectionchange', handleSelectionChange);
+    return () => {
+      document.removeEventListener('selectionchange', handleSelectionChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    const root = inputRef.current;
+    if (!root || activeSlashPill) return;
+    if (lastRenderedDraftRef.current !== draft) {
+      renderTextWithSuperEmojisInto(root, draft);
+      lastRenderedDraftRef.current = draft;
+    }
+  }, [draft, activeSlashPill]);
+
+  const applyDraftProgrammatically = (
+    nextText: string,
+    nextCaret: number,
+    focusEditor = true
+  ) => {
+    lastRenderedDraftRef.current = nextText;
+    setDraft(nextText);
+    setCaretPos(nextCaret);
+    lastSelectionRef.current = { start: nextCaret, end: nextCaret };
+    const root = inputRef.current;
+    if (root) {
+      renderTextWithSuperEmojisInto(root, nextText);
+      if (focusEditor) {
+        window.requestAnimationFrame(() => {
+          const el = inputRef.current;
+          if (!el) return;
+          el.focus();
+          setSerializedCaretPos(el, nextCaret);
+        });
+      }
+    }
+  };
 
   const activeConvId = `${mode}_${conversationKey ?? peer?.uid ?? title}`;
   const pinStorageKey = `cadence_pins_${conversationKey ?? `${mode}_${title}`}`;
@@ -891,25 +1141,19 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   };
 
   const insertEmojiAtCursor = (emoji: string) => {
-    const input = inputRef.current;
-    if (!input) {
-      setDraft((prev) => {
-        const next = `${prev}${emoji}`;
-        emitTypingState(next.trim().length > 0 && !next.startsWith('/'));
-        return next;
-      });
-      return;
-    }
-    const start = input.selectionStart ?? draft.length;
-    const end = input.selectionEnd ?? draft.length;
+    const root = inputRef.current;
+    const sel =
+      (root ? getSerializedSelectionRange(root) : null) ??
+      lastSelectionRef.current ?? {
+        start: draft.length,
+        end: draft.length,
+      };
+    const start = Math.min(Math.max(0, sel.start), draft.length);
+    const end = Math.min(Math.max(start, sel.end), draft.length);
     const next = `${draft.slice(0, start)}${emoji}${draft.slice(end)}`;
-    setDraft(next);
+    const nextPos = start + emoji.length;
+    applyDraftProgrammatically(next, nextPos, true);
     emitTypingState(next.trim().length > 0 && !next.startsWith('/'));
-    window.requestAnimationFrame(() => {
-      input.focus();
-      const pos = start + emoji.length;
-      input.setSelectionRange(pos, pos);
-    });
   };
 
   const sendStickerAttachment = (sticker: ReactionSticker) => {
@@ -1123,36 +1367,28 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     const inserted = `@${opt.handle} `;
     const next = `${before}${inserted}${after.replace(/^\s+/, '')}`;
     const nextCursor = before.length + inserted.length;
-    setDraft(next);
-    setCaretPos(nextCursor);
     setMentionDismissedToken(null);
+    applyDraftProgrammatically(next, nextCursor, true);
     emitTypingState(next.trim().length > 0 && !next.startsWith('/'));
-    window.requestAnimationFrame(() => {
-      if (inputRef.current) {
-        inputRef.current.focus();
-        inputRef.current.setSelectionRange(nextCursor, nextCursor);
-      }
-    });
   };
 
   const triggerAtMentionButton = () => {
     if (disableInputReason) return;
-    const input = inputRef.current;
-    const start = input?.selectionStart ?? draft.length;
-    const end = input?.selectionEnd ?? draft.length;
+    const root = inputRef.current;
+    const sel =
+      (root ? getSerializedSelectionRange(root) : null) ??
+      lastSelectionRef.current ?? {
+        start: draft.length,
+        end: draft.length,
+      };
+    const start = Math.min(Math.max(0, sel.start), draft.length);
+    const end = Math.min(Math.max(start, sel.end), draft.length);
     const needsSpace = start > 0 && !/\s$/.test(draft.slice(0, start));
     const inserted = needsSpace ? ' @' : '@';
     const next = `${draft.slice(0, start)}${inserted}${draft.slice(end)}`;
     const nextPos = start + inserted.length;
     setMentionDismissedToken(null);
-    setDraft(next);
-    setCaretPos(nextPos);
-    window.requestAnimationFrame(() => {
-      if (inputRef.current) {
-        inputRef.current.focus();
-        inputRef.current.setSelectionRange(nextPos, nextPos);
-      }
-    });
+    applyDraftProgrammatically(next, nextPos, true);
   };
 
   const isSlashTriggerOpen = useMemo(() => {
@@ -1351,8 +1587,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   ) => {
     setSelectedSlashBot(botKind);
     setSlashDismissed(false);
-    setDraft('');
-    setCaretPos(0);
+    applyDraftProgrammatically('', 0, false);
     setActiveSlashPill({
       command,
       botKind,
@@ -1405,8 +1640,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           : 'Music bot left the voice channel.',
     });
     emitTypingState(false);
-    setDraft('');
-    setCaretPos(0);
+    applyDraftProgrammatically('', 0, false);
     setSelectedSlashBot(null);
     setActiveSlashPill(null);
     setSlashDismissed(false);
@@ -1594,14 +1828,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           }
         : null,
       attachments: pendingAttachments,
-      body: draft,
+      body: draft.trim(),
     });
     if (!payload) return;
     shouldAutoScrollRef.current = true;
     emitTypingState(false);
     onSendMessage(payload);
-    setDraft('');
-    setCaretPos(0);
+    applyDraftProgrammatically('', 0, false);
     setMentionDismissedToken(null);
     setSelectedSlashBot(null);
     setSlashDismissed(false);
@@ -3335,119 +3568,207 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             <Plus className="h-4 w-4" />
           </button>
 
-          <input
-            ref={inputRef}
-            type="text"
-            dir="auto"
-            disabled={Boolean(disableInputReason)}
-            value={draft}
-            onChange={(e) => {
-              const nextVal = e.target.value;
-              setDraft(nextVal);
-              setCaretPos(e.target.selectionStart ?? nextVal.length);
-              setMentionDismissedToken(null);
-              setSlashDismissed(false);
-              emitTypingState(
-                nextVal.trim().length > 0 && !nextVal.startsWith('/')
-              );
-            }}
-            onClick={(e) => {
-              setCaretPos(
-                (e.currentTarget as HTMLInputElement).selectionStart ??
-                  draft.length
-              );
-            }}
-            onKeyUp={(e) => {
-              setCaretPos(
-                (e.currentTarget as HTMLInputElement).selectionStart ??
-                  draft.length
-              );
-            }}
-            onKeyDown={(e) => {
-              if (isSlashTriggerOpen && slashOptions.length > 0) {
-                if (e.key === 'ArrowDown') {
-                  e.preventDefault();
-                  setSlashActiveIdx((prev) => (prev + 1) % slashOptions.length);
-                  return;
-                }
-                if (e.key === 'ArrowUp') {
-                  e.preventDefault();
-                  setSlashActiveIdx(
-                    (prev) => (prev - 1 + slashOptions.length) % slashOptions.length
+          {/* Inline Rich Composer: displays Super Emojis right inside the input line alongside text */}
+          <div className="relative flex min-h-[36px] min-w-0 flex-1 items-center">
+            {draft.length === 0 && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-2 truncate text-sm font-medium text-[#64748B] select-none dark:text-[#8E98C2]"
+              >
+                {disableInputReason
+                  ? disableInputReason
+                  : mode === 'channel'
+                  ? `Message #${title} (/ for bots, @ to tag)`
+                  : `Message @${dmDisplayLabel}`}
+              </span>
+            )}
+            <div
+              ref={inputRef}
+              role="textbox"
+              aria-multiline="true"
+              aria-label={`Message ${mode === 'dm' ? dmDisplayLabel : title}`}
+              aria-disabled={Boolean(disableInputReason)}
+              contentEditable={!disableInputReason}
+              suppressContentEditableWarning
+              dir="auto"
+              onInput={(e) => {
+                const el = e.currentTarget;
+                const rawVal = serializeRichComposer(el);
+                if (rawVal.includes('[[ce:')) {
+                  // Only re-render if a literal typed/raw [[ce:...]] token exists as plain text
+                  const hasLiteralToken = Array.from(el.childNodes).some(
+                    (n) =>
+                      n.nodeType === Node.TEXT_NODE &&
+                      (n.nodeValue ?? '').includes('[[ce:')
                   );
-                  return;
-                }
-                if (e.key === 'Tab') {
-                  e.preventDefault();
-                  const picked = slashOptions[slashActiveIdx] ?? slashOptions[0];
-                  if (picked) handleSelectSlashOption(picked);
-                  return;
-                }
-                if (e.key === 'Enter') {
-                  const directCmd = parseDirectSlashText(draft);
-                  if (directCmd) {
-                    e.preventDefault();
-                    runSlashAction(
-                      directCmd.action,
-                      directCmd.botKind,
-                      directCmd.query
+                  if (hasLiteralToken) {
+                    const selRange = getSerializedSelectionRange(el);
+                    applyDraftProgrammatically(
+                      rawVal,
+                      selRange?.end ?? rawVal.length,
+                      true
+                    );
+                    setMentionDismissedToken(null);
+                    setSlashDismissed(false);
+                    emitTypingState(
+                      rawVal.trim().length > 0 && !rawVal.startsWith('/')
                     );
                     return;
                   }
-                  const picked = slashOptions[slashActiveIdx] ?? slashOptions[0];
-                  if (picked) {
+                }
+                lastRenderedDraftRef.current = rawVal;
+                setDraft(rawVal);
+                const selRange = getSerializedSelectionRange(el);
+                if (selRange) {
+                  lastSelectionRef.current = selRange;
+                  setCaretPos(selRange.end);
+                }
+                setMentionDismissedToken(null);
+                setSlashDismissed(false);
+                emitTypingState(
+                  rawVal.trim().length > 0 && !rawVal.startsWith('/')
+                );
+              }}
+              onClick={(e) => {
+                const selRange = getSerializedSelectionRange(e.currentTarget);
+                if (selRange) {
+                  lastSelectionRef.current = selRange;
+                  setCaretPos(selRange.end);
+                }
+              }}
+              onKeyUp={(e) => {
+                const selRange = getSerializedSelectionRange(e.currentTarget);
+                if (selRange) {
+                  lastSelectionRef.current = selRange;
+                  setCaretPos(selRange.end);
+                }
+              }}
+              onBlur={(e) => {
+                const selRange = getSerializedSelectionRange(e.currentTarget);
+                if (selRange) {
+                  lastSelectionRef.current = selRange;
+                }
+              }}
+              onKeyDown={(e) => {
+                if (isSlashTriggerOpen && slashOptions.length > 0) {
+                  if (e.key === 'ArrowDown') {
                     e.preventDefault();
-                    handleSelectSlashOption(picked);
+                    setSlashActiveIdx((prev) => (prev + 1) % slashOptions.length);
+                    return;
+                  }
+                  if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setSlashActiveIdx(
+                      (prev) =>
+                        (prev - 1 + slashOptions.length) % slashOptions.length
+                    );
+                    return;
+                  }
+                  if (e.key === 'Tab') {
+                    e.preventDefault();
+                    const picked = slashOptions[slashActiveIdx] ?? slashOptions[0];
+                    if (picked) handleSelectSlashOption(picked);
+                    return;
+                  }
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    const directCmd = parseDirectSlashText(draft);
+                    if (directCmd) {
+                      e.preventDefault();
+                      runSlashAction(
+                        directCmd.action,
+                        directCmd.botKind,
+                        directCmd.query
+                      );
+                      return;
+                    }
+                    const picked = slashOptions[slashActiveIdx] ?? slashOptions[0];
+                    if (picked) {
+                      e.preventDefault();
+                      handleSelectSlashOption(picked);
+                      return;
+                    }
+                  }
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setSlashDismissed(true);
                     return;
                   }
                 }
-                if (e.key === 'Escape') {
+
+                if (activeMentionTrigger && mentionOptions.length > 0) {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setMentionActiveIdx(
+                      (prev) => (prev + 1) % mentionOptions.length
+                    );
+                    return;
+                  }
+                  if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setMentionActiveIdx(
+                      (prev) =>
+                        (prev - 1 + mentionOptions.length) %
+                        mentionOptions.length
+                    );
+                    return;
+                  }
+                  if (e.key === 'Enter' || e.key === 'Tab') {
+                    e.preventDefault();
+                    const picked =
+                      mentionOptions[mentionActiveIdx] ?? mentionOptions[0];
+                    if (picked) insertMentionOption(picked);
+                    return;
+                  }
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setMentionDismissedToken(activeMentionTrigger.tokenKey);
+                    return;
+                  }
+                }
+
+                if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
-                  setSlashDismissed(true);
+                  e.currentTarget.closest('form')?.requestSubmit();
+                }
+              }}
+              onPaste={(e) => {
+                if (disableInputReason) return;
+                const files = Array.from(e.clipboardData?.files ?? []);
+                if (files.length > 0) {
+                  e.preventDefault();
+                  void stageFiles(files);
                   return;
                 }
-              }
-
-              if (!activeMentionTrigger || mentionOptions.length === 0) return;
-              if (e.key === 'ArrowDown') {
+                const pastedText = e.clipboardData?.getData('text/plain') ?? '';
+                if (!pastedText) return;
                 e.preventDefault();
-                setMentionActiveIdx(
-                  (prev) => (prev + 1) % mentionOptions.length
+                const el = e.currentTarget;
+                const sel =
+                  getSerializedSelectionRange(el) ??
+                  lastSelectionRef.current ?? {
+                    start: draft.length,
+                    end: draft.length,
+                  };
+                const start = Math.min(Math.max(0, sel.start), draft.length);
+                const end = Math.min(Math.max(start, sel.end), draft.length);
+                const next = `${draft.slice(0, start)}${pastedText}${draft.slice(end)}`;
+                const nextPos = start + pastedText.length;
+                applyDraftProgrammatically(next, nextPos, true);
+                emitTypingState(next.trim().length > 0 && !next.startsWith('/'));
+              }}
+              onCopy={(e) => {
+                const el = e.currentTarget;
+                const sel = getSerializedSelectionRange(el);
+                if (!sel || sel.start === sel.end) return;
+                e.clipboardData.setData(
+                  'text/plain',
+                  draft.slice(sel.start, sel.end)
                 );
-              } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
-                setMentionActiveIdx(
-                  (prev) =>
-                    (prev - 1 + mentionOptions.length) % mentionOptions.length
-                );
-              } else if (e.key === 'Enter' || e.key === 'Tab') {
-                e.preventDefault();
-                const picked =
-                  mentionOptions[mentionActiveIdx] ?? mentionOptions[0];
-                if (picked) insertMentionOption(picked);
-              } else if (e.key === 'Escape') {
-                e.preventDefault();
-                setMentionDismissedToken(activeMentionTrigger.tokenKey);
-              }
-            }}
-            onPaste={(e) => {
-              if (disableInputReason) return;
-              const files = Array.from(e.clipboardData?.files ?? []);
-              if (files.length > 0) {
-                e.preventDefault();
-                void stageFiles(files);
-              }
-            }}
-            placeholder={
-              disableInputReason
-                ? disableInputReason
-                : mode === 'channel'
-                ? `Message #${title} (/ for bots, @ to tag)`
-                : `Message @${dmDisplayLabel}`
-            }
-            aria-label={`Message ${mode === 'dm' ? dmDisplayLabel : title}`}
-            className="min-w-0 flex-1 bg-transparent px-2 text-sm font-medium text-[#11131C] placeholder:text-[#64748B] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2]"
-          />
+              }}
+              className="max-h-24 min-h-[24px] w-full overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words bg-transparent px-2 py-1 text-sm leading-6 font-medium text-[#11131C] focus:outline-none dark:text-[#F1F4FF]"
+            />
+          </div>
 
           {/* @ Tag Member / @everyone Button */}
           {mode === 'channel' && !disableInputReason && (

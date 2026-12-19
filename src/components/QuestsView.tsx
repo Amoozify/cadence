@@ -6,6 +6,8 @@ import {
   Gift,
   Headphones,
   Menu,
+  MessageSquareText,
+  MonitorUp,
   PanelRight,
   ShoppingBag,
   Sparkles,
@@ -23,7 +25,18 @@ import { VcoinBalanceButton } from './VcoinBalancePopover';
 export const DAILY_CLAIM_REWARD_VCOIN = 200;
 export const VOICE_HOUR_REWARD_VCOIN = 100;
 export const VOICE_HOUR_GOAL_SECONDS = 3600;
+export const STREAM_QUEST_REWARD_VCOIN = 150;
+export const STREAM_QUEST_GOAL_SECONDS = 1800;
 export const DAILY_CLAIM_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+export function getTextQuestGoalAndReward(tier: number): {
+  goal: number;
+  reward: number;
+} {
+  const safeTier = Math.max(0, Math.floor(tier) || 0);
+  const amount = safeTier === 0 ? 100 : safeTier === 1 ? 250 : safeTier * 250;
+  return { goal: amount, reward: amount };
+}
 
 export const VcoinLogoIcon: React.FC<{ className?: string }> = ({
   className = 'h-7 w-7',
@@ -97,9 +110,12 @@ interface QuestsViewProps {
   activeVoskPlusTier?: VoskPlusTier | null;
   pendingGifts?: UserVcoinGift[];
   isInVoiceChannel: boolean;
+  isStreamingInVoice?: boolean;
   activeVoiceChannelName?: string | null;
   onClaimDaily: () => void;
   onClaimVoiceHour: () => void;
+  onClaimStream?: () => void;
+  onClaimText?: () => void;
   onClaimGift?: (gift: UserVcoinGift) => void;
   onOpenShop?: () => void;
   onOpenVoskPlus?: () => void;
@@ -113,9 +129,12 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
   activeVoskPlusTier = null,
   pendingGifts = [],
   isInVoiceChannel,
+  isStreamingInVoice = false,
   activeVoiceChannelName,
   onClaimDaily,
   onClaimVoiceHour,
+  onClaimStream,
+  onClaimText,
   onClaimGift,
   onOpenShop,
   onOpenVoskPlus,
@@ -132,6 +151,19 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
   );
   const voiceRewardAmount = getVcoinWithMultiplier(
     VOICE_HOUR_REWARD_VCOIN,
+    resolvedVoskPlusTier
+  );
+  const streamRewardAmount = getVcoinWithMultiplier(
+    STREAM_QUEST_REWARD_VCOIN,
+    resolvedVoskPlusTier
+  );
+  const textTier = Math.max(0, Math.floor(questState.textQuestTier ?? 0) || 0);
+  const { goal: textGoal, reward: textBaseReward } =
+    getTextQuestGoalAndReward(textTier);
+  const { goal: nextTextGoal, reward: nextTextBaseReward } =
+    getTextQuestGoalAndReward(textTier + 1);
+  const textRewardAmount = getVcoinWithMultiplier(
+    textBaseReward,
     resolvedVoskPlusTier
   );
 
@@ -152,10 +184,12 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
     ? 0
     : DAILY_CLAIM_COOLDOWN_MS - msSinceDaily;
 
-  const voiceSeconds = Math.max(0, questState.voiceSecondsProgress);
-  const voiceReadyCount = Math.floor(voiceSeconds / VOICE_HOUR_GOAL_SECONDS);
-  const voiceCurrentCycleSeconds =
-    voiceReadyCount > 0 ? VOICE_HOUR_GOAL_SECONDS : voiceSeconds;
+  const voiceSeconds = Math.min(
+    VOICE_HOUR_GOAL_SECONDS,
+    Math.max(0, questState.voiceSecondsProgress)
+  );
+  const voiceReady = voiceSeconds >= VOICE_HOUR_GOAL_SECONDS;
+  const voiceCurrentCycleSeconds = voiceSeconds;
   const voiceProgressPct = Math.min(
     100,
     Math.round((voiceCurrentCycleSeconds / VOICE_HOUR_GOAL_SECONDS) * 100)
@@ -163,6 +197,31 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
   const voiceMinutesDisplay = Math.min(
     60,
     Math.floor(voiceCurrentCycleSeconds / 60)
+  );
+
+  const streamSeconds = Math.min(
+    STREAM_QUEST_GOAL_SECONDS,
+    Math.max(0, Math.floor(questState.streamSecondsProgress ?? 0) || 0)
+  );
+  const streamReady = streamSeconds >= STREAM_QUEST_GOAL_SECONDS;
+  const streamProgressPct = Math.min(
+    100,
+    Math.round((streamSeconds / STREAM_QUEST_GOAL_SECONDS) * 100)
+  );
+  const streamMinutesDisplay = Math.min(30, Math.floor(streamSeconds / 60));
+  const streamClaimedCount = Math.max(
+    0,
+    Math.floor(questState.streamQuestsClaimedCount ?? 0) || 0
+  );
+
+  const textMessages = Math.min(
+    textGoal,
+    Math.max(0, Math.floor(questState.textMessagesProgress ?? 0) || 0)
+  );
+  const textReady = textMessages >= textGoal;
+  const textProgressPct = Math.min(
+    100,
+    Math.round((textMessages / Math.max(1, textGoal)) * 100)
   );
 
   return (
@@ -403,7 +462,7 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
                     to earn {voiceRewardAmount} Vcoin.
                   </p>
 
-                  {isInVoiceChannel && (
+                  {isInVoiceChannel && !voiceReady && (
                     <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#11131C]/30 bg-[#48E58B]/25 px-2.5 py-0.5 text-[11px] font-extrabold text-[#14532D] dark:border-[#48E58B]/40 dark:bg-[#48E58B]/15 dark:text-[#48E58B]">
                       <span className="h-2 w-2 animate-pulse rounded-full bg-[#22C55E]" />
                       <span>
@@ -412,6 +471,11 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
                           ? ` in ${activeVoiceChannelName}`
                           : ''}
                       </span>
+                    </div>
+                  )}
+                  {voiceReady && (
+                    <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#11131C]/30 bg-[#FDE047]/35 px-2.5 py-0.5 text-[11px] font-extrabold text-[#713F12] dark:border-[#FDE047]/45 dark:bg-[#FDE047]/15 dark:text-[#FDE047]">
+                      <span>Paused until claimed — next round starts at 0</span>
                     </div>
                   )}
 
@@ -427,7 +491,7 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
                     <div className="h-3.5 w-full overflow-hidden rounded-full border-2 border-[#11131C] bg-white dark:border-[#07090E] dark:bg-[#151928]">
                       <div
                         className={`h-full transition-all duration-500 ${
-                          voiceReadyCount > 0 ? 'bg-[#48E58B]' : 'bg-[#4B55F6]'
+                          voiceReady ? 'bg-[#48E58B]' : 'bg-[#4B55F6]'
                         }`}
                         style={{ width: `${voiceProgressPct}%` }}
                       />
@@ -441,7 +505,7 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
                     {questState.voiceQuestsClaimedCount === 1 ? '' : 's'}
                   </span>
 
-                  {voiceReadyCount > 0 ? (
+                  {voiceReady ? (
                     <button
                       type="button"
                       onClick={onClaimVoiceHour}
@@ -453,6 +517,206 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
                   ) : (
                     <span className="rounded-xl border border-[#11131C]/20 bg-white/70 px-3 py-1.5 font-mono text-[11px] font-bold text-[#4B5270] dark:border-white/10 dark:bg-[#171B2A] dark:text-[#8E98C2]">
                       {Math.max(1, 60 - voiceMinutesDisplay)} min left
+                    </span>
+                  )}
+                </div>
+              </article>
+
+              {/* Quest 2: Streaming — Share screen in voice for 30 minutes */}
+              <article className="flex flex-col justify-between rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-5 shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[4px_4px_0px_#06070C]">
+                <div>
+                  <div className="mb-3 flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#F43F5E] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#07090E]">
+                        <MonitorUp className="h-5 w-5" />
+                      </span>
+                      <div>
+                        <span className="font-mono text-[10px] font-extrabold tracking-wider text-[#E11D48] uppercase dark:text-[#FB7185]">
+                          Stream Quest · Repeatable
+                        </span>
+                        <h3 className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                          Streaming
+                        </h3>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col items-end gap-1">
+                      <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border-[1.5px] border-[#11131C] bg-[#FFFBEB] px-2 py-1 shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E] dark:bg-[#2B2410]">
+                        <VcoinLogoIcon className="h-4 w-4" />
+                        <span className="font-mono text-[11px] font-extrabold text-[#11131C] dark:text-[#FDE047]">
+                          +{streamRewardAmount}
+                        </span>
+                      </div>
+                      {resolvedVoskPlusTier && (
+                        <span className="font-mono text-[9px] font-extrabold text-[#15803D] dark:text-[#48E58B]">
+                          {VOSK_PLUS_QUEST_MULTIPLIER}x Vosk+
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <p className="text-xs font-medium leading-relaxed text-[#3B4260] dark:text-[#B8C1E6]">
+                    Stream your screen inside any voice channel for{' '}
+                    <span className="font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                      30 minutes
+                    </span>{' '}
+                    to earn {streamRewardAmount} Vcoin.
+                  </p>
+
+                  {isStreamingInVoice && !streamReady && (
+                    <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#11131C]/30 bg-[#F43F5E]/15 px-2.5 py-0.5 text-[11px] font-extrabold text-[#9F1239] dark:border-[#FB7185]/45 dark:bg-[#F43F5E]/15 dark:text-[#FB7185]">
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-[#F43F5E]" />
+                      <span>
+                        Streaming live
+                        {activeVoiceChannelName
+                          ? ` in ${activeVoiceChannelName}`
+                          : ''}
+                      </span>
+                    </div>
+                  )}
+                  {streamReady && (
+                    <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#11131C]/30 bg-[#FDE047]/35 px-2.5 py-0.5 text-[11px] font-extrabold text-[#713F12] dark:border-[#FDE047]/45 dark:bg-[#FDE047]/15 dark:text-[#FDE047]">
+                      <span>Paused until claimed — next round starts at 0</span>
+                    </div>
+                  )}
+
+                  {/* Progress Bar */}
+                  <div className="mt-4 space-y-1.5">
+                    <div className="flex items-center justify-between font-mono text-[11px] font-extrabold text-[#2A304A] dark:text-[#CBD3F2]">
+                      <span>
+                        {streamMinutesDisplay} / 30 min (
+                        {formatVoiceDuration(streamSeconds)} / 30:00)
+                      </span>
+                      <span className="tabular-nums">{streamProgressPct}%</span>
+                    </div>
+                    <div className="h-3.5 w-full overflow-hidden rounded-full border-2 border-[#11131C] bg-white dark:border-[#07090E] dark:bg-[#151928]">
+                      <div
+                        className={`h-full transition-all duration-500 ${
+                          streamReady ? 'bg-[#48E58B]' : 'bg-[#F43F5E]'
+                        }`}
+                        style={{ width: `${streamProgressPct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#11131C]/10 pt-3 dark:border-white/10">
+                  <span className="font-mono text-[10px] font-bold text-[#4B5270] dark:text-[#8E98C2]">
+                    Completed {streamClaimedCount} time
+                    {streamClaimedCount === 1 ? '' : 's'}
+                  </span>
+
+                  {streamReady && onClaimStream ? (
+                    <button
+                      type="button"
+                      onClick={onClaimStream}
+                      className="ink-btn inline-flex items-center gap-1.5 rounded-xl bg-[#48E58B] px-4 py-2 text-xs font-extrabold text-[#11131C]"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Claim {streamRewardAmount} Vcoin</span>
+                    </button>
+                  ) : (
+                    <span className="rounded-xl border border-[#11131C]/20 bg-white/70 px-3 py-1.5 font-mono text-[11px] font-bold text-[#4B5270] dark:border-white/10 dark:bg-[#171B2A] dark:text-[#8E98C2]">
+                      {Math.max(1, 30 - streamMinutesDisplay)} min left
+                    </span>
+                  )}
+                </div>
+              </article>
+
+              {/* Quest 3: Escalating Texting Quest (100 -> 250 -> 500 -> 750 -> 1000 -> 1250...) */}
+              <article className="flex flex-col justify-between rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-5 shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[4px_4px_0px_#06070C]">
+                <div>
+                  <div className="mb-3 flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#0EA5E9] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#07090E]">
+                        <MessageSquareText className="h-5 w-5" />
+                      </span>
+                      <div>
+                        <span className="font-mono text-[10px] font-extrabold tracking-wider text-[#0284C7] uppercase dark:text-[#38BDF8]">
+                          Chat Quest · Tier {textTier + 1}
+                        </span>
+                        <h3 className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                          Chat Master
+                        </h3>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col items-end gap-1">
+                      <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border-[1.5px] border-[#11131C] bg-[#FFFBEB] px-2 py-1 shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E] dark:bg-[#2B2410]">
+                        <VcoinLogoIcon className="h-4 w-4" />
+                        <span className="font-mono text-[11px] font-extrabold text-[#11131C] dark:text-[#FDE047]">
+                          +{textRewardAmount.toLocaleString()}
+                        </span>
+                      </div>
+                      {resolvedVoskPlusTier && (
+                        <span className="font-mono text-[9px] font-extrabold text-[#15803D] dark:text-[#48E58B]">
+                          {VOSK_PLUS_QUEST_MULTIPLIER}x Vosk+
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <p className="text-xs font-medium leading-relaxed text-[#3B4260] dark:text-[#B8C1E6]">
+                    Send{' '}
+                    <span className="font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                      {textGoal.toLocaleString()} messages
+                    </span>{' '}
+                    in servers or DMs to earn{' '}
+                    {textRewardAmount.toLocaleString()} Vcoin. Next tier:{' '}
+                    <span className="font-extrabold text-[#0284C7] dark:text-[#38BDF8]">
+                      {nextTextGoal.toLocaleString()} msgs → +
+                      {getVcoinWithMultiplier(
+                        nextTextBaseReward,
+                        resolvedVoskPlusTier
+                      ).toLocaleString()}{' '}
+                      Vcoin
+                    </span>
+                    .
+                  </p>
+
+                  {textReady && (
+                    <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#11131C]/30 bg-[#FDE047]/35 px-2.5 py-0.5 text-[11px] font-extrabold text-[#713F12] dark:border-[#FDE047]/45 dark:bg-[#FDE047]/15 dark:text-[#FDE047]">
+                      <span>Paused until claimed — Tier {textTier + 2} starts at 0</span>
+                    </div>
+                  )}
+
+                  {/* Progress Bar */}
+                  <div className="mt-4 space-y-1.5">
+                    <div className="flex items-center justify-between font-mono text-[11px] font-extrabold text-[#2A304A] dark:text-[#CBD3F2]">
+                      <span className="tabular-nums">
+                        {textMessages.toLocaleString()} /{' '}
+                        {textGoal.toLocaleString()} messages
+                      </span>
+                      <span className="tabular-nums">{textProgressPct}%</span>
+                    </div>
+                    <div className="h-3.5 w-full overflow-hidden rounded-full border-2 border-[#11131C] bg-white dark:border-[#07090E] dark:bg-[#151928]">
+                      <div
+                        className={`h-full transition-all duration-500 ${
+                          textReady ? 'bg-[#48E58B]' : 'bg-[#0EA5E9]'
+                        }`}
+                        style={{ width: `${textProgressPct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#11131C]/10 pt-3 dark:border-white/10">
+                  <span className="font-mono text-[10px] font-bold text-[#4B5270] dark:text-[#8E98C2]">
+                    Completed {textTier} tier{textTier === 1 ? '' : 's'}
+                  </span>
+
+                  {textReady && onClaimText ? (
+                    <button
+                      type="button"
+                      onClick={onClaimText}
+                      className="ink-btn inline-flex items-center gap-1.5 rounded-xl bg-[#48E58B] px-4 py-2 text-xs font-extrabold text-[#11131C]"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Claim {textRewardAmount.toLocaleString()} Vcoin</span>
+                    </button>
+                  ) : (
+                    <span className="rounded-xl border border-[#11131C]/20 bg-white/70 px-3 py-1.5 font-mono text-[11px] font-bold text-[#4B5270] tabular-nums dark:border-white/10 dark:bg-[#171B2A] dark:text-[#8E98C2]">
+                      {Math.max(1, textGoal - textMessages).toLocaleString()} left
                     </span>
                   )}
                 </div>

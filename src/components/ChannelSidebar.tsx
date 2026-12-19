@@ -1,8 +1,9 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bot,
   ChevronDown,
   ChevronRight,
+  Disc3,
   Gift,
   GripVertical,
   Hash,
@@ -37,7 +38,6 @@ import {
   VoiceChannel,
   VoskPlusTier,
 } from '../types/voice';
-import { SUPABASE_ANON_KEY, SUPABASE_URL } from '../lib/supabase';
 import {
   DEFAULT_COMMUNITY_SERVER,
   HIPHOP_BOT_UID,
@@ -92,6 +92,8 @@ interface ChannelSidebarProps {
   onSelectQuests?: () => void;
   onSelectShop?: () => void;
   onSelectVoskPlus?: () => void;
+  onSelectMusic?: () => void;
+  isMusicPlaying?: boolean;
   activeVoskPlusTier?: VoskPlusTier | null;
   questsClaimableCount?: number;
   vcoinBalance?: number;
@@ -132,6 +134,7 @@ interface ChannelSidebarProps {
   onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
   selfSpeaking?: boolean;
   speakingUids?: Record<string, boolean>;
+  getVoiceRttMs?: () => Promise<number | null>;
 }
 
 const STATUS_DOT: Record<MemberPresence['status'], string> = {
@@ -145,50 +148,129 @@ interface VoiceConnectedBarProps {
   activeVoiceChannelName: string;
   activeVoiceServerName: string | null;
   onDisconnectVoice: () => void;
+  getVoiceRttMs?: () => Promise<number | null>;
 }
+
+const PING_POLL_INTERVAL_MS = 850;
 
 const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
   activeVoiceChannelName,
   activeVoiceServerName,
   onDisconnectVoice,
+  getVoiceRttMs,
 }) => {
   const [pingMs, setPingMs] = useState<number | null>(null);
-  const [isTesting, setIsTesting] = useState(false);
+  const [pingSource, setPingSource] = useState<'webrtc' | 'http' | null>(null);
+  const [isOffline, setIsOffline] = useState(false);
+  const getVoiceRttMsRef = useRef(getVoiceRttMs);
+  getVoiceRttMsRef.current = getVoiceRttMs;
 
-  const measurePing = () => {
-    if (isTesting) return;
-    setIsTesting(true);
-    const start = performance.now();
-    fetch(`${SUPABASE_URL}/rest/v1/members?select=uid&limit=1`, {
-      headers: { apikey: SUPABASE_ANON_KEY },
-    })
-      .then(() => {
-        const dur = Math.round(performance.now() - start);
-        setPingMs(Math.max(12, Math.min(180, dur + 18)));
-      })
-      .catch(() => {
-        setPingMs(38);
-      })
-      .finally(() => {
-        setIsTesting(false);
-      });
-  };
+  useEffect(() => {
+    let cancelled = false;
+    let inFlightController: AbortController | null = null;
+    let timerId: number | null = null;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      timerId = window.setTimeout(() => {
+        void measureOnce();
+      }, PING_POLL_INTERVAL_MS);
+    };
+
+    const measureOnce = async () => {
+      if (cancelled) return;
+      // Pause polling when tab is hidden to avoid unnecessary requests
+      if (document.hidden) {
+        scheduleNext();
+        return;
+      }
+
+      // 1. Prefer real WebRTC candidate-pair RTT when connected to voice peers
+      try {
+        const rtcRtt = getVoiceRttMsRef.current
+          ? await getVoiceRttMsRef.current()
+          : null;
+        if (!cancelled && rtcRtt !== null && rtcRtt > 0) {
+          setPingMs(rtcRtt);
+          setPingSource('webrtc');
+          setIsOffline(false);
+          scheduleNext();
+          return;
+        }
+      } catch {
+        // Fall through to lightweight /api/ping measurement
+      }
+
+      // 2. Real same-origin HTTP RTT against zero-body 204 /api/ping (zero Supabase egress)
+      const controller = new AbortController();
+      inFlightController = controller;
+      const start = performance.now();
+      try {
+        const res = await fetch(`/api/ping?t=${Date.now()}`, {
+          method: 'GET',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (cancelled) return;
+        if (res.ok || res.status === 204) {
+          const rtt = Math.max(1, Math.round(performance.now() - start));
+          setPingMs(rtt);
+          setPingSource('http');
+          setIsOffline(false);
+        }
+      } catch (err) {
+        if (cancelled) return;
+        if ((err as { name?: string })?.name !== 'AbortError') {
+          setIsOffline(true);
+        }
+      } finally {
+        if (inFlightController === controller) {
+          inFlightController = null;
+        }
+        scheduleNext();
+      }
+    };
+
+    void measureOnce();
+
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+      inFlightController?.abort();
+    };
+  }, [activeVoiceChannelName, activeVoiceServerName]);
+
+  const pingQuality =
+    isOffline
+      ? { color: 'text-[#FDA4AF]', label: 'Reconnecting...' }
+      : pingMs === null
+      ? { color: 'text-[#7CFFB2]', label: 'Measuring...' }
+      : pingMs < 120
+      ? { color: 'text-[#7CFFB2]', label: 'Excellent' }
+      : pingMs < 240
+      ? { color: 'text-[#FDE047]', label: 'Fair' }
+      : { color: 'text-[#FDA4AF]', label: 'High Latency' };
 
   return (
     <div className="mb-2.5 flex items-center justify-between border-b border-white/25 pb-2">
       <div className="min-w-0">
         <div
-          className="flex items-center gap-1.5 text-xs font-bold text-[#7CFFB2] cursor-help transition-opacity hover:opacity-90"
-          onMouseEnter={measurePing}
+          className={`flex items-center gap-1.5 text-xs font-bold transition-colors ${pingQuality.color}`}
           title={
-            pingMs !== null
-              ? `Voice Ping: ${pingMs} ms (Excellent)`
-              : 'Hover to test voice ping'
+            isOffline
+              ? 'Connection check failed — retrying'
+              : pingMs !== null
+              ? `Live ${pingSource === 'webrtc' ? 'WebRTC' : 'Server'} RTT: ${pingMs} ms (${pingQuality.label})`
+              : 'Measuring real round-trip latency...'
           }
         >
           <Wifi className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">
-            {pingMs !== null ? `Ping: ${pingMs}ms` : 'Voice Connected'}
+          <span className="truncate tabular-nums">
+            {isOffline
+              ? 'Ping: --'
+              : pingMs !== null
+              ? `Ping: ${pingMs}ms`
+              : 'Ping: ...'}
           </span>
         </div>
         <p className="truncate text-[11px] font-medium text-white/85">
@@ -225,6 +307,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   onSelectQuests,
   onSelectShop,
   onSelectVoskPlus,
+  onSelectMusic,
+  isMusicPlaying = false,
   activeVoskPlusTier = null,
   questsClaimableCount = 0,
   vcoinBalance = 0,
@@ -261,6 +345,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   onContextMenuMember,
   selfSpeaking = false,
   speakingUids = {},
+  getVoiceRttMs,
 }) => {
   type SidebarDragItem =
     | { kind: 'section'; sectionId: string }
@@ -555,6 +640,63 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                       {activeVoskPlusTier === 'plus' ? 'PLUS' : 'BASIC'}
                     </span>
                   ) : null}
+                </button>
+              )}
+
+              {onSelectMusic && (
+                <button
+                  type="button"
+                  onClick={onSelectMusic}
+                  aria-current={destination.kind === 'music' ? 'page' : undefined}
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-bold transition-all ${
+                    destination.kind === 'music'
+                      ? 'border-2 border-[#11131C] bg-gradient-to-r from-[#10B981] to-[#48E58B] text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]'
+                      : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <Disc3
+                      className={`h-4 w-4 shrink-0 ${
+                        isMusicPlaying ? 'vosk-spin-vinyl' : ''
+                      } ${
+                        destination.kind === 'music'
+                          ? 'text-[#11131C]'
+                          : 'text-[#16A34A] dark:text-[#48E58B]'
+                      }`}
+                    />
+                    <span className="truncate">Music Player</span>
+                  </span>
+                  {isMusicPlaying && (
+                    <span
+                      aria-label="Playing"
+                      className="flex h-3.5 shrink-0 items-end gap-0.5"
+                    >
+                      <span
+                        className={`h-full w-1 rounded-sm vosk-eq-bar ${
+                          destination.kind === 'music'
+                            ? 'bg-[#11131C]'
+                            : 'bg-[#16A34A] dark:bg-[#48E58B]'
+                        }`}
+                        style={{ animationDuration: '0.62s' }}
+                      />
+                      <span
+                        className={`h-full w-1 rounded-sm vosk-eq-bar ${
+                          destination.kind === 'music'
+                            ? 'bg-[#11131C]'
+                            : 'bg-[#16A34A] dark:bg-[#48E58B]'
+                        }`}
+                        style={{ animationDelay: '160ms', animationDuration: '0.52s' }}
+                      />
+                      <span
+                        className={`h-full w-1 rounded-sm vosk-eq-bar ${
+                          destination.kind === 'music'
+                            ? 'bg-[#11131C]'
+                            : 'bg-[#16A34A] dark:bg-[#48E58B]'
+                        }`}
+                        style={{ animationDelay: '280ms', animationDuration: '0.72s' }}
+                      />
+                    </span>
+                  )}
                 </button>
               )}
 
@@ -1644,6 +1786,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
             activeVoiceChannelName={activeVoiceChannelName}
             activeVoiceServerName={activeVoiceServerName}
             onDisconnectVoice={onDisconnectVoice}
+            getVoiceRttMs={getVoiceRttMs}
           />
         )}
 

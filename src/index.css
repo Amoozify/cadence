@@ -1705,72 +1705,98 @@ html[data-vosk-theme="mocha"] ::-webkit-scrollbar-thumb {
   box-shadow: 0px 0px 0px #fde047;
 }
 
-/* Scoped bold cartoon typography for the Landing Page */
+/* Scoped fancy cartoon typography for the Landing Page */
 .landing-cartoon {
-  font-family: "Baloo 2", "DM Sans", system-ui, sans-serif !important;
+  font-family: "Fredoka", "DM Sans", system-ui, sans-serif !important;
 }
 
 .landing-cartoon :is(h1, h2, h3, h4, .font-display, .toon-cta-btn) {
-  font-family: "Lilita One", "Baloo 2", system-ui, sans-serif !important;
-  font-weight: 400 !important;
-  letter-spacing: 0.02em;
+  font-family: "DynaPuff", "Fredoka", system-ui, sans-serif !important;
+  letter-spacing: 0.015em;
 }
 
 .landing-cartoon h1 {
-  letter-spacing: 0.025em;
-  line-height: 1.05 !important;
-  text-shadow: 3px 4px 0 #a5aeff, 5px 6px 0 rgba(17, 19, 28, 0.16);
+  font-weight: 700 !important;
+  letter-spacing: 0.01em;
+  line-height: 1.14 !important;
+  padding-bottom: 0.08em;
+  background: linear-gradient(180deg, #1d2238 0%, #4b55f6 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 4px 0 #a5aeff) drop-shadow(0 7px 0 rgba(17, 19, 28, 0.16));
 }
 
 html.dark .landing-cartoon h1 {
-  color: #f8faff;
-  -webkit-text-stroke: 1.8px #07090e;
-  paint-order: stroke fill;
-  text-shadow: 0 5px 0 #4b55f6, 0 8px 0 #07090e;
+  background: linear-gradient(180deg, #ffffff 0%, #e0e7ff 48%, #a5b4fc 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 4px 0 #4b55f6) drop-shadow(0 8px 0 #07090e);
 }
 
 .landing-cartoon h2 {
-  letter-spacing: 0.02em;
-  text-shadow: 2px 3px 0 rgba(75, 85, 246, 0.22);
+  font-weight: 600 !important;
+  letter-spacing: 0.01em;
+  text-shadow: 0 3px 0 rgba(75, 85, 246, 0.18);
 }
 
 html.dark .landing-cartoon h2 {
-  -webkit-text-stroke: 1px #07090e;
-  paint-order: stroke fill;
-  text-shadow: 0 3px 0 rgba(75, 85, 246, 0.45);
+  text-shadow: 0 3px 0 #312e81, 0 5px 0 rgba(7, 9, 14, 0.85);
 }
 
 .landing-cartoon h3 {
-  letter-spacing: 0.02em;
+  font-weight: 600 !important;
+  letter-spacing: 0.01em;
 }
 
 .landing-cartoon :is(header nav a, header button, button:not(.font-mono)) {
-  font-family: "Lilita One", "Baloo 2", system-ui, sans-serif;
-  letter-spacing: 0.02em;
+  font-family: "DynaPuff", "Fredoka", system-ui, sans-serif;
+  font-weight: 600;
+  letter-spacing: 0.015em;
 }
 
 .landing-cartoon .toon-cta-btn {
+  font-weight: 700 !important;
   letter-spacing: 0.03em;
-  text-transform: uppercase;
+  text-transform: none;
   text-shadow: 0 1.5px 0 rgba(255, 255, 255, 0.45);
 }
 
 .landing-cartoon :is(p, li, a, span):not(code) {
-  font-family: "Baloo 2", "DM Sans", system-ui, sans-serif;
+  font-family: "Fredoka", "DM Sans", system-ui, sans-serif;
 }
 
 .landing-cartoon :is(h1 span, h2 span, h3 span, h4 span, .font-display span, .toon-cta-btn span) {
-  font-family: "Lilita One", "Baloo 2", system-ui, sans-serif !important;
+  font-family: "DynaPuff", "Fredoka", system-ui, sans-serif !important;
 }
 
 .landing-cartoon p {
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .landing-cartoon .font-mono:not(code) {
-  font-family: "Baloo 2", "DM Sans", system-ui, sans-serif !important;
-  font-weight: 800;
-  letter-spacing: 0.02em;
+  font-family: "Fredoka", "DM Sans", system-ui, sans-serif !important;
+  font-weight: 600;
+  letter-spacing: 0.025em;
+}
+
+@keyframes vosk-eq-bounce {
+  0%, 100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.vosk-eq-bar {
+  transform-origin: bottom center;
+  animation: vosk-eq-bounce 0.85s ease-in-out infinite;
+}
+
+.vosk-vinyl-paused {
+  animation-play-state: paused !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

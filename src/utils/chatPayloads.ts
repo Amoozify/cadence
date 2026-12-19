@@ -137,7 +137,7 @@ export function isProxiedGifCdnUrl(rawUrl: string): boolean {
 }
 
 export function isAllowedCustomEmojiUrl(rawUrl: string): boolean {
-  return /^https:\/\/([a-z0-9-]+\.)?(emoji\.gg|7tv\.app|giphy\.(com|io))\//i.test(
+  return /^https:\/\/([a-z0-9-]+\.)?(emoji\.gg|7tv\.app|frankerfacez\.com|giphy\.(com|io))\//i.test(
     rawUrl.trim()
   );
 }
@@ -161,6 +161,22 @@ export function parseCustomEmojiToken(
   const url = inner.slice(sepIdx + 1).trim();
   if (!name || !isAllowedCustomEmojiUrl(url)) return null;
   return { name, url };
+}
+
+export function extractCustomEmojiTokens(text: string): {
+  tokens: Array<{ token: string; name: string; url: string }>;
+  cleanText: string;
+} {
+  const regex = /\[\[ce:([^|\]]+)\|(https:\/\/[^\]\s]+)\]\]/g;
+  const tokens: Array<{ token: string; name: string; url: string }> = [];
+  const cleanText = text.replace(regex, (full, rawName: string, rawUrl: string) => {
+    const url = rawUrl.trim();
+    const name = rawName.trim();
+    if (!name || !isAllowedCustomEmojiUrl(url)) return full;
+    tokens.push({ token: full, name, url });
+    return '';
+  });
+  return { tokens, cleanText: cleanText.replace(/\s{2,}/g, ' ') };
 }
 
 export function stripCustomEmojiTokensForDisplay(text: string): string {

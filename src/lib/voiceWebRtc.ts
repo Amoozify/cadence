@@ -2484,6 +2484,47 @@ export class VoiceWebRtcManager {
     this.refreshScreenRelayState();
   }
 
+  public async getActiveVoiceRttMs(): Promise<number | null> {
+    if (this.destroyed || this.peers.size === 0) return null;
+    const rtts: number[] = [];
+    await Promise.all(
+      Array.from(this.peers.values()).map(async (entry) => {
+        try {
+          if (entry.pc.connectionState !== 'connected') return;
+          const stats = await entry.pc.getStats();
+          let nominatedRtt: number | null = null;
+          let fallbackRtt: number | null = null;
+          stats.forEach((report) => {
+            if (report.type !== 'candidate-pair') return;
+            const pair = report as {
+              state?: string;
+              nominated?: boolean;
+              currentRoundTripTime?: number;
+            };
+            const rttSec = pair.currentRoundTripTime;
+            if (typeof rttSec !== 'number' || !Number.isFinite(rttSec) || rttSec <= 0) {
+              return;
+            }
+            if (pair.state === 'succeeded' && pair.nominated) {
+              nominatedRtt = rttSec * 1000;
+            } else if (pair.state === 'succeeded' && fallbackRtt === null) {
+              fallbackRtt = rttSec * 1000;
+            }
+          });
+          const chosen = nominatedRtt ?? fallbackRtt;
+          if (chosen !== null) {
+            rtts.push(chosen);
+          }
+        } catch {
+          // Ignore closed or unsupported peer stats
+        }
+      })
+    );
+    if (rtts.length === 0) return null;
+    const avg = rtts.reduce((sum, v) => sum + v, 0) / rtts.length;
+    return Math.max(1, Math.round(avg));
+  }
+
   public destroy(): void {
     if (this.destroyed) return;
     this.sendSignal({ kind: 'bye', fromUid: this.selfUid });
