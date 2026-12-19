@@ -184,10 +184,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={onPrimaryAction}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-4 py-2 text-sm font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
+              className="toon-cta-btn inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-4 py-2 text-sm font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
             >
-              <span>{ctaLabel}</span>
-              <ArrowRight className="h-4 w-4" />
+              <span aria-hidden="true" className="toon-cta-sheen" />
+              <span className="relative z-10">{ctaLabel}</span>
+              <span className="toon-cta-arrow relative z-10">
+                <ArrowRight className="h-4 w-4" />
+              </span>
             </button>
           </div>
         </div>
@@ -223,10 +226,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <button
                   type="button"
                   onClick={onPrimaryAction}
-                  className="inline-flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-6 py-3.5 text-base font-extrabold text-[#11131C] shadow-[3px_3px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[3px_3px_0px_#06070C]"
+                  className="toon-cta-btn inline-flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-6 py-3.5 text-base font-extrabold text-[#11131C] shadow-[3px_3px_0px_#11131C] dark:border-[#07090E] dark:shadow-[3px_3px_0px_#06070C]"
                 >
-                  <span>{ctaLabel}</span>
-                  <ArrowRight className="h-4 w-4" />
+                  <span aria-hidden="true" className="toon-cta-sheen" />
+                  <span className="relative z-10">{ctaLabel}</span>
+                  <span className="toon-cta-arrow relative z-10">
+                    <ArrowRight className="h-4 w-4" />
+                  </span>
                 </button>
 
                 <div
@@ -435,10 +441,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={onPrimaryAction}
-              className="inline-flex shrink-0 items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-6 py-3.5 text-base font-extrabold text-[#11131C] shadow-[3px_3px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[3px_3px_0px_#06070C]"
+              className="toon-cta-btn inline-flex shrink-0 items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-6 py-3.5 text-base font-extrabold text-[#11131C] shadow-[3px_3px_0px_#11131C] dark:border-[#07090E] dark:shadow-[3px_3px_0px_#06070C]"
             >
-              <span>{ctaLabel}</span>
-              <ArrowRight className="h-4 w-4" />
+              <span aria-hidden="true" className="toon-cta-sheen" />
+              <span className="relative z-10">{ctaLabel}</span>
+              <span className="toon-cta-arrow relative z-10">
+                <ArrowRight className="h-4 w-4" />
+              </span>
             </button>
           </div>
         </section>
