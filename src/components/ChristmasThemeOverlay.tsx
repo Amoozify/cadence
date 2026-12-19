@@ -136,21 +136,37 @@ interface SnowflakeSpec {
   opacity: number;
 }
 
-const SNOWFLAKES: SnowflakeSpec[] = [
-  { left: '4%', size: 4, duration: '11s', delay: '-2s', opacity: 0.45 },
-  { left: '11%', size: 3, duration: '14s', delay: '-7s', opacity: 0.35 },
-  { left: '18%', size: 5, duration: '12.5s', delay: '-4s', opacity: 0.5 },
-  { left: '26%', size: 3.5, duration: '15s', delay: '-9s', opacity: 0.35 },
-  { left: '34%', size: 4.5, duration: '10.5s', delay: '-1s', opacity: 0.45 },
-  { left: '42%', size: 3, duration: '13.5s', delay: '-6s', opacity: 0.3 },
-  { left: '50%', size: 5, duration: '12s', delay: '-10s', opacity: 0.45 },
-  { left: '58%', size: 3.5, duration: '14.5s', delay: '-3s', opacity: 0.35 },
-  { left: '66%', size: 4.5, duration: '11.5s', delay: '-8s', opacity: 0.45 },
-  { left: '74%', size: 3, duration: '15.5s', delay: '-5s', opacity: 0.35 },
-  { left: '82%', size: 5, duration: '12s', delay: '-11s', opacity: 0.45 },
-  { left: '90%', size: 3.5, duration: '13.5s', delay: '-2.5s', opacity: 0.4 },
-  { left: '96%', size: 4, duration: '11s', delay: '-6.5s', opacity: 0.4 },
-];
+const SNOWFLAKES: SnowflakeSpec[] = Array.from({ length: 46 }, (_, i) => {
+  const layer = i % 3; // 0: distant small, 1: mid, 2: near bright
+  const leftPct = ((i * 37 + 13) % 98) + 1;
+  const size =
+    layer === 0
+      ? 2.5 + ((i * 7) % 12) / 10
+      : layer === 1
+      ? 4 + ((i * 5) % 16) / 10
+      : 6 + ((i * 3) % 22) / 10;
+  const durationSec =
+    layer === 0
+      ? 11 + ((i * 11) % 38) / 10
+      : layer === 1
+      ? 8.2 + ((i * 9) % 34) / 10
+      : 6.2 + ((i * 7) % 26) / 10;
+  const delaySec = -((i * 2.13) % durationSec);
+  const opacity =
+    layer === 0
+      ? 0.42 + ((i * 3) % 14) / 100
+      : layer === 1
+      ? 0.62 + ((i * 5) % 15) / 100
+      : 0.78 + ((i * 4) % 15) / 100;
+
+  return {
+    left: `${leftPct}%`,
+    size: Number(size.toFixed(1)),
+    duration: `${durationSec.toFixed(1)}s`,
+    delay: `${delaySec.toFixed(1)}s`,
+    opacity: Number(opacity.toFixed(2)),
+  };
+});
 
 export const SnowfallOverlay: React.FC<{ zIndexClass?: string }> = ({
   zIndexClass = 'z-30',
@@ -162,7 +178,7 @@ export const SnowfallOverlay: React.FC<{ zIndexClass?: string }> = ({
     {SNOWFLAKES.map((flake, idx) => (
       <span
         key={idx}
-        className="vosk-snowflake absolute -top-4 rounded-full bg-white shadow-[0_0_6px_rgba(255,255,255,0.75)] dark:bg-[#E2F1FF]"
+        className="vosk-snowflake absolute -top-4 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.88)] dark:bg-[#F0F7FF]"
         style={{
           left: flake.left,
           width: `${flake.size}px`,

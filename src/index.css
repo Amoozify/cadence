@@ -1705,44 +1705,72 @@ html[data-vosk-theme="mocha"] ::-webkit-scrollbar-thumb {
   box-shadow: 0px 0px 0px #fde047;
 }
 
-/* Scoped cartoon typography for the Landing Page */
+/* Scoped bold cartoon typography for the Landing Page */
 .landing-cartoon {
-  font-family: "Nunito", "DM Sans", system-ui, -apple-system, sans-serif;
+  font-family: "Baloo 2", "DM Sans", system-ui, sans-serif !important;
 }
 
-.landing-cartoon h1,
-.landing-cartoon h2,
-.landing-cartoon h3,
-.landing-cartoon h4,
-.landing-cartoon .font-display,
-.landing-cartoon .toon-cta-btn {
-  font-family: "Fredoka", "Plus Jakarta Sans", system-ui, sans-serif;
-  letter-spacing: 0.01em;
+.landing-cartoon :is(h1, h2, h3, h4, .font-display, .toon-cta-btn) {
+  font-family: "Lilita One", "Baloo 2", system-ui, sans-serif !important;
+  font-weight: 400 !important;
+  letter-spacing: 0.02em;
 }
 
 .landing-cartoon h1 {
-  font-weight: 700;
-  letter-spacing: -0.005em;
-  text-shadow: 0 3px 0 rgba(17, 19, 28, 0.14);
+  letter-spacing: 0.025em;
+  line-height: 1.05 !important;
+  text-shadow: 3px 4px 0 #a5aeff, 5px 6px 0 rgba(17, 19, 28, 0.16);
 }
 
 html.dark .landing-cartoon h1 {
-  text-shadow: 0 4px 0 rgba(75, 85, 246, 0.42);
+  color: #f8faff;
+  -webkit-text-stroke: 1.8px #07090e;
+  paint-order: stroke fill;
+  text-shadow: 0 5px 0 #4b55f6, 0 8px 0 #07090e;
 }
 
 .landing-cartoon h2 {
+  letter-spacing: 0.02em;
+  text-shadow: 2px 3px 0 rgba(75, 85, 246, 0.22);
+}
+
+html.dark .landing-cartoon h2 {
+  -webkit-text-stroke: 1px #07090e;
+  paint-order: stroke fill;
+  text-shadow: 0 3px 0 rgba(75, 85, 246, 0.45);
+}
+
+.landing-cartoon h3 {
+  letter-spacing: 0.02em;
+}
+
+.landing-cartoon :is(header nav a, header button, button:not(.font-mono)) {
+  font-family: "Lilita One", "Baloo 2", system-ui, sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.landing-cartoon .toon-cta-btn {
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  text-shadow: 0 1.5px 0 rgba(255, 255, 255, 0.45);
+}
+
+.landing-cartoon :is(p, li, a, span):not(code) {
+  font-family: "Baloo 2", "DM Sans", system-ui, sans-serif;
+}
+
+.landing-cartoon :is(h1 span, h2 span, h3 span, h4 span, .font-display span, .toon-cta-btn span) {
+  font-family: "Lilita One", "Baloo 2", system-ui, sans-serif !important;
+}
+
+.landing-cartoon p {
   font-weight: 700;
 }
 
-.landing-cartoon header nav a,
-.landing-cartoon header button {
-  font-family: "Fredoka", "Nunito", system-ui, sans-serif;
-}
-
-.landing-cartoon p,
-.landing-cartoon li {
-  font-family: "Nunito", "DM Sans", system-ui, sans-serif;
-  font-weight: 700;
+.landing-cartoon .font-mono:not(code) {
+  font-family: "Baloo 2", "DM Sans", system-ui, sans-serif !important;
+  font-weight: 800;
+  letter-spacing: 0.02em;
 }
 
 @media (prefers-reduced-motion: reduce) {
