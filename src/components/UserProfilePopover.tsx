@@ -265,6 +265,35 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
           </p>
         </div>
 
+        {selfMember.aboutMe?.trim() && (
+          <div
+            style={
+              profileThemeStyle
+                ? {
+                    backgroundColor: profileThemeStyle.surfaceBg,
+                    borderColor: profileThemeStyle.surfaceBorder,
+                    color: profileThemeStyle.textColor,
+                  }
+                : undefined
+            }
+            className="mt-2.5 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]"
+          >
+            <p
+              style={profileThemeStyle ? { color: profileThemeStyle.subTextColor } : undefined}
+              className="text-[11px] font-bold text-[#4B5270] dark:text-[#9CA6CF]"
+            >
+              About Me
+            </p>
+            <p
+              dir="auto"
+              style={profileThemeStyle ? { color: profileThemeStyle.textColor } : undefined}
+              className="mt-0.5 whitespace-pre-wrap break-words text-xs font-semibold leading-relaxed text-[#11131C] dark:text-[#E5EAFF]"
+            >
+              {selfMember.aboutMe.trim()}
+            </p>
+          </div>
+        )}
+
         {memberSinceLabel && (
           <div
             style={

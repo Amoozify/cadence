@@ -429,6 +429,36 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
             </p>
           </div>
 
+          {/* About Me / Bio */}
+          {member.aboutMe?.trim() && (
+            <div
+              style={
+                profileThemeStyle
+                  ? {
+                      backgroundColor: profileThemeStyle.surfaceBg,
+                      borderColor: profileThemeStyle.surfaceBorder,
+                      color: profileThemeStyle.textColor,
+                    }
+                  : undefined
+              }
+              className="mt-3 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[2px_2px_0px_#06070C]"
+            >
+              <p
+                style={profileThemeStyle ? { color: profileThemeStyle.subTextColor } : undefined}
+                className="text-[11px] font-bold text-[#4B5270] dark:text-[#9CA6CF]"
+              >
+                About Me
+              </p>
+              <p
+                dir="auto"
+                style={profileThemeStyle ? { color: profileThemeStyle.textColor } : undefined}
+                className="mt-0.5 whitespace-pre-wrap break-words text-xs font-semibold leading-relaxed text-[#11131C] dark:text-[#E5EAFF]"
+              >
+                {member.aboutMe.trim()}
+              </p>
+            </div>
+          )}
+
           {/* Member Since */}
           {memberSinceLabel && (
             <div
@@ -458,10 +488,11 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
             </div>
           )}
 
-          {isSelf && (
+          {(isSelf || member.listeningActivity) && (
             <ListeningActivityCard
               compact
               className="mt-3"
+              remoteActivity={isSelf ? undefined : member.listeningActivity}
               onOpenMusic={
                 onOpenMusic
                   ? () => {

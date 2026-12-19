@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Disc3, Music2, Pause, Play, Radio } from 'lucide-react';
 import { MusicDeckSnapshot, musicDeckEngine } from '../lib/musicDeckEngine';
+import { LiveListeningActivity } from '../types/voice';
 
 interface ListeningActivityCardProps {
   compact?: boolean;
+  remoteActivity?: LiveListeningActivity | null;
   onOpenMusic?: () => void;
   styleOverride?: React.CSSProperties;
   textColor?: string;
@@ -21,32 +23,65 @@ function formatClock(sec: number): string {
 
 export const ListeningActivityCard: React.FC<ListeningActivityCardProps> = ({
   compact = false,
+  remoteActivity,
   onOpenMusic,
   styleOverride,
   textColor,
   subTextColor,
   className = '',
 }) => {
+  const isRemote = remoteActivity !== undefined;
   const [snap, setSnap] = useState<MusicDeckSnapshot>(() =>
     musicDeckEngine.getSnapshot()
   );
   const [artFailed, setArtFailed] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
+    if (isRemote) return;
     return musicDeckEngine.subscribe((next) => setSnap(next));
-  }, []);
+  }, [isRemote]);
 
-  const track = snap.currentTrack;
+  useEffect(() => {
+    if (!isRemote || !remoteActivity?.isPlaying || remoteActivity.isLive) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [isRemote, remoteActivity?.isPlaying, remoteActivity?.isLive, remoteActivity?.syncedAtMs]);
+
+  const activeTrackId = isRemote ? remoteActivity?.trackId : snap.currentTrack?.id;
+  const activeArtworkUrl = isRemote
+    ? remoteActivity?.artworkUrl || ''
+    : snap.currentTrack?.artworkUrl || '';
 
   useEffect(() => {
     setArtFailed(false);
-  }, [track?.id, track?.artworkUrl]);
+  }, [activeTrackId, activeArtworkUrl]);
 
-  if (!track) return null;
+  if (isRemote) {
+    if (!remoteActivity || !remoteActivity.title) return null;
+  } else if (!snap.currentTrack) {
+    return null;
+  }
 
-  const isLive = Boolean(track.isLive);
-  const duration = snap.duration > 0 ? snap.duration : track.durationSec || 0;
-  const elapsed = Math.min(Math.max(0, snap.currentTime), duration || snap.currentTime);
+  const title = isRemote ? remoteActivity!.title : snap.currentTrack!.title;
+  const artist = isRemote ? remoteActivity!.artist : snap.currentTrack!.artist;
+  const isPlaying = isRemote ? remoteActivity!.isPlaying : snap.isPlaying;
+  const isLive = isRemote ? Boolean(remoteActivity!.isLive) : Boolean(snap.currentTrack!.isLive);
+  const duration = isRemote
+    ? remoteActivity!.durationSec || 0
+    : snap.duration > 0
+      ? snap.duration
+      : snap.currentTrack!.durationSec || 0;
+
+  const rawElapsed = isRemote
+    ? (remoteActivity!.positionSec || 0) +
+      (isPlaying && !isLive
+        ? Math.max(0, (nowMs - remoteActivity!.syncedAtMs) / 1000)
+        : 0)
+    : snap.currentTime;
+
+  const elapsed = Math.min(Math.max(0, rawElapsed), duration || rawElapsed);
   const progressPct =
     !isLive && duration > 0 ? Math.min(100, (elapsed / duration) * 100) : 100;
 
@@ -63,40 +98,42 @@ export const ListeningActivityCard: React.FC<ListeningActivityCardProps> = ({
           className="flex min-w-0 items-center gap-1.5 text-left"
         >
           <span className="truncate text-[11px] font-extrabold tracking-tight">
-            {snap.isPlaying ? 'Listening to Vosk Music' : 'Paused on Vosk Music'}
+            {isPlaying ? 'Listening to Vosk Music' : 'Paused on Vosk Music'}
           </span>
           {isLive ? (
             <Radio
               className={`h-3.5 w-3.5 shrink-0 ${
-                snap.isPlaying ? 'text-[#22C55E]' : 'text-[#8E98C2]'
+                isPlaying ? 'text-[#22C55E]' : 'text-[#8E98C2]'
               }`}
             />
           ) : (
             <Disc3
               className={`h-3.5 w-3.5 shrink-0 ${
-                snap.isPlaying ? 'animate-spin text-[#22C55E]' : 'text-[#8E98C2]'
+                isPlaying ? 'animate-spin text-[#22C55E]' : 'text-[#8E98C2]'
               }`}
               style={{ animationDuration: '4s' }}
             />
           )}
         </button>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            musicDeckEngine.togglePlay();
-          }}
-          aria-label={snap.isPlaying ? 'Pause music' : 'Play music'}
-          title={snap.isPlaying ? 'Pause' : 'Play'}
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 active:translate-y-0 dark:border-[#07090E]"
-        >
-          {snap.isPlaying ? (
-            <Pause className="h-3 w-3 fill-current" />
-          ) : (
-            <Play className="ml-0.5 h-3 w-3 fill-current" />
-          )}
-        </button>
+        {!isRemote && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              musicDeckEngine.togglePlay();
+            }}
+            aria-label={isPlaying ? 'Pause music' : 'Play music'}
+            title={isPlaying ? 'Pause' : 'Play'}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 active:translate-y-0 dark:border-[#07090E]"
+          >
+            {isPlaying ? (
+              <Pause className="h-3 w-3 fill-current" />
+            ) : (
+              <Play className="ml-0.5 h-3 w-3 fill-current" />
+            )}
+          </button>
+        )}
       </div>
 
       {/* Main row: artwork + title + artist */}
@@ -110,10 +147,10 @@ export const ListeningActivityCard: React.FC<ListeningActivityCardProps> = ({
             compact ? 'h-11 w-11' : 'h-13 w-13'
           }`}
         >
-          {track.artworkUrl && !artFailed ? (
+          {activeArtworkUrl && !artFailed ? (
             <img
-              src={track.artworkUrl}
-              alt={track.title}
+              src={activeArtworkUrl}
+              alt={title}
               referrerPolicy="no-referrer"
               onError={() => setArtFailed(true)}
               className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
@@ -131,14 +168,14 @@ export const ListeningActivityCard: React.FC<ListeningActivityCardProps> = ({
             style={textColor ? { color: textColor } : undefined}
             className="truncate font-display text-xs font-extrabold leading-tight text-[#11131C] group-hover:underline dark:text-white"
           >
-            {track.title}
+            {title}
           </p>
           <p
             dir="auto"
             style={subTextColor ? { color: subTextColor } : undefined}
             className="mt-0.5 truncate text-[11px] font-semibold text-[#4B5270] dark:text-[#CBD3F2]"
           >
-            {track.artist}
+            {artist}
           </p>
 
           {/* Progress bar + elapsed / duration */}

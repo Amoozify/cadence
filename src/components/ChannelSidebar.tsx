@@ -400,7 +400,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 <img
                   src={server.iconUrl}
                   alt={server.name}
-                  className="h-6 w-6 shrink-0 rounded-md border-[1.5px] border-[#11131C] bg-white object-contain dark:border-[#353D5E] dark:bg-[#242A42]"
+                  className="h-6 w-6 shrink-0 rounded-md border-[1.5px] border-[#11131C] bg-white object-cover dark:border-[#353D5E] dark:bg-[#242A42]"
                 />
               )}
               <h2 className="truncate font-display text-sm font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">

@@ -34,6 +34,7 @@ import {
   DiscordServer,
   FriendRelation,
   HubRole,
+  LiveListeningActivity,
   MemberPresence,
   MessageReaction,
   PresenceStatus,
@@ -488,6 +489,7 @@ interface WorkspaceSnapshotCache {
   memberDecorationsMap?: Record<string, string>;
   memberVoskPlusMap?: Record<string, { tier: VoskPlusTier; expiresAtMs: number }>;
   memberProfileThemeMap?: Record<string, string>;
+  memberAboutMeMap?: Record<string, string>;
   memberJoinedAtMap?: Record<string, string>;
 }
 
@@ -547,6 +549,7 @@ function saveCachedWorkspaceSnapshot(
         memberDecorationsMap: snapshot.memberDecorationsMap ?? {},
         memberVoskPlusMap: snapshot.memberVoskPlusMap ?? {},
         memberProfileThemeMap: snapshot.memberProfileThemeMap ?? {},
+        memberAboutMeMap: snapshot.memberAboutMeMap ?? {},
         memberJoinedAtMap: snapshot.memberJoinedAtMap ?? {},
       })
     );
@@ -724,6 +727,9 @@ export default function App() {
   const [memberProfileThemeMap, setMemberProfileThemeMap] = useState<
     Record<string, string>
   >(() => initialWorkspaceRef.current?.memberProfileThemeMap ?? {});
+  const [memberAboutMeMap, setMemberAboutMeMap] = useState<
+    Record<string, string>
+  >(() => initialWorkspaceRef.current?.memberAboutMeMap ?? {});
   const [memberBannersMap, setMemberBannersMap] = useState<
     Record<string, string>
   >({});
@@ -791,12 +797,53 @@ export default function App() {
   );
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isMusicDeckPlaying, setIsMusicDeckPlaying] = useState(false);
+  const [selfListeningActivity, setSelfListeningActivity] =
+    useState<LiveListeningActivity | null>(null);
 
   useEffect(() => {
     return musicDeckEngine.subscribe((snap) => {
       setIsMusicDeckPlaying((prev) =>
         prev === snap.isPlaying ? prev : snap.isPlaying
       );
+      if (!snap.isPlaying || !snap.currentTrack) {
+        setSelfListeningActivity((prev) => (prev === null ? prev : null));
+        return;
+      }
+      const track = snap.currentTrack;
+      const now = Date.now();
+      const rawArt = track.artworkUrl?.trim() || '';
+      const safeArt = rawArt && !/^data:/i.test(rawArt) ? rawArt : undefined;
+      const durationSec =
+        snap.duration > 0 ? snap.duration : track.durationSec || 0;
+      const positionSec = Math.max(0, snap.currentTime || 0);
+      setSelfListeningActivity((prev) => {
+        if (
+          prev &&
+          prev.trackId === track.id &&
+          prev.isPlaying === snap.isPlaying &&
+          Boolean(prev.isLive) === Boolean(track.isLive) &&
+          Math.abs((prev.durationSec || 0) - durationSec) < 2
+        ) {
+          if (track.isLive) return prev;
+          const expectedPos =
+            (prev.positionSec || 0) + (now - prev.syncedAtMs) / 1000;
+          // Only re-broadcast if user scrubbed/seeked by > 4 seconds
+          if (Math.abs(positionSec - expectedPos) < 4) {
+            return prev;
+          }
+        }
+        return {
+          trackId: track.id,
+          title: track.title,
+          artist: track.artist,
+          artworkUrl: safeArt,
+          isPlaying: true,
+          isLive: Boolean(track.isLive),
+          durationSec,
+          positionSec,
+          syncedAtMs: now,
+        };
+      });
     });
   }, []);
 
@@ -1201,6 +1248,13 @@ export default function App() {
               : prev
           );
         }
+        if (cachedWorkspace.memberAboutMeMap) {
+          setMemberAboutMeMap((prev) =>
+            Object.keys(prev).length === 0
+              ? cachedWorkspace.memberAboutMeMap!
+              : prev
+          );
+        }
         if (cachedWorkspace.memberJoinedAtMap) {
           setMemberJoinedAtMap((prev) =>
             Object.keys(prev).length === 0
@@ -1242,6 +1296,17 @@ export default function App() {
             );
             void supabaseDb
               .saveUserJoinedAt(adapted.uid, joinedAt)
+              .catch(() => undefined);
+          }
+          if (mergedProfile.aboutMe?.trim()) {
+            const cleanBio = mergedProfile.aboutMe.trim().slice(0, 220);
+            setMemberAboutMeMap((prev) =>
+              prev[adapted.uid] === cleanBio
+                ? prev
+                : { ...prev, [adapted.uid]: cleanBio }
+            );
+            void supabaseDb
+              .saveUserAboutMe(adapted.uid, cleanBio)
               .catch(() => undefined);
           }
           if (mergedProfile.theme) {
@@ -1429,6 +1494,7 @@ export default function App() {
       { tier: VoskPlusTier; expiresAtMs: number }
     > = {};
     let latestProfileThemesSnapshot: Record<string, string> = {};
+    let latestAboutMeSnapshot: Record<string, string> = {};
     let latestJoinedAtSnapshot: Record<string, string> = {};
 
     const persistSnapshot = () => {
@@ -1440,6 +1506,7 @@ export default function App() {
         memberDecorationsMap: latestDecosSnapshot,
         memberVoskPlusMap: latestVoskPlusSnapshot,
         memberProfileThemeMap: latestProfileThemesSnapshot,
+        memberAboutMeMap: latestAboutMeSnapshot,
         memberJoinedAtMap: latestJoinedAtSnapshot,
       });
     };
@@ -1853,6 +1920,14 @@ export default function App() {
                   if (cancelled) return;
                   latestProfileThemesSnapshot = themeMap;
                   setMemberProfileThemeMap(themeMap);
+                })
+                .catch(() => undefined),
+              supabaseDb
+                .listUserAboutMe()
+                .then((aboutMap) => {
+                  if (cancelled) return;
+                  latestAboutMeSnapshot = aboutMap;
+                  setMemberAboutMeMap(aboutMap);
                 })
                 .catch(() => undefined),
               supabaseDb
@@ -2474,10 +2549,12 @@ export default function App() {
       isOwner: currentRole === 'owner',
       hubRole: currentRole,
       voskPlusTier: getActiveVoskPlusTier(questState.voskPlus),
+      aboutMe: userProfile?.aboutMe?.trim() || '',
       profileTheme: userProfile?.profileTheme ?? null,
       avatarDecoration: normalizeDecorationId(
         questState.equippedDecorationId ?? userProfile?.avatarDecoration
       ),
+      listeningActivity: selfListeningActivity,
       summonedBot:
         activeVoice && activeVoiceSummonedBot
           ? {
@@ -2502,10 +2579,12 @@ export default function App() {
     isSharingScreen,
     userProfile?.status,
     userProfile?.hubRole,
+    userProfile?.aboutMe,
     userProfile?.profileTheme,
     userProfile?.avatarDecoration,
     questState.equippedDecorationId,
     questState.voskPlus,
+    selfListeningActivity,
     servers,
     adminServers,
   ]);
@@ -3536,6 +3615,11 @@ export default function App() {
             memberBannersMap[m.uid] ??
             m.banner ??
             '',
+          aboutMe:
+            userProfile?.aboutMe ??
+            memberAboutMeMap[m.uid] ??
+            m.aboutMe ??
+            '',
           profileTheme:
             userProfile?.profileTheme ??
             memberProfileThemeMap[m.uid] ??
@@ -3549,6 +3633,7 @@ export default function App() {
           ),
           status: userProfile?.status ?? m.status,
           customStatus: userProfile?.customStatus ?? m.customStatus,
+          listeningActivity: selfListeningActivity,
           activeVoiceServerId: activeVoice?.serverId ?? '',
           activeVoiceChannelId: activeVoice?.channelId ?? '',
           isMuted,
@@ -3567,6 +3652,10 @@ export default function App() {
           m.avatarDecoration
       );
       const resolvedBanner = memberBannersMap[m.uid] ?? m.banner ?? '';
+      const resolvedAboutMe =
+        live?.aboutMe !== undefined
+          ? live.aboutMe
+          : memberAboutMeMap[m.uid] ?? m.aboutMe ?? '';
       const resolvedProfileTheme =
         live?.profileTheme ??
         memberProfileThemeMap[m.uid] ??
@@ -3603,8 +3692,10 @@ export default function App() {
           return {
             ...m,
             banner: resolvedBanner,
+            aboutMe: resolvedAboutMe,
             profileTheme: resolvedProfileTheme,
             avatarDecoration: resolvedDecoration,
+            listeningActivity: null,
             isMuted:
               m.isMuted ||
               Boolean(dbSrvVoiceMod?.muted) ||
@@ -3621,8 +3712,10 @@ export default function App() {
         return {
           ...m,
           banner: resolvedBanner,
+          aboutMe: resolvedAboutMe,
           profileTheme: resolvedProfileTheme,
           avatarDecoration: resolvedDecoration,
+          listeningActivity: null,
           status: 'offline' as PresenceStatus,
           activeVoiceServerId: '',
           activeVoiceChannelId: '',
@@ -3645,8 +3738,10 @@ export default function App() {
       return {
         ...m,
         banner: resolvedBanner,
+        aboutMe: resolvedAboutMe,
         profileTheme: resolvedProfileTheme,
         avatarDecoration: resolvedDecoration,
+        listeningActivity: live.listeningActivity ?? null,
         status: live.status,
         activeVoiceServerId: resolvedVoiceServerId,
         activeVoiceChannelId: resolvedVoiceChannelId,
@@ -3686,6 +3781,10 @@ export default function App() {
         username: adminRec?.username ?? 'member',
         avatar: adminRec?.avatar ?? CARTOON_AVATAR_PRESETS[0].image,
         banner: memberBannersMap[live.uid] ?? '',
+        aboutMe:
+          live.aboutMe !== undefined
+            ? live.aboutMe
+            : memberAboutMeMap[live.uid] ?? '',
         profileTheme:
           live.profileTheme ?? memberProfileThemeMap[live.uid] ?? null,
         avatarDecoration: normalizeDecorationId(
@@ -3693,6 +3792,7 @@ export default function App() {
         ),
         status: live.status,
         customStatus: adminRec?.customStatus ?? '',
+        listeningActivity: live.listeningActivity ?? null,
         isDirectoryListed: true,
         activeVoiceServerId: live.activeVoiceServerId,
         activeVoiceChannelId: live.activeVoiceChannelId,
@@ -3720,6 +3820,7 @@ export default function App() {
     memberDecorationsMap,
     memberVoskPlusMap,
     memberProfileThemeMap,
+    memberAboutMeMap,
     memberBannersMap,
     memberJoinedAtMap,
     presenceSynced,
@@ -3728,6 +3829,7 @@ export default function App() {
     authUser?.email,
     authUser?.createdAt,
     userProfile?.banner,
+    userProfile?.aboutMe,
     userProfile?.profileTheme,
     userProfile?.avatarDecoration,
     userProfile?.status,
@@ -3736,6 +3838,7 @@ export default function App() {
     userProfile?.createdAt,
     questState.equippedDecorationId,
     questState.voskPlus,
+    selfListeningActivity,
     activeVoice,
     isMuted,
     isDeafened,
@@ -4077,12 +4180,14 @@ export default function App() {
         ),
       avatar: userProfile?.avatar ?? CARTOON_AVATAR_PRESETS[0].image,
       banner: userProfile?.banner,
+      aboutMe: userProfile?.aboutMe ?? '',
       profileTheme: userProfile?.profileTheme ?? null,
       avatarDecoration: normalizeDecorationId(
         questState.equippedDecorationId ?? userProfile?.avatarDecoration
       ),
       status: userProfile?.status ?? 'online',
       customStatus: userProfile?.customStatus ?? '',
+      listeningActivity: selfListeningActivity,
       isDirectoryListed: true,
       activeVoiceServerId: activeVoice?.serverId ?? '',
       activeVoiceChannelId: activeVoice?.channelId ?? '',
@@ -4105,6 +4210,7 @@ export default function App() {
     isSelfOwner,
     selfHubRole,
     userProfile,
+    selfListeningActivity,
     questState.equippedDecorationId,
     questState.voskPlus,
     authUser,
@@ -5931,6 +6037,18 @@ export default function App() {
           return next;
         });
       }
+      if (signal.aboutMe !== undefined) {
+        setMemberAboutMeMap((prev) => {
+          const next = { ...prev };
+          const clean = signal.aboutMe?.trim() ?? '';
+          if (clean) {
+            next[signal.uid] = clean;
+          } else {
+            delete next[signal.uid];
+          }
+          return next;
+        });
+      }
       setMembers((prev) => {
         const exists = prev.some((m) => m.uid === signal.uid);
         if (!exists) {
@@ -5942,6 +6060,7 @@ export default function App() {
               username: signal.username,
               avatar: signal.avatar || CARTOON_AVATAR_PRESETS[0].image,
               banner: signal.banner ?? '',
+              aboutMe: signal.aboutMe ?? '',
               profileTheme: signal.profileTheme ?? null,
               status: signal.status,
               customStatus: signal.customStatus ?? '',
@@ -5962,6 +6081,8 @@ export default function App() {
                 username: signal.username,
                 avatar: signal.avatar,
                 banner: signal.banner,
+                aboutMe:
+                  signal.aboutMe !== undefined ? signal.aboutMe : m.aboutMe,
                 profileTheme:
                   signal.profileTheme !== undefined
                     ? signal.profileTheme
@@ -7053,6 +7174,9 @@ export default function App() {
               .saveUserProfileTheme(uid, payload.profileTheme ?? null)
               .catch(() => undefined),
             supabaseDb
+              .saveUserAboutMe(uid, payload.aboutMe ?? '')
+              .catch(() => undefined),
+            supabaseDb
               .saveUserJoinedAt(uid, resolvedJoinedAt)
               .catch(() => undefined),
           ]);
@@ -7092,6 +7216,16 @@ export default function App() {
         }
         return next;
       });
+      setMemberAboutMeMap((prev) => {
+        const next = { ...prev };
+        const cleanBio = payload.aboutMe?.trim() ?? '';
+        if (cleanBio) {
+          next[uid] = cleanBio;
+        } else {
+          delete next[uid];
+        }
+        return next;
+      });
       setMembers((prev) =>
         prev.map((m) =>
           m.uid === uid
@@ -7101,6 +7235,7 @@ export default function App() {
                 username: payload.username,
                 avatar: payload.avatar,
                 banner: payload.banner ?? '',
+                aboutMe: payload.aboutMe ?? '',
                 profileTheme: payload.profileTheme ?? null,
                 status: payload.status,
                 customStatus: payload.customStatus,
@@ -7115,6 +7250,7 @@ export default function App() {
         username: payload.username,
         avatar: payload.avatar,
         banner: payload.banner ?? '',
+        aboutMe: payload.aboutMe ?? '',
         profileTheme: payload.profileTheme ?? null,
         status: payload.status,
         customStatus: payload.customStatus,

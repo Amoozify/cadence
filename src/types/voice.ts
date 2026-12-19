@@ -102,16 +102,30 @@ export interface UserProfile {
   createdAt?: string;
 }
 
+export interface LiveListeningActivity {
+  trackId: string;
+  title: string;
+  artist: string;
+  artworkUrl?: string;
+  isPlaying: boolean;
+  isLive?: boolean;
+  durationSec?: number;
+  positionSec?: number;
+  syncedAtMs: number;
+}
+
 export interface MemberPresence {
   uid: string;
   displayName: string;
   username: string;
   avatar: string;
   banner?: string;
+  aboutMe?: string;
   profileTheme?: string | null;
   avatarDecoration?: string | null;
   status: PresenceStatus;
   customStatus: string;
+  listeningActivity?: LiveListeningActivity | null;
   isDirectoryListed: boolean;
   activeVoiceServerId: string;
   activeVoiceChannelId: string;

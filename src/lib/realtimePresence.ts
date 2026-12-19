@@ -2,6 +2,7 @@ import {
   ChannelMessage,
   DirectMessage,
   HubRole,
+  LiveListeningActivity,
   MessageReaction,
   PresenceStatus,
   UserVcoinGift,
@@ -25,9 +26,11 @@ export interface LivePresenceState {
   status: PresenceStatus;
   isOwner?: boolean;
   hubRole?: HubRole;
+  aboutMe?: string;
   avatarDecoration?: string | null;
   profileTheme?: string | null;
   voskPlusTier?: VoskPlusTier | null;
+  listeningActivity?: LiveListeningActivity | null;
   summonedBot?: LiveSummonedBotState | null;
   updatedAt?: number;
   receivedAt?: number;
@@ -106,6 +109,7 @@ export type ChatRealtimeSignal =
       profileTheme?: string | null;
       status: PresenceStatus;
       customStatus: string;
+      aboutMe?: string;
     }
   | {
       kind: 'vcoin_gift';
@@ -1402,6 +1406,46 @@ export class RealtimePresenceClient {
 
     const rawUpdated = Number(raw.updatedAt);
 
+    let normalizedListening: LiveListeningActivity | null = null;
+    if (
+      raw.listeningActivity &&
+      typeof raw.listeningActivity === 'object' &&
+      typeof raw.listeningActivity.title === 'string' &&
+      raw.listeningActivity.title.trim()
+    ) {
+      const la = raw.listeningActivity;
+      const art =
+        typeof la.artworkUrl === 'string' &&
+        la.artworkUrl.trim() &&
+        !/^data:/i.test(la.artworkUrl.trim())
+          ? la.artworkUrl.trim().slice(0, 600)
+          : undefined;
+      normalizedListening = {
+        trackId:
+          typeof la.trackId === 'string' && la.trackId.trim()
+            ? la.trackId.trim().slice(0, 120)
+            : la.title.trim().slice(0, 120),
+        title: la.title.trim().slice(0, 120),
+        artist:
+          typeof la.artist === 'string' ? la.artist.trim().slice(0, 100) : '',
+        artworkUrl: art,
+        isPlaying: Boolean(la.isPlaying),
+        isLive: Boolean(la.isLive),
+        durationSec:
+          Number.isFinite(Number(la.durationSec)) && Number(la.durationSec) > 0
+            ? Number(la.durationSec)
+            : 0,
+        positionSec:
+          Number.isFinite(Number(la.positionSec)) && Number(la.positionSec) >= 0
+            ? Number(la.positionSec)
+            : 0,
+        syncedAtMs:
+          Number.isFinite(Number(la.syncedAtMs)) && Number(la.syncedAtMs) > 0
+            ? Number(la.syncedAtMs)
+            : Date.now(),
+      };
+    }
+
     return {
       uid: raw.uid || uid,
       activeVoiceServerId: raw.activeVoiceServerId ?? '',
@@ -1412,6 +1456,10 @@ export class RealtimePresenceClient {
       status,
       isOwner: Boolean(raw.isOwner) || hubRole === 'owner',
       hubRole,
+      aboutMe:
+        typeof raw.aboutMe === 'string'
+          ? raw.aboutMe.trim().slice(0, 220)
+          : undefined,
       avatarDecoration:
         typeof raw.avatarDecoration === 'string' && raw.avatarDecoration.trim()
           ? raw.avatarDecoration.trim()
@@ -1421,6 +1469,7 @@ export class RealtimePresenceClient {
           ? raw.profileTheme.trim()
           : null,
       voskPlusTier,
+      listeningActivity: normalizedListening,
       summonedBot: validBotKind,
       updatedAt:
         Number.isFinite(rawUpdated) && rawUpdated > 0 ? rawUpdated : Date.now(),

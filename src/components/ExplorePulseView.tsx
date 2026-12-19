@@ -198,6 +198,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
   }, []);
 
   const activeDropIdRef = useRef<string | null>(null);
+  const pendingJumpDropIdRef = useRef<string | null>(null);
 
   const handleToggleMute = useCallback(() => {
     if (isMuted || volume === 0) {
@@ -234,6 +235,29 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
     dur: 0,
   });
   const [heartBurstId, setHeartBurstId] = useState<string | null>(null);
+  const [heartBurstSeq, setHeartBurstSeq] = useState(0);
+  const heartBurstTimerRef = useRef<number | null>(null);
+
+  const triggerHeartBurst = useCallback((dropId: string) => {
+    if (heartBurstTimerRef.current) {
+      window.clearTimeout(heartBurstTimerRef.current);
+      heartBurstTimerRef.current = null;
+    }
+    setHeartBurstId(dropId);
+    setHeartBurstSeq((s) => s + 1);
+    heartBurstTimerRef.current = window.setTimeout(() => {
+      setHeartBurstId((cur) => (cur === dropId ? null : cur));
+      heartBurstTimerRef.current = null;
+    }, 800);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (heartBurstTimerRef.current) {
+        window.clearTimeout(heartBurstTimerRef.current);
+      }
+    };
+  }, []);
   const [commentsDropId, setCommentsDropId] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState('');
   const [shareDrop, setShareDrop] = useState<PulseDrop | null>(null);
@@ -475,6 +499,26 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
     }
   }, [focusedDropId, visibleDrops, onClearFocusedDrop]);
 
+  // Automatically jump straight to a newly published drop even if the user was scrolled down
+  useEffect(() => {
+    const targetId = pendingJumpDropIdRef.current;
+    if (!targetId || visibleDrops.length === 0) return;
+    const idx = visibleDrops.findIndex((d) => d.id === targetId);
+    if (idx < 0) return;
+    pendingJumpDropIdRef.current = null;
+    setIsPaused(false);
+    setAudioProgress({ cur: 0, dur: 0 });
+    setActiveIndex(idx);
+    requestAnimationFrame(() => {
+      const slideEl = slideRefs.current[idx];
+      if (slideEl) {
+        slideEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        scrollerRef.current?.scrollTo({ top: idx * (scrollerRef.current?.clientHeight || 0), behavior: 'smooth' });
+      }
+    });
+  }, [visibleDrops]);
+
   // Track active slide via IntersectionObserver
   useEffect(() => {
     const root = scrollerRef.current;
@@ -689,24 +733,20 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
         e.preventDefault();
         const liked = pulseStore.toggleLike(activeDrop);
         if (liked) {
-          setHeartBurstId(activeDrop.id);
-          window.setTimeout(() => setHeartBurstId((cur) => (cur === activeDrop.id ? null : cur)), 650);
+          triggerHeartBurst(activeDrop.id);
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeDrop, clampedActiveIndex, scrollToSlide, isCreateOpen, shareDrop, commentsDropId, profileTarget]);
+  }, [activeDrop, clampedActiveIndex, scrollToSlide, isCreateOpen, shareDrop, commentsDropId, profileTarget, triggerHeartBurst]);
 
   const handleStageTap = (drop: PulseDrop) => {
     const now = Date.now();
     if (lastTapRef.current.id === drop.id && now - lastTapRef.current.at < 280) {
       lastTapRef.current = { id: '', at: 0 };
       pulseStore.toggleLike(drop, true);
-      setHeartBurstId(drop.id);
-      window.setTimeout(() => {
-        setHeartBurstId((cur) => (cur === drop.id ? null : cur));
-      }, 650);
+      triggerHeartBurst(drop.id);
       return;
     }
     lastTapRef.current = { id: drop.id, at: now };
@@ -865,11 +905,12 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
       setCreateCaption('');
       setCreateLocation('');
       setCreateHashtags('#VoskPulse #CreatorDrop');
-      setActiveTab('for_you');
-      setActiveIndex(0);
+      pendingJumpDropIdRef.current = created.id;
+      setActiveTab((prev) => (prev === 'drops' ? 'drops' : 'for_you'));
+      setIsPaused(false);
+      setAudioProgress({ cur: 0, dur: 0 });
       setDropUploadSuccess(true);
       playUploadSuccessChime();
-      scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : 'Could not publish drop.');
     } finally {
@@ -917,35 +958,37 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
         }}
       />
 
-      {/* Top floating header bar */}
-      <header className="relative z-20 flex shrink-0 items-center gap-2.5 border-b-2 border-[#252A42] bg-[#121522]/90 px-3 py-1.5 backdrop-blur-md sm:px-4">
-        {onOpenMobileSidebar && (
-          <button
-            type="button"
-            onClick={onOpenMobileSidebar}
-            aria-label="Open navigation"
-            className="ink-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#20253A] text-white md:hidden"
-          >
-            <Menu className="h-4.5 w-4.5" />
-          </button>
-        )}
+      {/* Top floating header bar (2 clean rows on mobile, single sleek row on sm+) */}
+      <header className="relative z-20 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b-2 border-[#252A42] bg-[#121522]/90 px-2.5 py-1.5 backdrop-blur-md sm:flex-nowrap sm:gap-2.5 sm:px-4">
+        <div className="order-1 flex shrink-0 items-center gap-2">
+          {onOpenMobileSidebar && (
+            <button
+              type="button"
+              onClick={onOpenMobileSidebar}
+              aria-label="Open navigation"
+              className="ink-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#20253A] text-white md:hidden"
+            >
+              <Menu className="h-4.5 w-4.5" />
+            </button>
+          )}
 
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl border-2 border-[#11131C] bg-gradient-to-br from-[#FDE047] via-[#FF6B9E] to-[#4B55F6] text-[#11131C] shadow-[2px_2px_0px_#06070C]">
-            <Compass className="h-4.5 w-4.5 stroke-[2.5]" />
-          </span>
-          <div className="hidden sm:block">
-            <h1 className="font-display text-sm font-extrabold leading-none tracking-tight text-white">
-              PULSE
-            </h1>
-            <p className="mt-0.5 font-mono text-[9px] font-bold uppercase tracking-widest text-[#8E98C2]">
-              Explore Feed
-            </p>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl border-2 border-[#11131C] bg-gradient-to-br from-[#FDE047] via-[#FF6B9E] to-[#4B55F6] text-[#11131C] shadow-[2px_2px_0px_#06070C]">
+              <Compass className="h-4.5 w-4.5 stroke-[2.5]" />
+            </span>
+            <div className="hidden sm:block">
+              <h1 className="font-display text-sm font-extrabold leading-none tracking-tight text-white">
+                PULSE
+              </h1>
+              <p className="mt-0.5 font-mono text-[9px] font-bold uppercase tracking-widest text-[#8E98C2]">
+                Explore Feed
+              </p>
+            </div>
           </div>
         </div>
 
-        {/* Filter tabs */}
-        <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-1">
+        {/* Filter tabs — full-width scrollable row on mobile, centered inline on sm+ */}
+        <div className="no-scrollbar order-3 flex w-full min-w-0 items-center gap-1.5 overflow-x-auto pb-0.5 sm:order-2 sm:w-auto sm:flex-1 sm:px-1 sm:pb-0">
           {FILTER_TABS.map(({ id, label, icon: Icon }) => {
             const active = activeTab === id;
             return (
@@ -953,7 +996,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-2xl border-2 px-3 text-xs font-extrabold whitespace-nowrap transition-all duration-150 ${
+                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-2xl border-2 px-3 text-xs font-extrabold whitespace-nowrap transition-all duration-150 sm:h-9 ${
                   active
                     ? 'border-[#11131C] bg-[#FDE047] text-[#11131C] shadow-[0_1px_0_rgba(255,255,255,0.55)_inset,2px_2px_0px_#06070C]'
                     : 'border-[#2B314E] bg-[#1A1E30] text-[#CBD3F2] hover:-translate-y-0.5 hover:border-[#4B55F6] hover:bg-[#232842] hover:text-white active:translate-y-0'
@@ -967,13 +1010,13 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
         </div>
 
         {/* Right Header Controls: Search Users + Settings + Bell + My Profile + Drop */}
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="order-2 ml-auto flex shrink-0 items-center gap-1.5 sm:order-3 sm:ml-0 sm:gap-2">
           <button
             type="button"
             onClick={() => setIsUserSearchOpen(true)}
             title="Search Users & Creators"
             aria-label="Search users"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#1E2338] text-[#CBD3F2] shadow-[0_1px_0_rgba(255,255,255,0.14)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#48E58B] hover:text-white active:translate-x-[1px] active:translate-y-[1px] active:shadow-none sm:w-auto sm:gap-1.5 sm:px-3"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#1E2338] text-[#CBD3F2] shadow-[0_1px_0_rgba(255,255,255,0.14)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#48E58B] hover:text-white active:translate-x-[1px] active:translate-y-[1px] active:shadow-none sm:h-9 sm:w-9 lg:w-auto lg:gap-1.5 lg:px-3"
           >
             <Search className="h-4 w-4 stroke-[2.5]" />
             <span className="hidden text-xs font-extrabold lg:inline">Search</span>
@@ -987,7 +1030,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                 onClick={() => setIsSettingsOpen(true)}
                 title="Pulse Settings & Privacy"
                 aria-label="Pulse settings"
-                className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#1E2338] text-[#FDE047] shadow-[0_1px_0_rgba(255,255,255,0.14)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#FDE047] hover:text-white active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
+                className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#1E2338] text-[#FDE047] shadow-[0_1px_0_rgba(255,255,255,0.14)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#FDE047] hover:text-white active:translate-x-[1px] active:translate-y-[1px] active:shadow-none sm:h-9 sm:w-9"
               >
                 <Settings className="h-4 w-4 stroke-[2.5]" />
                 {reqCount > 0 && (
@@ -999,14 +1042,14 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
             );
           })()}
 
-          <HeaderNotificationBell className="!h-9 !w-9 !rounded-2xl" />
+          <HeaderNotificationBell className="!h-8 !w-8 !rounded-2xl sm:!h-9 sm:!w-9" />
 
           <button
             type="button"
             onClick={openMyProfile}
             title="My Pulse Profile"
             aria-label="Open my Pulse profile"
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-2xl border-2 border-[#11131C] bg-[#1E2338] pl-1 pr-1 text-xs font-extrabold text-white shadow-[0_1px_0_rgba(255,255,255,0.14)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#FDE047] hover:bg-[#272D47] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none sm:pr-3"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-2xl border-2 border-[#11131C] bg-[#1E2338] pl-1 pr-1 text-xs font-extrabold text-white shadow-[0_1px_0_rgba(255,255,255,0.14)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#FDE047] hover:bg-[#272D47] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none sm:h-9 sm:pr-3"
           >
             <DecoratedAvatar
               src={selfMember.avatar}
@@ -1024,7 +1067,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
               setDropUploadSuccess(false);
               setIsCreateOpen(true);
             }}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-2xl border-2 border-[#11131C] bg-[#48E58B] px-3 text-xs font-extrabold text-[#11131C] shadow-[0_1px_0_rgba(255,255,255,0.45)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:brightness-105 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-2xl border-2 border-[#11131C] bg-[#48E58B] px-2.5 text-xs font-extrabold text-[#11131C] shadow-[0_1px_0_rgba(255,255,255,0.45)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:brightness-105 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none sm:h-9 sm:px-3"
           >
             <Plus className="h-4 w-4 stroke-[2.75]" />
             <span className="hidden sm:inline">Drop</span>
@@ -1432,13 +1475,13 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                       />
                     ) : drop.mediaKind === 'audio_stage' ? (
                       <div
-                        className="relative z-10 flex h-full w-full flex-col items-center justify-center px-6 pb-20 pt-14"
+                        className="relative z-10 flex h-full w-full flex-col items-center justify-center px-4 pb-44 pt-12 lg:px-6 lg:pb-20 lg:pt-14"
                         style={{
                           background: `linear-gradient(160deg, ${drop.creatorAccent}44 0%, #101322CC 52%, #070910EE 100%)`,
                         }}
                       >
                         {/* Spinning Vinyl + Album Art (fluidly scales with full-height 9:16 card) */}
-                        <div className="relative flex aspect-square w-[64%] max-w-[320px] items-center justify-center">
+                        <div className="relative flex aspect-square w-[48%] max-w-[210px] items-center justify-center lg:w-[64%] lg:max-w-[320px]">
                           <div
                             className={`absolute inset-0 rounded-full border-4 border-[#11131C] bg-[radial-gradient(circle,#1F2438_0%,#0B0D14_58%,#1A1E2E_72%,#0A0C12_100%)] shadow-[0_12px_36px_rgba(0,0,0,0.65)] ${
                               isActiveSlide && !isPaused ? 'animate-spin' : ''
@@ -1447,10 +1490,11 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                           />
                           <div className="relative z-10 aspect-square w-[58%] overflow-hidden rounded-full border-4 border-[#FDE047] bg-[#1A1E30] shadow-inner">
                             {drop.mediaUrl ? (
-                              <img
+                              <SafeThumb
                                 src={drop.mediaUrl}
                                 alt={drop.musicTrack?.title || drop.caption}
-                                className="h-full w-full object-cover"
+                                accent={drop.creatorAccent}
+                                icon={<Disc3 className="h-10 w-10 text-[#11131C]" />}
                               />
                             ) : (
                               <div className="flex h-full w-full items-center justify-center">
@@ -1462,18 +1506,18 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                         </div>
 
                         {/* Kinetic EQ Bars */}
-                        <div className="mt-7 flex h-12 items-end justify-center gap-1.5">
+                        <div className="mt-4 flex h-10 items-end justify-center gap-1 lg:mt-7 lg:h-12 lg:gap-1.5">
                           {EQ_BARS.map((peak, barIdx) => (
                             <span
                               key={barIdx}
-                              className={`w-2 rounded-full border border-[#11131C] transition-all duration-300 ${
+                              className={`w-1.5 rounded-full border border-[#11131C] transition-all duration-300 lg:w-2 ${
                                 isActiveSlide && !isPaused ? 'animate-pulse' : ''
                               }`}
                               style={{
                                 height:
                                   isActiveSlide && !isPaused
-                                    ? `${Math.max(20, Math.round(peak * 46))}px`
-                                    : '10px',
+                                    ? `${Math.max(16, Math.round(peak * 40))}px`
+                                    : '8px',
                                 backgroundColor:
                                   barIdx % 3 === 0
                                     ? '#48E58B'
@@ -1487,14 +1531,14 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                         </div>
 
                         {/* Track Info Card */}
-                        <div className="mt-6 w-[84%] max-w-[330px] rounded-2xl border-2 border-white/15 bg-black/45 px-4 py-3 text-center backdrop-blur-md">
+                        <div className="mt-4 w-[84%] max-w-[330px] rounded-2xl border-2 border-white/15 bg-black/45 px-3 py-2 text-center backdrop-blur-md lg:mt-6 lg:px-4 lg:py-3">
                           <p
                             dir="auto"
-                            className="line-clamp-2 font-display text-lg font-extrabold leading-tight text-white"
+                            className="line-clamp-2 font-display text-base font-extrabold leading-tight text-white lg:text-lg"
                           >
                             {drop.musicTrack?.title || drop.creatorName}
                           </p>
-                          <p className="mt-1 truncate text-xs font-bold text-[#CBD3F2]">
+                          <p className="mt-1 truncate text-[11px] font-bold text-[#CBD3F2] lg:text-xs">
                             {drop.musicTrack?.artist || drop.creatorName} ·{' '}
                             {formatDuration(audioProgress.dur || drop.durationSec || 0)}
                           </p>
@@ -1502,12 +1546,12 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                       </div>
                     ) : drop.mediaKind === 'server_stage' ? (
                       <div
-                        className="relative z-10 flex h-full w-full flex-col items-center justify-center px-6 pb-20 pt-14 text-center"
+                        className="relative z-10 flex h-full w-full flex-col items-center justify-center px-5 pb-44 pt-12 text-center lg:px-6 lg:pb-20 lg:pt-14"
                         style={{
                           background: `linear-gradient(155deg, ${drop.creatorAccent} 0%, #242B55 48%, #0E111E 100%)`,
                         }}
                       >
-                        <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-[28px] border-4 border-[#11131C] bg-white shadow-[5px_5px_0px_#06070C]">
+                        <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-[24px] border-4 border-[#11131C] bg-white shadow-[5px_5px_0px_#06070C] lg:h-24 lg:w-24 lg:rounded-[28px]">
                           {drop.mediaUrl ? (
                             <img
                               src={drop.mediaUrl}
@@ -1594,10 +1638,13 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                       </div>
                     )}
 
-                    {/* Double-tap heart burst */}
+                    {/* Like / Double-tap heart burst */}
                     {heartBurstId === drop.id && (
                       <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
-                        <Heart className="vosk-heart-burst h-24 w-24 fill-[#FF4D79] text-[#11131C] drop-shadow-[0_6px_18px_rgba(255,77,121,0.75)]" />
+                        <Heart
+                          key={heartBurstSeq}
+                          className="vosk-heart-burst h-28 w-28 fill-[#FF4D79] text-[#11131C] drop-shadow-[0_10px_28px_rgba(255,77,121,0.8)]"
+                        />
                       </div>
                     )}
 
@@ -1676,13 +1723,16 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                         )}
                       </div>
 
-                      {/* Mobile action stack tucked bottom-right inside card */}
-                      <div className="pointer-events-auto absolute bottom-12 right-2.5 flex flex-col items-center gap-2.5 sm:hidden">
+                      {/* Mobile action stack tucked cleanly above the mute button */}
+                      <div className="pointer-events-auto absolute bottom-16 right-2.5 flex flex-col items-center gap-3 sm:hidden">
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            pulseStore.toggleLike(drop);
+                            const nowLiked = pulseStore.toggleLike(drop);
+                            if (nowLiked) {
+                              triggerHeartBurst(drop.id);
+                            }
                           }}
                           aria-label="Like"
                           className="flex flex-col items-center gap-0.5 text-white"
@@ -1892,7 +1942,12 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                   <div className="absolute bottom-2 left-full ml-3.5 hidden flex-col items-center gap-3 sm:flex">
                     <button
                       type="button"
-                      onClick={() => pulseStore.toggleLike(drop)}
+                      onClick={() => {
+                        const nowLiked = pulseStore.toggleLike(drop);
+                        if (nowLiked) {
+                          triggerHeartBurst(drop.id);
+                        }
+                      }}
                       aria-label={liked ? 'Unlike' : 'Like'}
                       title={liked ? 'Unlike' : 'Like'}
                       className="group flex flex-col items-center gap-1"
@@ -1963,7 +2018,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                       title="Share to DM"
                       className="group flex flex-col items-center gap-1"
                     >
-                      <span className="flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[0_1px_0_rgba(255,255,255,0.28)_inset,3px_3px_0px_#06070C] transition-all duration-150 group-hover:-translate-y-0.5 group-hover:brightness-110 group-active:translate-x-[2px] group-active:translate-y-[2px] group-active:shadow-none">
+                      <span className="flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#1D2238] text-white shadow-[0_1px_0_rgba(255,255,255,0.16)_inset,3px_3px_0px_#06070C] transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-[#4B55F6] group-hover:bg-[#1E2548] group-active:translate-x-[2px] group-active:translate-y-[2px] group-active:shadow-none">
                         <Send className="h-5 w-5 transition-transform duration-150 group-hover:scale-110" />
                       </span>
                       <span className="font-mono text-[11px] font-extrabold leading-none text-[#F1F5F9] tabular-nums">
@@ -2344,10 +2399,19 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                 onClick={() => {
                   setIsCreateOpen(false);
                   setDropUploadSuccess(false);
+                  const latestId = snap.userDrops[0]?.id;
+                  if (latestId) {
+                    const idx = visibleDrops.findIndex((d) => d.id === latestId);
+                    if (idx >= 0) {
+                      setActiveIndex(idx);
+                      setIsPaused(false);
+                      slideRefs.current[idx]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                  }
                 }}
                 className="mt-6 h-12 w-full rounded-2xl border-2 border-[#11131C] bg-gradient-to-r from-[#FF5B9E] to-[#FF9D5C] font-display text-sm font-extrabold text-white shadow-[0_1px_0_rgba(255,255,255,0.35)_inset,3px_3px_0px_#06070C] transition-all hover:brightness-105 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
               >
-                Back to Pulse
+                Watch My Drop
               </button>
             </div>
           ) : (

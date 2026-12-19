@@ -357,6 +357,10 @@ function getProfileThemeRowId(uid: string): string {
   return `__profile_theme__${uid}`;
 }
 
+function getAboutMeRowId(uid: string): string {
+  return `__about_me__${uid}`;
+}
+
 function getJoinedAtRowId(uid: string): string {
   return `__joined_at__${uid}`;
 }
@@ -2299,6 +2303,50 @@ export const supabaseDb = {
       const uid = String(row.author_id ?? '');
       const clean =
         typeof row.content === 'string' ? row.content.trim() : '';
+      if (uid && clean) {
+        map[uid] = clean;
+      }
+    }
+    return map;
+  },
+
+  async saveUserAboutMe(uid: string, aboutMe: string): Promise<void> {
+    const clean = typeof aboutMe === 'string' ? aboutMe.trim().slice(0, 220) : '';
+    const rowId = getAboutMeRowId(uid);
+
+    await restRequest<unknown>('server_messages?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: {
+        id: rowId,
+        server_id: DEFAULT_COMMUNITY_SERVER.id,
+        channel_id: DECORATION_META_CHANNEL_ID,
+        author_id: uid,
+        author_name: '__sys_about_me__',
+        author_username: 'sys',
+        author_avatar: '',
+        content: clean,
+        timestamp_label: '',
+        reactions: [],
+        created_at_ms: 0,
+      },
+    });
+  },
+
+  async listUserAboutMe(): Promise<Record<string, string>> {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `server_messages?server_id=eq.${encodeURIComponent(
+        DEFAULT_COMMUNITY_SERVER.id
+      )}&channel_id=eq.${encodeURIComponent(
+        DECORATION_META_CHANNEL_ID
+      )}&author_name=eq.__sys_about_me__&select=author_id,content&limit=500`
+    );
+
+    const map: Record<string, string> = {};
+    for (const row of rows) {
+      const uid = String(row.author_id ?? '');
+      const clean =
+        typeof row.content === 'string' ? row.content.trim().slice(0, 220) : '';
       if (uid && clean) {
         map[uid] = clean;
       }

@@ -969,9 +969,9 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col bg-[#F5F6FF] dark:bg-[#131622]">
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col overflow-x-hidden bg-[#F5F6FF] dark:bg-[#131622]">
       {/* Top Workspace Header */}
-      <header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b-2 border-[#11131C] bg-[#ECEEFF] px-3 dark:border-[#2C3352] dark:bg-[#171B2A] sm:gap-3 sm:px-4">
+      <header className="relative z-20 flex h-14 w-full min-w-0 shrink-0 items-center justify-between gap-2 border-b-2 border-[#11131C] bg-[#ECEEFF] px-3 dark:border-[#2C3352] dark:bg-[#171B2A] sm:gap-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
           {onOpenMobileSidebar && (
             <button
@@ -1050,12 +1050,12 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
       {/* Main Scrollable Deck Viewport */}
       <div
         ref={scrollContainerRef}
-        className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6"
+        className="min-h-0 w-full min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-4 sm:px-5 sm:py-5"
       >
-        <div className="mx-auto max-w-6xl space-y-6">
+        <div className="mx-auto w-full min-w-0 max-w-6xl space-y-5 sm:space-y-6">
           {/* Mobile Search */}
-          <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 sm:hidden">
-            <div className="relative flex-1">
+          <form onSubmit={handleSearchSubmit} className="flex w-full min-w-0 items-center gap-2 sm:hidden">
+            <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
               <input
                 type="text"
@@ -1074,12 +1074,12 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
           </form>
 
           {/* Compact Cartoon Vinyl Turntable Deck */}
-          <section className="ink-card relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#23265A] via-[#312D73] to-[#4B55F6] p-4 text-white sm:p-5">
-            <div className="flex flex-col items-center gap-5 md:flex-row md:items-center md:gap-7">
-              <div className="relative flex h-32 w-32 shrink-0 items-center justify-center sm:h-36 sm:w-36">
+          <section className="ink-card relative w-full min-w-0 overflow-hidden rounded-2xl bg-gradient-to-br from-[#23265A] via-[#312D73] to-[#4B55F6] p-3.5 text-white sm:p-5">
+            <div className="flex min-w-0 flex-col items-center gap-4 xl:flex-row xl:items-center xl:gap-7">
+              <div className="relative flex h-28 w-28 shrink-0 items-center justify-center sm:h-36 sm:w-36">
                 <div className="absolute inset-1 rounded-full bg-[#090B14]/45" />
                 <div
-                  className={`relative flex h-28 w-28 items-center justify-center rounded-full border-[3px] border-[#11131C] bg-[#141621] shadow-[0_5px_0_#11131C] vosk-spin-vinyl sm:h-32 sm:w-32 ${
+                  className={`relative flex h-24 w-24 items-center justify-center rounded-full border-[3px] border-[#11131C] bg-[#141621] shadow-[0_5px_0_#11131C] vosk-spin-vinyl sm:h-32 sm:w-32 ${
                     snap.isPlaying ? '' : 'vosk-vinyl-paused'
                   }`}
                 >
@@ -1114,8 +1114,8 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex min-w-0 flex-1 flex-col items-center text-center md:items-start md:text-left">
-                <div className="mb-1 flex flex-wrap items-center justify-center gap-3 md:justify-start">
+              <div className="flex w-full min-w-0 flex-1 flex-col items-center text-center xl:items-start xl:text-left">
+                <div className="mb-1 flex flex-wrap items-center justify-center gap-3 xl:justify-start">
                   <span className="text-xs font-bold tracking-wide text-[#FDE047]">
                     {isCurrentActive
                       ? snap.currentTrack?.isLive
@@ -1128,10 +1128,10 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                   <EqualizerBars active={snap.isPlaying} />
                 </div>
 
-                <h2 className="max-w-xl truncate font-display text-xl font-extrabold leading-tight text-white sm:text-2xl">
+                <h2 className="w-full max-w-full truncate font-display text-lg font-extrabold leading-tight text-white sm:text-2xl">
                   {displayTrack.title}
                 </h2>
-                <p className="text-xs font-semibold text-white/80">
+                <p className="w-full max-w-full truncate text-xs font-semibold text-white/80">
                   <span>{displayTrack.artist}</span>
                   <span aria-hidden="true"> · </span>
                   <span>{displayTrack.genre}</span>
@@ -1143,8 +1143,8 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                   </p>
                 )}
 
-                <div className="mt-3 flex w-full max-w-2xl flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
-                  <div className="flex shrink-0 items-center justify-center gap-2">
+                <div className="mt-3 flex w-full min-w-0 max-w-2xl flex-col gap-2.5 xl:flex-row xl:items-center xl:gap-4">
+                  <div className="flex w-full flex-wrap items-center justify-center gap-1.5 sm:gap-2 xl:w-auto xl:flex-nowrap xl:justify-start">
                     <button
                       type="button"
                       onClick={() => musicDeckEngine.toggleShuffle()}
@@ -1346,7 +1346,7 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
             <div className="space-y-7">
               {/* Genre filter chips */}
               {!selectedMix && !expandedShelf && (
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="no-scrollbar flex max-w-full flex-nowrap items-center gap-2 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible">
                   {GENRE_FILTERS.map((g) => (
                     <button
                       key={g}
@@ -2327,10 +2327,10 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
       </div>
 
       {/* Persistent Docked Bottom Control Bar */}
-      <footer className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t-2 border-[#11131C] bg-[#ECEEFF] px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] dark:border-[#2C3352] dark:bg-[#171B2A] sm:gap-3 sm:px-4 sm:py-2.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
-          <TrackArt track={displayTrack} sizeClass="h-10 w-10" />
-          <div className="min-w-0 flex-1 sm:flex-none">
+      <footer className="relative z-20 flex w-full min-w-0 shrink-0 flex-wrap items-center justify-between gap-2 overflow-hidden border-t-2 border-[#11131C] bg-[#ECEEFF] px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] dark:border-[#2C3352] dark:bg-[#171B2A] sm:gap-3 sm:px-4 sm:py-2.5">
+        <div className="order-1 flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+          <TrackArt track={displayTrack} sizeClass="h-9 w-9 sm:h-10 sm:w-10" />
+          <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
               {displayTrack.title}
             </p>
@@ -2360,14 +2360,14 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
               onClick={() => setShareTrack(displayTrack)}
               aria-label="Share current track to DM"
               title="Share to DM"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#64748B] hover:bg-white hover:text-[#4B55F6] dark:text-[#8E98C2] dark:hover:bg-[#242A42] dark:hover:text-[#FDE047]"
+              className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#64748B] hover:bg-white hover:text-[#4B55F6] dark:text-[#8E98C2] dark:hover:bg-[#242A42] dark:hover:text-[#FDE047] sm:flex"
             >
               <Send className="h-4 w-4" />
             </button>
           )}
         </div>
 
-        <div className="flex w-full max-w-md flex-col items-center gap-1.5 sm:flex-1">
+        <div className="order-3 flex w-full min-w-0 flex-col items-center gap-1.5 lg:order-2 lg:w-auto lg:max-w-md lg:flex-1">
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -2471,7 +2471,7 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
           )}
         </div>
 
-        <div className="hidden min-w-[140px] flex-1 items-center justify-end gap-2 sm:flex">
+        <div className="order-2 hidden min-w-[140px] flex-1 items-center justify-end gap-2 xl:order-3 xl:flex">
           <button
             type="button"
             onClick={() => setTab('queue')}

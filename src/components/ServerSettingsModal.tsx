@@ -4,6 +4,7 @@ import {
   Check,
   Clock,
   Copy,
+  Crop,
   FolderPlus,
   ImagePlus,
   Link2,
@@ -36,6 +37,7 @@ import {
   generateInviteCode,
 } from '../utils/onboardingValidation';
 import { HubRoleBadge } from './OwnerBadge';
+import { ImageCropModal } from './ImageCropModal';
 
 interface ServerSettingsModalProps {
   server: DiscordServer;
@@ -98,40 +100,6 @@ function sanitizeChannelSlug(raw: string): string {
   );
 }
 
-async function compressLogoFileToDataUrl(file: File): Promise<string> {
-  const rawDataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ''));
-    reader.onerror = () => reject(new Error('Failed to read image file.'));
-    reader.readAsDataURL(file);
-  });
-
-  if (typeof document === 'undefined') return rawDataUrl;
-
-  return await new Promise<string>((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      const maxDim = 256;
-      const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
-      const w = Math.max(1, Math.round(img.width * scale));
-      const h = Math.max(1, Math.round(img.height * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        resolve(rawDataUrl);
-        return;
-      }
-      ctx.drawImage(img, 0, 0, w, h);
-      const compressed = canvas.toDataURL('image/webp', 0.85);
-      resolve(compressed.length < rawDataUrl.length ? compressed : rawDataUrl);
-    };
-    img.onerror = () => resolve(rawDataUrl);
-    img.src = rawDataUrl;
-  });
-}
-
 function formatRemainingTimeout(untilMs: number): string {
   const diffMs = Math.max(0, untilMs - Date.now());
   const mins = Math.ceil(diffMs / 60000);
@@ -183,6 +151,7 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
   // Member moderation search state
   const [memberSearch, setMemberSearch] = useState('');
 
+  const [cropSourceUrl, setCropSourceUrl] = useState<string | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const isDefaultCommunity = server.id === DEFAULT_COMMUNITY_SERVER.id;
 
@@ -276,13 +245,18 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
       return;
     }
     try {
-      const dataUrl = await compressLogoFileToDataUrl(file);
-      if (dataUrl.length > 320_000) {
-        setErrorMsg('Logo image is too large. Please pick a smaller image.');
+      const rawDataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ''));
+        reader.onerror = () => reject(new Error('Failed to read image file.'));
+        reader.readAsDataURL(file);
+      });
+      if (!rawDataUrl) {
+        setErrorMsg('Unable to read that image file.');
         return;
       }
-      setDraft((prev) => ({ ...prev, iconUrl: dataUrl }));
       setErrorMsg(null);
+      setCropSourceUrl(rawDataUrl);
     } catch {
       setErrorMsg('Unable to read that image file.');
     }
@@ -503,7 +477,7 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
               <img
                 src={draft.iconUrl}
                 alt={draft.name}
-                className="h-9 w-9 shrink-0 rounded-xl border-2 border-[#11131C] bg-white object-contain dark:border-[#353D5E] dark:bg-[#242A42]"
+                className="h-9 w-9 shrink-0 rounded-xl border-2 border-[#11131C] bg-white object-cover dark:border-[#353D5E] dark:bg-[#242A42]"
               />
             ) : (
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#4B55F6] font-display text-xs font-extrabold text-white dark:border-[#353D5E]">
@@ -675,7 +649,7 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
                       <img
                         src={draft.iconUrl}
                         alt={draft.name}
-                        className="h-16 w-16 rounded-2xl border-2 border-[#11131C] bg-white object-contain shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#242A42]"
+                        className="h-16 w-16 rounded-2xl border-2 border-[#11131C] bg-white object-cover shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#242A42]"
                       />
                     ) : (
                       <div className="flex h-16 w-16 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#4B55F6] font-display text-lg font-extrabold text-white shadow-[2px_2px_0px_#11131C]">
@@ -704,6 +678,16 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
                           <Upload className="h-3.5 w-3.5" />
                           <span>Upload Logo</span>
                         </button>
+                        {draft.iconUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setCropSourceUrl(draft.iconUrl || null)}
+                            className="ink-btn flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-bold text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]"
+                          >
+                            <Crop className="h-3.5 w-3.5" />
+                            <span>Crop</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() =>
@@ -1492,6 +1476,21 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
           </div>
         </div>
       </div>
+
+      {cropSourceUrl && (
+        <ImageCropModal
+          imageSrc={cropSourceUrl}
+          title="Edit Image"
+          outputSize={256}
+          maxDataUrlBytes={44_000}
+          onCancel={() => setCropSourceUrl(null)}
+          onApply={(croppedDataUrl) => {
+            setDraft((prev) => ({ ...prev, iconUrl: croppedDataUrl }));
+            setCropSourceUrl(null);
+            showToast('Logo cropped! Click Save Overview to apply.');
+          }}
+        />
+      )}
     </div>
   );
 };

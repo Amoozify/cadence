@@ -232,7 +232,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                 aria-current={isActive ? 'page' : undefined}
                 className={`ink-btn relative flex h-11 w-11 items-center justify-center font-display text-xs font-extrabold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${
                   srv.iconUrl
-                    ? 'bg-white p-0.5 text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
+                    ? 'bg-white text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
                     : colorClass
                 } ${
                   isActive
@@ -245,7 +245,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                     <img
                       src={srv.iconUrl}
                       alt={srv.name}
-                      className="h-full w-full object-contain"
+                      className="h-full w-full object-cover"
                     />
                   </span>
                 ) : (

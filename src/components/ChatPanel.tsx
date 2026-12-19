@@ -863,6 +863,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       return [];
     }
   });
+  const [pinNoticeMsgId, setPinNoticeMsgId] = useState<string | null>(null);
 
   useEffect(() => {
     if (typingIdleTimerRef.current !== null) {
@@ -893,6 +894,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     setEditingMsgId(null);
     setEditDraft('');
     setHighlightedMsgId(null);
+    setPinNoticeMsgId(null);
     setClickedDeletedReplyMsgId(null);
     try {
       const raw = window.localStorage.getItem(pinStorageKey);
@@ -1115,17 +1117,21 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   }, [activeConvId, messages.length, tailMsgId, tailMsg?.authorUid, selfUid]);
 
   const togglePinMessage = (msgId: string) => {
-    setPinnedIds((prev) => {
-      const next = prev.includes(msgId)
-        ? prev.filter((id) => id !== msgId)
-        : [msgId, ...prev];
-      try {
-        window.localStorage.setItem(pinStorageKey, JSON.stringify(next));
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
+    const isCurrentlyPinned = pinnedIds.includes(msgId);
+    const next = isCurrentlyPinned
+      ? pinnedIds.filter((id) => id !== msgId)
+      : [msgId, ...pinnedIds];
+    setPinnedIds(next);
+    if (isCurrentlyPinned) {
+      setPinNoticeMsgId((cur) => (cur === msgId ? null : cur));
+    } else {
+      setPinNoticeMsgId(msgId);
+    }
+    try {
+      window.localStorage.setItem(pinStorageKey, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
   };
 
   const stageFiles = async (fileList: File[] | FileList) => {
@@ -3133,6 +3139,37 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         <div ref={endRef} />
         </div>
       </div>
+
+      {/* Red Pin Confirmation Notice at the bottom of the chat */}
+      {pinNoticeMsgId && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex shrink-0 items-center justify-between gap-2 border-t-2 border-[#EF4444]/60 bg-[#FEF2F2] px-3.5 py-2 text-xs font-extrabold text-[#DC2626] dark:bg-[#2A151D] dark:text-[#FF5C77]"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <Pin className="h-3.5 w-3.5 shrink-0 rotate-45 fill-current" />
+            <span className="truncate">You pinned a message to this chat.</span>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowPinnedOnly(true)}
+              className="underline decoration-2 underline-offset-2 transition-opacity hover:opacity-80"
+            >
+              View pinned
+            </button>
+            <button
+              type="button"
+              onClick={() => setPinNoticeMsgId(null)}
+              aria-label="Dismiss pin notice"
+              className="flex h-5 w-5 items-center justify-center rounded-md hover:bg-[#EF4444]/15"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Message Composer */}
       <form
