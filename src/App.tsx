@@ -1869,6 +1869,13 @@ export default function App() {
                   latestJoinedAtSnapshot = joinedMap;
                   setMemberJoinedAtMap((prev) => ({ ...prev, ...joinedMap }));
                 })
+                .catch(() => undefined),
+              supabaseDb
+                .listPulseDrops()
+                .then((drops) => {
+                  if (cancelled) return;
+                  pulseStore.setRemoteUserDrops(drops);
+                })
                 .catch(() => undefined)
             );
           }
@@ -2158,6 +2165,22 @@ export default function App() {
         if (table === 'server_messages') {
           const chId = typeof row.channel_id === 'string' ? row.channel_id : '';
           if (chId === '__vosk_deco_meta__') {
+            if (row.author_name === '__sys_pulse_drop__') {
+              const rowId = typeof row.id === 'string' ? row.id : '';
+              if (eventType === 'DELETE') {
+                if (rowId.startsWith('__pdrop__')) {
+                  pulseStore.deleteUserDrop(rowId.slice('__pdrop__'.length));
+                }
+              } else if (typeof row.content === 'string' && row.content.trim()) {
+                try {
+                  const parsed = JSON.parse(row.content) as Record<string, unknown>;
+                  pulseStore.upsertUserDrop(parsed);
+                } catch {
+                  // Ignore malformed drop payload
+                }
+              }
+              return;
+            }
             forceMetaRefreshRef.current = true;
             schedule('global', 250, () => refreshGlobalFnRef.current?.(false));
             return;
@@ -6097,6 +6120,10 @@ export default function App() {
         }
         return next;
       });
+    } else if (signal.kind === 'pulse_drop_upsert') {
+      pulseStore.upsertUserDrop(signal.drop);
+    } else if (signal.kind === 'pulse_drop_delete') {
+      pulseStore.deleteUserDrop(signal.dropId);
     } else if (signal.kind === 'vosk_plus_update') {
       setMemberVoskPlusMap((prev) => {
         const next = { ...prev };
@@ -9465,6 +9492,20 @@ export default function App() {
             }
           }}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+          onPulseDropPublished={(drop) => {
+            if (!drop.mediaUrl.startsWith('data:')) {
+              presenceRef.current?.sendChatSignal({
+                kind: 'pulse_drop_upsert',
+                drop: drop as unknown as Record<string, unknown>,
+              });
+            }
+          }}
+          onPulseDropDeleted={(dropId) => {
+            presenceRef.current?.sendChatSignal({
+              kind: 'pulse_drop_delete',
+              dropId,
+            });
+          }}
         />
       );
     }

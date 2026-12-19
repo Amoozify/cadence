@@ -50,6 +50,7 @@ import {
 import { UnreadDmNotification } from './ServerRail';
 import { ReelSharePayload } from '../utils/chatPayloads';
 import { uploadChatFile } from '../lib/supabaseStorage';
+import { supabaseDb } from '../lib/supabaseDb';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { PulseProfileTarget, PulseProfileView } from './PulseProfileView';
 import { HeaderNotificationBell } from './NotificationCenter';
@@ -73,6 +74,8 @@ interface ExplorePulseViewProps {
   onOpenMusicTrack: (track: MusicTrack) => void;
   onOpenServer: (serverId: string) => void;
   onOpenMobileSidebar?: () => void;
+  onPulseDropPublished?: (drop: PulseDrop) => void;
+  onPulseDropDeleted?: (dropId: string) => void;
 }
 
 const FILTER_TABS: Array<{
@@ -148,6 +151,8 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
   onOpenMusicTrack,
   onOpenServer,
   onOpenMobileSidebar,
+  onPulseDropPublished,
+  onPulseDropDeleted,
 }) => {
   const [, setStoreTick] = useState(0);
   useEffect(() => pulseStore.subscribe(() => setStoreTick((t) => t + 1)), []);
@@ -401,6 +406,14 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
     if (didInitRef.current) return;
     didInitRef.current = true;
     void loadBatch(true);
+    void supabaseDb
+      .listPulseDrops()
+      .then((rows) => {
+        if (Array.isArray(rows)) {
+          pulseStore.setRemoteUserDrops(rows);
+        }
+      })
+      .catch(() => undefined);
   }, [loadBatch]);
 
   // Combined visible drops per selected tab
@@ -857,7 +870,9 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
         isUserCreated: true,
         ownerUid: selfMember.uid,
       };
+      await supabaseDb.savePulseDrop({ ...created, ownerUid: selfMember.uid });
       pulseStore.publishUserDrop(created);
+      onPulseDropPublished?.(created);
       if (createPreviewUrl.startsWith('blob:')) {
         URL.revokeObjectURL(createPreviewUrl);
       }
@@ -1059,11 +1074,11 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
         className="no-scrollbar relative z-10 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-contain"
       >
         {isLoading ? (
-          <div className="flex h-full w-full items-center justify-center p-4 sm:p-6">
+          <div className="flex h-full w-full items-center justify-center p-2 sm:p-4">
             <div
               aria-busy="true"
               aria-label="Loading Pulse feed"
-              className="relative flex aspect-[9/16] h-full max-h-[660px] max-w-[calc(100vw-32px)] flex-col justify-end overflow-hidden rounded-2xl border border-white/5 bg-[#20232A] p-4 shadow-2xl"
+              className="relative flex aspect-[9/16] h-full max-h-[880px] max-w-[min(520px,calc(100vw-24px))] flex-col justify-end overflow-hidden rounded-[28px] border border-white/5 bg-[#20232A] p-4 shadow-2xl"
             >
               <div className="animate-pulse space-y-2.5">
                 <div className="flex items-center gap-2.5">
@@ -1157,9 +1172,11 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                   slideRefs.current[idx] = el;
                 }}
                 data-pulse-idx={idx}
-                className="relative flex h-full w-full snap-center snap-always items-center justify-center px-2 py-2.5 sm:px-6 sm:py-3"
+                className="relative flex h-full w-full snap-center snap-always items-center justify-center px-2 py-1.5 sm:px-4 sm:py-2"
               >
-                <div className="flex h-full w-full max-w-[1120px] items-center justify-center gap-4 lg:gap-7">
+                <div className="flex h-full w-full max-w-[1440px] items-center justify-center gap-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-center sm:gap-5 lg:gap-7">
+                  {/* Symmetric spacer on tablet so the 9:16 stage stays truly centered */}
+                  <div className="hidden sm:block lg:hidden" aria-hidden="true" />
                   {/* Desktop LEFT WING: Creator card + properly aligned caption + tags + actions */}
                   {(() => {
                     const matchedMember = findVoskMemberForDrop(drop);
@@ -1174,7 +1191,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                         : undefined);
 
                     return (
-                      <div className="hidden w-[264px] shrink-0 flex-col justify-end self-end pb-7 lg:flex xl:w-[300px]">
+                      <div className="hidden w-full max-w-[260px] shrink-0 flex-col justify-end justify-self-end self-end pb-5 lg:flex xl:max-w-[300px]">
                         <div className="rounded-[24px] border-2 border-[#11131C] bg-[#141726]/88 p-4 shadow-[5px_5px_0px_#06070C] backdrop-blur-md dark:border-[#323958]">
                           <div className="flex items-center gap-2.5">
                             <button
@@ -1323,7 +1340,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                       if (e.key === 'Enter') handleStageTap(drop);
                     }}
                     aria-label={`${drop.creatorName}: ${drop.caption}`}
-                    className="group relative h-full max-h-[700px] w-full max-w-[440px] cursor-pointer overflow-hidden rounded-[26px] border-2 border-[#11131C] bg-[#0B0E18] shadow-[6px_6px_0px_#06070C] select-none sm:aspect-[9/16] sm:w-auto dark:border-[#353D5E]"
+                    className="group relative h-full max-h-[900px] w-full max-w-[min(520px,calc(100vw-20px))] cursor-pointer justify-self-center overflow-hidden rounded-[28px] border-2 border-[#11131C] bg-[#0B0E18] shadow-[6px_6px_0px_#06070C] select-none sm:aspect-[9/16] sm:w-auto sm:max-w-[520px] dark:border-[#353D5E]"
                   >
                     {/* Ambient blurred backdrop */}
                     {drop.mediaUrl && (
@@ -1390,14 +1407,14 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                         }}
                       >
                         {/* Spinning Vinyl + Album Art */}
-                        <div className="relative flex h-56 w-56 items-center justify-center sm:h-64 sm:w-64">
+                        <div className="relative flex h-60 w-60 items-center justify-center sm:h-72 sm:w-72">
                           <div
                             className={`absolute inset-0 rounded-full border-4 border-[#11131C] bg-[radial-gradient(circle,#1F2438_0%,#0B0D14_58%,#1A1E2E_72%,#0A0C12_100%)] shadow-[0_12px_36px_rgba(0,0,0,0.65)] ${
                               isActiveSlide && !isPaused ? 'animate-spin' : ''
                             }`}
                             style={{ animationDuration: '9s' }}
                           />
-                          <div className="relative z-10 h-32 w-32 overflow-hidden rounded-full border-4 border-[#FDE047] bg-[#1A1E30] shadow-inner sm:h-36 sm:w-36">
+                          <div className="relative z-10 h-36 w-36 overflow-hidden rounded-full border-4 border-[#FDE047] bg-[#1A1E30] shadow-inner sm:h-40 sm:w-40">
                             {drop.mediaUrl ? (
                               <img
                                 src={drop.mediaUrl}
@@ -1841,7 +1858,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                   </div>
 
                   {/* RIGHT VERTICAL ACTION STACK (upgraded tactile neo-cartoon squircle buttons) */}
-                  <div className="hidden shrink-0 flex-col items-center gap-3 self-end pb-4 sm:flex">
+                  <div className="hidden shrink-0 flex-col items-center gap-3 justify-self-start self-end pb-4 sm:flex">
                     <button
                       type="button"
                       onClick={() => pulseStore.toggleLike(drop)}
@@ -1951,6 +1968,8 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                         onClick={() => {
                           if (confirmDeleteId === drop.id) {
                             pulseStore.deleteUserDrop(drop.id);
+                            void supabaseDb.deletePulseDrop(drop.id).catch(() => undefined);
+                            onPulseDropDeleted?.(drop.id);
                             setConfirmDeleteId(null);
                           } else {
                             setConfirmDeleteId(drop.id);
@@ -2458,6 +2477,10 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
             }}
             onOpenMusicTrack={onOpenMusicTrack}
             onOpenServer={onOpenServer}
+            onDeleteDrop={(dropId) => {
+              void supabaseDb.deletePulseDrop(dropId).catch(() => undefined);
+              onPulseDropDeleted?.(dropId);
+            }}
             onJumpToFeedDrop={(dropId) => {
               setProfileTarget(null);
               const idx = visibleDrops.findIndex((d) => d.id === dropId);

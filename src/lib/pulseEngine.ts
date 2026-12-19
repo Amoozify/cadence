@@ -413,9 +413,85 @@ export function playUploadSuccessChime(): void {
   }
 }
 
+export function sanitizePulseDrop(raw: unknown): PulseDrop | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = typeof r.id === 'string' ? r.id.trim() : '';
+  const mediaUrl = typeof r.mediaUrl === 'string' ? r.mediaUrl.trim() : '';
+  if (!id || !mediaUrl) return null;
+  const mediaKind =
+    r.mediaKind === 'video' ||
+    r.mediaKind === 'image' ||
+    r.mediaKind === 'audio_stage' ||
+    r.mediaKind === 'server_stage'
+      ? r.mediaKind
+      : 'image';
+  const kind: PulseDropKind =
+    r.kind === 'sound' ||
+    r.kind === 'clip' ||
+    r.kind === 'server' ||
+    r.kind === 'user_drop'
+      ? r.kind
+      : 'user_drop';
+  const creatorHandle =
+    typeof r.creatorHandle === 'string' && r.creatorHandle.trim()
+      ? slugHandle(r.creatorHandle)
+      : 'creator';
+  const hashtags = Array.isArray(r.hashtags)
+    ? r.hashtags.map((t) => String(t).trim()).filter(Boolean).slice(0, 6)
+    : ['#VoskPulse'];
+  const createdAtMs = Number(r.createdAtMs);
+  return {
+    id,
+    kind,
+    creatorHandle,
+    creatorName:
+      typeof r.creatorName === 'string' && r.creatorName.trim()
+        ? r.creatorName.trim()
+        : creatorHandle,
+    creatorAvatar:
+      typeof r.creatorAvatar === 'string' && r.creatorAvatar.trim()
+        ? r.creatorAvatar.trim()
+        : undefined,
+    creatorAccent:
+      typeof r.creatorAccent === 'string' && r.creatorAccent.trim()
+        ? r.creatorAccent.trim()
+        : '#48E58B',
+    locationOrTag:
+      typeof r.locationOrTag === 'string' && r.locationOrTag.trim()
+        ? r.locationOrTag.trim()
+        : 'Voskchat Drop',
+    caption: typeof r.caption === 'string' ? r.caption : '',
+    hashtags: hashtags.length > 0 ? hashtags : ['#VoskPulse'],
+    mediaUrl,
+    mediaKind,
+    posterUrl:
+      typeof r.posterUrl === 'string' && r.posterUrl.trim()
+        ? r.posterUrl.trim()
+        : undefined,
+    audioUrl:
+      typeof r.audioUrl === 'string' && r.audioUrl.trim()
+        ? r.audioUrl.trim()
+        : undefined,
+    durationSec:
+      Number.isFinite(Number(r.durationSec)) && Number(r.durationSec) > 0
+        ? Number(r.durationSec)
+        : undefined,
+    baseLikes: 0,
+    baseComments: 0,
+    baseReposts: 0,
+    baseShares: 0,
+    createdAtMs: Number.isFinite(createdAtMs) && createdAtMs > 0 ? createdAtMs : Date.now(),
+    isUserCreated: true,
+    ownerUid: typeof r.ownerUid === 'string' ? r.ownerUid : undefined,
+  };
+}
+
 class PulseStore {
   private state: StoredPulseState = readInitialState();
   private listeners = new Set<() => void>();
+  private hasRemoteDropsLoaded = false;
+  private deletedDropIds = new Set<string>();
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -985,14 +1061,78 @@ class PulseStore {
   }
 
   publishUserDrop(drop: PulseDrop): void {
+    const clean = zeroFakeCounts(drop);
+    this.deletedDropIds.delete(clean.id);
+    const others = this.state.userDrops.filter((d) => d.id !== clean.id);
+    const nextDrops = [clean, ...others].sort(
+      (a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)
+    );
     this.state = {
       ...this.state,
-      userDrops: [zeroFakeCounts(drop), ...this.state.userDrops],
+      userDrops: nextDrops,
+    };
+    this.emit();
+  }
+
+  upsertUserDrop(raw: PulseDrop | Record<string, unknown>): void {
+    const clean = sanitizePulseDrop(raw);
+    if (!clean || this.deletedDropIds.has(clean.id)) return;
+    const others = this.state.userDrops.filter((d) => d.id !== clean.id);
+    const nextDrops = [clean, ...others].sort(
+      (a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)
+    );
+    this.state = {
+      ...this.state,
+      userDrops: nextDrops,
+    };
+    this.emit();
+  }
+
+  setRemoteUserDrops(remoteRaw: Array<PulseDrop | Record<string, unknown>>): void {
+    const cleanRemote: PulseDrop[] = [];
+    const seen = new Set<string>();
+    for (const item of remoteRaw) {
+      const parsed = sanitizePulseDrop(item);
+      if (!parsed || seen.has(parsed.id) || this.deletedDropIds.has(parsed.id)) {
+        continue;
+      }
+      seen.add(parsed.id);
+      cleanRemote.push(parsed);
+    }
+
+    // Keep local drops that haven't appeared on the server yet only if they were
+    // created very recently or belong to a pre-sync local cache before first load
+    const now = Date.now();
+    const keepLocal = this.state.userDrops.filter((d) => {
+      if (seen.has(d.id) || this.deletedDropIds.has(d.id)) return false;
+      if (!this.hasRemoteDropsLoaded) {
+        return true;
+      }
+      return now - (d.createdAtMs || 0) < 30_000;
+    });
+
+    this.hasRemoteDropsLoaded = true;
+    const merged = [...cleanRemote, ...keepLocal].sort(
+      (a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)
+    );
+
+    const prevSig = this.state.userDrops
+      .map((d) => `${d.id}:${d.caption}:${d.mediaUrl}`)
+      .join('|');
+    const nextSig = merged
+      .map((d) => `${d.id}:${d.caption}:${d.mediaUrl}`)
+      .join('|');
+    if (prevSig === nextSig) return;
+
+    this.state = {
+      ...this.state,
+      userDrops: merged,
     };
     this.emit();
   }
 
   deleteUserDrop(dropId: string): void {
+    this.deletedDropIds.add(dropId);
     const nextCache = { ...this.state.repostedDropsCache };
     delete nextCache[dropId];
     this.state = {

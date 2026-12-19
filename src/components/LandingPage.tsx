@@ -207,13 +207,34 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </p>
 
               <h1
-                className="mt-4 font-display font-extrabold leading-[1.06] tracking-tight text-[#11131C] dark:text-[#F1F4FF]"
+                aria-label="Hang out, talk in voice, and chat in cartoon style."
+                className="hero-animated-title mt-4 font-display font-extrabold leading-[1.06] tracking-tight text-[#11131C] dark:text-[#F1F4FF]"
                 style={{
                   fontSize: 'clamp(2.25rem, 4vw, 3.75rem)',
                   textWrap: 'balance',
                 }}
               >
-                Hang out, talk in voice, and chat in cartoon style.
+                {[
+                  'Hang',
+                  'out,',
+                  'talk',
+                  'in',
+                  'voice,',
+                  'and',
+                  'chat',
+                  'in',
+                  'cartoon',
+                  'style.',
+                ].map((word, idx) => (
+                  <span
+                    key={`${word}-${idx}`}
+                    aria-hidden="true"
+                    className="hero-word"
+                    style={{ '--word-idx': idx } as React.CSSProperties}
+                  >
+                    {word}
+                  </span>
+                ))}
               </h1>
 
               <p className="mt-5 max-w-xl text-base leading-relaxed font-medium text-[#2A304A] dark:text-[#B8C1E6] sm:text-lg">

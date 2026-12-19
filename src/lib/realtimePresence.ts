@@ -184,6 +184,14 @@ export type ChatRealtimeSignal =
       uid: string;
       channels: Record<string, number>;
       dms: Record<string, number>;
+    }
+  | {
+      kind: 'pulse_drop_upsert';
+      drop: Record<string, unknown>;
+    }
+  | {
+      kind: 'pulse_drop_delete';
+      dropId: string;
     };
 
 type PresenceBroadcastPayload =

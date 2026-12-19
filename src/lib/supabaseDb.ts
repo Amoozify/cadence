@@ -304,8 +304,13 @@ function mapMemberRow(raw: Record<string, unknown>): MemberPresence {
 
 const SERVER_META_CHANNEL_ID = '__vosk_server_meta__';
 const DECORATION_META_CHANNEL_ID = '__vosk_deco_meta__';
+const PULSE_DROP_AUTHOR_NAME = '__sys_pulse_drop__';
 const READ_CURSOR_DM_KEY = '__vosk_read_cursors__';
 const DM_REACTION_DM_KEY = '__vosk_dm_rx__';
+
+function getPulseDropRowId(dropId: string): string {
+  return `__pdrop__${dropId}`;
+}
 
 function getReadCursorRowId(uid: string): string {
   return `__read_cursors__${uid}`;
@@ -2550,5 +2555,89 @@ export const supabaseDb = {
       `dm_messages?id=eq.${encodeURIComponent(giftRowId)}`,
       { method: 'DELETE', prefer: 'return=minimal' }
     ).catch(() => undefined);
+  },
+
+  async savePulseDrop<
+    T extends {
+      id: string;
+      ownerUid: string;
+      createdAtMs: number;
+      mediaUrl: string;
+    },
+  >(drop: T): Promise<void> {
+    if (!drop?.id || !drop.ownerUid) {
+      throw new Error('Missing Pulse drop id or owner.');
+    }
+    const rowId = getPulseDropRowId(drop.id);
+    const createdMs =
+      Number.isFinite(Number(drop.createdAtMs)) && Number(drop.createdAtMs) > 0
+        ? Math.floor(Number(drop.createdAtMs))
+        : getServerNowMs();
+
+    await restRequest<unknown>('server_messages?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: {
+        id: rowId,
+        server_id: DEFAULT_COMMUNITY_SERVER.id,
+        channel_id: DECORATION_META_CHANNEL_ID,
+        author_id: drop.ownerUid,
+        author_name: PULSE_DROP_AUTHOR_NAME,
+        author_username: 'sys',
+        author_avatar: '',
+        content: JSON.stringify(drop),
+        timestamp_label: '',
+        reactions: [],
+        created_at_ms: createdMs,
+      },
+    });
+  },
+
+  async listPulseDrops(): Promise<Record<string, unknown>[]> {
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `server_messages?server_id=eq.${encodeURIComponent(
+        DEFAULT_COMMUNITY_SERVER.id
+      )}&channel_id=eq.${encodeURIComponent(
+        DECORATION_META_CHANNEL_ID
+      )}&author_name=eq.${encodeURIComponent(
+        PULSE_DROP_AUTHOR_NAME
+      )}&select=id,author_id,content,created_at_ms&order=created_at_ms.desc&limit=120`
+    );
+
+    const out: Record<string, unknown>[] = [];
+    for (const row of rows) {
+      if (typeof row.content !== 'string' || !row.content.trim()) continue;
+      try {
+        const parsed = JSON.parse(row.content) as Record<string, unknown>;
+        if (
+          parsed &&
+          typeof parsed === 'object' &&
+          typeof parsed.id === 'string' &&
+          typeof parsed.mediaUrl === 'string' &&
+          parsed.mediaUrl.trim()
+        ) {
+          out.push({
+            ...parsed,
+            ownerUid:
+              typeof parsed.ownerUid === 'string' && parsed.ownerUid
+                ? parsed.ownerUid
+                : String(row.author_id ?? ''),
+            createdAtMs: Number(parsed.createdAtMs ?? row.created_at_ms ?? 0),
+          });
+        }
+      } catch {
+        // Ignore malformed Pulse drop row
+      }
+    }
+    return out;
+  },
+
+  async deletePulseDrop(dropId: string): Promise<void> {
+    if (!dropId) return;
+    const rowId = getPulseDropRowId(dropId);
+    await restRequest<unknown>(
+      `server_messages?id=eq.${encodeURIComponent(rowId)}`,
+      { method: 'DELETE', prefer: 'return=minimal' }
+    );
   },
 };

@@ -75,6 +75,7 @@ interface PulseProfileViewProps {
   onOpenServer: (serverId: string) => void;
   onOpenSettings?: () => void;
   onJumpToFeedDrop?: (dropId: string) => void;
+  onDeleteDrop?: (dropId: string) => void;
 }
 
 type ProfileTab = 'posts' | 'reposts';
@@ -288,6 +289,7 @@ export const PulseProfileView: React.FC<PulseProfileViewProps> = ({
   onOpenServer,
   onOpenSettings,
   onJumpToFeedDrop,
+  onDeleteDrop,
 }) => {
   const [, setStoreTick] = useState(0);
   useEffect(() => pulseStore.subscribe(() => setStoreTick((t) => t + 1)), []);
@@ -1652,6 +1654,7 @@ export const PulseProfileView: React.FC<PulseProfileViewProps> = ({
                         onClick={() => {
                           if (confirmDeleteId === activeModalDrop.id) {
                             pulseStore.deleteUserDrop(activeModalDrop.id);
+                            onDeleteDrop?.(activeModalDrop.id);
                             setConfirmDeleteId(null);
                             setSelectedDrop(null);
                           } else {

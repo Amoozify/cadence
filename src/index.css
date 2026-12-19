@@ -1724,24 +1724,105 @@ html[data-vosk-theme="mocha"] ::-webkit-scrollbar-thumb {
   letter-spacing: 0.015em;
 }
 
+@keyframes hero-word-entrance {
+  0% {
+    opacity: 0;
+    transform: translateY(22px) scale(0.84) rotate(-4deg);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.06) rotate(1.5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes hero-word-wave {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(-1.6deg);
+  }
+}
+
+@keyframes hero-word-wave-alt {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(1.6deg);
+  }
+}
+
+@keyframes hero-word-shimmer {
+  0% {
+    background-position: 0% 0%;
+  }
+  50% {
+    background-position: 0% 100%;
+  }
+  100% {
+    background-position: 0% 0%;
+  }
+}
+
 .landing-cartoon h1 {
   font-weight: 700 !important;
   letter-spacing: 0.01em;
-  line-height: 1.14 !important;
-  padding-bottom: 0.08em;
-  background: linear-gradient(180deg, #1d2238 0%, #4b55f6 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  line-height: 1.16 !important;
+  padding-bottom: 0.1em;
+  color: inherit;
+  background: none;
   filter: drop-shadow(0 4px 0 #a5aeff) drop-shadow(0 7px 0 rgba(17, 19, 28, 0.16));
 }
 
 html.dark .landing-cartoon h1 {
-  background: linear-gradient(180deg, #ffffff 0%, #e0e7ff 48%, #a5b4fc 100%);
+  background: none;
+  filter: drop-shadow(0 4px 0 #4b55f6) drop-shadow(0 8px 0 #07090e);
+}
+
+.landing-cartoon h1.hero-animated-title {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.28em;
+  row-gap: 0.04em;
+}
+
+.landing-cartoon h1 .hero-word {
+  display: inline-block;
+  padding-bottom: 0.04em;
+  background-image: linear-gradient(180deg, #1d2238 0%, #4b55f6 52%, #7c3aed 100%);
+  background-size: 100% 210%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 4px 0 #4b55f6) drop-shadow(0 8px 0 #07090e);
+  will-change: transform;
+  transform-origin: center bottom;
+  animation:
+    hero-word-entrance 620ms cubic-bezier(0.34, 1.56, 0.64, 1) calc(var(--word-idx, 0) * 65ms) both,
+    hero-word-wave 2.9s ease-in-out calc(680ms + var(--word-idx, 0) * 140ms) infinite,
+    hero-word-shimmer 4.6s ease-in-out calc(var(--word-idx, 0) * 180ms) infinite;
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.landing-cartoon h1 .hero-word:nth-child(even) {
+  animation:
+    hero-word-entrance 620ms cubic-bezier(0.34, 1.56, 0.64, 1) calc(var(--word-idx, 0) * 65ms) both,
+    hero-word-wave-alt 3.1s ease-in-out calc(680ms + var(--word-idx, 0) * 140ms) infinite,
+    hero-word-shimmer 4.6s ease-in-out calc(var(--word-idx, 0) * 180ms) infinite;
+}
+
+html.dark .landing-cartoon h1 .hero-word {
+  background-image: linear-gradient(180deg, #ffffff 0%, #e0e7ff 40%, #818cf8 78%, #67e8f9 100%);
+  background-size: 100% 220%;
+}
+
+.landing-cartoon h1 .hero-word:hover {
+  animation-play-state: paused, paused, running;
+  transform: translateY(-9px) scale(1.1) rotate(-3deg);
 }
 
 .landing-cartoon h2 {
