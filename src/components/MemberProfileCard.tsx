@@ -27,6 +27,7 @@ import { resolveProfileThemeStyle } from '../utils/profileThemes';
 interface MemberProfileCardProps {
   member: MemberPresence;
   banner?: string;
+  anchor?: { x: number; y: number } | null;
   selfUid: string;
   servers: DiscordServer[];
   relations: FriendRelation[];
@@ -72,6 +73,7 @@ function formatMemberSince(createdAt?: string): string | null {
 export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
   member,
   banner,
+  anchor = null,
   selfUid,
   servers,
   relations,
@@ -87,6 +89,59 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
   const [dmDraft, setDmDraft] = useState('');
   const [moreOpen, setMoreOpen] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
+  const cardRef = React.useRef<HTMLDivElement | null>(null);
+  const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties | null>(
+    null
+  );
+
+  React.useLayoutEffect(() => {
+    const computePosition = () => {
+      if (!anchor || typeof window === 'undefined' || window.innerWidth < 640) {
+        setPopoverStyle(null);
+        return;
+      }
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const margin = 12;
+      const gap = 16;
+      const cardRect = cardRef.current?.getBoundingClientRect();
+      const cardW = cardRect?.width || 320;
+      const cardH = cardRect?.height || 400;
+
+      // Open to the right if clicked on the left side, to the left if clicked on the right side
+      let left =
+        anchor.x < vw * 0.52 ? anchor.x + gap : anchor.x - cardW - gap;
+      // Fallback flip if preferred side overflows viewport
+      if (left + cardW > vw - margin) {
+        left = anchor.x - cardW - gap;
+      }
+      if (left < margin) {
+        left = margin;
+      }
+      if (left + cardW > vw - margin) {
+        left = Math.max(margin, vw - cardW - margin);
+      }
+
+      let top = anchor.y - 36;
+      if (top + cardH > vh - margin) {
+        top = vh - cardH - margin;
+      }
+      if (top < margin) {
+        top = margin;
+      }
+
+      setPopoverStyle({
+        position: 'fixed',
+        left: `${Math.round(left)}px`,
+        top: `${Math.round(top)}px`,
+        width: 'min(320px, calc(100vw - 24px))',
+      });
+    };
+
+    computePosition();
+    window.addEventListener('resize', computePosition);
+    return () => window.removeEventListener('resize', computePosition);
+  }, [anchor, member.uid]);
 
   const isSelf = member.uid === selfUid;
   const isBot = Boolean(member.isBot);
@@ -139,20 +194,28 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
       aria-modal="true"
       aria-label={`${member.displayName} profile`}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/45 p-4 backdrop-blur-[1px] dark:bg-black/65 lg:justify-end lg:pr-[272px]"
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${
+        popoverStyle
+          ? 'bg-[#11131C]/15 dark:bg-black/25'
+          : 'bg-[#11131C]/45 backdrop-blur-[1px] dark:bg-black/65'
+      }`}
     >
       <div
+        ref={cardRef}
         onClick={(e) => e.stopPropagation()}
-        style={
-          profileThemeStyle
+        style={{
+          ...(popoverStyle ?? {}),
+          ...(profileThemeStyle
             ? {
                 backgroundImage: profileThemeStyle.cardBackground,
                 color: profileThemeStyle.textColor,
-                borderColor: profileThemeStyle.isDarkText ? '#11131C' : profileThemeStyle.accent,
+                borderColor: profileThemeStyle.isDarkText
+                  ? '#11131C'
+                  : profileThemeStyle.accent,
               }
-            : undefined
-        }
-        className="w-full max-w-[320px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[5px_5px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[5px_5px_0px_#06070C]"
+            : {}),
+        }}
+        className="w-full max-w-[320px] max-h-[calc(100vh-24px)] overflow-y-auto overflow-x-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[5px_5px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[5px_5px_0px_#06070C]"
       >
         {/* Top Banner with Quick Action Icons */}
         <div

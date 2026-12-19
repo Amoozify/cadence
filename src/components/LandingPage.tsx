@@ -56,7 +56,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   return (
     <div
-      className={`relative min-h-screen text-[#11131C] dark:text-[#F1F4FF] ${
+      className={`landing-cartoon relative min-h-screen text-[#11131C] dark:text-[#F1F4FF] ${
         christmasMode
           ? 'bg-[#E6F2FA] dark:bg-[#0B151A]'
           : 'bg-[#DCE0FF] dark:bg-[#0F111A]'
@@ -255,18 +255,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             <div className="lg:col-span-6 flex items-center justify-center py-4">
               <div className="relative flex flex-col items-center justify-center">
-                {christmasMode && (
-                  <SantaHatSvg className="voskchat-hero-mascot pointer-events-none absolute -top-9 right-10 z-20 h-20 w-24 rotate-[14deg] drop-shadow-[0_6px_12px_rgba(0,0,0,0.3)] sm:-top-11 sm:right-12 sm:h-24 sm:w-28" />
-                )}
-                <img
-                  src={CADENCE_LOGO_SRC}
-                  alt="Voskchat mascot"
-                  className={`voskchat-hero-mascot relative z-10 h-64 w-64 object-contain sm:h-80 sm:w-80 select-none filter ${
-                    christmasMode
-                      ? 'drop-shadow-[0_16px_28px_rgba(220,38,38,0.28)]'
-                      : 'drop-shadow-[0_16px_28px_rgba(75,85,246,0.3)]'
-                  }`}
-                />
+                <div className="voskchat-hero-mascot relative h-64 w-64 sm:h-80 sm:w-80 select-none">
+                  {christmasMode && (
+                    <SantaHatSvg className="pointer-events-none absolute top-[2%] left-[31%] z-20 h-auto w-[43%] rotate-[5deg] drop-shadow-[0_6px_10px_rgba(0,0,0,0.32)]" />
+                  )}
+                  <img
+                    src={CADENCE_LOGO_SRC}
+                    alt="Voskchat mascot"
+                    className={`relative z-10 h-full w-full object-contain filter ${
+                      christmasMode
+                        ? 'drop-shadow-[0_16px_28px_rgba(220,38,38,0.28)]'
+                        : 'drop-shadow-[0_16px_28px_rgba(75,85,246,0.3)]'
+                    }`}
+                  />
+                </div>
                 <div className="voskchat-mascot-shadow mt-2 h-4 w-48 rounded-full bg-[#11131C]/25 blur-[2px] dark:bg-[#22C55E]/25" />
               </div>
             </div>

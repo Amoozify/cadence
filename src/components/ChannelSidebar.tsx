@@ -1175,7 +1175,11 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             onContextMenuMember(member, e);
                           }}
                           title={`Click to view ${member.displayName}'s profile`}
-                          className="group/member flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs transition-colors hover:bg-white/80 hover:ring-1 hover:ring-[#11131C]/15 active:bg-white dark:hover:bg-[#242A42] dark:hover:ring-[#8B95FF]/35 dark:active:bg-[#2C3352]"
+                          className={`group/member flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs transition-all duration-150 ${
+                            isSpeaking
+                              ? 'bg-[#22C55E]/15 ring-2 ring-[#22C55E] shadow-[0_0_12px_rgba(34,197,94,0.45)] hover:bg-[#22C55E]/22 dark:bg-[#22C55E]/18 dark:ring-[#48E58B]'
+                              : 'hover:bg-white/80 hover:ring-1 hover:ring-[#11131C]/15 active:bg-white dark:hover:bg-[#242A42] dark:hover:ring-[#8B95FF]/35 dark:active:bg-[#2C3352]'
+                          }`}
                         >
                           <div className="flex min-w-0 items-center gap-2">
                             <DecoratedAvatar
@@ -1200,7 +1204,13 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                                   : 'border-[#11131C] dark:border-[#07090E]'
                               }`}
                             />
-                            <span className="truncate font-bold text-[#11131C] transition-colors group-hover/member:text-[#4B55F6] dark:text-[#F1F4FF] dark:group-hover/member:text-[#A5B4FC]">
+                            <span
+                              className={`truncate font-bold transition-colors ${
+                                isSpeaking
+                                  ? 'text-[#15803D] dark:text-[#48E58B]'
+                                  : 'text-[#11131C] group-hover/member:text-[#4B55F6] dark:text-[#F1F4FF] dark:group-hover/member:text-[#A5B4FC]'
+                              }`}
+                            >
                               {member.displayName}
                             </span>
                             {member.isBot && (

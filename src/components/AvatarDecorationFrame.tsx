@@ -546,7 +546,7 @@ export const DecoratedAvatar: React.FC<DecoratedAvatarProps> = ({
       {isSpeaking && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute -inset-[2px] z-[15] rounded-full ring-[2.5px] ring-[#22C55E] shadow-[0_0_8px_rgba(34,197,94,0.85)] transition-all"
+          className="pointer-events-none absolute -inset-[2px] z-[25] rounded-full ring-[2.5px] ring-[#22C55E] shadow-[0_0_8px_rgba(34,197,94,0.85)] transition-all"
         />
       )}
       {statusDotClass && (

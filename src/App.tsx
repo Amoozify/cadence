@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Phone, PhoneOff, Video } from 'lucide-react';
 import {
   SUPABASE_ANON_KEY,
@@ -780,6 +780,22 @@ export default function App() {
   const [inspectedMemberUid, setInspectedMemberUid] = useState<string | null>(
     null
   );
+  const [inspectedMemberAnchor, setInspectedMemberAnchor] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
+  const lastPointerPosRef = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const capturePointer = (e: PointerEvent) => {
+      lastPointerPosRef.current = { x: e.clientX, y: e.clientY };
+    };
+    window.addEventListener('pointerdown', capturePointer, true);
+    return () => window.removeEventListener('pointerdown', capturePointer, true);
+  }, []);
+  const openMemberProfile = useCallback((uid: string) => {
+    setInspectedMemberAnchor(lastPointerPosRef.current);
+    setInspectedMemberUid(uid);
+  }, []);
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(
     getInitialPendingInvite
   );
@@ -8820,7 +8836,7 @@ export default function App() {
           isLoadingAdminData={isLoadingAdminData}
           lastRefreshedAt={adminLastSyncedAt}
           onRefresh={() => void refreshAdminData()}
-          onInspectMember={(member) => setInspectedMemberUid(member.uid)}
+          onInspectMember={(member) => openMemberProfile(member.uid)}
           onOpenDm={(peerUid) => {
             setNavMode('home');
             setDestination({ kind: 'dm', peerUid });
@@ -8978,7 +8994,7 @@ export default function App() {
             setNavMode('home');
             setDestination({ kind: 'dm', peerUid });
           }}
-          onInspectMember={(member) => setInspectedMemberUid(member.uid)}
+          onInspectMember={(member) => openMemberProfile(member.uid)}
           onAcceptFriend={handleAcceptFriend}
           onRemoveRelation={handleRemoveRelation}
           onOpenAddFriend={() => setIsAddFriendOpen(true)}
@@ -9039,7 +9055,7 @@ export default function App() {
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           isRightPanelOpen={isRightPanelOpen}
           onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
-          onInspectAuthor={(uid) => setInspectedMemberUid(uid)}
+          onInspectAuthor={(uid) => openMemberProfile(uid)}
           activeDmCall={callForThisPeer}
           dmVideoStream={
             dmRemoteVideoStream ?? (callForThisPeer?.video ? dmCallStream : null)
@@ -9178,7 +9194,7 @@ export default function App() {
             onToggleChat={() => setIsVoiceChatOpen((v) => !v)}
             isMembersOpen={isRightPanelOpen}
             onToggleMembers={() => setIsRightPanelOpen((v) => !v)}
-            onInspectMember={(member) => setInspectedMemberUid(member.uid)}
+            onInspectMember={(member) => openMemberProfile(member.uid)}
             inputMode={voiceSettings.inputMode}
             pttKeyLabel={voiceSettings.pttKeyLabel || DEFAULT_VOICE_KEYBIND_SETTINGS.pttKeyLabel}
             isPttActive={isPttActive}
@@ -9253,7 +9269,7 @@ export default function App() {
                     emoji
                   )
                 }
-                onInspectAuthor={(uid) => setInspectedMemberUid(uid)}
+                onInspectAuthor={(uid) => openMemberProfile(uid)}
                 onJoinInvite={handleJoinServerByInvite}
                 isInVoiceChannel={Boolean(activeVoice)}
                 activeVoiceChannelName={activeVoiceChannel?.name ?? null}
@@ -9349,7 +9365,7 @@ export default function App() {
         onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
         isRightPanelOpen={isRightPanelOpen}
         onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
-        onInspectAuthor={(uid) => setInspectedMemberUid(uid)}
+        onInspectAuthor={(uid) => openMemberProfile(uid)}
         onJoinInvite={handleJoinServerByInvite}
         isInVoiceChannel={Boolean(activeVoice)}
         activeVoiceChannelName={activeVoiceChannel?.name ?? null}
@@ -9518,7 +9534,7 @@ export default function App() {
           onToggleTheme={handleToggleTheme}
           christmasMode={christmasMode}
           onToggleChristmas={handleToggleChristmas}
-          onInspectMember={(member) => setInspectedMemberUid(member.uid)}
+          onInspectMember={(member) => openMemberProfile(member.uid)}
           onContextMenuMember={handleOpenMemberContextMenu}
           selfSpeaking={selfSpeaking}
           speakingUids={remoteSpeakingMap}
@@ -9677,7 +9693,7 @@ export default function App() {
               onToggleChristmas={handleToggleChristmas}
               onInspectMember={(member) => {
                 setIsMobileSidebarOpen(false);
-                setInspectedMemberUid(member.uid);
+                openMemberProfile(member.uid);
               }}
               onContextMenuMember={(member, e) => {
                 setIsMobileSidebarOpen(false);
@@ -9851,7 +9867,7 @@ export default function App() {
               }
             }}
             onJoinVoice={handleJoinVoice}
-            onInspectMember={(member) => setInspectedMemberUid(member.uid)}
+            onInspectMember={(member) => openMemberProfile(member.uid)}
             onContextMenuMember={handleOpenMemberContextMenu}
             onCloseMobile={() => setIsRightPanelOpen(false)}
           />
@@ -9900,6 +9916,7 @@ export default function App() {
       {inspectedMember && (
         <MemberProfileCard
           member={inspectedMember}
+          anchor={inspectedMemberAnchor}
           banner={
             inspectedMember.uid === selfUid
               ? userProfile?.banner || inspectedMember.banner
@@ -9929,7 +9946,10 @@ export default function App() {
             setSettingsInitialTab('profile');
             setIsSettingsOpen(true);
           }}
-          onClose={() => setInspectedMemberUid(null)}
+          onClose={() => {
+            setInspectedMemberUid(null);
+            setInspectedMemberAnchor(null);
+          }}
         />
       )}
 
@@ -10132,7 +10152,7 @@ export default function App() {
               serverVoiceDeafened={Boolean(srvVoiceMod?.deafened)}
               timeoutUntilMs={timeoutUntilMs}
               onClose={() => setMemberMenuState(null)}
-              onInspectProfile={(m) => setInspectedMemberUid(m.uid)}
+              onInspectProfile={(m) => openMemberProfile(m.uid)}
               onOpenDm={(m) => {
                 setNavMode('home');
                 setDestination({ kind: 'dm', peerUid: m.uid });

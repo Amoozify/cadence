@@ -5,6 +5,12 @@ const ALLOWED_GIPHY_HOSTS = [
   '.giphy.io',
   'tenor.com',
   '.tenor.com',
+  'emoji.gg',
+  '.emoji.gg',
+  '7tv.app',
+  '.7tv.app',
+  'frankerfacez.com',
+  '.frankerfacez.com',
 ];
 
 function isAllowedGiphyMediaUrl(rawUrl: string): URL | null {

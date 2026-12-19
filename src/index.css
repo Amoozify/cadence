@@ -1705,6 +1705,46 @@ html[data-vosk-theme="mocha"] ::-webkit-scrollbar-thumb {
   box-shadow: 0px 0px 0px #fde047;
 }
 
+/* Scoped cartoon typography for the Landing Page */
+.landing-cartoon {
+  font-family: "Nunito", "DM Sans", system-ui, -apple-system, sans-serif;
+}
+
+.landing-cartoon h1,
+.landing-cartoon h2,
+.landing-cartoon h3,
+.landing-cartoon h4,
+.landing-cartoon .font-display,
+.landing-cartoon .toon-cta-btn {
+  font-family: "Fredoka", "Plus Jakarta Sans", system-ui, sans-serif;
+  letter-spacing: 0.01em;
+}
+
+.landing-cartoon h1 {
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  text-shadow: 0 3px 0 rgba(17, 19, 28, 0.14);
+}
+
+html.dark .landing-cartoon h1 {
+  text-shadow: 0 4px 0 rgba(75, 85, 246, 0.42);
+}
+
+.landing-cartoon h2 {
+  font-weight: 700;
+}
+
+.landing-cartoon header nav a,
+.landing-cartoon header button {
+  font-family: "Fredoka", "Nunito", system-ui, sans-serif;
+}
+
+.landing-cartoon p,
+.landing-cartoon li {
+  font-family: "Nunito", "DM Sans", system-ui, sans-serif;
+  font-weight: 700;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
