@@ -601,7 +601,7 @@ export const EmojiGifPicker: React.FC<EmojiGifPickerProps> = ({
       ref={rootRef}
       role="dialog"
       aria-label="Emoji and GIF picker"
-      className="flex h-[445px] w-[360px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] shadow-[5px_5px_0px_#11131C] dark:border-[#323958] dark:bg-[#1E2336] dark:shadow-[5px_5px_0px_#06070C] sm:w-[432px]"
+      className="flex h-[445px] max-h-[min(445px,62dvh)] w-[360px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] shadow-[5px_5px_0px_#11131C] dark:border-[#323958] dark:bg-[#1E2336] dark:shadow-[5px_5px_0px_#06070C] sm:w-[432px]"
     >
       {/* Top Tabs + Search Header */}
       <div className="shrink-0 border-b-2 border-[#11131C] bg-[#D8DCFF] px-3 pt-2.5 pb-2 dark:border-[#323958] dark:bg-[#171B2A]">

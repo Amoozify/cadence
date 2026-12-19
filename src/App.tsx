@@ -176,6 +176,7 @@ import { ShopView } from './components/ShopView';
 import { VoskPlusView } from './components/VoskPlusView';
 import { MusicPlayerView } from './components/MusicPlayerView';
 import { musicDeckEngine } from './lib/musicDeckEngine';
+import { musicTasteEngine } from './lib/musicTasteEngine';
 import { AppWorldThemeOverlay } from './components/AppWorldThemeOverlay';
 import { MemberContextMenu } from './components/MemberContextMenu';
 import {
@@ -9157,6 +9158,34 @@ export default function App() {
       return (
         <MusicPlayerView
           userDisplayName={selfMember.displayName}
+          members={allMembersWithSelf}
+          friendPeerUids={acceptedFriends}
+          selfUid={selfUid}
+          onShareTrackToDm={(peerUid, track, note) => {
+            musicTasteEngine.recordShare(track);
+            const payload = encodeRichMessage({
+              replyTo: null,
+              musicShare: {
+                id: track.id,
+                title: track.title,
+                artist: track.artist,
+                genre: track.genre,
+                durationSec: track.durationSec,
+                artworkUrl: track.artworkUrl,
+                streamUrl: track.streamUrl,
+                source: track.source,
+                ...(track.isPreview ? { isPreview: true } : {}),
+                ...(track.isLive ? { isLive: true } : {}),
+                ...(note?.trim() ? { note: note.trim() } : {}),
+              },
+              body: '',
+            });
+            handleSendDm(peerUid, payload);
+          }}
+          onOpenDm={(peerUid) => {
+            setNavMode('home');
+            setDestination({ kind: 'dm', peerUid });
+          }}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           isRightPanelOpen={isRightPanelOpen}
           onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
@@ -9263,6 +9292,10 @@ export default function App() {
               isTyping
             )
           }
+          onOpenMusicPlayer={() => {
+            setNavMode('home');
+            setDestination({ kind: 'music' });
+          }}
         />
       );
     }
@@ -9591,7 +9624,7 @@ export default function App() {
 
   return (
     <div
-      className={`relative flex h-screen w-screen overflow-hidden text-[#11131C] dark:text-[#F1F4FF] ${
+      className={`fixed inset-0 flex h-[100dvh] w-full overflow-hidden overscroll-none text-[#11131C] dark:text-[#F1F4FF] ${
         christmasMode
           ? 'bg-[#E6F2FA] dark:bg-[#0B151A]'
           : 'bg-[#DCE0FF] dark:bg-[#0F111A]'

@@ -168,7 +168,7 @@ const ScreenShareVideoCard: React.FC<{
       ref={containerRef}
       className={`relative flex flex-col overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#11131C] shadow-[4px_4px_0px_#11131C] transition-all dark:border-[#353D5E] dark:shadow-[4px_4px_0px_#06070C] ${
         isFullscreen
-          ? 'fixed inset-0 z-50 h-screen w-screen rounded-none border-0'
+          ? 'fixed inset-0 z-50 h-[100dvh] w-full rounded-none border-0'
           : 'flex-1 min-h-[300px] w-full'
       }`}
     >

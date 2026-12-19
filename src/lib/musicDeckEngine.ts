@@ -1,4 +1,5 @@
 import { LOFI_STATIONS, VOSK_ROCK_BOT_STATION, LofiStation } from '../utils/lofiPlayer';
+import { musicTasteEngine } from './musicTasteEngine';
 
 export interface MusicTrack {
   id: string;
@@ -45,7 +46,7 @@ export interface MusicDeckSnapshot {
 
 const LIKED_KEY = 'voskchat_music_liked_v1';
 const PLAYLISTS_KEY = 'voskchat_music_playlists_v1';
-const VOLUME_KEY = 'voskchat_music_volume_v1';
+const VOLUME_KEY = 'voskchat_music_volume_v2';
 
 export const PLAYLIST_ACCENTS = [
   '#4B55F6',
@@ -110,18 +111,23 @@ class MusicDeckEngine {
   private error: string | null = null;
   private currentTime = 0;
   private duration = 0;
-  private volume = 0.7;
+  private volume = 1;
   private isMuted = false;
   private shuffle = false;
   private repeat: RepeatMode = 'off';
   private likedTracks: MusicTrack[] = [];
   private playlists: MusicPlaylist[] = [];
+  private engagedBonusTrackId: string | null = null;
+  private completedBonusTrackId: string | null = null;
 
   constructor() {
     if (typeof window !== 'undefined') {
-      const savedVol = Number(window.localStorage.getItem(VOLUME_KEY));
-      if (Number.isFinite(savedVol) && savedVol >= 0 && savedVol <= 1) {
-        this.volume = savedVol;
+      const rawVol = window.localStorage.getItem(VOLUME_KEY);
+      if (rawVol !== null && rawVol.trim() !== '') {
+        const savedVol = Number(rawVol);
+        if (Number.isFinite(savedVol) && savedVol > 0 && savedVol <= 1) {
+          this.volume = savedVol;
+        }
       }
       const likes = loadJson<MusicTrack[]>(LIKED_KEY, []);
       this.likedTracks = Array.isArray(likes) ? likes.slice(0, 300) : [];
@@ -199,6 +205,24 @@ class MusicDeckEngine {
       if (Number.isFinite(el.duration) && el.duration > 0) {
         this.duration = el.duration;
       }
+      if (this.currentTrack && !this.currentTrack.isLive) {
+        if (
+          this.currentTime >= 20 &&
+          this.engagedBonusTrackId !== this.currentTrack.id
+        ) {
+          this.engagedBonusTrackId = this.currentTrack.id;
+          musicTasteEngine.recordListenBonus(this.currentTrack, 'engaged');
+        }
+        const dur = this.duration || this.currentTrack.durationSec || 0;
+        if (
+          dur > 0 &&
+          (this.currentTime / dur >= 0.65 || this.currentTime >= 90) &&
+          this.completedBonusTrackId !== this.currentTrack.id
+        ) {
+          this.completedBonusTrackId = this.currentTrack.id;
+          musicTasteEngine.recordListenBonus(this.currentTrack, 'completed');
+        }
+      }
       this.emit();
     });
 
@@ -258,13 +282,25 @@ class MusicDeckEngine {
   }
 
   private loadAndPlay(track: MusicTrack) {
+    if (
+      this.currentTrack &&
+      !this.currentTrack.isLive &&
+      this.currentTrack.id !== track.id &&
+      this.currentTime > 0 &&
+      this.currentTime < 10
+    ) {
+      musicTasteEngine.recordSkip(this.currentTrack);
+    }
     const el = this.ensureAudio();
     this.currentTrack = track;
     this.currentTime = 0;
+    this.engagedBonusTrackId = null;
+    this.completedBonusTrackId = null;
     this.duration = track.isLive ? 0 : track.durationSec || 0;
     this.error = null;
     this.isLoading = true;
     this.isPlaying = false;
+    musicTasteEngine.recordPlayStart(track);
     this.emit();
 
     if (!el) return;
@@ -495,6 +531,7 @@ class MusicDeckEngine {
       ? this.likedTracks.filter((t) => t.id !== track.id)
       : [track, ...this.likedTracks].slice(0, 300);
     saveJson(LIKED_KEY, this.likedTracks);
+    musicTasteEngine.recordLike(track, !exists);
     this.emit();
   }
 
@@ -523,9 +560,11 @@ class MusicDeckEngine {
   }
 
   toggleTrackInPlaylist(playlistId: string, track: MusicTrack) {
+    let added = false;
     this.playlists = this.playlists.map((p) => {
       if (p.id !== playlistId) return p;
       const exists = p.tracks.some((t) => t.id === track.id);
+      if (!exists) added = true;
       return {
         ...p,
         tracks: exists
@@ -533,6 +572,9 @@ class MusicDeckEngine {
           : [...p.tracks, track],
       };
     });
+    if (added) {
+      musicTasteEngine.recordPlaylistAdd(track);
+    }
     saveJson(PLAYLISTS_KEY, this.playlists);
     this.emit();
   }
@@ -545,11 +587,13 @@ export async function fetchMusicCatalog(opts: {
   genre?: string;
   query?: string;
   limit?: number;
+  fullOnly?: boolean;
 }): Promise<MusicTrack[]> {
   const params = new URLSearchParams();
   params.set('mode', opts.mode);
   if (opts.genre) params.set('genre', opts.genre);
   if (opts.query) params.set('q', opts.query);
+  if (opts.fullOnly) params.set('full', '1');
   params.set('limit', String(opts.limit ?? 24));
 
   try {
@@ -649,6 +693,74 @@ export async function fetchMusicHome(): Promise<MusicHomeData | null> {
     // Return null so caller falls back gracefully
   }
   return null;
+}
+
+export interface MusicDailyData {
+  cycleId: number;
+  cycleHours: number;
+  generatedAtMs: number;
+  refreshesAtMs: number;
+  mixes: MusicMixCard[];
+  tracks: MusicTrack[];
+}
+
+export async function fetchMusicDaily(): Promise<MusicDailyData | null> {
+  try {
+    const resp = await fetch('/api/music?mode=daily');
+    if (resp.ok) {
+      const payload = (await resp.json()) as MusicDailyData;
+      if (
+        payload &&
+        Array.isArray(payload.mixes) &&
+        Array.isArray(payload.tracks)
+      ) {
+        return payload;
+      }
+    }
+  } catch {
+    // Return null so caller falls back gracefully
+  }
+  return null;
+}
+
+export function formatCountdownTo(targetMs: number, nowMs: number = Date.now()): string {
+  const diff = Math.max(0, targetMs - nowMs);
+  const totalMins = Math.floor(diff / 60000);
+  const hours = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    const remH = hours % 24;
+    return `${days}d ${remH}h ${mins}m`;
+  }
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${Math.max(1, mins)}m`;
+}
+
+export async function fetchRandomMusicTracks(opts?: {
+  excludeIds?: string[];
+  limit?: number;
+  seed?: number;
+}): Promise<MusicTrack[]> {
+  const params = new URLSearchParams();
+  params.set('mode', 'random');
+  params.set('limit', String(opts?.limit ?? 16));
+  params.set('seed', String(opts?.seed ?? Date.now()));
+  if (opts?.excludeIds?.length) {
+    params.set('exclude', opts.excludeIds.slice(-80).join(','));
+  }
+  try {
+    const resp = await fetch(`/api/music?${params.toString()}`);
+    if (resp.ok) {
+      const payload = (await resp.json()) as { tracks?: MusicTrack[] };
+      if (Array.isArray(payload.tracks)) {
+        return payload.tracks;
+      }
+    }
+  } catch {
+    // Graceful fallback
+  }
+  return [];
 }
 
 export function formatTrackTime(seconds: number): string {

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ChevronRight,
+  Clock,
   Disc3,
   Heart,
   ListMusic,
@@ -17,15 +18,18 @@ import {
   Repeat,
   Repeat1,
   Search,
+  Send,
   Shuffle,
   SkipBack,
   SkipForward,
+  Sparkles,
   Trash2,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import {
+  MusicDailyData,
   MusicDeckSnapshot,
   MusicHomeData,
   MusicMixCard,
@@ -33,19 +37,34 @@ import {
   PLAYLIST_ACCENTS,
   RADIO_DECK_TRACKS,
   fetchMusicCatalog,
+  fetchMusicDaily,
   fetchMusicHome,
+  fetchRandomMusicTracks,
+  formatCountdownTo,
   formatTrackTime,
   musicDeckEngine,
 } from '../lib/musicDeckEngine';
+import {
+  MusicTasteProfile,
+  buildPersonalizedShelves,
+  musicTasteEngine,
+} from '../lib/musicTasteEngine';
+import { MemberPresence } from '../types/voice';
+import { ShareMusicModal } from './ShareMusicModal';
 
 interface MusicPlayerViewProps {
   userDisplayName?: string;
+  members?: MemberPresence[];
+  friendPeerUids?: string[];
+  selfUid?: string;
+  onShareTrackToDm?: (peerUid: string, track: MusicTrack, note?: string) => void;
+  onOpenDm?: (peerUid: string) => void;
   onOpenMobileSidebar?: () => void;
   isRightPanelOpen?: boolean;
   onToggleRightPanel?: () => void;
 }
 
-type DeckTab = 'discover' | 'radio' | 'liked' | 'playlists' | 'queue';
+type DeckTab = 'discover' | 'daily' | 'radio' | 'liked' | 'playlists' | 'queue';
 type ExpandedShelf = 'daily' | 'mix' | 'artist' | null;
 
 const GENRE_FILTERS = [
@@ -78,6 +97,7 @@ const RADIO_GRADIENTS = [
 
 function CoverImage({
   url,
+  fallbackUrls,
   alt,
   accent = '#4B55F6',
   className = '',
@@ -85,25 +105,38 @@ function CoverImage({
   icon = 'music',
 }: {
   url: string;
+  fallbackUrls?: string[];
   alt: string;
   accent?: string;
   className?: string;
   roundedClass?: string;
   icon?: 'music' | 'radio';
 }) {
-  const [failed, setFailed] = useState(false);
+  const candidates = useMemo(() => {
+    const out: string[] = [];
+    if (url) out.push(url);
+    if (fallbackUrls) {
+      for (const f of fallbackUrls) {
+        if (f && !out.includes(f)) out.push(f);
+      }
+    }
+    return out;
+  }, [url, fallbackUrls]);
+
+  const [idx, setIdx] = useState(0);
 
   useEffect(() => {
-    setFailed(false);
-  }, [url]);
+    setIdx(0);
+  }, [candidates.join('|')]);
 
-  if (url && !failed) {
+  const activeUrl = candidates[idx];
+  if (activeUrl) {
     return (
       <img
-        src={url}
+        src={activeUrl}
         alt={alt}
         referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
+        onError={() => setIdx((cur) => cur + 1)}
         className={`${className} ${roundedClass} object-cover`}
       />
     );
@@ -187,6 +220,11 @@ function EqualizerBars({ active }: { active: boolean }) {
 
 export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
   userDisplayName = 'You',
+  members = [],
+  friendPeerUids = [],
+  selfUid = '',
+  onShareTrackToDm,
+  onOpenDm,
   onOpenMobileSidebar,
   isRightPanelOpen,
   onToggleRightPanel,
@@ -201,8 +239,17 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
 
   const [homeData, setHomeData] = useState<MusicHomeData | null>(null);
   const [homeLoading, setHomeLoading] = useState<boolean>(true);
+  const [extraTrending, setExtraTrending] = useState<MusicTrack[]>([]);
+  const [loadingMoreRandom, setLoadingMoreRandom] = useState<boolean>(false);
+  const [tasteProfile, setTasteProfile] = useState<MusicTasteProfile>(() =>
+    musicTasteEngine.getProfile()
+  );
+  const [dailyData, setDailyData] = useState<MusicDailyData | null>(null);
+  const [dailyLoading, setDailyLoading] = useState<boolean>(false);
   const [expandedShelf, setExpandedShelf] = useState<ExpandedShelf>(null);
   const [selectedMix, setSelectedMix] = useState<MusicMixCard | null>(null);
+  const [mixReturnTab, setMixReturnTab] = useState<'discover' | 'daily'>('discover');
+  const [shareTrack, setShareTrack] = useState<MusicTrack | null>(null);
 
   const [searchTracks, setSearchTracks] = useState<MusicTrack[]>([]);
   const [searchLoading, setSearchLoading] = useState<boolean>(false);
@@ -226,6 +273,10 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
 
   useEffect(() => {
     return musicDeckEngine.subscribe(setSnap);
+  }, []);
+
+  useEffect(() => {
+    return musicTasteEngine.subscribe(setTasteProfile);
   }, []);
 
   useEffect(() => {
@@ -274,6 +325,23 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    if (tab !== 'daily' || dailyData) return;
+    let active = true;
+    setDailyLoading(true);
+    fetchMusicDaily()
+      .then((data) => {
+        if (!active) return;
+        if (data) setDailyData(data);
+      })
+      .finally(() => {
+        if (active) setDailyLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab, dailyData]);
+
   const isBrowseFiltered = Boolean(activeQuery.trim()) || genre !== 'All';
 
   const loadFilteredTracks = async (nextGenre: string, nextQuery: string) => {
@@ -286,13 +354,14 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
         genre: nextGenre,
         query: nextQuery.trim(),
         limit: 30,
+        fullOnly: true,
       });
       if (seq !== requestSeqRef.current) return;
       setSearchTracks(result);
       if (result.length === 0) {
         setFetchError(
           nextQuery.trim()
-            ? 'No songs matched your search. Try another artist or song title.'
+            ? 'No full-length songs matched your search. Try another artist or song title.'
             : 'Could not load tracks for this genre right now.'
         );
       }
@@ -345,7 +414,69 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
       ? Math.min(100, Math.max(0, (snap.currentTime / snap.duration) * 100))
       : 0;
 
-  const openMixDetail = (mix: MusicMixCard) => {
+  const combinedTrending = useMemo(() => {
+    const base = homeData?.trendingTracks ?? [];
+    if (extraTrending.length === 0) return base;
+    const seen = new Set(base.map((t) => t.id));
+    return [...base, ...extraTrending.filter((t) => !seen.has(t.id))];
+  }, [homeData?.trendingTracks, extraTrending]);
+
+  const allCatalogPool = useMemo(() => {
+    const pool: MusicTrack[] = [];
+    const seen = new Set<string>();
+    const add = (list?: MusicTrack[]) => {
+      if (!list) return;
+      for (const t of list) {
+        if (seen.has(t.id)) continue;
+        seen.add(t.id);
+        pool.push(t);
+      }
+    };
+    add(combinedTrending);
+    homeData?.dailyMixes.forEach((m) => add(m.tracks));
+    homeData?.topMixes.forEach((m) => add(m.tracks));
+    homeData?.favoriteArtists.forEach((m) => add(m.tracks));
+    add(dailyData?.tracks);
+    return pool;
+  }, [combinedTrending, homeData, dailyData]);
+
+  const personalizedShelves = useMemo(
+    () =>
+      buildPersonalizedShelves(
+        homeData?.dailyMixes ?? [],
+        homeData?.topMixes ?? [],
+        homeData?.favoriteArtists ?? [],
+        allCatalogPool,
+        tasteProfile
+      ),
+    [homeData, allCatalogPool, tasteProfile]
+  );
+
+  const handleLoadMoreRandom = async () => {
+    if (loadingMoreRandom) return;
+    setLoadingMoreRandom(true);
+    try {
+      const more = await fetchRandomMusicTracks({
+        excludeIds: combinedTrending.map((t) => t.id),
+        limit: 16,
+        seed: Date.now() + extraTrending.length * 137,
+      });
+      if (more.length > 0) {
+        setExtraTrending((prev) => {
+          const seen = new Set(prev.map((t) => t.id));
+          return [...prev, ...more.filter((t) => !seen.has(t.id))];
+        });
+      }
+    } finally {
+      setLoadingMoreRandom(false);
+    }
+  };
+
+  const openMixDetail = (
+    mix: MusicMixCard,
+    returnTab: 'discover' | 'daily' = 'discover'
+  ) => {
+    setMixReturnTab(returnTab);
     setSelectedMix(mix);
     setTab('discover');
     scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -353,10 +484,12 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleaned = searchInput.trim();
+    if (cleaned) musicTasteEngine.recordSearch(cleaned);
     setSelectedMix(null);
     setExpandedShelf(null);
     setTab('discover');
-    setActiveQuery(searchInput.trim());
+    setActiveQuery(cleaned);
   };
 
   const handleCreatePlaylist = (e: React.FormEvent) => {
@@ -414,7 +547,7 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
             ) : isThisPlaying ? (
               <Pause className="h-4 w-4 fill-current" />
             ) : (
-              <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+              <Play className="h-4 w-4 fill-current" />
             )}
           </span>
         </button>
@@ -474,6 +607,18 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
           >
             <Heart className={`h-3.5 w-3.5 ${isLiked ? 'fill-current' : ''}`} />
           </button>
+
+          {onShareTrackToDm && (
+            <button
+              type="button"
+              onClick={() => setShareTrack(track)}
+              aria-label={`Share ${track.title} to DM`}
+              title="Share to DM"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-transparent text-[#4B5270] hover:border-[#11131C]/20 hover:bg-[#ECEEFF] hover:text-[#4B55F6] dark:text-[#9CA6D1] dark:hover:bg-[#242A42] dark:hover:text-[#A5AEFF]"
+            >
+              <Send className="h-3.5 w-3.5" />
+            </button>
+          )}
 
           <button
             type="button"
@@ -571,13 +716,13 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
     return (
       <div
         key={mix.id}
-        onClick={() => openMixDetail(mix)}
+        onClick={() => openMixDetail(mix, tab === 'daily' ? 'daily' : 'discover')}
         role="button"
         tabIndex={0}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            openMixDetail(mix);
+            openMixDetail(mix, tab === 'daily' ? 'daily' : 'discover');
           }
         }}
         className="group ink-card flex cursor-pointer flex-col rounded-2xl bg-white p-3 transition-transform hover:-translate-y-1 dark:bg-[#191D30]"
@@ -585,6 +730,7 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
         <div className="relative aspect-square w-full overflow-hidden rounded-xl border-2 border-[#11131C] bg-[#141621]">
           <CoverImage
             url={mix.coverUrl}
+            fallbackUrls={mix.tracks.map((t) => t.artworkUrl)}
             alt={`${mix.title} ${mix.number ?? ''}`}
             accent={mix.accent}
             roundedClass="rounded-none"
@@ -634,7 +780,7 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
             {isPlayingThis ? (
               <Pause className="h-4 w-4 fill-current" />
             ) : (
-              <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+              <Play className="h-4 w-4 fill-current" />
             )}
           </button>
         </div>
@@ -668,6 +814,7 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
         <div className="relative aspect-square w-full overflow-hidden rounded-xl border-2 border-[#11131C] bg-[#141621]">
           <CoverImage
             url={mix.coverUrl}
+            fallbackUrls={mix.tracks.map((t) => t.artworkUrl)}
             alt={mix.title}
             accent={mix.accent}
             roundedClass="rounded-none"
@@ -702,7 +849,7 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
             {isPlayingThis ? (
               <Pause className="h-4 w-4 fill-current" />
             ) : (
-              <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+              <Play className="h-4 w-4 fill-current" />
             )}
           </button>
         </div>
@@ -718,6 +865,9 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
       snap.isPlaying &&
       snap.currentTrack &&
       artist.tracks.some((t) => t.id === snap.currentTrack?.id);
+    const isFollowed = tasteProfile.followedKeys.has(
+      artist.title.trim().toLowerCase().replace(/\s+/g, ' ')
+    );
 
     return (
       <div
@@ -731,11 +881,34 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
             openMixDetail(artist);
           }
         }}
-        className="group ink-card flex cursor-pointer flex-col items-center rounded-2xl bg-white p-3.5 text-center transition-transform hover:-translate-y-1 dark:bg-[#191D30]"
+        className="group ink-card relative flex cursor-pointer flex-col items-center rounded-2xl bg-white p-3.5 text-center transition-transform hover:-translate-y-1 dark:bg-[#191D30]"
       >
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            musicTasteEngine.toggleFollowArtist({
+              name: artist.title,
+              coverUrl: artist.coverUrl,
+              accent: artist.accent,
+              tracks: artist.tracks,
+            });
+          }}
+          aria-label={isFollowed ? `Unfollow ${artist.title}` : `Follow ${artist.title}`}
+          title={isFollowed ? 'Following' : 'Follow artist'}
+          className={`absolute right-2.5 top-2.5 z-10 flex h-7 w-7 items-center justify-center rounded-full border-[1.5px] transition-colors ${
+            isFollowed
+              ? 'border-[#11131C] bg-[#FF6B9E] text-white'
+              : 'border-[#11131C]/15 bg-white/90 text-[#64748B] opacity-0 hover:text-[#FF6B9E] group-hover:opacity-100 dark:bg-[#242A42] dark:text-[#9CA6D1]'
+          }`}
+        >
+          <Heart className={`h-3.5 w-3.5 ${isFollowed ? 'fill-current' : ''}`} />
+        </button>
+
         <div className="relative aspect-square w-full max-w-[168px]">
           <CoverImage
             url={artist.coverUrl}
+            fallbackUrls={artist.tracks.map((t) => t.artworkUrl)}
             alt={artist.title}
             accent={artist.accent}
             roundedClass="rounded-full"
@@ -759,7 +932,7 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
             {isPlayingThis ? (
               <Pause className="h-4 w-4 fill-current" />
             ) : (
-              <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+              <Play className="h-4 w-4 fill-current" />
             )}
           </button>
         </div>
@@ -795,8 +968,8 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col bg-[#F5F6FF] dark:bg-[#131622]">
       {/* Top Workspace Header */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b-2 border-[#11131C] bg-[#ECEEFF] px-4 dark:border-[#2C3352] dark:bg-[#171B2A]">
-        <div className="flex min-w-0 items-center gap-2.5">
+      <header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b-2 border-[#11131C] bg-[#ECEEFF] px-3 dark:border-[#2C3352] dark:bg-[#171B2A] sm:gap-3 sm:px-4">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
           {onOpenMobileSidebar && (
             <button
               type="button"
@@ -810,7 +983,7 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-2 border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#07090E]">
             <Disc3 className={`h-4 w-4 ${snap.isPlaying ? 'vosk-spin-vinyl' : ''}`} />
           </div>
-          <h1 className="truncate font-display text-lg font-extrabold text-[#11131C] whitespace-nowrap dark:text-[#F1F4FF]">
+          <h1 className="truncate font-display text-base font-extrabold text-[#11131C] whitespace-nowrap dark:text-[#F1F4FF] sm:text-lg">
             Music Player
           </h1>
         </div>
@@ -1051,6 +1224,18 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                         }`}
                       />
                     </button>
+                    {onShareTrackToDm && (
+                      <button
+                        type="button"
+                        onClick={() => setShareTrack(displayTrack)}
+                        aria-label="Share current track to DM"
+                        title="Share to DM"
+                        className="ink-btn flex h-9 items-center gap-1.5 rounded-xl bg-[#FDE047] px-3 text-xs font-extrabold text-[#11131C]"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">Share</span>
+                      </button>
+                    )}
                   </div>
 
                   <div className="min-w-0 flex-1">
@@ -1106,11 +1291,12 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
           </section>
 
           {/* Navigation Tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white p-1 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#191D30] dark:shadow-[2px_2px_0px_#06070C]">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+            <div className="no-scrollbar flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-xl border-2 border-[#11131C] bg-white p-1 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#191D30] dark:shadow-[2px_2px_0px_#06070C] sm:flex-wrap sm:gap-1.5">
               {(
                 [
                   { id: 'discover', label: 'Discover' },
+                  { id: 'daily', label: 'Daily · 48h' },
                   { id: 'radio', label: 'Live Radio' },
                   { id: 'liked', label: `Liked (${snap.likedTracks.length})` },
                   { id: 'playlists', label: `Playlists (${snap.playlists.length})` },
@@ -1182,11 +1368,18 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                 <section className="space-y-4">
                   <button
                     type="button"
-                    onClick={() => setSelectedMix(null)}
+                    onClick={() => {
+                      setSelectedMix(null);
+                      if (mixReturnTab === 'daily') setTab('daily');
+                    }}
                     className="ink-btn inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-extrabold text-[#11131C] dark:bg-[#191D30] dark:text-[#F1F4FF]"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
-                    <span>Back to Discover</span>
+                    <span>
+                      {mixReturnTab === 'daily'
+                        ? 'Back to Daily'
+                        : 'Back to Discover'}
+                    </span>
                   </button>
 
                   <div
@@ -1197,6 +1390,7 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                   >
                     <CoverImage
                       url={selectedMix.coverUrl}
+                      fallbackUrls={selectedMix.tracks.map((t) => t.artworkUrl)}
                       alt={selectedMix.title}
                       accent={selectedMix.accent}
                       roundedClass={
@@ -1204,7 +1398,7 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                           ? 'rounded-full'
                           : 'rounded-2xl'
                       }
-                      className="h-40 w-40 shrink-0 border-[3px] border-[#11131C] shadow-[4px_4px_0px_#11131C]"
+                      className="h-36 w-36 shrink-0 border-[3px] border-[#11131C] shadow-[4px_4px_0px_#11131C] sm:h-40 sm:w-40"
                     />
                     <div className="min-w-0 flex-1 text-center sm:text-left">
                       <p className="text-xs font-extrabold uppercase tracking-wider text-white/80">
@@ -1256,6 +1450,36 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                           <Shuffle className="h-4 w-4" />
                           <span>Shuffle</span>
                         </button>
+                        {selectedMix.kind === 'artist' && (() => {
+                          const isFollowed = tasteProfile.followedKeys.has(
+                            selectedMix.title.trim().toLowerCase().replace(/\s+/g, ' ')
+                          );
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                musicTasteEngine.toggleFollowArtist({
+                                  name: selectedMix.title,
+                                  coverUrl: selectedMix.coverUrl,
+                                  accent: selectedMix.accent,
+                                  tracks: selectedMix.tracks,
+                                })
+                              }
+                              className={`ink-btn flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-extrabold ${
+                                isFollowed
+                                  ? 'bg-[#FF6B9E] text-white'
+                                  : 'bg-[#FDE047] text-[#11131C]'
+                              }`}
+                            >
+                              <Heart
+                                className={`h-3.5 w-3.5 ${
+                                  isFollowed ? 'fill-current' : ''
+                                }`}
+                              />
+                              <span>{isFollowed ? 'Following' : 'Follow'}</span>
+                            </button>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>
@@ -1273,7 +1497,7 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
               ) : isBrowseFiltered ? (
                 /* SEARCH / GENRE RESULTS */
                 <section className="ink-card rounded-2xl bg-white p-4 dark:bg-[#171B2A]">
-                  <div className="mb-3 flex items-center justify-between gap-2">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <h3 className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                       {activeQuery
                         ? `Search results for "${activeQuery}"`
@@ -1360,21 +1584,60 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                       ) : (
                         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
                           {(expandedShelf === 'daily'
-                            ? homeData?.dailyMixes ?? []
-                            : (homeData?.dailyMixes ?? []).slice(0, 4)
+                            ? personalizedShelves.dailyMixes
+                            : personalizedShelves.dailyMixes.slice(0, 4)
                           ).map(renderDailyMixCard)}
                         </div>
                       )}
                     </section>
                   )}
 
-                  {/* 2. Your top mixes */}
+                  {/* Compact Live Taste Profile Strip */}
+                  {!expandedShelf && tasteProfile.hasTasteData && tasteProfile.topGenres.length > 0 && (
+                    <section className="ink-card flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#1E245C] via-[#312E81] to-[#4C1D95] px-4 py-3 text-white">
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-md border-[1.5px] border-[#11131C] bg-[#FDE047] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C]">
+                          <Sparkles className="h-3 w-3" />
+                          <span>YOUR VIBE</span>
+                        </span>
+                        {tasteProfile.topGenres.slice(0, 4).map((g) => (
+                          <span
+                            key={g.key}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-extrabold"
+                          >
+                            <span>{g.genre}</span>
+                            <span className="font-mono text-[#48E58B]">
+                              {g.sharePct}%
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => musicTasteEngine.resetTaste()}
+                        className="shrink-0 text-[11px] font-bold text-white/65 hover:text-white"
+                      >
+                        Reset taste
+                      </button>
+                    </section>
+                  )}
+
+                  {/* 2. Your top mixes (personalized) / Starter Mixes (new users) */}
                   {(!expandedShelf || expandedShelf === 'mix') && (
                     <section className="space-y-3.5">
                       <div className="flex items-end justify-between gap-3">
-                        <h2 className="font-display text-2xl font-extrabold leading-tight text-[#11131C] dark:text-[#F1F4FF]">
-                          Your top mixes
-                        </h2>
+                        <div>
+                          <h2 className="font-display text-2xl font-extrabold leading-tight text-[#11131C] dark:text-[#F1F4FF]">
+                            {tasteProfile.hasTasteData
+                              ? 'Your top mixes'
+                              : 'Starter Mixes'}
+                          </h2>
+                          {!tasteProfile.hasTasteData && (
+                            <p className="mt-0.5 text-xs font-semibold text-[#64748B] dark:text-[#8E98C2]">
+                              Play, like, or share songs so we learn your vibe &amp; build custom mixes
+                            </p>
+                          )}
+                        </div>
                         <button
                           type="button"
                           onClick={() =>
@@ -1393,21 +1656,30 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                       ) : (
                         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
                           {(expandedShelf === 'mix'
-                            ? homeData?.topMixes ?? []
-                            : (homeData?.topMixes ?? []).slice(0, 4)
+                            ? personalizedShelves.topMixes
+                            : personalizedShelves.topMixes.slice(0, 4)
                           ).map(renderTopMixCard)}
                         </div>
                       )}
                     </section>
                   )}
 
-                  {/* 3. Your favorite artists */}
+                  {/* 3. Your favorite artists (personalized) / Artists to Discover (new users) */}
                   {(!expandedShelf || expandedShelf === 'artist') && (
                     <section className="space-y-3.5">
                       <div className="flex items-end justify-between gap-3">
-                        <h2 className="font-display text-2xl font-extrabold leading-tight text-[#11131C] dark:text-[#F1F4FF]">
-                          Your favorite artists
-                        </h2>
+                        <div>
+                          <h2 className="font-display text-2xl font-extrabold leading-tight text-[#11131C] dark:text-[#F1F4FF]">
+                            {tasteProfile.hasFavoriteArtists
+                              ? 'Your favorite artists'
+                              : 'Artists to Discover'}
+                          </h2>
+                          {!tasteProfile.hasFavoriteArtists && (
+                            <p className="mt-0.5 text-xs font-semibold text-[#64748B] dark:text-[#8E98C2]">
+                              No favorites yet — play, like, or follow artists to build your own shelf
+                            </p>
+                          )}
+                        </div>
                         <button
                           type="button"
                           onClick={() =>
@@ -1426,38 +1698,185 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                       ) : (
                         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
                           {(expandedShelf === 'artist'
-                            ? homeData?.favoriteArtists ?? []
-                            : (homeData?.favoriteArtists ?? []).slice(0, 4)
+                            ? personalizedShelves.favoriteArtists
+                            : personalizedShelves.favoriteArtists.slice(0, 4)
                           ).map(renderArtistCard)}
                         </div>
                       )}
                     </section>
                   )}
 
-                  {/* 4. Trending Full Tracks (Audius) */}
-                  {!expandedShelf &&
-                    (homeData?.trendingTracks?.length ?? 0) > 0 && (
-                      <section className="ink-card rounded-2xl bg-white p-4 dark:bg-[#171B2A]">
-                        <div className="mb-3 flex items-center justify-between gap-2">
-                          <h3 className="font-display text-lg font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                            Trending Full Tracks
-                          </h3>
-                          <span className="text-xs font-semibold text-[#64748B] dark:text-[#8E98C2]">
-                            Full-length free streams
-                          </span>
-                        </div>
-                        <div className="space-y-1">
-                          {(homeData?.trendingTracks ?? []).map((track, idx) =>
-                            renderTrackRow(
-                              track,
-                              idx,
-                              homeData?.trendingTracks ?? [],
-                              { showIndex: true }
-                            )
+                  {/* 4. Trending Full Tracks (Audius) + Infinite Random (+) Loader */}
+                  {!expandedShelf && combinedTrending.length > 0 && (
+                    <section className="ink-card rounded-2xl bg-white p-4 dark:bg-[#171B2A]">
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="font-display text-lg font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                          Trending Full Tracks ({combinedTrending.length})
+                        </h3>
+                        <span className="text-xs font-semibold text-[#64748B] dark:text-[#8E98C2]">
+                          Full-length free streams
+                        </span>
+                      </div>
+                      <div className="space-y-1">
+                        {combinedTrending.map((track, idx) =>
+                          renderTrackRow(track, idx, combinedTrending, {
+                            showIndex: true,
+                          })
+                        )}
+                      </div>
+                      <div className="mt-4 flex justify-center border-t border-[#11131C]/10 pt-3 dark:border-[#2C3352]">
+                        <button
+                          type="button"
+                          onClick={() => void handleLoadMoreRandom()}
+                          disabled={loadingMoreRandom}
+                          aria-label="Load more random tracks"
+                          className="ink-btn inline-flex items-center gap-2 rounded-xl bg-[#4B55F6] px-5 py-2.5 text-xs font-extrabold text-white hover:bg-[#3E48E5] disabled:opacity-70"
+                        >
+                          {loadingMoreRandom ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Plus className="h-4 w-4 stroke-[3]" />
                           )}
+                          <span>
+                            {loadingMoreRandom
+                              ? 'Loading random tracks...'
+                              : 'Load more random tracks'}
+                          </span>
+                        </button>
+                      </div>
+                    </section>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {/* DAILY 48H FULL SONGS TAB */}
+          {tab === 'daily' && (
+            <div className="space-y-6">
+              <section className="ink-card relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F766E] via-[#4B55F6] to-[#7C3AED] p-6 text-white">
+                <div className="relative z-10 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                  <div className="min-w-0">
+                    <div className="mb-2 flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-md border-2 border-[#11131C] bg-[#48E58B] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C]">
+                        <Sparkles className="h-3 w-3" />
+                        <span>100% FULL SONGS</span>
+                      </span>
+                      {dailyData && (
+                        <span className="inline-flex items-center gap-1 rounded-md border-2 border-[#11131C] bg-[#FDE047] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C]">
+                          <Clock className="h-3 w-3" />
+                          <span>
+                            Refreshes in {formatCountdownTo(dailyData.refreshesAtMs)}
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                    <h2 className="font-display text-2xl font-extrabold leading-tight sm:text-3xl">
+                      Daily Full Tracks
+                    </h2>
+                    <p className="mt-1 max-w-xl text-xs font-semibold text-white/85 sm:text-sm">
+                      Every song here plays in full — zero 30-second previews. Automatically rotates every 48 hours with fresh Pop, Hip-Hop, R&amp;B, Electronic, Lo-Fi &amp; Underground cuts.
+                    </p>
+                  </div>
+
+                  {dailyData && dailyData.tracks.length > 0 && (
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          musicDeckEngine.playTrack(
+                            dailyData.tracks[0],
+                            dailyData.tracks
+                          )
+                        }
+                        className="ink-btn flex items-center gap-1.5 rounded-xl bg-[#48E58B] px-4 py-2.5 text-xs font-extrabold text-[#11131C]"
+                      >
+                        <Play className="h-4 w-4 fill-current" />
+                        <span>Play Daily Mix</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!snap.shuffle) musicDeckEngine.toggleShuffle();
+                          const rand =
+                            dailyData.tracks[
+                              Math.floor(Math.random() * dailyData.tracks.length)
+                            ];
+                          musicDeckEngine.playTrack(rand, dailyData.tracks);
+                        }}
+                        className="ink-btn flex items-center gap-1.5 rounded-xl bg-white/15 px-3.5 py-2.5 text-xs font-extrabold text-white hover:bg-white/25"
+                      >
+                        <Shuffle className="h-4 w-4" />
+                        <span>Shuffle</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              {dailyLoading ? (
+                renderShelfSkeleton()
+              ) : !dailyData ||
+                (dailyData.mixes.length === 0 && dailyData.tracks.length === 0) ? (
+                <div className="ink-card rounded-2xl bg-white p-10 text-center dark:bg-[#171B2A]">
+                  <Disc3 className="mx-auto mb-2 h-8 w-8 text-[#94A3B8]" />
+                  <p className="text-sm font-bold text-[#4B5270] dark:text-[#9CA6D1]">
+                    Could not load today&apos;s full-length rotation right now.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDailyLoading(true);
+                      void fetchMusicDaily()
+                        .then((d) => {
+                          if (d) setDailyData(d);
+                        })
+                        .finally(() => setDailyLoading(false));
+                    }}
+                    className="ink-btn mt-4 rounded-lg bg-[#4B55F6] px-4 py-2 text-xs font-extrabold text-white"
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {dailyData.mixes.length > 0 && (
+                    <section className="space-y-3.5">
+                      <div className="flex items-end justify-between gap-3">
+                        <div>
+                          <p className="text-xs font-bold text-[#64748B] dark:text-[#8E98C2]">
+                            Refreshes Every 48 Hours
+                          </p>
+                          <h3 className="font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                            Daily Drops
+                          </h3>
                         </div>
-                      </section>
-                    )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+                        {dailyData.mixes.map(renderDailyMixCard)}
+                      </div>
+                    </section>
+                  )}
+
+                  {dailyData.tracks.length > 0 && (
+                    <section className="ink-card rounded-2xl bg-white p-4 dark:bg-[#171B2A]">
+                      <div className="mb-3 flex items-center justify-between gap-2">
+                        <h3 className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                          This Cycle&apos;s 48h Rotation ({dailyData.tracks.length} Full Songs)
+                        </h3>
+                        <span className="font-mono text-[10px] font-extrabold text-[#16A34A] dark:text-[#48E58B]">
+                          CYCLE #{dailyData.cycleId}
+                        </span>
+                      </div>
+                      <div className="space-y-1">
+                        {dailyData.tracks.map((track, idx) =>
+                          renderTrackRow(track, idx, dailyData.tracks, {
+                            showIndex: true,
+                          })
+                        )}
+                      </div>
+                    </section>
+                  )}
                 </>
               )}
             </div>
@@ -1480,9 +1899,32 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <Radio className="h-7 w-7 text-white" />
-                      <span className="font-mono text-[11px] font-extrabold tracking-wide text-white/90">
-                        {isPlaying ? 'PLAYING' : '24/7 LIVE'}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        {onShareTrackToDm && (
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setShareTrack(station);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setShareTrack(station);
+                              }
+                            }}
+                            title="Share radio to DM"
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white/90 text-[#11131C] hover:bg-[#FDE047]"
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                          </span>
+                        )}
+                        <span className="font-mono text-[11px] font-extrabold tracking-wide text-white/90">
+                          {isPlaying ? 'PLAYING' : '24/7 LIVE'}
+                        </span>
+                      </div>
                     </div>
                     <div className="mt-6 flex items-end justify-between gap-3">
                       <div className="min-w-0">
@@ -1497,7 +1939,7 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                         {isPlaying ? (
                           <Pause className="h-4 w-4 fill-current" />
                         ) : (
-                          <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+                          <Play className="h-4 w-4 fill-current" />
                         )}
                       </span>
                     </div>
@@ -1772,10 +2214,10 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
       </div>
 
       {/* Persistent Docked Bottom Control Bar */}
-      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t-2 border-[#11131C] bg-[#ECEEFF] px-4 py-2.5 dark:border-[#2C3352] dark:bg-[#171B2A]">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+      <footer className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t-2 border-[#11131C] bg-[#ECEEFF] px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] dark:border-[#2C3352] dark:bg-[#171B2A] sm:gap-3 sm:px-4 sm:py-2.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
           <TrackArt track={displayTrack} sizeClass="h-10 w-10" />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1 sm:flex-none">
             <p className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
               {displayTrack.title}
             </p>
@@ -1787,7 +2229,7 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
             type="button"
             onClick={() => musicDeckEngine.toggleLike(displayTrack)}
             aria-label="Toggle favorite"
-            className={`hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg sm:flex ${
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
               likedIdSet.has(displayTrack.id)
                 ? 'text-[#EC4899]'
                 : 'text-[#64748B] hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:text-white'
@@ -1799,46 +2241,105 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
               }`}
             />
           </button>
+          {onShareTrackToDm && (
+            <button
+              type="button"
+              onClick={() => setShareTrack(displayTrack)}
+              aria-label="Share current track to DM"
+              title="Share to DM"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#64748B] hover:bg-white hover:text-[#4B55F6] dark:text-[#8E98C2] dark:hover:bg-[#242A42] dark:hover:text-[#FDE047]"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => musicDeckEngine.prev()}
-            aria-label="Previous"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#11131C] hover:bg-white dark:text-[#F1F4FF] dark:hover:bg-[#242A42]"
-          >
-            <SkipBack className="h-4 w-4 fill-current" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (!snap.currentTrack) {
-                musicDeckEngine.playTrack(
-                  displayTrack,
-                  isBrowseFiltered ? searchTracks : allHomeTracks
-                );
-              } else {
-                musicDeckEngine.togglePlay();
-              }
-            }}
-            aria-label={snap.isPlaying ? 'Pause' : 'Play'}
-            className="ink-btn flex h-9 w-9 items-center justify-center rounded-xl bg-[#48E58B] text-[#11131C]"
-          >
-            {snap.isPlaying ? (
-              <Pause className="h-4 w-4 fill-current" />
-            ) : (
-              <Play className="h-4 w-4 translate-x-0.5 fill-current" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => musicDeckEngine.next()}
-            aria-label="Next"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#11131C] hover:bg-white dark:text-[#F1F4FF] dark:hover:bg-[#242A42]"
-          >
-            <SkipForward className="h-4 w-4 fill-current" />
-          </button>
+        <div className="flex w-full max-w-md flex-col items-center gap-1.5 sm:flex-1">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => musicDeckEngine.prev()}
+              aria-label="Previous"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#11131C] hover:bg-white dark:text-[#F1F4FF] dark:hover:bg-[#242A42]"
+            >
+              <SkipBack className="h-4 w-4 fill-current" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!snap.currentTrack) {
+                  musicDeckEngine.playTrack(
+                    displayTrack,
+                    isBrowseFiltered ? searchTracks : allHomeTracks
+                  );
+                } else {
+                  musicDeckEngine.togglePlay();
+                }
+              }}
+              aria-label={snap.isPlaying ? 'Pause' : 'Play'}
+              className="ink-btn flex h-9 w-9 items-center justify-center rounded-xl bg-[#48E58B] text-[#11131C]"
+            >
+              {snap.isPlaying ? (
+                <Pause className="h-4 w-4 fill-current" />
+              ) : (
+                <Play className="h-4 w-4 fill-current" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => musicDeckEngine.next()}
+              aria-label="Next"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#11131C] hover:bg-white dark:text-[#F1F4FF] dark:hover:bg-[#242A42]"
+            >
+              <SkipForward className="h-4 w-4 fill-current" />
+            </button>
+          </div>
+
+          {displayTrack.isLive && isCurrentActive ? (
+            <div className="flex w-full max-w-sm items-center justify-between text-[10px] font-extrabold text-[#16A34A] dark:text-[#48E58B]">
+              <span>Live broadcast</span>
+              <span className="font-mono">LIVE</span>
+            </div>
+          ) : (
+            <div className="flex w-full max-w-sm items-center gap-2">
+              <span className="w-8 shrink-0 text-right font-mono text-[10px] font-bold text-[#4B5270] tabular-nums dark:text-[#9CA6D1]">
+                {isCurrentActive ? formatTrackTime(snap.currentTime) : '0:00'}
+              </span>
+              <div className="relative flex h-4 flex-1 items-center">
+                <div className="h-2 w-full overflow-hidden rounded-full border-[1.5px] border-[#11131C] bg-[#11131C]/20 dark:border-[#07090E] dark:bg-[#11131C]/70">
+                  <div
+                    className="h-full bg-gradient-to-r from-[#48E58B] to-[#FDE047]"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(1, snap.duration || displayTrack.durationSec || 1)}
+                  step={0.5}
+                  value={
+                    isCurrentActive
+                      ? Math.min(
+                          snap.currentTime,
+                          snap.duration || displayTrack.durationSec || 1
+                        )
+                      : 0
+                  }
+                  disabled={!isCurrentActive}
+                  onChange={(e) => musicDeckEngine.seek(Number(e.target.value))}
+                  aria-label="Seek track position"
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
+                />
+              </div>
+              <span className="w-8 shrink-0 font-mono text-[10px] font-bold text-[#4B5270] tabular-nums dark:text-[#9CA6D1]">
+                {formatTrackTime(
+                  isCurrentActive
+                    ? snap.duration || displayTrack.durationSec
+                    : displayTrack.durationSec
+                )}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="hidden min-w-[140px] flex-1 items-center justify-end gap-2 sm:flex">
@@ -1874,6 +2375,18 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
           />
         </div>
       </footer>
+
+      {shareTrack && onShareTrackToDm && (
+        <ShareMusicModal
+          track={shareTrack}
+          members={members}
+          friendPeerUids={friendPeerUids}
+          selfUid={selfUid}
+          onSendToDm={onShareTrackToDm}
+          onOpenDm={onOpenDm}
+          onClose={() => setShareTrack(null)}
+        />
+      )}
     </div>
   );
 };

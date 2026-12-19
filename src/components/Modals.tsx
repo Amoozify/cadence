@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  ChevronLeft,
   Copy,
   Hash,
   ImagePlus,
@@ -999,12 +1000,23 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
     | 'invoices'
     | 'nitro'
   >(initialTab);
+  const [mobilePanel, setMobilePanel] = useState<'menu' | 'detail'>(() =>
+    initialTab && initialTab !== 'profile' ? 'detail' : 'menu'
+  );
   const [invoiceSearch, setInvoiceSearch] = useState('');
   const [copiedInvoiceId, setCopiedInvoiceId] = useState<string | null>(null);
 
   useEffect(() => {
     setTab(initialTab);
+    if (initialTab && initialTab !== 'profile') {
+      setMobilePanel('detail');
+    }
   }, [initialTab]);
+
+  const selectSettingsTab = (nextTab: typeof tab) => {
+    setTab(nextTab);
+    setMobilePanel('detail');
+  };
 
   const handleCopyInvoice = async (invoiceId: string) => {
     try {
@@ -1179,15 +1191,32 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="user-settings-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/75 p-2 sm:p-6 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/75 p-0 backdrop-blur-md sm:p-6"
     >
-      <div className="flex h-[94vh] w-full max-w-5xl overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#1E2235] text-white shadow-[10px_10px_0px_#11131C]">
-        {/* Left Sidebar navigation matching Discord settings */}
+      <div className="flex h-[100dvh] w-full overflow-hidden rounded-none border-0 bg-[#1E2235] text-white sm:h-[92dvh] sm:max-w-5xl sm:rounded-2xl sm:border-2 sm:border-[#11131C] sm:shadow-[10px_10px_0px_#11131C]">
+        {/* Left Sidebar navigation matching Discord settings (full-screen menu on mobile) */}
         <aside
           aria-label="User settings navigation"
-          className="w-64 shrink-0 border-r-2 border-[#11131C] bg-[#171A29] p-4 flex flex-col justify-between overflow-y-auto"
+          className={`${
+            mobilePanel === 'menu' ? 'flex' : 'hidden'
+          } w-full shrink-0 flex-col justify-between overflow-y-auto border-r-0 border-[#11131C] bg-[#171A29] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:flex md:w-64 md:border-r-2 md:pb-4`}
         >
           <div className="space-y-6">
+            {/* Mobile-only Settings Menu Header */}
+            <div className="flex items-center justify-between border-b border-white/10 pb-3 md:hidden">
+              <span className="font-display text-base font-extrabold text-white">
+                Settings
+              </span>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close settings"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
             <div>
               <p className="px-3 pb-2 font-mono text-[10px] font-extrabold tracking-wider text-[#8A95C5] uppercase">
                 User Settings
@@ -1195,8 +1224,8 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
               <nav aria-label="Settings sections" className="space-y-1">
                 <button
                   type="button"
-                  onClick={() => setTab('profile')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                  onClick={() => selectSettingsTab('profile')}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
                     tab === 'profile'
                       ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
                       : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
@@ -1206,8 +1235,8 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTab('account')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                  onClick={() => selectSettingsTab('account')}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
                     tab === 'account'
                       ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
                       : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
@@ -1217,8 +1246,8 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTab('connections')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                  onClick={() => selectSettingsTab('connections')}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
                     tab === 'connections'
                       ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
                       : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
@@ -1236,8 +1265,8 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
               <nav aria-label="App settings sections" className="space-y-1">
                 <button
                   type="button"
-                  onClick={() => setTab('appearance')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                  onClick={() => selectSettingsTab('appearance')}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
                     tab === 'appearance'
                       ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
                       : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
@@ -1247,8 +1276,8 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTab('voice')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                  onClick={() => selectSettingsTab('voice')}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
                     tab === 'voice'
                       ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
                       : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
@@ -1258,8 +1287,8 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTab('keybinds')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                  onClick={() => selectSettingsTab('keybinds')}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
                     tab === 'keybinds'
                       ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
                       : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
@@ -1269,8 +1298,8 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTab('notifications')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                  onClick={() => selectSettingsTab('notifications')}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
                     tab === 'notifications'
                       ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
                       : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
@@ -1280,8 +1309,8 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTab('privacy')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                  onClick={() => selectSettingsTab('privacy')}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
                     tab === 'privacy'
                       ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
                       : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
@@ -1299,8 +1328,8 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
               <div className="space-y-1">
                 <button
                   type="button"
-                  onClick={() => setTab('invoices')}
-                  className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                  onClick={() => selectSettingsTab('invoices')}
+                  className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
                     tab === 'invoices'
                       ? 'bg-[#48E58B] text-[#11131C] shadow-[2px_2px_0px_#11131C]'
                       : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
@@ -1325,8 +1354,8 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => setTab('nitro')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors ${
+                  onClick={() => selectSettingsTab('nitro')}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
                     tab === 'nitro'
                       ? 'bg-[#F43F5E] text-white shadow-[2px_2px_0px_#11131C]'
                       : 'text-[#F43F5E] hover:bg-[#252B43]'
@@ -1350,38 +1379,53 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
           </div>
         </aside>
 
-        {/* Main Content Body */}
-        <div className="flex flex-1 flex-col overflow-hidden bg-[#1E2235]">
-          <header className="flex h-14 shrink-0 items-center justify-between border-b-2 border-[#11131C] px-6">
-            <h2
-              id="user-settings-title"
-              className="font-display text-base font-extrabold text-white"
-            >
-              {tab === 'profile'
-                ? 'User Profile & Customization'
-                : tab === 'account'
-                ? 'My Account & Security'
-                : tab === 'connections'
-                ? 'Connected Accounts'
-                : tab === 'appearance'
-                ? 'Appearance & Themes'
-                : tab === 'voice'
-                ? 'Voice & Video Settings'
-                : tab === 'keybinds'
-                ? 'Keybinds & Push to Talk'
-                : tab === 'notifications'
-                ? 'Notification & Sound Cues'
-                : tab === 'privacy'
-                ? 'Privacy & Safety'
-                : tab === 'invoices'
-                ? 'Purchase History & Invoices'
-                : 'Voskchat Nitro & Server Boosts'}
-            </h2>
+        {/* Main Content Body (full-screen detail on mobile with Back button) */}
+        <div
+          className={`${
+            mobilePanel === 'detail' ? 'flex' : 'hidden'
+          } min-w-0 flex-1 flex-col overflow-hidden bg-[#1E2235] md:flex`}
+        >
+          <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b-2 border-[#11131C] px-3 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMobilePanel('menu')}
+                aria-label="Back to settings menu"
+                className="flex h-8 shrink-0 items-center gap-1 rounded-lg border-[1.5px] border-white/20 bg-[#252B43] px-2 text-xs font-extrabold text-white hover:bg-[#313857] md:hidden"
+              >
+                <ChevronLeft className="h-4 w-4" />
+                <span>Back</span>
+              </button>
+              <h2
+                id="user-settings-title"
+                className="truncate font-display text-sm font-extrabold text-white sm:text-base"
+              >
+                {tab === 'profile'
+                  ? 'User Profile & Customization'
+                  : tab === 'account'
+                  ? 'My Account & Security'
+                  : tab === 'connections'
+                  ? 'Connected Accounts'
+                  : tab === 'appearance'
+                  ? 'Appearance & Themes'
+                  : tab === 'voice'
+                  ? 'Voice & Video Settings'
+                  : tab === 'keybinds'
+                  ? 'Keybinds & Push to Talk'
+                  : tab === 'notifications'
+                  ? 'Notification & Sound Cues'
+                  : tab === 'privacy'
+                  ? 'Privacy & Safety'
+                  : tab === 'invoices'
+                  ? 'Purchase History & Invoices'
+                  : 'Voskchat Nitro & Server Boosts'}
+              </h2>
+            </div>
             <button
               type="button"
               onClick={onClose}
               aria-label="Close settings"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -1389,9 +1433,9 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
 
           <form
             onSubmit={handleSubmit}
-            className="flex flex-1 flex-col overflow-hidden"
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
-            <div className="flex-1 space-y-6 overflow-y-auto p-6">
+            <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4 sm:p-6">
             {tab === 'profile' ? (
               <div className="space-y-6">
                 {/* Banner Customization */}
@@ -1909,45 +1953,45 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                     Account Information
                   </p>
                   <div className="mt-4 space-y-4">
-                    <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                      <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                      <div className="min-w-0">
                         <p className="text-xs font-bold text-[#8A95C5]">Username</p>
-                        <p className="font-mono text-sm font-extrabold text-white">
+                        <p className="truncate font-mono text-sm font-extrabold text-white">
                           @{draft.username}
                         </p>
                       </div>
-                      <span className="rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white">
+                      <span className="shrink-0 rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white">
                         Verified Tag
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                      <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                      <div className="min-w-0">
                         <p className="text-xs font-bold text-[#8A95C5]">Email Address</p>
-                        <p className="font-mono text-sm font-semibold text-white">
+                        <p className="truncate font-mono text-sm font-semibold text-white">
                           {emailRevealed ? profile.email : '••••••••••••@gmail.com'}
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setEmailRevealed(!emailRevealed)}
-                        className="rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#4B55F6]"
+                        className="shrink-0 rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#4B55F6]"
                       >
                         {emailRevealed ? 'Hide' : 'Reveal'}
                       </button>
                     </div>
 
-                    <div className="flex items-center justify-between">
-                      <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
                         <p className="text-xs font-bold text-[#8A95C5]">Phone Number</p>
-                        <p className="font-mono text-sm font-semibold text-white">
+                        <p className="truncate font-mono text-sm font-semibold text-white">
                           {phoneRevealed ? '+1 (555) 382-9028' : '+1 ••••••••• 9028'}
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setPhoneRevealed(!phoneRevealed)}
-                        className="rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#4B55F6]"
+                        className="shrink-0 rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#4B55F6]"
                       >
                         {phoneRevealed ? 'Hide' : 'Reveal'}
                       </button>
@@ -2005,14 +2049,14 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                   </p>
 
                   <div className="mt-4 space-y-3">
-                    <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#1E2235] p-3">
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-black font-extrabold text-white">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#1E2235] p-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-black font-extrabold text-white">
                           GH
                         </span>
-                        <div>
+                        <div className="min-w-0">
                           <p className="text-xs font-bold text-white">GitHub</p>
-                          <p className="text-[11px] text-[#48E58B]">Connected successfully</p>
+                          <p className="truncate text-[11px] text-[#48E58B]">Connected successfully</p>
                         </div>
                       </div>
                       <button
@@ -2020,20 +2064,20 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                         onClick={() =>
                           setConnectedServices((s) => ({ ...s, github: !s.github }))
                         }
-                        className="rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#F43F5E]"
+                        className="shrink-0 rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#F43F5E]"
                       >
                         {connectedServices.github ? 'Disconnect' : 'Connect'}
                       </button>
                     </div>
 
-                    <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#1E2235] p-3">
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#5865F2] font-extrabold text-white">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#1E2235] p-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#5865F2] font-extrabold text-white">
                           DC
                         </span>
-                        <div>
+                        <div className="min-w-0">
                           <p className="text-xs font-bold text-white">Discord</p>
-                          <p className="text-[11px] text-[#8A95C5]">Sync roles & friends</p>
+                          <p className="truncate text-[11px] text-[#8A95C5]">Sync roles & friends</p>
                         </div>
                       </div>
                       <button
@@ -2041,20 +2085,20 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                         onClick={() =>
                           setConnectedServices((s) => ({ ...s, discord: !s.discord }))
                         }
-                        className="rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#48E58B]"
+                        className="shrink-0 rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#48E58B]"
                       >
                         {connectedServices.discord ? 'Disconnect' : 'Connect'}
                       </button>
                     </div>
 
-                    <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#1E2235] p-3">
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#1DB954] font-extrabold text-white">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#1E2235] p-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1DB954] font-extrabold text-white">
                           SP
                         </span>
-                        <div>
+                        <div className="min-w-0">
                           <p className="text-xs font-bold text-white">Spotify</p>
-                          <p className="text-[11px] text-[#48E58B]">Display listening activity</p>
+                          <p className="truncate text-[11px] text-[#48E58B]">Display listening activity</p>
                         </div>
                       </div>
                       <button
@@ -2062,7 +2106,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                         onClick={() =>
                           setConnectedServices((s) => ({ ...s, spotify: !s.spotify }))
                         }
-                        className="rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#F43F5E]"
+                        className="shrink-0 rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#F43F5E]"
                       >
                         {connectedServices.spotify ? 'Disconnect' : 'Connect'}
                       </button>
@@ -2887,24 +2931,24 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
 
             </div>
 
-            <div className="shrink-0 border-t border-white/10 bg-[#1B1F32] px-6 py-4">
+            <div className="shrink-0 border-t border-white/10 bg-[#1B1F32] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
               {error && (
                 <p className="mb-2 text-xs font-bold text-[#F43F5E]">{error}</p>
               )}
-              <div className="flex justify-end gap-3">
+              <div className="flex justify-end gap-2.5 sm:gap-3">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="ink-btn rounded-xl bg-[#171A29] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#252B43]"
+                  className="ink-btn flex-1 rounded-xl bg-[#171A29] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#252B43] sm:flex-none sm:px-5"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="ink-btn rounded-xl bg-[#48E58B] px-5 py-2.5 text-xs font-extrabold text-[#11131C] disabled:opacity-60"
+                  className="ink-btn flex-1 rounded-xl bg-[#48E58B] px-4 py-2.5 text-xs font-extrabold text-[#11131C] disabled:opacity-60 sm:flex-none sm:px-5"
                 >
-                  {saving ? 'Saving Changes...' : 'Save Changes'}
+                  {saving ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </div>

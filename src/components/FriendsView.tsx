@@ -138,81 +138,132 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-[#E2E6FF] dark:bg-[#1D2235]">
-      {/* Top Friends Header matching Discord screenshot */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b-2 border-[#11131C] bg-[#D8DCFF] px-3 dark:border-[#323958] dark:bg-[#1A1F30] sm:px-5">
-        <div className="flex min-w-0 items-center gap-2 overflow-x-auto">
-          <button
-            type="button"
-            onClick={onOpenMobileSidebar}
-            aria-label="Open navigation"
-            className="ink-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF] md:hidden"
-          >
-            <Menu className="h-4 w-4" />
-          </button>
+      {/* Top Friends Header — single row on desktop, clean 2-tier layout on mobile */}
+      <header className="relative z-20 shrink-0 border-b-2 border-[#11131C] bg-[#D8DCFF] dark:border-[#323958] dark:bg-[#1A1F30]">
+        <div className="flex h-14 items-center justify-between gap-2 px-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenMobileSidebar}
+              aria-label="Open navigation"
+              className="ink-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF] md:hidden"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
 
-          <div className="flex shrink-0 items-center gap-2 font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-            <Users className="h-4 w-4 text-[#11131C] dark:text-[#8B95FF]" />
-            <span>Friends</span>
+            <div className="flex shrink-0 items-center gap-2 font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+              <Users className="h-4 w-4 text-[#11131C] dark:text-[#8B95FF]" />
+              <span>Friends</span>
+            </div>
+
+            <div className="mx-1 hidden h-4 w-[1.5px] shrink-0 bg-[#11131C]/25 dark:bg-white/20 sm:block" />
+
+            <div className="hidden shrink-0 items-center gap-1 sm:flex" role="tablist">
+              {(
+                [
+                  { id: 'online', label: 'Online' },
+                  { id: 'all', label: 'All' },
+                  { id: 'pending', label: 'Pending' },
+                  { id: 'blocked', label: 'Blocked' },
+                ] as const
+              ).map((tab) => {
+                const selected = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors ${
+                      selected
+                        ? 'border-[1.5px] border-[#11131C] bg-[#A5AEFF] text-[#11131C] dark:border-[#07090E]'
+                        : 'text-[#3B4260] hover:bg-[#ECEEFF] hover:text-[#11131C] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
+                    }`}
+                  >
+                    {tab.label}
+                    {tab.id === 'pending' && pendingRelations.length > 0 && (
+                      <span className="ml-1.5 rounded-full bg-[#F43F5E] px-1.5 py-0.2 font-mono text-[10px] text-white">
+                        {pendingRelations.length}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenAddFriend}
+              className="ml-1 hidden shrink-0 rounded-md border-2 border-[#11131C] bg-[#48E58B] px-2.5 py-1 text-xs font-extrabold whitespace-nowrap text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C] sm:inline-flex"
+            >
+              Add Friend
+            </button>
           </div>
 
-          <div className="mx-1 h-4 w-[1.5px] shrink-0 bg-[#11131C]/25 dark:bg-white/20" />
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenAddFriend}
+              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border-2 border-[#11131C] bg-[#48E58B] px-2.5 text-xs font-extrabold whitespace-nowrap text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C] sm:hidden"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              <span>Add</span>
+            </button>
 
-          <div className="flex shrink-0 items-center gap-1" role="tablist">
-            {(
-              [
-                { id: 'online', label: 'Online' },
-                { id: 'all', label: 'All' },
-                { id: 'pending', label: 'Pending' },
-                { id: 'blocked', label: 'Blocked' },
-              ] as const
-            ).map((tab) => {
-              const selected = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors ${
-                    selected
-                      ? 'border-[1.5px] border-[#11131C] bg-[#A5AEFF] text-[#11131C] dark:border-[#07090E]'
-                      : 'text-[#3B4260] hover:bg-[#ECEEFF] hover:text-[#11131C] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
-                  }`}
-                >
-                  {tab.label}
-                  {tab.id === 'pending' && pendingRelations.length > 0 && (
-                    <span className="ml-1.5 rounded-full bg-[#F43F5E] px-1.5 py-0.2 font-mono text-[10px] text-white">
-                      {pendingRelations.length}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+            <button
+              type="button"
+              onClick={onToggleRightPanel}
+              aria-label="Toggle Active Now"
+              aria-pressed={isRightPanelOpen}
+              className={`ink-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                isRightPanelOpen
+                  ? 'bg-[#4B55F6] text-white'
+                  : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
+              }`}
+            >
+              <PanelRight className="h-4 w-4" />
+            </button>
           </div>
-
-          <button
-            type="button"
-            onClick={onOpenAddFriend}
-            className="ml-1 shrink-0 rounded-md border-2 border-[#11131C] bg-[#48E58B] px-2.5 py-1 text-xs font-extrabold whitespace-nowrap text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
-          >
-            Add Friend
-          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onToggleRightPanel}
-          aria-label="Toggle Active Now"
-          aria-pressed={isRightPanelOpen}
-          className={`ink-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-            isRightPanelOpen
-              ? 'bg-[#4B55F6] text-white'
-              : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
-          }`}
+        {/* Mobile Tab Strip (clean, no scrollbar) */}
+        <div
+          className="no-scrollbar flex items-center gap-1 overflow-x-auto border-t border-[#11131C]/15 px-3 py-2 dark:border-white/10 sm:hidden"
+          role="tablist"
         >
-          <PanelRight className="h-4 w-4" />
-        </button>
+          {(
+            [
+              { id: 'online', label: 'Online' },
+              { id: 'all', label: 'All' },
+              { id: 'pending', label: 'Pending' },
+              { id: 'blocked', label: 'Blocked' },
+            ] as const
+          ).map((tab) => {
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setActiveTab(tab.id)}
+                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-extrabold whitespace-nowrap transition-colors ${
+                  selected
+                    ? 'border-[1.5px] border-[#11131C] bg-[#A5AEFF] text-[#11131C] dark:border-[#07090E]'
+                    : 'text-[#3B4260] hover:bg-[#ECEEFF] hover:text-[#11131C] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
+                }`}
+              >
+                {tab.label}
+                {tab.id === 'pending' && pendingRelations.length > 0 && (
+                  <span className="ml-1.5 rounded-full bg-[#F43F5E] px-1.5 py-0.2 font-mono text-[10px] text-white">
+                    {pendingRelations.length}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </header>
 
       {/* Search & Friends Body */}
@@ -284,17 +335,18 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                         statusDotSizeClass="h-3 w-3 border-2"
                       />
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex min-w-0 items-center gap-1.5">
                           <span className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                             {peer.displayName}
                           </span>
                           <HubRoleBadge role={peer.hubRole} isOwner={peer.isOwner} size="xs" />
                           <VoskPlusBadge tier={peer.voskPlusTier} size="xs" />
-                          <span className="truncate font-mono text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
+                          <span className="hidden truncate font-mono text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2] sm:inline">
                             @{peer.username}
                           </span>
                         </div>
                         <p className="truncate text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
+                          <span className="font-mono text-[11px] opacity-80 sm:hidden">@{peer.username} · </span>
                           {peer.customStatus || STATUS_LABEL[peer.status]}
                         </p>
                       </div>

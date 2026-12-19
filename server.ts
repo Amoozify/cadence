@@ -5,7 +5,12 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { registerR2Routes } from './server/r2.ts';
-import { resolveMusicHome, resolveMusicRequest } from './api/music.ts';
+import {
+  resolveMusicDaily,
+  resolveMusicHome,
+  resolveMusicRandom,
+  resolveMusicRequest,
+} from './api/music.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -723,10 +728,31 @@ async function startServer() {
         res.json(home);
         return;
       }
+      if (mode === 'daily') {
+        const daily = await resolveMusicDaily();
+        res.setHeader('Cache-Control', 'public, max-age=600');
+        res.json(daily);
+        return;
+      }
+      if (mode === 'random') {
+        const limit = Number.parseInt(String(req.query.limit ?? '16'), 10) || 16;
+        const seed =
+          Number.parseInt(String(req.query.seed ?? Date.now()), 10) || Date.now();
+        const excludeRaw = String(req.query.exclude ?? '');
+        const excludeIds = excludeRaw
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const tracks = await resolveMusicRandom({ excludeIds, limit, seed });
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ tracks });
+        return;
+      }
       const genre = String(req.query.genre ?? 'All');
       const q = String(req.query.q ?? '');
       const limit = Number.parseInt(String(req.query.limit ?? '24'), 10) || 24;
-      const tracks = await resolveMusicRequest({ mode, genre, q, limit });
+      const fullOnly = String(req.query.full ?? '') === '1';
+      const tracks = await resolveMusicRequest({ mode, genre, q, limit, fullOnly });
       res.setHeader('Cache-Control', 'public, max-age=120');
       res.json({ tracks });
     } catch (err) {

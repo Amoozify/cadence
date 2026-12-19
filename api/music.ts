@@ -33,6 +33,15 @@ export interface MusicHomePayload {
   trendingTracks: MusicTrackPayload[];
 }
 
+export interface MusicDailyPayload {
+  cycleId: number;
+  cycleHours: number;
+  generatedAtMs: number;
+  refreshesAtMs: number;
+  mixes: MusicMixCardPayload[];
+  tracks: MusicTrackPayload[];
+}
+
 interface AudiusTrackRaw {
   id?: string;
   title?: string;
@@ -52,23 +61,26 @@ interface AudiusTrackRaw {
   } | null;
 }
 
-interface ItunesTrackRaw {
-  trackId?: number;
-  trackName?: string;
-  artistName?: string;
-  collectionName?: string;
-  primaryGenreName?: string;
-  trackTimeMillis?: number;
-  artworkUrl100?: string;
-  previewUrl?: string;
-  trackViewUrl?: string;
+interface AudiusUserRaw {
+  id?: string;
+  name?: string;
+  handle?: string;
+  profile_picture?: {
+    '150x150'?: string;
+    '480x480'?: string;
+    '1000x1000'?: string;
+  } | null;
 }
 
 const AUDIUS_APP_NAME = 'voskchat';
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const HOME_CACHE_TTL_MS = 10 * 60 * 1000;
+const DAILY_CYCLE_HOURS = 48;
+const DAILY_CYCLE_MS = DAILY_CYCLE_HOURS * 60 * 60 * 1000;
+const DAILY_CACHE_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 const responseCache = new Map<string, { at: number; tracks: MusicTrackPayload[] }>();
 let homeCache: { at: number; data: MusicHomePayload } | null = null;
+let dailyCache: { at: number; cycleId: number; data: MusicDailyPayload } | null = null;
 
 function mapAudiusTrack(raw: AudiusTrackRaw): MusicTrackPayload | null {
   if (!raw.id || !raw.title || raw.is_stream_gated) return null;
@@ -96,27 +108,6 @@ function mapAudiusTrack(raw: AudiusTrackRaw): MusicTrackPayload | null {
   };
 }
 
-function mapItunesTrack(raw: ItunesTrackRaw): MusicTrackPayload | null {
-  if (!raw.trackId || !raw.trackName || !raw.previewUrl) return null;
-  const hiResArt = raw.artworkUrl100
-    ? raw.artworkUrl100.replace(/100x100bb/i, '600x600bb')
-    : '';
-  return {
-    id: `itunes_${raw.trackId}`,
-    title: raw.trackName.trim(),
-    artist: raw.artistName?.trim() || 'Artist',
-    genre: raw.primaryGenreName?.trim() || 'Pop',
-    durationSec: 30,
-    artworkUrl: hiResArt,
-    streamUrl: raw.previewUrl,
-    source: 'itunes',
-    isPreview: true,
-    isLive: false,
-    album: raw.collectionName?.trim(),
-    externalUrl: raw.trackViewUrl,
-  };
-}
-
 function getAudiusHeaders(): Record<string, string> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   const bearer = process.env.AUDIUS_BEARER_TOKEN?.trim();
@@ -134,23 +125,85 @@ function appendAudiusAuthParams(url: URL) {
   }
 }
 
+async function fetchJsonWithRetry<T>(url: string, retries = 1): Promise<T | null> {
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      const resp = await fetch(url, {
+        headers: getAudiusHeaders(),
+        signal: AbortSignal.timeout(7000),
+      });
+      if (resp.ok) {
+        return (await resp.json()) as T;
+      }
+      if (resp.status === 429 && attempt < retries) {
+        await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+        continue;
+      }
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 200));
+        continue;
+      }
+      return null;
+    } catch {
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 200));
+        continue;
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIdx = 0;
+  const run = async () => {
+    while (nextIdx < items.length) {
+      const cur = nextIdx;
+      nextIdx += 1;
+      results[cur] = await worker(items[cur], cur);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, () => run())
+  );
+  return results;
+}
+
 async function fetchAudiusTrending(
   genre: string,
-  limit: number
+  limit: number,
+  time: 'week' | 'month' | 'allTime' = 'allTime'
 ): Promise<MusicTrackPayload[]> {
   const url = new URL('https://api.audius.co/v1/tracks/trending');
   appendAudiusAuthParams(url);
   url.searchParams.set('limit', String(limit));
+  url.searchParams.set('time', time);
   if (genre && genre.toLowerCase() !== 'all') {
     url.searchParams.set('genre', genre);
   }
-  const resp = await fetch(url.toString(), {
-    headers: getAudiusHeaders(),
-    signal: AbortSignal.timeout(7000),
-  });
-  if (!resp.ok) return [];
-  const data = (await resp.json()) as { data?: AudiusTrackRaw[] };
-  if (!Array.isArray(data.data)) return [];
+  const data = await fetchJsonWithRetry<{ data?: AudiusTrackRaw[] }>(
+    url.toString()
+  );
+  if (!data || !Array.isArray(data.data)) return [];
+  return data.data
+    .map(mapAudiusTrack)
+    .filter((t): t is MusicTrackPayload => t !== null);
+}
+
+async function fetchAudiusUnderground(limit: number): Promise<MusicTrackPayload[]> {
+  const url = new URL('https://api.audius.co/v1/tracks/trending/underground');
+  appendAudiusAuthParams(url);
+  url.searchParams.set('limit', String(limit));
+  const data = await fetchJsonWithRetry<{ data?: AudiusTrackRaw[] }>(
+    url.toString()
+  );
+  if (!data || !Array.isArray(data.data)) return [];
   return data.data
     .map(mapAudiusTrack)
     .filter((t): t is MusicTrackPayload => t !== null);
@@ -164,36 +217,60 @@ async function fetchAudiusSearch(
   appendAudiusAuthParams(url);
   url.searchParams.set('query', query);
   url.searchParams.set('limit', String(limit));
-  const resp = await fetch(url.toString(), {
-    headers: getAudiusHeaders(),
-    signal: AbortSignal.timeout(7000),
-  });
-  if (!resp.ok) return [];
-  const data = (await resp.json()) as { data?: AudiusTrackRaw[] };
-  if (!Array.isArray(data.data)) return [];
+  const data = await fetchJsonWithRetry<{ data?: AudiusTrackRaw[] }>(
+    url.toString()
+  );
+  if (!data || !Array.isArray(data.data)) return [];
   return data.data
     .map(mapAudiusTrack)
     .filter((t): t is MusicTrackPayload => t !== null);
 }
 
-async function fetchItunesSearch(
-  query: string,
+async function fetchAudiusUser(userId: string): Promise<AudiusUserRaw | null> {
+  const url = new URL(`https://api.audius.co/v1/users/${encodeURIComponent(userId)}`);
+  appendAudiusAuthParams(url);
+  const data = await fetchJsonWithRetry<{ data?: AudiusUserRaw }>(url.toString());
+  return data?.data ?? null;
+}
+
+async function fetchAudiusUserTracks(
+  userId: string,
   limit: number
 ): Promise<MusicTrackPayload[]> {
-  const url = new URL('https://itunes.apple.com/search');
-  url.searchParams.set('term', query);
-  url.searchParams.set('entity', 'song');
+  const url = new URL(
+    `https://api.audius.co/v1/users/${encodeURIComponent(userId)}/tracks`
+  );
+  appendAudiusAuthParams(url);
   url.searchParams.set('limit', String(limit));
-  const resp = await fetch(url.toString(), {
-    headers: { Accept: 'application/json' },
-    signal: AbortSignal.timeout(7000),
-  });
-  if (!resp.ok) return [];
-  const data = (await resp.json()) as { results?: ItunesTrackRaw[] };
-  if (!Array.isArray(data.results)) return [];
-  return data.results
-    .map(mapItunesTrack)
+  url.searchParams.set('sort_method', 'popular');
+  const data = await fetchJsonWithRetry<{ data?: AudiusTrackRaw[] }>(
+    url.toString()
+  );
+  if (!data || !Array.isArray(data.data)) return [];
+  return data.data
+    .map(mapAudiusTrack)
     .filter((t): t is MusicTrackPayload => t !== null);
+}
+
+function seededShuffle<T>(items: T[], seed: number): T[] {
+  const arr = [...items];
+  let s = (seed ^ 0x9e3779b9) >>> 0;
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    s = (Math.imul(s ^ (s >>> 15), 0x85ebca6b) + 0xc2b2ae35) >>> 0;
+    const j = s % (i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function isCleanFullTrack(t: MusicTrackPayload): boolean {
+  return (
+    t.source === 'audius' &&
+    Boolean(t.artworkUrl) &&
+    !t.isPreview &&
+    t.durationSec >= 60 &&
+    t.durationSec <= 600
+  );
 }
 
 function dedupeTracks(list: MusicTrackPayload[]): MusicTrackPayload[] {
@@ -208,118 +285,123 @@ function dedupeTracks(list: MusicTrackPayload[]): MusicTrackPayload[] {
   return out;
 }
 
-const DAILY_MIX_SEEDS = [
+const HOME_DAILY_MIX_SEEDS = [
   {
     id: 'daily_01',
     title: 'Daily Mix',
     number: '01',
-    subtitle: 'Cannons, Clairo, Men I Trust and more',
+    subtitle: 'Alina Baraz, Masego & smooth R&B cuts',
     accent: '#22D3EE',
-    query: 'Cannons Clairo Men I Trust',
-    terms: ['Cannons', 'Clairo', 'Men I Trust'],
+    genre: 'R&B/Soul',
+    query: 'R&B/Soul',
   },
   {
     id: 'daily_02',
     title: 'Daily Mix',
     number: '02',
-    subtitle: 'Behzad Leito, Gdaal, Mehrad Hidden and more',
+    subtitle: 'RUSS, Soulja Boy, Connor Price & Hip-Hop',
     accent: '#FDE047',
-    query: 'Behzad Leito Gdaal Mehrad Hidden',
-    terms: ['Behzad Leito', 'Mehrad Hidden', 'Shayea'],
+    genre: 'Hip-Hop/Rap',
+    query: 'Hip-Hop/Rap',
   },
   {
     id: 'daily_03',
     title: 'Daily Mix',
     number: '03',
-    subtitle: 'The Weeknd, Frank Ocean, SZA and more',
+    subtitle: 'Skrillex, Zedd, Steve Aoki & Electronic',
     accent: '#FF6B6B',
-    query: 'The Weeknd Frank Ocean SZA',
-    terms: ['The Weeknd', 'SZA', 'Frank Ocean'],
+    genre: 'Electronic',
+    query: 'Electronic',
   },
   {
     id: 'daily_04',
     title: 'Daily Mix',
     number: '04',
-    subtitle: 'Dua Lipa, Rihanna, Katy Perry and more',
+    subtitle: 'Miquela, LOLO ZOUAÏ, oshi & Pop hits',
     accent: '#FF6B9E',
-    query: 'Dua Lipa Rihanna Katy Perry',
-    terms: ['Dua Lipa', 'Rihanna', 'Bruno Mars'],
+    genre: 'Pop',
+    query: 'Pop',
   },
   {
     id: 'daily_05',
     title: 'Daily Mix',
     number: '05',
-    subtitle: 'Daft Punk, Dabeull, Kavinsky and more',
+    subtitle: 'Disclosure, camoufly, DIRTY AUDIO & House',
     accent: '#48E58B',
-    query: 'Daft Punk Dabeull Kavinsky',
-    terms: ['Daft Punk', 'Dabeull', 'Kavinsky'],
+    genre: 'House',
+    query: 'House',
   },
   {
     id: 'daily_06',
     title: 'Daily Mix',
     number: '06',
-    subtitle: 'Full-length trending underground tracks',
+    subtitle: 'Powfu, Chillhop & late-night Lo-Fi',
     accent: '#C084FC',
-    query: 'electronic',
-    terms: [] as string[],
-    isAudiusFull: true,
+    genre: 'Lo-Fi',
+    query: 'Lo-Fi',
   },
 ];
 
-const TOP_MIX_SEEDS = [
+const HOME_TOP_MIX_SEEDS = [
   {
-    id: 'mix_indie_pop',
-    title: 'Indie Pop Mix',
-    subtitle: 'Clairo, TOPS, Ruby Haunt and more',
-    accent: '#F472B6',
-    query: 'Clairo indie pop',
-  },
-  {
-    id: 'mix_persian_pop',
-    title: 'Persian Chill Mix',
-    subtitle: 'Shadmehr Aghili, Sirvan, Sami Beigi',
+    id: 'mix_persian',
+    title: 'Persian Wave Mix',
+    subtitle: 'Full-length Persian beats & electronic waves',
     accent: '#FDE047',
-    query: 'Shadmehr Aghili',
+    mode: 'search' as const,
+    query: 'Persian',
   },
   {
     id: 'mix_synthwave',
     title: 'Synthwave Mix',
-    subtitle: 'Chromatics, Kavinsky, Dabeull',
-    accent: '#38BDF8',
-    query: 'Chromatics synthwave',
+    subtitle: 'Neon synthwave, retrowave & night drives',
+    accent: '#F472B6',
+    mode: 'search' as const,
+    query: 'Synthwave',
   },
   {
-    id: 'mix_hiphop',
-    title: 'Hip-Hop Mix',
-    subtitle: 'Travis Scott, Kendrick Lamar, Drake',
+    id: 'mix_trap',
+    title: 'Trap & Bass Mix',
+    subtitle: 'DIRTY AUDIO, Mr. Carmack, TYNAN & more',
     accent: '#FB923C',
-    query: 'Travis Scott Kendrick Lamar',
+    mode: 'trending' as const,
+    query: 'Trap',
   },
   {
-    id: 'mix_dream_rock',
-    title: 'Alternative Mix',
-    subtitle: 'Tame Impala, Arctic Monkeys, Cigarettes After Sex',
+    id: 'mix_house',
+    title: 'House Party Mix',
+    subtitle: 'Disclosure, Five Foot Short & club edits',
+    accent: '#38BDF8',
+    mode: 'trending' as const,
+    query: 'House',
+  },
+  {
+    id: 'mix_rock',
+    title: 'Rock & Alt Mix',
+    subtitle: 'All Time Low, Cheat Codes & alt anthems',
     accent: '#A78BFA',
-    query: 'Tame Impala Arctic Monkeys',
+    mode: 'trending' as const,
+    query: 'Rock',
   },
   {
-    id: 'mix_late_night',
-    title: 'Late Night Vibes',
-    subtitle: 'Billie Eilish, Lana Del Rey, Chase Atlantic',
+    id: 'mix_chillhop',
+    title: 'Chillhop Mix',
+    subtitle: 'Relaxed full-length beats & study loops',
     accent: '#48E58B',
-    query: 'Lana Del Rey Billie Eilish',
+    mode: 'search' as const,
+    query: 'Chillhop',
   },
 ];
 
-const FAVORITE_ARTIST_SEEDS = [
-  { id: 'art_weeknd', name: 'The Weeknd', query: 'The Weeknd', accent: '#EF4444' },
-  { id: 'art_daftpunk', name: 'Daft Punk', query: 'Daft Punk', accent: '#F59E0B' },
-  { id: 'art_cannons', name: 'Cannons', query: 'Cannons band', accent: '#FF6B6B' },
-  { id: 'art_clairo', name: 'Clairo', query: 'Clairo', accent: '#EC4899' },
-  { id: 'art_leito', name: 'Behzad Leito', query: 'Behzad Leito', accent: '#FDE047' },
-  { id: 'art_shadmehr', name: 'Shadmehr', query: 'Shadmehr Aghili', accent: '#38BDF8' },
-  { id: 'art_tame', name: 'Tame Impala', query: 'Tame Impala', accent: '#C084FC' },
-  { id: 'art_dua', name: 'Dua Lipa', query: 'Dua Lipa', accent: '#48E58B' },
+const VERIFIED_AUDIUS_ARTISTS = [
+  { id: 'E2O1R', name: 'Disclosure', accent: '#38BDF8', fallbackGenre: 'House' },
+  { id: 'ebaKk', name: 'Masego', accent: '#F59E0B', fallbackGenre: 'R&B/Soul' },
+  { id: 'LKdlD', name: 'deadmau5', accent: '#EF4444', fallbackGenre: 'Electronic' },
+  { id: 'DXQ6R', name: 'Alina Baraz', accent: '#EC4899', fallbackGenre: 'R&B/Soul' },
+  { id: 'eAZl3', name: 'Skrillex', accent: '#C084FC', fallbackGenre: 'Electronic' },
+  { id: 'XlJby', name: 'Zedd', accent: '#22D3EE', fallbackGenre: 'Electronic' },
+  { id: 'DXQ27', name: 'RUSS', accent: '#FDE047', fallbackGenre: 'Hip-Hop/Rap' },
+  { id: '2dQvZ', name: 'Steve Aoki', accent: '#48E58B', fallbackGenre: 'Electronic' },
 ];
 
 export async function resolveMusicHome(): Promise<MusicHomePayload> {
@@ -327,82 +409,96 @@ export async function resolveMusicHome(): Promise<MusicHomePayload> {
     return homeCache.data;
   }
 
-  const trendingPromise = fetchAudiusTrending('All', 20)
-    .then((list) =>
-      list.filter((t) => t.artworkUrl && (t.durationSec === 0 || t.durationSec < 900))
-    )
+  const trendingTracks = await fetchAudiusTrending('All', 24, 'allTime')
+    .then((list) => list.filter(isCleanFullTrack))
     .catch(() => [] as MusicTrackPayload[]);
 
-  const dailyPromises = DAILY_MIX_SEEDS.map(async (seed) => {
-    if (seed.isAudiusFull) {
-      const tracks = await trendingPromise;
+  const dailyMixes = await mapWithConcurrency(
+    HOME_DAILY_MIX_SEEDS,
+    3,
+    async (seed) => {
+      const [topAll, freshMonth] = await Promise.all([
+        fetchAudiusTrending(seed.genre, 12, 'allTime').catch(() => []),
+        fetchAudiusTrending(seed.genre, 8, 'month').catch(() => []),
+      ]);
+      const tracks = dedupeTracks(
+        [...topAll, ...freshMonth].filter(isCleanFullTrack)
+      ).slice(0, 14);
       return {
         id: seed.id,
         title: seed.title,
         number: seed.number,
         subtitle: seed.subtitle,
         accent: seed.accent,
-        coverUrl: tracks[0]?.artworkUrl ?? '',
+        coverUrl: tracks.find((t) => t.artworkUrl)?.artworkUrl ?? '',
         query: seed.query,
         kind: 'daily' as const,
-        tracks: tracks.slice(0, 14),
+        tracks,
       };
     }
-    const batches = await Promise.all(
-      seed.terms.map((term) => fetchItunesSearch(term, 5).catch(() => []))
-    );
-    const merged = dedupeTracks(batches.flat()).slice(0, 14);
-    const cover = merged.find((t) => t.artworkUrl)?.artworkUrl ?? '';
-    return {
-      id: seed.id,
-      title: seed.title,
-      number: seed.number,
-      subtitle: seed.subtitle,
-      accent: seed.accent,
-      coverUrl: cover,
-      query: seed.query,
-      kind: 'daily' as const,
-      tracks: merged,
-    };
-  });
+  );
 
-  const topMixPromises = TOP_MIX_SEEDS.map(async (seed) => {
-    const raw = await fetchItunesSearch(seed.query, 12).catch(() => []);
-    const tracks = dedupeTracks(raw);
-    return {
-      id: seed.id,
-      title: seed.title,
-      subtitle: seed.subtitle,
-      accent: seed.accent,
-      coverUrl: tracks.find((t) => t.artworkUrl)?.artworkUrl ?? '',
-      query: seed.query,
-      kind: 'mix' as const,
-      tracks,
-    };
-  });
+  const topMixes = await mapWithConcurrency(
+    HOME_TOP_MIX_SEEDS,
+    3,
+    async (seed) => {
+      const raw =
+        seed.mode === 'search'
+          ? await fetchAudiusSearch(seed.query, 20).catch(() => [])
+          : await fetchAudiusTrending(seed.query, 20, 'allTime').catch(() => []);
+      const tracks = dedupeTracks(raw.filter(isCleanFullTrack)).slice(0, 14);
+      return {
+        id: seed.id,
+        title: seed.title,
+        subtitle: seed.subtitle,
+        accent: seed.accent,
+        coverUrl: tracks.find((t) => t.artworkUrl)?.artworkUrl ?? '',
+        query: seed.query,
+        kind: 'mix' as const,
+        tracks,
+      };
+    }
+  );
 
-  const artistPromises = FAVORITE_ARTIST_SEEDS.map(async (seed) => {
-    const raw = await fetchItunesSearch(seed.query, 10).catch(() => []);
-    const tracks = dedupeTracks(raw);
-    return {
-      id: seed.id,
-      title: seed.name,
-      subtitle: 'Artist',
-      accent: seed.accent,
-      coverUrl: tracks.find((t) => t.artworkUrl)?.artworkUrl ?? '',
-      query: seed.query,
-      kind: 'artist' as const,
-      tracks,
-    };
-  });
-
-  const [trendingTracks, dailyMixes, topMixes, favoriteArtists] =
-    await Promise.all([
-      trendingPromise,
-      Promise.all(dailyPromises),
-      Promise.all(topMixPromises),
-      Promise.all(artistPromises),
-    ]);
+  const favoriteArtists = await mapWithConcurrency(
+    VERIFIED_AUDIUS_ARTISTS,
+    3,
+    async (artist) => {
+      const [profile, ownTracks] = await Promise.all([
+        fetchAudiusUser(artist.id).catch(() => null),
+        fetchAudiusUserTracks(artist.id, 12).catch(() => []),
+      ]);
+      const cleanOwn = ownTracks.filter(isCleanFullTrack);
+      let tracks = cleanOwn;
+      if (tracks.length < 4) {
+        const similar = await fetchAudiusTrending(
+          artist.fallbackGenre,
+          10,
+          'allTime'
+        ).catch(() => []);
+        tracks = dedupeTracks([
+          ...cleanOwn,
+          ...similar.filter(isCleanFullTrack),
+        ]).slice(0, 10);
+      }
+      const avatar =
+        profile?.profile_picture?.['480x480'] ||
+        profile?.profile_picture?.['1000x1000'] ||
+        profile?.profile_picture?.['150x150'] ||
+        tracks.find((t) => t.artworkUrl)?.artworkUrl ||
+        '';
+      return {
+        id: `art_${artist.id}`,
+        title: profile?.name?.trim() || artist.name,
+        subtitle: 'Artist · Full Tracks',
+        accent: artist.accent,
+        coverUrl: avatar,
+        query: artist.name,
+        kind: 'artist' as const,
+        tracks,
+      };
+    }
+  );
 
   const data: MusicHomePayload = {
     dailyMixes: dailyMixes.filter((m) => m.tracks.length > 0),
@@ -422,11 +518,138 @@ export async function resolveMusicHome(): Promise<MusicHomePayload> {
   return data;
 }
 
+const DAILY_FULL_SEEDS = [
+  {
+    id: 'full_daily_01',
+    title: 'Daily Pop',
+    number: '01',
+    subtitle: 'Full-length pop & vocal cuts · refreshes every 48h',
+    accent: '#FF6B9E',
+    genre: 'Pop',
+    isUnderground: false,
+  },
+  {
+    id: 'full_daily_02',
+    title: 'Daily Hip-Hop',
+    number: '02',
+    subtitle: 'Full-length rap, trap & melodic beats',
+    accent: '#FDE047',
+    genre: 'Hip-Hop/Rap',
+    isUnderground: false,
+  },
+  {
+    id: 'full_daily_03',
+    title: 'Daily R&B',
+    number: '03',
+    subtitle: 'Smooth full-length soul & late-night grooves',
+    accent: '#38BDF8',
+    genre: 'R&B/Soul',
+    isUnderground: false,
+  },
+  {
+    id: 'full_daily_04',
+    title: 'Daily Electronic',
+    number: '04',
+    subtitle: 'Fresh full-length house, synth & future beats',
+    accent: '#48E58B',
+    genre: 'Electronic',
+    isUnderground: false,
+  },
+  {
+    id: 'full_daily_05',
+    title: 'Daily Lo-Fi',
+    number: '05',
+    subtitle: 'Chillhop & study sessions, full songs only',
+    accent: '#FF9F68',
+    genre: 'Lo-Fi',
+    isUnderground: false,
+  },
+  {
+    id: 'full_daily_06',
+    title: 'Underground',
+    number: '06',
+    subtitle: 'Hand-picked rising full-length tracks',
+    accent: '#C084FC',
+    genre: 'Underground',
+    isUnderground: true,
+  },
+];
+
+export async function resolveMusicDaily(): Promise<MusicDailyPayload> {
+  const now = Date.now();
+  const cycleId = Math.floor(now / DAILY_CYCLE_MS);
+  const refreshesAtMs = (cycleId + 1) * DAILY_CYCLE_MS;
+
+  if (
+    dailyCache &&
+    dailyCache.cycleId === cycleId &&
+    now - dailyCache.at < DAILY_CACHE_MAX_AGE_MS
+  ) {
+    return dailyCache.data;
+  }
+
+  const timeWindow: 'week' | 'month' = cycleId % 2 === 0 ? 'week' : 'month';
+
+  const mixPromises = DAILY_FULL_SEEDS.map(async (seed, idx) => {
+    const raw = seed.isUnderground
+      ? await fetchAudiusUnderground(28).catch(() => [])
+      : await fetchAudiusTrending(seed.genre, 28, timeWindow).catch(() => []);
+    let clean = dedupeTracks(raw.filter(isCleanFullTrack));
+    if (clean.length < 8 && !seed.isUnderground) {
+      const extra = await fetchAudiusTrending(seed.genre, 24, 'allTime').catch(
+        () => []
+      );
+      clean = dedupeTracks([...clean, ...extra.filter(isCleanFullTrack)]);
+    }
+    const rotated = seededShuffle(clean, cycleId * 31 + idx * 17).slice(0, 12);
+    return {
+      id: seed.id,
+      title: seed.title,
+      number: seed.number,
+      subtitle: seed.subtitle,
+      accent: seed.accent,
+      coverUrl: rotated.find((t) => t.artworkUrl)?.artworkUrl ?? '',
+      query: seed.genre,
+      kind: 'daily' as const,
+      tracks: rotated,
+    };
+  });
+
+  const rawMixes = await Promise.all(mixPromises);
+  const mixes = rawMixes.filter((m) => m.tracks.length > 0);
+  const interleaved: MusicTrackPayload[] = [];
+  for (let i = 0; i < 6; i += 1) {
+    for (const mix of mixes) {
+      if (mix.tracks[i]) interleaved.push(mix.tracks[i]);
+    }
+  }
+  const tracks = seededShuffle(
+    dedupeTracks(interleaved),
+    cycleId * 97 + 13
+  ).slice(0, 24);
+
+  const data: MusicDailyPayload = {
+    cycleId,
+    cycleHours: DAILY_CYCLE_HOURS,
+    generatedAtMs: now,
+    refreshesAtMs,
+    mixes,
+    tracks,
+  };
+
+  if (mixes.length > 0 || tracks.length > 0) {
+    dailyCache = { at: now, cycleId, data };
+  }
+
+  return data;
+}
+
 export async function resolveMusicRequest(params: {
   mode: string;
   genre: string;
   q: string;
   limit: number;
+  fullOnly?: boolean;
 }): Promise<MusicTrackPayload[]> {
   const mode = params.mode === 'search' ? 'search' : 'trending';
   const genre = params.genre.trim();
@@ -441,24 +664,25 @@ export async function resolveMusicRequest(params: {
 
   let tracks: MusicTrackPayload[] = [];
   if (mode === 'search' && q) {
-    const [itunes, audius] = await Promise.all([
-      fetchItunesSearch(q, Math.ceil(limit * 0.65)).catch(() => []),
-      fetchAudiusSearch(q, Math.ceil(limit * 0.5)).catch(() => []),
-    ]);
-    tracks = dedupeTracks([...itunes, ...audius]).slice(0, limit);
-  } else {
-    const rawTrending = await fetchAudiusTrending(genre, limit).catch(() => []);
-    tracks = rawTrending.filter(
-      (t) => t.artworkUrl && (t.durationSec === 0 || t.durationSec < 900)
+    const audius = await fetchAudiusSearch(q, Math.min(40, limit + 12)).catch(
+      () => []
     );
-    if (tracks.length < 8) {
-      const fallbackQuery =
-        genre && genre.toLowerCase() !== 'all' ? `${genre}` : 'top hits';
-      const itunesFallback = await fetchItunesSearch(fallbackQuery, limit).catch(
-        () => []
-      );
-      tracks = dedupeTracks([...tracks, ...itunesFallback]).slice(0, limit);
+    tracks = dedupeTracks(
+      audius.filter((t) => t.artworkUrl && t.durationSec >= 45 && t.durationSec < 900)
+    ).slice(0, limit);
+    if (tracks.length < 4) {
+      tracks = dedupeTracks(
+        audius.filter((t) => t.durationSec === 0 || t.durationSec < 900)
+      ).slice(0, limit);
     }
+  } else {
+    const [allTime, month] = await Promise.all([
+      fetchAudiusTrending(genre, limit, 'allTime').catch(() => []),
+      fetchAudiusTrending(genre, Math.ceil(limit * 0.6), 'month').catch(() => []),
+    ]);
+    tracks = dedupeTracks(
+      [...allTime, ...month].filter(isCleanFullTrack)
+    ).slice(0, limit);
   }
 
   if (tracks.length > 0) {
@@ -472,6 +696,46 @@ export async function resolveMusicRequest(params: {
   return tracks;
 }
 
+const RANDOM_GENRES = [
+  'Electronic',
+  'Hip-Hop/Rap',
+  'Pop',
+  'R&B/Soul',
+  'House',
+  'Trap',
+  'Lo-Fi',
+  'Rock',
+  'Indie',
+  'Synthwave',
+  'Ambient',
+  'Jazz',
+];
+
+export async function resolveMusicRandom(params: {
+  excludeIds: string[];
+  limit: number;
+  seed: number;
+}): Promise<MusicTrackPayload[]> {
+  const limit = Math.min(30, Math.max(8, params.limit || 16));
+  const exclude = new Set(params.excludeIds);
+  const shuffledGenres = seededShuffle(RANDOM_GENRES, params.seed);
+  const picks = shuffledGenres.slice(0, 4);
+  const windows: Array<'week' | 'month' | 'allTime'> = ['week', 'month', 'allTime'];
+  const batches = await mapWithConcurrency(picks, 2, async (genre, idx) => {
+    const win = windows[(params.seed + idx) % windows.length];
+    const isSynth = genre === 'Synthwave' || genre === 'Indie';
+    const raw = isSynth
+      ? await fetchAudiusSearch(genre, 18).catch(() => [])
+      : await fetchAudiusTrending(genre, 20, win).catch(() => []);
+    return raw.filter(isCleanFullTrack);
+  });
+  const underground = await fetchAudiusUnderground(16).catch(() => []);
+  const combined = dedupeTracks(
+    [...batches.flat(), ...underground.filter(isCleanFullTrack)]
+  ).filter((t) => !exclude.has(t.id));
+  return seededShuffle(combined, params.seed + 7919).slice(0, limit);
+}
+
 export async function GET(req: Request): Promise<Response> {
   try {
     const reqUrl = new URL(req.url);
@@ -483,6 +747,30 @@ export async function GET(req: Request): Promise<Response> {
         headers: {
           'Content-Type': 'application/json',
           'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+        },
+      });
+    }
+    if (mode === 'daily') {
+      const daily = await resolveMusicDaily();
+      return new Response(JSON.stringify(daily), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'public, s-maxage=600, stale-while-revalidate=1800',
+        },
+      });
+    }
+    if (mode === 'random') {
+      const limit = Number.parseInt(reqUrl.searchParams.get('limit') ?? '16', 10) || 16;
+      const seed = Number.parseInt(reqUrl.searchParams.get('seed') ?? String(Date.now()), 10) || Date.now();
+      const excludeRaw = reqUrl.searchParams.get('exclude') ?? '';
+      const excludeIds = excludeRaw.split(',').map((s) => s.trim()).filter(Boolean);
+      const tracks = await resolveMusicRandom({ excludeIds, limit, seed });
+      return new Response(JSON.stringify({ tracks }), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
         },
       });
     }

@@ -68,6 +68,7 @@ import { EmojiGifPicker, StickerMotionIcon } from './EmojiGifPicker';
 import { HubRoleBadge, VoskPlusBadge, VoskPlusIcon } from './OwnerBadge';
 import { VcoinLogoIcon } from './QuestsView';
 import { TwemojiIcon, TwemojiText } from './Twemoji';
+import { MusicShareEmbed } from './MusicShareEmbed';
 
 export interface DisplayMessage {
   id: string;
@@ -134,6 +135,7 @@ interface ChatPanelProps {
   onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
   typingUsers?: Array<{ uid: string; displayName: string }>;
   onTypingChange?: (isTyping: boolean) => void;
+  onOpenMusicPlayer?: () => void;
 }
 
 const SLASH_MUSIC_BOTS: Array<{
@@ -683,6 +685,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onContextMenuMember,
   typingUsers = [],
   onTypingChange,
+  onOpenMusicPlayer,
 }) => {
   const [draft, setDraft] = useState('');
   const [caretPos, setCaretPos] = useState<number>(0);
@@ -1880,6 +1883,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             parsedCand.giftReceipt.decorationName
             ? `Avatar Gift (${parsedCand.giftReceipt.decorationName})`
             : `Vcoin Gift (+${parsedCand.giftReceipt.amount})`
+          : parsedCand.musicShare
+          ? `♪ ${parsedCand.musicShare.title} — ${parsedCand.musicShare.artist}`
           : parsedCand.attachments.length > 0
           ? `[${parsedCand.attachments[0].name}]`
           : 'Attachment');
@@ -2008,7 +2013,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       )}
 
       {!hideHeader && (
-        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b-2 border-[#11131C] bg-[#D8DCFF] px-3 dark:border-[#323958] dark:bg-[#1A1F30] sm:px-4">
+        <header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b-2 border-[#11131C] bg-[#D8DCFF] px-3 dark:border-[#323958] dark:bg-[#1A1F30] sm:px-4">
           <div className="flex min-w-0 items-center gap-2.5">
             {onOpenMobileSidebar && (
               <button
@@ -2693,6 +2698,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                             </div>
                           )}
 
+                          {parsed.musicShare && (
+                            <MusicShareEmbed
+                              track={parsed.musicShare}
+                              onOpenMusicPlayer={onOpenMusicPlayer}
+                            />
+                          )}
+
                           {parsed.attachments.length > 0 && (
                             <div className="flex flex-col items-start gap-1.5">
                               {parsed.attachments.map((att) => (
@@ -2872,7 +2884,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     </div>
 
                     {/* Hover Actions Bar */}
-                    <div className="absolute -top-2.5 right-2.5 z-10 flex items-center gap-0.5 rounded-lg border-2 border-[#11131C] bg-white p-0.5 opacity-0 shadow-[2px_2px_0px_#11131C] transition-opacity duration-75 group-hover:opacity-100 dark:border-[#353D5E] dark:bg-[#1A1F30] dark:shadow-[2px_2px_0px_#06070C]">
+                    <div className="pointer-events-none absolute top-1 right-1 z-10 flex items-center gap-0.5 rounded-lg border-2 border-[#11131C] bg-white p-0.5 opacity-0 shadow-[2px_2px_0px_#11131C] transition-opacity duration-75 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 dark:border-[#353D5E] dark:bg-[#1A1F30] dark:shadow-[2px_2px_0px_#06070C] sm:-top-2.5 sm:right-2.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -2920,7 +2932,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
                       {onEditMessage &&
                         msg.authorUid === selfUid &&
-                        !(parsed.giftReceipt && !parsed.body) && (
+                        !(parsed.giftReceipt && !parsed.body) &&
+                        !(parsed.musicShare && !parsed.body) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -3011,7 +3024,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       {/* Message Composer */}
       <form
         onSubmit={handleSubmit}
-        className="relative shrink-0 border-t-2 border-[#11131C]/15 bg-[#D8DCFF] px-3 pt-3 pb-1.5 dark:border-[#323958] dark:bg-[#1A1F30]"
+        className="relative shrink-0 border-t-2 border-[#11131C]/15 bg-[#D8DCFF] px-3 pt-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] dark:border-[#323958] dark:bg-[#1A1F30]"
       >
         {/* Floating / Slash Bot & Command Popup */}
         {isSlashTriggerOpen && slashOptions.length > 0 && (
@@ -3317,6 +3330,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   const p = parseRichMessage(replyingTo.content);
                   if (p.body) return stripCustomEmojiTokensForDisplay(p.body);
                   if (p.giftReceipt) return `Vcoin Gift (+${p.giftReceipt.amount})`;
+                  if (p.musicShare) return `♪ ${p.musicShare.title} — ${p.musicShare.artist}`;
                   return p.attachments[0]?.name || 'Attachment';
                 })()}
               </span>
