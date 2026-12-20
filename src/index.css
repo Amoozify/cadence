@@ -1912,6 +1912,81 @@ html.dark .landing-cartoon h2 {
   animation: vosk-heart-burst 760ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes arcade-wheel-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes arcade-pan-grid {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-32px, -32px, 0); }
+}
+
+@keyframes arcade-rocket-flight {
+  0%, 100% { transform: translate3d(0px, 6px, 0) rotate(-6deg); }
+  50% { transform: translate3d(8px, -10px, 0) rotate(4deg); }
+}
+
+@keyframes arcade-gem-pop {
+  0%, 100% { transform: scale(1) translateY(0px); }
+  35% { transform: scale(1.12) translateY(-6px); }
+  70% { transform: scale(0.97) translateY(2px); }
+}
+
+@keyframes arcade-coin-drift {
+  0%, 100% { transform: translate3d(0px, 0px, 0) rotate(-8deg); }
+  50% { transform: translate3d(-6px, -12px, 0) rotate(10deg); }
+}
+
+@keyframes arcade-dash-flow {
+  from { stroke-dashoffset: 48; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes arcade-reel-bounce {
+  0%, 100% { transform: translateY(0px); }
+  25% { transform: translateY(-6px); }
+  55% { transform: translateY(3px); }
+}
+
+.anim-arcade-wheel {
+  animation: arcade-wheel-spin 14s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.anim-arcade-grid {
+  animation: arcade-pan-grid 4s linear infinite;
+}
+
+.anim-arcade-rocket {
+  animation: arcade-rocket-flight 2.6s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.anim-arcade-gem {
+  animation: arcade-gem-pop 2.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.anim-arcade-coin {
+  animation: arcade-coin-drift 3.1s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.anim-arcade-dash {
+  animation: arcade-dash-flow 1.4s linear infinite;
+}
+
+.anim-arcade-reel {
+  animation: arcade-reel-bounce 2.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

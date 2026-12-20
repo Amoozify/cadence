@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Disc3, Globe, MonitorUp, Plus, Tv, Users, Volume2 } from 'lucide-react';
 import { ReelsIcon } from './ReelsIcon';
+import { GamesIcon } from './GamesIcon';
 import { DiscordServer, MemberPresence } from '../types/voice';
 import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
 import { SantaHatSvg } from './ChristmasThemeOverlay';
@@ -20,6 +21,7 @@ interface ServerRailProps {
   isMusicActive?: boolean;
   isMusicPlaying?: boolean;
   isMoviesActive?: boolean;
+  isGamesActive?: boolean;
   unreadByServer?: Record<string, number>;
   mentionUnreadByServer?: Record<string, number>;
   unreadDmNotifications?: UnreadDmNotification[];
@@ -28,6 +30,7 @@ interface ServerRailProps {
   onSelectExplore?: () => void;
   onSelectMusic?: () => void;
   onSelectMovies?: () => void;
+  onSelectGames?: () => void;
   onSelectDm?: (peerUid: string) => void;
   onSelectServer: (serverId: string) => void;
   onOpenCreateServer: () => void;
@@ -50,6 +53,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   isMusicActive = false,
   isMusicPlaying = false,
   isMoviesActive = false,
+  isGamesActive = false,
   unreadByServer = {},
   mentionUnreadByServer = {},
   unreadDmNotifications = [],
@@ -58,6 +62,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   onSelectExplore,
   onSelectMusic,
   onSelectMovies,
+  onSelectGames,
   onSelectDm,
   onSelectServer,
   onOpenCreateServer,
@@ -410,6 +415,35 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               <Tv
                 className={`h-[21px] w-[21px] stroke-[2.25] drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)] transition-transform duration-200 ${
                   isMoviesActive ? 'scale-105' : ''
+                }`}
+              />
+            </button>
+          </div>
+        )}
+
+        {onSelectGames && (
+          <div className="relative flex items-center">
+            {isGamesActive && (
+              <span
+                aria-hidden="true"
+                className="absolute -left-3 h-7 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#FB7185]"
+              />
+            )}
+            <button
+              type="button"
+              onClick={onSelectGames}
+              aria-label="Games Arcade"
+              title="Games Arcade"
+              aria-current={isGamesActive ? 'page' : undefined}
+              className={`ink-btn relative flex h-11 w-11 items-center justify-center bg-gradient-to-br from-[#FB923C] via-[#F43F5E] to-[#DB2777] text-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#FB7185] ${
+                isGamesActive
+                  ? 'rounded-xl ring-2 ring-[#FB7185] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#FB7185] dark:ring-offset-[#131622]'
+                  : 'rounded-full'
+              }`}
+            >
+              <GamesIcon
+                className={`h-[22px] w-[22px] drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)] transition-transform duration-200 ${
+                  isGamesActive ? 'scale-105' : ''
                 }`}
               />
             </button>

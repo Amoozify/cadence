@@ -179,6 +179,7 @@ import { ShopView } from './components/ShopView';
 import { VoskPlusView } from './components/VoskPlusView';
 import { MusicPlayerView } from './components/MusicPlayerView';
 import { MoviesView } from './components/MoviesView';
+import { GamesView } from './components/GamesView';
 import { FloatingMusicWidget } from './components/FloatingMusicWidget';
 import { ExplorePulseView } from './components/ExplorePulseView';
 import {
@@ -9901,6 +9902,28 @@ export default function App() {
       );
     }
 
+    if (destination.kind === 'games') {
+      return (
+        <GamesView
+          selfMember={selfMember}
+          members={allMembersWithSelf}
+          friendPeerUids={acceptedFriends}
+          onInviteFriendToGame={(peerUid, game) => {
+            const payload = encodeRichMessage({
+              replyTo: null,
+              body: `🎮 Challenge! Come play **${game.title}** (${game.modeTag}) with me in Voskchat Arcade!`,
+            });
+            handleSendDm(peerUid, payload);
+          }}
+          onOpenProfileSettings={() => {
+            setSettingsInitialTab('profile');
+            setIsSettingsOpen(true);
+          }}
+          onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+        />
+      );
+    }
+
     if (destination.kind === 'explore') {
       return (
         <ExplorePulseView
@@ -10444,12 +10467,14 @@ export default function App() {
             navMode === 'home' &&
             destination.kind !== 'explore' &&
             destination.kind !== 'music' &&
-            destination.kind !== 'movies'
+            destination.kind !== 'movies' &&
+            destination.kind !== 'games'
           }
           isExploreActive={destination.kind === 'explore'}
           isMusicActive={destination.kind === 'music'}
           isMusicPlaying={isMusicDeckPlaying}
           isMoviesActive={destination.kind === 'movies'}
+          isGamesActive={destination.kind === 'games'}
           unreadByServer={unreadByServer}
           mentionUnreadByServer={mentionUnreadByServer}
           unreadDmNotifications={unreadDmNotifications}
@@ -10471,6 +10496,10 @@ export default function App() {
             setNavMode('home');
             setDestination({ kind: 'movies' });
           }}
+          onSelectGames={() => {
+            setNavMode('home');
+            setDestination({ kind: 'games' });
+          }}
           onSelectDm={(peerUid) => {
             setNavMode('home');
             setDestination({ kind: 'dm', peerUid });
@@ -10489,7 +10518,9 @@ export default function App() {
           }}
           onOpenCreateServer={() => setIsCreateServerOpen(true)}
         />
-        {destination.kind !== 'explore' && destination.kind !== 'movies' && (
+        {destination.kind !== 'explore' &&
+          destination.kind !== 'movies' &&
+          destination.kind !== 'games' && (
         <ChannelSidebar
           mode={navMode}
           server={activeServer}
@@ -10601,12 +10632,14 @@ export default function App() {
                 navMode === 'home' &&
                 destination.kind !== 'explore' &&
                 destination.kind !== 'music' &&
-                destination.kind !== 'movies'
+                destination.kind !== 'movies' &&
+                destination.kind !== 'games'
               }
               isExploreActive={destination.kind === 'explore'}
               isMusicActive={destination.kind === 'music'}
               isMusicPlaying={isMusicDeckPlaying}
               isMoviesActive={destination.kind === 'movies'}
+              isGamesActive={destination.kind === 'games'}
               unreadByServer={unreadByServer}
               mentionUnreadByServer={mentionUnreadByServer}
               unreadDmNotifications={unreadDmNotifications}
@@ -10630,6 +10663,11 @@ export default function App() {
               onSelectMovies={() => {
                 setNavMode('home');
                 setDestination({ kind: 'movies' });
+                setIsMobileSidebarOpen(false);
+              }}
+              onSelectGames={() => {
+                setNavMode('home');
+                setDestination({ kind: 'games' });
                 setIsMobileSidebarOpen(false);
               }}
               onSelectDm={(peerUid) => {
@@ -10926,6 +10964,7 @@ export default function App() {
         destination.kind !== 'voskplus' &&
         destination.kind !== 'music' &&
         destination.kind !== 'movies' &&
+        destination.kind !== 'games' &&
         destination.kind !== 'explore' && (
         <div className="fixed inset-y-0 right-0 z-30 flex lg:static lg:z-auto">
           <RightPanel

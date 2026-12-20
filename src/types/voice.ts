@@ -20,6 +20,7 @@ export type CenterDestination =
   | { kind: 'voskplus' }
   | { kind: 'music' }
   | { kind: 'movies' }
+  | { kind: 'games' }
   | { kind: 'explore' }
   | { kind: 'admin' }
   | { kind: 'dm'; peerUid: string }
