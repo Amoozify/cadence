@@ -94,6 +94,11 @@ async function fetchDynamicIceServers(): Promise<RTCIceServer[]> {
         ? data.iceServers
         : [];
       if (turnServers.length === 0) {
+        if (data?.configured === false) {
+          console.warn(
+            '[Voice] Cloudflare TURN is not configured on /api/turn/credentials (using STUN only). Set CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_API_TOKEN in Vercel so users behind NAT/VPN use smooth UDP Opus instead of TCP WebSocket relay.'
+          );
+        }
         cachedTurnIceServers = ICE_SERVERS;
         cachedTurnExpiresAt = Date.now() + 2 * 60 * 1000;
         return ICE_SERVERS;
@@ -112,8 +117,8 @@ async function fetchDynamicIceServers(): Promise<RTCIceServer[]> {
 }
 
 const RELAY_TARGET_SAMPLE_RATE = 16000;
-const RELAY_FRAME_SAMPLES = 960; // 60ms @ 16kHz (~16.6 packets/sec, ~33% less bandwidth, wideband speech)
-const RELAY_MAX_WS_BUFFERED_BYTES = 24_000; // Drop stale audio frames instead of queuing multi-second lag
+const RELAY_FRAME_SAMPLES = 640; // 40ms @ 16kHz (lower latency & smaller glitch if a frame drops)
+const RELAY_MAX_WS_BUFFERED_BYTES = 40_000; // Drop stale audio frames instead of queuing multi-second lag
 
 const RELAY_CAPTURE_WORKLET_CODE = `
 class CadenceRelayCaptureProcessor extends AudioWorkletProcessor {
@@ -135,7 +140,7 @@ class CadenceRelayCaptureProcessor extends AudioWorkletProcessor {
     this.prevFrame = new Float32Array(this.frameSize);
     this.hasPrevFrame = false;
     this.hangover = 0;
-    this.maxHangover = 6; // 6 * 60ms = 360ms hangover
+    this.maxHangover = 9; // 9 * 40ms = 360ms hangover
   }
 
   emitFrame(buf, fadeIn, fadeOut) {
@@ -163,7 +168,7 @@ class CadenceRelayCaptureProcessor extends AudioWorkletProcessor {
       energy += s * s;
     }
     const rms = Math.sqrt(energy / this.frameSize);
-    const isOpen = this.hangover > 0 ? rms >= 0.0028 : rms >= 0.004;
+    const isOpen = this.hangover > 0 ? rms >= 0.0009 : rms >= 0.0015;
 
     if (this.hangover === 0) {
       if (isOpen) {
@@ -236,10 +241,10 @@ class CadenceRelayPlaybackProcessor extends AudioWorkletProcessor {
     this.lastSample = 0;
     this.fadeInRemaining = 0;
     this.fadeInTotal = Math.max(1, Math.round(sampleRate * 0.006));
-    this.primeTarget = Math.round(sampleRate * 0.070); // 70ms jitter lead
-    this.softMax = Math.round(sampleRate * 0.165);     // 165ms smooth speed-up threshold
-    this.hardMax = Math.round(sampleRate * 0.270);     // 270ms hard catch-up cap
-    this.keepOnTrim = Math.round(sampleRate * 0.080);  // 80ms kept after trim
+    this.primeTarget = Math.round(sampleRate * 0.085); // 85ms jitter lead for smoother playback
+    this.softMax = Math.round(sampleRate * 0.180);     // 180ms smooth speed-up threshold
+    this.hardMax = Math.round(sampleRate * 0.300);     // 300ms hard catch-up cap
+    this.keepOnTrim = Math.round(sampleRate * 0.090);  // 90ms kept after trim
     this.frac = 0;
 
     this.port.onmessage = (evt) => {
@@ -665,6 +670,9 @@ export class VoiceWebRtcManager {
           rtcpMuxPolicy: 'require',
         });
         entry.pc.restartIce();
+        if (this.selfUid > entry.uid && entry.pc.signalingState === 'stable') {
+          void this.negotiatePeer(entry);
+        }
       } catch {
         // Ignore browsers that restrict setConfiguration
       }
@@ -776,6 +784,8 @@ export class VoiceWebRtcManager {
             this.joined = true;
             this.flushPendingBroadcasts();
             this.sendSignal({ kind: 'hello', fromUid: this.selfUid });
+            this.refreshRelayCaptureState();
+            this.refreshScreenRelayState();
 
             if (this.helloTimer === null) {
               this.helloTimer = window.setInterval(() => {
@@ -936,11 +946,20 @@ export class VoiceWebRtcManager {
     this.peers.forEach((entry) => {
       const transceiver = this.findAudioTransceiver(entry);
       if (transceiver) {
+        const prevDir = transceiver.direction;
         transceiver.direction = 'sendrecv';
         void transceiver.sender
           .replaceTrack(track)
           .then(() => this.applyAudioSenderQoS(transceiver.sender))
           .catch(() => undefined);
+        if (
+          track &&
+          prevDir !== 'sendrecv' &&
+          this.selfUid > entry.uid &&
+          entry.pc.signalingState === 'stable'
+        ) {
+          void this.negotiatePeer(entry);
+        }
       } else if (
         track &&
         stream &&
@@ -984,14 +1003,14 @@ export class VoiceWebRtcManager {
     };
     try {
       if ('playoutDelayHint' in rx) {
-        rx.playoutDelayHint = 0.04;
+        rx.playoutDelayHint = 0.08;
       }
     } catch {
       // Ignore unsupported playoutDelayHint
     }
     try {
       if ('jitterBufferTarget' in rx) {
-        rx.jitterBufferTarget = 40;
+        rx.jitterBufferTarget = 80;
       }
     } catch {
       // Ignore unsupported jitterBufferTarget
@@ -1457,15 +1476,15 @@ export class VoiceWebRtcManager {
       return;
     }
     const buffered = this.ws ? this.ws.bufferedAmount : 0;
-    // Never let screen-share frames saturate the WebSocket and delay live voice packets
-    if (buffered > 18_000) {
+    const prioritizeVoice = this.anyPeerNeedsRelay();
+    // Never let screen-share frames saturate the WebSocket and starve live voice packets
+    if (buffered > (prioritizeVoice ? 4_000 : 18_000)) {
       return;
     }
-    const prioritizeVoice = this.anyPeerNeedsRelay();
     const minInterval = prioritizeVoice
-      ? buffered < 4_000
-        ? 260
-        : 380
+      ? buffered < 1_500
+        ? 480
+        : 720
       : buffered < 4_000
       ? 250
       : 340;
@@ -1565,13 +1584,13 @@ export class VoiceWebRtcManager {
           ? encodeAt(520, 0.4)
           : encodeAt(640, mime === 'image/webp' ? 0.56 : 0.5)
         : encodeAt(800, mime === 'image/webp' ? 0.66 : 0.6);
-      const softLimit = prioritizeVoice ? 38_000 : 45_000;
-      const hardLimit = prioritizeVoice ? 54_000 : 70_000;
+      const softLimit = prioritizeVoice ? 24_000 : 45_000;
+      const hardLimit = prioritizeVoice ? 34_000 : 70_000;
       if (encoded && encoded.data.length > softLimit) {
-        encoded = encodeAt(prioritizeVoice ? 512 : 640, 0.38);
+        encoded = encodeAt(prioritizeVoice ? 460 : 640, 0.36);
       }
       if (encoded && encoded.data.length > hardLimit) {
-        encoded = encodeAt(420, 0.3);
+        encoded = encodeAt(380, 0.28);
       }
       if (!encoded || encoded.data.length > hardLimit) {
         return;
@@ -1781,6 +1800,9 @@ export class VoiceWebRtcManager {
     if ((!micActive && !screenAudioActive) || !this.anyPeerNeedsRelay()) {
       return;
     }
+    if (this.relayCaptureCtx && this.relayCaptureCtx.state === 'suspended') {
+      void this.relayCaptureCtx.resume().catch(() => undefined);
+    }
     // Drop stale audio instead of flooding TCP send buffer during lag spikes
     if (this.ws && this.ws.bufferedAmount > RELAY_MAX_WS_BUFFERED_BYTES) {
       return;
@@ -1973,7 +1995,7 @@ export class VoiceWebRtcManager {
             }
             const rms = Math.sqrt(energy / frame.length);
             const isOpen =
-              this.relayHangoverFrames > 0 ? rms >= 0.0028 : rms >= 0.004;
+              this.relayHangoverFrames > 0 ? rms >= 0.0009 : rms >= 0.0015;
 
             if (this.relayHangoverFrames === 0) {
               if (isOpen) {
@@ -2156,6 +2178,11 @@ export class VoiceWebRtcManager {
           gainNode.connect(ctx.destination);
           entry.relayWorkletNode = workletNode;
           entry.relayGainNode = gainNode;
+        } else {
+          entry.relayGainNode.gain.value = Math.max(
+            0,
+            Math.min(2, pref.volume / 100)
+          );
         }
 
         const resampled = resampleLinear(decoded, srcRate, ctx.sampleRate);
@@ -2469,6 +2496,9 @@ export class VoiceWebRtcManager {
         if (pc.connectionState === 'failed') {
           try {
             pc.restartIce();
+            if (this.selfUid > peerUid && pc.signalingState === 'stable') {
+              void this.negotiatePeer(entry);
+            }
           } catch {
             // Ignore restartIce errors
           }
@@ -2570,14 +2600,24 @@ export class VoiceWebRtcManager {
 
     this.applyPeerAudioSettings(entry);
     audio.srcObject = stream;
-    void audio
-      .play()
-      .then(() => {
-        this.onPlaybackBlockedChange?.(false);
-      })
-      .catch(() => {
-        this.onPlaybackBlockedChange?.(true);
-      });
+    const tryPlayRemote = () => {
+      if (this.destroyed || !entry.audioEl) return;
+      void entry.audioEl
+        .play()
+        .then(() => {
+          this.onPlaybackBlockedChange?.(false);
+        })
+        .catch(() => {
+          this.onPlaybackBlockedChange?.(true);
+        });
+    };
+    tryPlayRemote();
+    const audioTrack = stream.getAudioTracks()[0];
+    if (audioTrack) {
+      audioTrack.onunmute = () => {
+        tryPlayRemote();
+      };
+    }
 
     try {
       const AudioCtx =

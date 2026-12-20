@@ -1190,6 +1190,17 @@ export class RealtimePresenceClient {
           lastSeenAt: Date.now(),
           state: normalized,
         });
+        // Keep single-tab metasByUid entry fresh so mute/unmute/deafen/leave never get shadowed by an older phx_ref
+        const refMap = this.metasByUid.get(inner.fromUid);
+        if (refMap && refMap.size === 1) {
+          const [onlyKey, onlyVal] = refMap.entries().next().value as [
+            string,
+            LivePresenceState
+          ];
+          if ((normalized.updatedAt ?? 0) >= (onlyVal.updatedAt ?? 0)) {
+            refMap.set(onlyKey, normalized);
+          }
+        }
         this.hasSynced = true;
         this.emitSnapshot();
       }
@@ -1372,7 +1383,7 @@ export class RealtimePresenceClient {
     ) {
       return;
     }
-    const TRACK_MIN_INTERVAL_MS = 700;
+    const TRACK_MIN_INTERVAL_MS = 150;
     const elapsed = Date.now() - this.lastTrackSentAt;
     if (immediateIfAllowed && elapsed >= TRACK_MIN_INTERVAL_MS) {
       if (this.trackTrailingTimer !== null) {
