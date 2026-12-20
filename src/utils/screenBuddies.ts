@@ -224,6 +224,8 @@ export function sanitizeOwnedPets(raw: unknown): string[] {
   return out;
 }
 
+export const MAX_ACTIVE_SCREEN_BUDDIES = 2;
+
 export function sanitizeActivePets(
   raw: unknown,
   ownedPets: string[]
@@ -240,5 +242,5 @@ export function sanitizeActivePets(
       out.push(clean);
     }
   }
-  return out.slice(0, 6);
+  return out.slice(0, MAX_ACTIVE_SCREEN_BUDDIES);
 }

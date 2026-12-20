@@ -26,6 +26,7 @@ import {
 } from '../utils/avatarDecorations';
 import {
   BuddyCategory,
+  MAX_ACTIVE_SCREEN_BUDDIES,
   SCREEN_BUDDIES,
   ScreenBuddyItem,
 } from '../utils/screenBuddies';
@@ -269,6 +270,12 @@ export const ShopView: React.FC<ShopViewProps> = ({
 
     if (ownedBuddySet.has(buddy.id)) {
       const willActivate = !activeBuddySet.has(buddy.id);
+      if (willActivate && activeBuddySet.size >= MAX_ACTIVE_SCREEN_BUDDIES) {
+        setErrorMessage(
+          `You can only have ${MAX_ACTIVE_SCREEN_BUDDIES} Screen Buddies active at once — deactivate one first!`
+        );
+        return;
+      }
       if (onToggleBuddy) {
         await onToggleBuddy(buddy.id);
       }

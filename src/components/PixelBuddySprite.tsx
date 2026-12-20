@@ -1,8 +1,32 @@
 import React from 'react';
 import { ScreenBuddyItem } from '../utils/screenBuddies';
 
-export type BuddyMotionPose = 'stand' | 'walkA' | 'walkB' | 'sit' | 'hop';
-export type BuddyEyePose = 'center' | 'left' | 'right' | 'blink' | 'happy';
+export type BuddyMotionPose =
+  | 'stand'
+  | 'walkA'
+  | 'walkB'
+  | 'sit'
+  | 'hop'
+  | 'fall'
+  | 'hurt'
+  | 'sleep'
+  | 'eat'
+  | 'car'
+  | 'skateboard'
+  | 'music'
+  | 'phone'
+  | 'coffee';
+
+export type BuddyEyePose =
+  | 'center'
+  | 'left'
+  | 'right'
+  | 'blink'
+  | 'happy'
+  | 'hurt'
+  | 'sad'
+  | 'sleep'
+  | 'wide';
 
 interface PixelBuddySpriteProps {
   buddy: ScreenBuddyItem;
@@ -12,6 +36,8 @@ interface PixelBuddySpriteProps {
   facing?: 'right' | 'left';
   size?: number;
   className?: string;
+  hideShadow?: boolean;
+  showBandage?: boolean;
 }
 
 interface PxRect {
@@ -30,14 +56,32 @@ export const PixelBuddySprite: React.FC<PixelBuddySpriteProps> = ({
   facing = 'right',
   size = 68,
   className = '',
+  hideShadow = false,
+  showBandage = false,
 }) => {
   const p = buddy.palette;
-  // Subtle 1px breathing bob for upper body; hop lifts whole character
-  const headBob = pose === 'hop' ? -1 : breathe ? 1 : 0;
-  const torsoBob = pose === 'hop' ? -1 : breathe ? 1 : 0;
-  const sitDrop = pose === 'sit' ? 1 : 0;
-  const dy = headBob + sitDrop;
-  const bodyDy = torsoBob + sitDrop;
+  const isSittingPose =
+    pose === 'sit' || pose === 'hurt' || pose === 'sleep' || pose === 'eat';
+  const isMusicBob = pose === 'music' && breathe;
+  const headBob =
+    pose === 'hop' || pose === 'fall'
+      ? -1
+      : isMusicBob
+      ? 1
+      : breathe
+      ? 1
+      : 0;
+  const torsoBob =
+    pose === 'hop' || pose === 'fall'
+      ? -1
+      : isMusicBob
+      ? 1
+      : breathe
+      ? 1
+      : 0;
+  const sitDrop = pose === 'hurt' ? 2 : isSittingPose ? 1 : 0;
+  const dy = headBob + sitDrop + (pose === 'car' ? 1 : 0);
+  const bodyDy = torsoBob + sitDrop + (pose === 'car' ? 1 : 0);
 
   const rects: PxRect[] = [];
   const px = (x: number, y: number, c: string, w = 1, h = 1) => {
@@ -45,25 +89,35 @@ export const PixelBuddySprite: React.FC<PixelBuddySpriteProps> = ({
   };
 
   /* ------------------------------------------------------------------------
-   * 1. GROUND SHADOW (soft grounding when standing/walking/sitting)
+   * 1. GROUND SHADOW (hidden when airborne, in car, or on skateboard)
    * ------------------------------------------------------------------------ */
-  px(6, 19, 'rgba(17,19,28,0.22)', 8, 1);
+  if (!hideShadow && pose !== 'fall' && pose !== 'car') {
+    px(6, 19, 'rgba(17,19,28,0.22)', 8, 1);
+  }
 
   /* ------------------------------------------------------------------------
    * 2. BACK HAIR / TAIL / CAPE BEHIND BODY
    * ------------------------------------------------------------------------ */
-  if (buddy.variant === 'neko' || buddy.variant === 'kitsune') {
-    const tailWag = pose === 'walkA' || breathe ? -1 : 0;
-    const tailTip = buddy.variant === 'kitsune' ? p.extra || p.accent : p.extra || p.hairDark;
-    const tailBase = buddy.variant === 'kitsune' ? p.hair : p.extra || p.hairDark;
+  if ((buddy.variant === 'neko' || buddy.variant === 'kitsune') && pose !== 'car') {
+    const tailWag =
+      pose === 'walkA' || pose === 'fall' || breathe ? -1 : 0;
+    const tailTip =
+      buddy.variant === 'kitsune' ? p.extra || p.accent : p.extra || p.hairDark;
+    const tailBase =
+      buddy.variant === 'kitsune' ? p.hair : p.extra || p.hairDark;
     px(2, 13 + tailWag, p.outline, 2, 2);
     px(3, 14 + tailWag, tailBase, 2, 2);
     px(1, 12 + tailWag, p.outline, 2, 2);
     px(2, 12 + tailWag, tailTip, 1, 2);
   }
 
-  if (buddy.variant === 'knight') {
-    const capeSway = pose === 'walkA' ? -1 : pose === 'walkB' ? 1 : 0;
+  if (buddy.variant === 'knight' && pose !== 'car') {
+    const capeSway =
+      pose === 'walkA' || pose === 'skateboard'
+        ? -1
+        : pose === 'walkB'
+        ? 1
+        : 0;
     px(4 + Math.min(0, capeSway), 13 + bodyDy, p.outline, 1, 3);
     px(5, 13 + bodyDy, p.outfitShade, 1, 3);
   }
@@ -72,7 +126,8 @@ export const PixelBuddySprite: React.FC<PixelBuddySpriteProps> = ({
    * 3. SIDE HAIR / TWIN-DRILLS / TWIN-TAILS
    * ------------------------------------------------------------------------ */
   if (buddy.variant === 'drill') {
-    const drillBob = pose === 'walkA' ? -1 : breathe ? 1 : 0;
+    const drillBob =
+      pose === 'fall' ? -2 : pose === 'walkA' ? -1 : breathe ? 1 : 0;
     // Left twin drill
     px(1, 5 + drillBob, p.outline, 4, 6);
     px(2, 4 + drillBob, p.outline, 3, 2);
@@ -91,14 +146,20 @@ export const PixelBuddySprite: React.FC<PixelBuddySpriteProps> = ({
   }
 
   if (buddy.variant === 'twintail') {
-    const tailSwing = pose === 'walkA' ? -1 : pose === 'walkB' ? 1 : 0;
+    const tailSwing =
+      pose === 'fall'
+        ? -1
+        : pose === 'walkA' || pose === 'skateboard'
+        ? -1
+        : pose === 'walkB'
+        ? 1
+        : 0;
     // Left long twin-tail
     px(2 + tailSwing, 5 + dy, p.outline, 3, 10);
     px(1 + tailSwing, 8 + dy, p.outline, 4, 7);
     px(3 + tailSwing, 5 + dy, p.hair, 2, 9);
     px(2 + tailSwing, 8 + dy, p.hair, 2, 6);
     px(2 + tailSwing, 13 + dy, p.hairDark, 2, 1);
-    // Magenta ribbon left
     px(4, 5 + dy, p.trim, 2, 2);
 
     // Right long twin-tail
@@ -107,43 +168,54 @@ export const PixelBuddySprite: React.FC<PixelBuddySpriteProps> = ({
     px(15 - tailSwing, 5 + dy, p.hair, 2, 9);
     px(16 - tailSwing, 8 + dy, p.hair, 2, 6);
     px(16 - tailSwing, 13 + dy, p.hairDark, 2, 1);
-    // Magenta ribbon right
     px(14, 5 + dy, p.trim, 2, 2);
   }
 
   /* ------------------------------------------------------------------------
-   * 4. LEGS & FEET (Real 4-State Walking / Sitting / Standing)
+   * 4. LEGS & FEET (hidden when seated inside pixel car)
    * ------------------------------------------------------------------------ */
-  if (pose === 'sit') {
-    // Seated tucked legs extending forward
-    px(6, 16, p.outline, 3, 2);
-    px(11, 16, p.outline, 3, 2);
-    px(7, 16, p.shoe, 2, 1);
-    px(11, 16, p.shoe, 2, 1);
-    px(7, 15, p.skinShade, 1, 1);
-    px(12, 15, p.skinShade, 1, 1);
+  if (pose === 'car') {
+    // Seated inside car — legs tucked behind car body
+  } else if (isSittingPose) {
+    // Seated tucked legs extending forward (hurt splays slightly wider)
+    const splay = pose === 'hurt' ? 1 : 0;
+    px(6 - splay, 16, p.outline, 3, 2);
+    px(11 + splay, 16, p.outline, 3, 2);
+    px(7 - splay, 16, p.shoe, 2, 1);
+    px(11 + splay, 16, p.shoe, 2, 1);
+    px(7 - splay, 15, p.skinShade, 1, 1);
+    px(12 + splay, 15, p.skinShade, 1, 1);
+  } else if (pose === 'skateboard') {
+    // Skateboarding wide balanced stance
+    px(5, 16, p.outline, 3, 3);
+    px(6, 17, p.shoe, 2, 1);
+    px(12, 16, p.outline, 3, 3);
+    px(12, 17, p.shoe, 2, 1);
+  } else if (pose === 'fall') {
+    // Airborne flailing legs
+    const kick = breathe ? 1 : 0;
+    px(6, 15 + kick, p.outline, 3, 3);
+    px(7, 16 + kick, p.shoe, 2, 1);
+    px(11, 16 - kick, p.outline, 3, 3);
+    px(11, 17 - kick, p.shoe, 2, 1);
   } else if (pose === 'walkA') {
-    // Left foot forward & lifted 1px, right foot planted back
     px(6, 15, p.outline, 3, 3);
     px(7, 16, p.shoe, 2, 1);
     px(11, 16, p.outline, 3, 3);
     px(11, 16, p.skinShade, 2, 1);
     px(11, 17, p.shoe, 2, 1);
   } else if (pose === 'walkB') {
-    // Right foot forward & lifted 1px, left foot planted back
     px(6, 16, p.outline, 3, 3);
     px(7, 16, p.skinShade, 2, 1);
     px(7, 17, p.shoe, 2, 1);
     px(11, 15, p.outline, 3, 3);
     px(11, 16, p.shoe, 2, 1);
   } else if (pose === 'hop') {
-    // Hopped up 1px
     px(6, 15, p.outline, 3, 3);
     px(7, 16, p.shoe, 2, 1);
     px(11, 15, p.outline, 3, 3);
     px(11, 16, p.shoe, 2, 1);
   } else {
-    // Stand planted
     px(6, 16, p.outline, 3, 3);
     px(7, 16, p.skinShade, 1, 1);
     px(7, 17, p.shoe, 2, 1);
@@ -155,23 +227,66 @@ export const PixelBuddySprite: React.FC<PixelBuddySpriteProps> = ({
   /* ------------------------------------------------------------------------
    * 5. TORSO, ARMS & OUTFIT
    * ------------------------------------------------------------------------ */
-  // Torso outline + fill
   px(6, 12 + bodyDy, p.outline, 8, 5);
   px(7, 12 + bodyDy, p.outfit, 6, 3);
   px(7, 14 + bodyDy, p.outfitShade, 6, 1);
-  // Skirt/belt trim
-  px(6, 15 + bodyDy, p.outline, 8, 1);
-  px(7, 15 + bodyDy, p.trim, 6, 1);
-  // Collar & tie/bell accent
+  if (pose !== 'car') {
+    px(6, 15 + bodyDy, p.outline, 8, 1);
+    px(7, 15 + bodyDy, p.trim, 6, 1);
+  }
   px(9, 12 + bodyDy, p.skin, 2, 1);
   px(9, 13 + bodyDy, p.accent, 2, 2);
 
-  // Arms with walking swing or happy raise
-  if (pose === 'hop') {
-    px(4, 10 + bodyDy, p.outline, 2, 3);
-    px(5, 11 + bodyDy, p.skin, 1, 1);
-    px(14, 10 + bodyDy, p.outline, 2, 3);
-    px(14, 11 + bodyDy, p.skin, 1, 1);
+  // Arms by pose
+  if (pose === 'hop' || pose === 'fall') {
+    // Raised arms (excited hop or falling panic!)
+    const armJitter = pose === 'fall' && breathe ? -1 : 0;
+    px(4, 9 + bodyDy + armJitter, p.outline, 2, 3);
+    px(5, 10 + bodyDy + armJitter, p.skin, 1, 1);
+    px(14, 9 + bodyDy - armJitter, p.outline, 2, 3);
+    px(14, 10 + bodyDy - armJitter, p.skin, 1, 1);
+  } else if (pose === 'hurt') {
+    // One hand holding head/cheek in ouch pose
+    px(4, 12 + bodyDy, p.outline, 2, 3);
+    px(5, 13 + bodyDy, p.skin, 1, 1);
+    px(14, 9 + bodyDy, p.outline, 2, 3);
+    px(14, 10 + bodyDy, p.skin, 1, 1);
+  } else if (pose === 'eat') {
+    // Arm lifting snack to mouth
+    const chewLift = breathe ? -1 : 0;
+    px(4, 12 + bodyDy, p.outline, 2, 3);
+    px(5, 13 + bodyDy, p.skin, 1, 1);
+    px(14, 11 + bodyDy + chewLift, p.outline, 2, 3);
+    px(14, 11 + bodyDy + chewLift, p.skin, 1, 1);
+  } else if (pose === 'phone') {
+    // Holding a glowing tiny pixel phone in front
+    px(4, 12 + bodyDy, p.outline, 2, 3);
+    px(5, 13 + bodyDy, p.skin, 1, 1);
+    px(14, 11 + bodyDy, p.outline, 2, 3);
+    px(14, 12 + bodyDy, p.skin, 1, 1);
+    // Mini glowing phone
+    px(15, 9 + bodyDy, '#11131C', 3, 4);
+    px(16, 10 + bodyDy, '#38BDF8', 1, 2);
+  } else if (pose === 'coffee') {
+    // Holding a warm steaming pixel mug
+    px(4, 12 + bodyDy, p.outline, 2, 3);
+    px(5, 13 + bodyDy, p.skin, 1, 1);
+    px(14, 11 + bodyDy, p.outline, 2, 3);
+    px(14, 12 + bodyDy, p.skin, 1, 1);
+    px(15, 11 + bodyDy, '#11131C', 3, 3);
+    px(16, 12 + bodyDy, '#F8FAFC', 2, 2);
+    px(16, 11 + bodyDy, '#78350F', 2, 1);
+  } else if (pose === 'car') {
+    // Hands forward on steering wheel
+    px(5, 13 + bodyDy, p.outline, 2, 2);
+    px(13, 13 + bodyDy, p.outline, 2, 2);
+    px(14, 13 + bodyDy, p.skin, 1, 1);
+  } else if (pose === 'skateboard') {
+    // Outstretched balance arms
+    px(3, 11 + bodyDy, p.outline, 3, 2);
+    px(4, 12 + bodyDy, p.skin, 1, 1);
+    px(14, 11 + bodyDy, p.outline, 3, 2);
+    px(15, 12 + bodyDy, p.skin, 1, 1);
   } else if (pose === 'walkA') {
     px(4, 13 + bodyDy, p.outline, 2, 3);
     px(5, 14 + bodyDy, p.skin, 1, 1);
@@ -189,8 +304,7 @@ export const PixelBuddySprite: React.FC<PixelBuddySpriteProps> = ({
     px(14, 13 + bodyDy, p.skin, 1, 1);
   }
 
-  // Knight holds a mini pixel shield on right arm
-  if (buddy.variant === 'knight') {
+  if (buddy.variant === 'knight' && pose !== 'car' && pose !== 'phone' && pose !== 'coffee') {
     px(14, 12 + bodyDy, p.outline, 3, 4);
     px(15, 13 + bodyDy, p.extra || '#CBD5E1', 1, 2);
   }
@@ -198,7 +312,6 @@ export const PixelBuddySprite: React.FC<PixelBuddySpriteProps> = ({
   /* ------------------------------------------------------------------------
    * 6. HEAD, FACE, HAIR & EYES
    * ------------------------------------------------------------------------ */
-  // Head outline
   px(5, 4 + dy, p.outline, 10, 8);
   px(4, 5 + dy, p.outline, 12, 6);
 
@@ -211,7 +324,6 @@ export const PixelBuddySprite: React.FC<PixelBuddySpriteProps> = ({
   px(5, 5 + dy, p.hair, 10, 3);
   px(7, 5 + dy, p.hairLight, 2, 1);
   px(11, 5 + dy, p.hairLight, 2, 1);
-  // Bang locks dipping over forehead
   px(6, 7 + dy, p.hair, 2, 2);
   px(9, 7 + dy, p.hair, 2, 1);
   px(12, 7 + dy, p.hair, 2, 2);
@@ -220,44 +332,75 @@ export const PixelBuddySprite: React.FC<PixelBuddySpriteProps> = ({
 
   // Variant Top Hat / Ears / Ahoge
   if (buddy.variant === 'drill') {
-    // Signature curved crimson ahoge
-    const ahogeShift = pose === 'walkA' ? 1 : 0;
+    const ahogeShift = pose === 'walkA' || pose === 'car' ? 1 : 0;
     px(9 + ahogeShift, 1 + dy, p.hair, 2, 1);
     px(10 + ahogeShift, 2 + dy, p.hairLight, 1, 1);
     px(9, 3 + dy, p.hair, 1, 1);
   } else if (buddy.variant === 'neko' || buddy.variant === 'kitsune') {
-    const earOuter = buddy.variant === 'kitsune' ? p.hair : p.extra || p.outline;
-    const earInner = buddy.variant === 'kitsune' ? p.extra || p.accent : p.trim;
-    // Left ear
+    const earOuter =
+      buddy.variant === 'kitsune' ? p.hair : p.extra || p.outline;
+    const earInner =
+      buddy.variant === 'kitsune' ? p.extra || p.accent : p.trim;
     px(5, 2 + dy, p.outline, 3, 3);
     px(6, 2 + dy, earOuter, 2, 2);
     px(6, 3 + dy, earInner, 1, 1);
-    // Right ear
     px(12, 2 + dy, p.outline, 3, 3);
     px(12, 2 + dy, earOuter, 2, 2);
     px(13, 3 + dy, earInner, 1, 1);
   } else if (buddy.variant === 'knight') {
-    // Silver headband with emerald gem
     px(6, 6 + dy, p.trim, 8, 1);
     px(9, 6 + dy, p.accent, 2, 1);
   } else if (buddy.variant === 'mage') {
-    // Oversized pointed wizard hat
     px(9, 0 + dy, p.outline, 3, 2);
     px(7, 1 + dy, p.outline, 6, 3);
     px(4, 4 + dy, p.outline, 12, 2);
     px(8, 2 + dy, p.outfit, 4, 2);
     px(5, 4 + dy, p.outfit, 10, 1);
-    px(9, 3 + dy, p.accent, 2, 1); // golden buckle
+    px(9, 3 + dy, p.accent, 2, 1);
+  }
+
+  // Pixel Headphones overlay when vibing to music
+  if (pose === 'music') {
+    px(5, 3 + dy, '#11131C', 10, 1);
+    px(4, 4 + dy, '#11131C', 1, 5);
+    px(15, 4 + dy, '#11131C', 1, 5);
+    px(3, 6 + dy, p.accent, 2, 3);
+    px(15, 6 + dy, p.accent, 2, 3);
   }
 
   /* ------------------------------------------------------------------------
-   * 7. ANIMATED EYES (Center / Look Left / Look Right / Blink / Happy)
+   * 7. ANIMATED EYES & EXPRESSIONS
    * ------------------------------------------------------------------------ */
-  if (eyePose === 'blink') {
+  if (eyePose === 'blink' || eyePose === 'sleep') {
     px(7, 9 + dy, p.eye, 2, 1);
     px(11, 9 + dy, p.eye, 2, 1);
+    if (eyePose === 'sleep') {
+      px(9, 10 + dy, '#FB7185', 2, 1); // tiny peaceful sleepy mouth
+    }
+  } else if (eyePose === 'hurt') {
+    // > < wincing eyes + tiny ouch blush/mouth
+    px(6, 8 + dy, p.eye, 1, 1);
+    px(7, 9 + dy, p.eye, 1, 1);
+    px(6, 10 + dy, p.eye, 1, 1);
+    px(13, 8 + dy, p.eye, 1, 1);
+    px(12, 9 + dy, p.eye, 1, 1);
+    px(13, 10 + dy, p.eye, 1, 1);
+    px(9, 10 + dy, '#F43F5E', 2, 1);
+  } else if (eyePose === 'sad') {
+    // T_T teary sad eyes with blue pixel tears
+    px(7, 8 + dy, p.eye, 2, 1);
+    px(11, 8 + dy, p.eye, 2, 1);
+    px(7, 9 + dy, '#38BDF8', 1, 2);
+    px(12, 9 + dy, '#38BDF8', 1, 2);
+    px(9, 10 + dy, p.eye, 2, 1);
+  } else if (eyePose === 'wide') {
+    // O O surprised / falling eyes + little 'o' mouth
+    px(7, 8 + dy, '#FFFFFF', 2, 2);
+    px(7, 8 + dy, p.eye, 1, 2);
+    px(11, 8 + dy, '#FFFFFF', 2, 2);
+    px(12, 8 + dy, p.eye, 1, 2);
+    px(9, 10 + dy, '#FB7185', 2, 1);
   } else if (eyePose === 'happy') {
-    // ^ ^ cheerful eyes + rosy blush
     px(7, 8 + dy, p.eye, 1, 1);
     px(8, 9 + dy, p.eye, 1, 1);
     px(11, 9 + dy, p.eye, 1, 1);
@@ -274,6 +417,17 @@ export const PixelBuddySprite: React.FC<PixelBuddySpriteProps> = ({
       px(lx, 9 + dy, p.eyeGlow, 1, 1);
       px(rx, 9 + dy, p.eyeGlow, 1, 1);
     }
+  }
+
+  // Cute tiny white/pink band-aid on cheek when hurt
+  if (showBandage || pose === 'hurt') {
+    px(12, 10 + dy, '#FFFFFF', 2, 1);
+    px(12, 10 + dy, '#FDA4AF', 1, 1);
+  }
+
+  // Animated chewing mouth when eating
+  if (pose === 'eat' && breathe) {
+    px(9, 10 + dy, '#F43F5E', 2, 1);
   }
 
   return (

@@ -106,6 +106,7 @@ import {
   sanitizeOwnedDecorations,
 } from './utils/avatarDecorations';
 import {
+  MAX_ACTIVE_SCREEN_BUDDIES,
   ScreenBuddyItem,
   sanitizeActivePets,
   sanitizeOwnedPets,
@@ -5616,10 +5617,14 @@ export default function App() {
     };
 
     const nextOwnedPets = sanitizeOwnedPets([...ownedPets, buddy.id]);
-    const nextActivePets = sanitizeActivePets(
-      [buddy.id, ...(cur.activePetIds ?? [])],
+    const currentActiveAfterOwn = sanitizeActivePets(
+      cur.activePetIds,
       nextOwnedPets
     );
+    const nextActivePets =
+      currentActiveAfterOwn.length < MAX_ACTIVE_SCREEN_BUDDIES
+        ? sanitizeActivePets([buddy.id, ...currentActiveAfterOwn], nextOwnedPets)
+        : currentActiveAfterOwn;
     const nextInvoices = sanitizePurchaseInvoices([
       invoice,
       ...(cur.purchaseInvoices ?? []),
@@ -5650,6 +5655,9 @@ export default function App() {
     if (!ownedPets.includes(buddyId)) return;
     const currentActive = sanitizeActivePets(cur.activePetIds, ownedPets);
     const isActive = currentActive.includes(buddyId);
+    if (!isActive && currentActive.length >= MAX_ACTIVE_SCREEN_BUDDIES) {
+      return;
+    }
     const nextActive = isActive
       ? currentActive.filter((id) => id !== buddyId)
       : sanitizeActivePets([buddyId, ...currentActive], ownedPets);
