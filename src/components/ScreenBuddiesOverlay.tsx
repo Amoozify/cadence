@@ -20,6 +20,8 @@ interface BuddyEntity {
   y: number;
   vx: number;
   vy: number;
+  targetX: number;
+  targetY: number;
   facing: 'right' | 'left';
   aiState: BuddyAiState;
   stateTimerMs: number;
@@ -38,21 +40,71 @@ interface BuddyEntity {
 
 const BUDDY_SIZE = 72;
 
+function pick2DRoamTarget(
+  vw: number,
+  vh: number,
+  currentX: number,
+  currentY: number
+): { targetX: number; targetY: number } {
+  const minX = 76;
+  const maxX = Math.max(minX + 60, vw - BUDDY_SIZE - 24);
+  const minY = 80;
+  const maxY = Math.max(minY + 60, vh - BUDDY_SIZE - 28);
+
+  // Pick a varied 2D point across the viewport (up, down, left, right, center)
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const candidateX = minX + Math.random() * (maxX - minX);
+    const candidateY = minY + Math.random() * (maxY - minY);
+    const dist = Math.hypot(candidateX - currentX, candidateY - currentY);
+    if (dist >= 110 || attempt === 3) {
+      return { targetX: candidateX, targetY: candidateY };
+    }
+  }
+  return {
+    targetX: minX + Math.random() * (maxX - minX),
+    targetY: minY + Math.random() * (maxY - minY),
+  };
+}
+
+function steerEntityToward(ent: BuddyEntity, speed: number): void {
+  const dx = ent.targetX - ent.x;
+  const dy = ent.targetY - ent.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1) {
+    ent.vx = speed;
+    ent.vy = 0;
+    return;
+  }
+  ent.vx = (dx / dist) * speed;
+  ent.vy = (dy / dist) * speed;
+  if (Math.abs(ent.vx) > 4) {
+    ent.facing = ent.vx >= 0 ? 'right' : 'left';
+  }
+}
+
 function createInitialEntity(id: string, index: number): BuddyEntity {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 760;
-  const centerX = vw * (0.36 + ((index * 0.17) % 0.34));
-  const centerY = vh * (0.56 + ((index * 0.13) % 0.22));
-  const goingRight = index % 2 === 0;
-  return {
+  const startX = Math.max(
+    80,
+    Math.min(vw - 110, vw * (0.28 + ((index * 0.19) % 0.44)))
+  );
+  const startY = Math.max(
+    90,
+    Math.min(vh - 110, vh * (0.3 + ((index * 0.17) % 0.4)))
+  );
+  const { targetX, targetY } = pick2DRoamTarget(vw, vh, startX, startY);
+  const ent: BuddyEntity = {
     id,
-    x: Math.max(80, Math.min(vw - 110, centerX)),
-    y: Math.max(110, Math.min(vh - 110, centerY)),
-    vx: goingRight ? 48 : -48,
-    vy: ((index % 3) - 1) * 14,
-    facing: goingRight ? 'right' : 'left',
+    x: startX,
+    y: startY,
+    vx: 0,
+    vy: 0,
+    targetX,
+    targetY,
+    facing: targetX >= startX ? 'right' : 'left',
     aiState: 'walk',
-    stateTimerMs: 2600 + index * 700,
+    stateTimerMs: 2800 + index * 650,
     stepPhase: 0,
     stepTimerMs: 0,
     breathe: false,
@@ -65,6 +117,8 @@ function createInitialEntity(id: string, index: number): BuddyEntity {
     hopVy: 0,
     heartTimerMs: 0,
   };
+  steerEntityToward(ent, 54 + (index % 3) * 8);
+  return ent;
 }
 
 export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
@@ -104,7 +158,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
     setRenderTick((t) => (t + 1) % 100000);
   }, [buddies]);
 
-  // Main animation & roaming loop
+  // Main animation & 2D roaming loop
   useEffect(() => {
     if (buddies.length === 0) return;
 
@@ -124,7 +178,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
       const vh = window.innerHeight;
       const minX = 76;
       const maxX = Math.max(minX + 40, vw - BUDDY_SIZE - 24);
-      const minY = 90;
+      const minY = 80;
       const maxY = Math.max(minY + 40, vh - BUDDY_SIZE - 28);
 
       entitiesRef.current.forEach((ent) => {
@@ -156,7 +210,6 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             if (ent.lookTimerMs <= 0) {
               ent.lookTimerMs = 950 + Math.random() * 1400;
               if (ent.aiState === 'walk') {
-                // Glance toward walking direction or forward
                 ent.eyePose = Math.random() < 0.72 ? 'right' : 'center';
               } else {
                 const dirs: BuddyEyePose[] = ['left', 'center', 'right'];
@@ -185,12 +238,12 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             ent.hopOffsetY = 0;
             ent.hopVy = 0;
             ent.aiState = 'idle';
-            ent.stateTimerMs = 1400 + Math.random() * 1200;
+            ent.stateTimerMs = 1100 + Math.random() * 1100;
           }
           return;
         }
 
-        // Walk movement & leg cycle
+        // 2D Walk movement & leg cycle
         if (ent.aiState === 'walk') {
           ent.x += (ent.vx * dt) / 1000;
           ent.y += (ent.vy * dt) / 1000;
@@ -218,6 +271,20 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             ent.stepTimerMs = 0;
             ent.stepPhase = (ent.stepPhase + 1) % 4;
           }
+
+          // Pick a fresh 2D waypoint or pause when arriving near target
+          const distToTarget = Math.hypot(ent.targetX - ent.x, ent.targetY - ent.y);
+          if (distToTarget <= 18) {
+            if (Math.random() < 0.45) {
+              const next = pick2DRoamTarget(vw, vh, ent.x, ent.y);
+              ent.targetX = next.targetX;
+              ent.targetY = next.targetY;
+              steerEntityToward(ent, 48 + Math.random() * 26);
+              ent.stateTimerMs = 2400 + Math.random() * 2600;
+            } else {
+              ent.stateTimerMs = 0;
+            }
+          }
         }
 
         // State transitions
@@ -225,30 +292,25 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
         if (ent.stateTimerMs <= 0) {
           const r = Math.random();
           if (ent.aiState === 'walk') {
-            if (r < 0.62) {
+            if (r < 0.55) {
               ent.aiState = 'idle';
-              ent.stateTimerMs = 1700 + Math.random() * 1600;
-            } else {
+              ent.stateTimerMs = 1400 + Math.random() * 1400;
+            } else if (r < 0.88) {
               ent.aiState = 'sit';
-              ent.stateTimerMs = 2000 + Math.random() * 1800;
+              ent.stateTimerMs = 1600 + Math.random() * 1500;
+            } else {
+              ent.aiState = 'hop';
+              ent.hopOffsetY = -1;
+              ent.hopVy = -160;
             }
           } else {
-            // Start walking toward middle/across viewport
+            // Walk freely in any 2D direction (up, down, left, right, diagonal)
             ent.aiState = 'walk';
-            const goRight =
-              ent.x < vw * 0.25
-                ? true
-                : ent.x > vw * 0.75
-                ? false
-                : Math.random() < 0.5;
-            const speed = 44 + Math.random() * 24;
-            ent.vx = goRight ? speed : -speed;
-            ent.facing = goRight ? 'right' : 'left';
-            // Gentle vertical wander keeping near middle/lower-middle screen
-            const targetMidY = vh * 0.62;
-            const pullToMid = Math.sign(targetMidY - ent.y) * 10;
-            ent.vy = (Math.random() - 0.5) * 26 + pullToMid * 0.5;
-            ent.stateTimerMs = 2600 + Math.random() * 3200;
+            const next = pick2DRoamTarget(vw, vh, ent.x, ent.y);
+            ent.targetX = next.targetX;
+            ent.targetY = next.targetY;
+            steerEntityToward(ent, 48 + Math.random() * 28);
+            ent.stateTimerMs = 2800 + Math.random() * 3400;
           }
         }
       });

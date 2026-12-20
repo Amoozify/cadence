@@ -307,6 +307,7 @@ interface LiveBuddyPreviewProps {
   buddy: ScreenBuddyItem;
   size?: number;
   patrolWidth?: number;
+  patrolHeight?: number;
   forcedMode?: 'auto' | 'walk' | 'idle' | 'sit' | 'hop';
 }
 
@@ -314,6 +315,7 @@ export const LiveBuddyPreview: React.FC<LiveBuddyPreviewProps> = ({
   buddy,
   size = 76,
   patrolWidth = 44,
+  patrolHeight,
   forcedMode = 'auto',
 }) => {
   const [tick, setTick] = React.useState(0);
@@ -362,22 +364,26 @@ export const LiveBuddyPreview: React.FC<LiveBuddyPreviewProps> = ({
       ? 'center'
       : 'right';
 
-  // Smooth horizontal patrol inside the card stage when walking
-  const patrolCycle = (tick % 32) / 32;
+  // Smooth 2D figure-eight patrol (up/down + left/right) inside preview stages
+  const theta = ((tick % 48) / 48) * Math.PI * 2;
+  const velX = Math.cos(theta);
   const facing: 'right' | 'left' =
-    activeMode === 'walk' && patrolCycle >= 0.5 ? 'left' : 'right';
+    activeMode === 'walk' && velX < 0 ? 'left' : 'right';
+  const resolvedPatrolHeight =
+    patrolHeight ?? (patrolWidth > 0 ? Math.round(patrolWidth * 0.42) : 0);
   const offsetX =
-    activeMode === 'walk'
-      ? Math.round(
-          ((patrolCycle < 0.5 ? patrolCycle * 2 : (1 - patrolCycle) * 2) - 0.5) *
-            patrolWidth
-        )
+    activeMode === 'walk' && patrolWidth > 0
+      ? Math.round(Math.sin(theta) * (patrolWidth * 0.5))
+      : 0;
+  const offsetY =
+    activeMode === 'walk' && resolvedPatrolHeight > 0
+      ? Math.round(Math.sin(theta * 2) * (resolvedPatrolHeight * 0.5))
       : 0;
 
   return (
     <div
       className="flex items-center justify-center transition-transform duration-150"
-      style={{ transform: `translateX(${offsetX}px)` }}
+      style={{ transform: `translate3d(${offsetX}px, ${offsetY}px, 0)` }}
     >
       <PixelBuddySprite
         buddy={buddy}
