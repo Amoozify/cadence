@@ -8,8 +8,15 @@ export interface RealtimeEndpoint {
 }
 
 /**
+ * Default shared Cloudflare Workers + Durable Objects realtime hub.
+ * Override anytime via VITE_REALTIME_WS_URL.
+ */
+const DEFAULT_CLOUDFLARE_REALTIME_WS_URL =
+  'wss://voskchat-realtime.forverlaster.workers.dev/ws';
+
+/**
  * Resolves the active realtime WebSocket endpoint in priority order:
- * 1. Dedicated Cloudflare Workers + Durable Objects relay (`VITE_REALTIME_WS_URL`)
+ * 1. Dedicated Cloudflare Workers + Durable Objects relay (`VITE_REALTIME_WS_URL` or default deployed hub)
  * 2. Built-in Express WebSocket hub (`/api/realtime`) when running full-stack Node
  * 3. Supabase Realtime (fallback only, with postgres_changes & media relay disabled)
  */
@@ -17,10 +24,15 @@ export function resolveRealtimeEndpoint(
   room = 'global',
   preferFallback = false
 ): RealtimeEndpoint {
-  const cfUrl =
+  const disableDefaultCf =
+    typeof import.meta !== 'undefined' &&
+    String(import.meta.env?.VITE_DISABLE_DEFAULT_CLOUDFLARE_REALTIME || '').toLowerCase() ===
+      'true';
+  const envCfUrl =
     typeof import.meta !== 'undefined' && import.meta.env?.VITE_REALTIME_WS_URL
       ? String(import.meta.env.VITE_REALTIME_WS_URL).trim()
       : '';
+  const cfUrl = envCfUrl || (disableDefaultCf ? '' : DEFAULT_CLOUDFLARE_REALTIME_WS_URL);
 
   if (cfUrl && !preferFallback) {
     try {

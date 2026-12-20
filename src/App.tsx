@@ -1642,7 +1642,7 @@ export default function App() {
         !shouldFetchMembersFull &&
         !wsConnected &&
         (lastLightPresenceSyncAt === 0 ||
-          nowMs - lastLightPresenceSyncAt > 120_000);
+          nowMs - lastLightPresenceSyncAt > 50_000);
       const shouldFetchFriends =
         full ||
         lastFriendsSyncAt === 0 ||
@@ -2789,7 +2789,7 @@ export default function App() {
     };
     pushDbHeartbeatRef.current = () => pushDbHeartbeat(false);
     const lockKeepAliveTimer = window.setInterval(updateVoiceTabLock, 15_000);
-    const timer = window.setInterval(() => pushDbHeartbeat(false), 120_000);
+    const timer = window.setInterval(() => pushDbHeartbeat(false), 30_000);
     return () => {
       pushDbHeartbeatRef.current = null;
       window.clearInterval(lockKeepAliveTimer);
@@ -3833,7 +3833,7 @@ export default function App() {
       const isDbFresh =
         isDbSynced &&
         Number.isFinite(updatedMs) &&
-        getServerNowMs() - updatedMs < 65_000 &&
+        getServerNowMs() - updatedMs < 95_000 &&
         m.status !== 'offline';
       const leftAfterLatestDb =
         leftAt > 0 &&

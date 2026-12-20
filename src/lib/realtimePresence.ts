@@ -301,6 +301,7 @@ export class RealtimePresenceClient {
   private transport: RealtimeTransport = 'cloudflare';
   private useSupabaseFallback = false;
   private nonSupabaseFailures = 0;
+  private hasLoggedWsWarning = false;
   private reconnectAttempts = 0;
   private presenceRejoinAttempts = 0;
   private lastTrackSentAt = 0;
@@ -1091,17 +1092,27 @@ export class RealtimePresenceClient {
               }
             }, 20000);
           }
+          if (!this.joined && this.transport !== 'supabase' && !this.useSupabaseFallback) {
+            this.nonSupabaseFailures += 1;
+            if (this.nonSupabaseFailures === 2 && !this.hasLoggedWsWarning) {
+              this.hasLoggedWsWarning = true;
+              console.warn(
+                `[Realtime] Failed to connect via "${this.transport}" WebSocket. ` +
+                  (this.transport === 'app-ws'
+                    ? 'Set VITE_REALTIME_WS_URL to your deployed Cloudflare Worker (cloudflare/realtime-worker) so all hosts/users share one live hub without Supabase Realtime egress.'
+                    : 'Check that your VITE_REALTIME_WS_URL Cloudflare Worker is deployed and reachable.')
+              );
+            }
+          }
           const shouldSwitchToFallback =
             isSupabaseRealtimeFallbackEnabled() &&
             !this.joined &&
             this.transport !== 'supabase' &&
-            !this.useSupabaseFallback;
+            !this.useSupabaseFallback &&
+            this.nonSupabaseFailures >= 2;
           if (shouldSwitchToFallback) {
-            this.nonSupabaseFailures += 1;
-            if (this.nonSupabaseFailures >= 2) {
-              this.useSupabaseFallback = true;
-              this.reconnectAttempts = 0;
-            }
+            this.useSupabaseFallback = true;
+            this.reconnectAttempts = 0;
           }
           const delay =
             this.useSupabaseFallback && shouldSwitchToFallback
