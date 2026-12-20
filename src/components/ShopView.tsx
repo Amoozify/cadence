@@ -53,12 +53,12 @@ interface ShopViewProps {
   giftRecipients?: MemberPresence[];
   onBuyDecoration: (
     item: AvatarDecorationItem
-  ) => Promise<PurchaseInvoice | null | void> | PurchaseInvoice | null | void;
+  ) => Promise<PurchaseInvoice | null> | PurchaseInvoice | null;
   onGiftDecoration?: (
     item: AvatarDecorationItem,
     recipient: MemberPresence,
     note?: string
-  ) => Promise<PurchaseInvoice | null | void> | PurchaseInvoice | null | void;
+  ) => Promise<PurchaseInvoice | null> | PurchaseInvoice | null;
   onEquipDecoration: (decorationId: string | null) => Promise<void> | void;
   onOpenPurchaseInvoices?: () => void;
   onOpenVoskPlus?: () => void;

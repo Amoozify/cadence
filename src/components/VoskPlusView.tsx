@@ -60,13 +60,13 @@ interface VoskPlusViewProps {
   onSubscribeVoskPlus: (
     tier: VoskPlusTier,
     billing: VoskPlusBilling
-  ) => Promise<PurchaseInvoice | null | void> | PurchaseInvoice | null | void;
+  ) => Promise<PurchaseInvoice | null> | PurchaseInvoice | null;
   onGiftVoskPlus: (
     tier: VoskPlusTier,
     billing: VoskPlusBilling,
     recipient: MemberPresence,
     note?: string
-  ) => Promise<PurchaseInvoice | null | void> | PurchaseInvoice | null | void;
+  ) => Promise<PurchaseInvoice | null> | PurchaseInvoice | null;
   onApplyThemePreset: (preset: VoskPlusThemePreset) => void;
   onOpenShop: () => void;
   onOpenProfile?: () => void;
@@ -404,7 +404,7 @@ export const VoskPlusView: React.FC<VoskPlusViewProps> = ({
 
     setSubmittingCheckout(true);
     try {
-      let maybeInvoice: PurchaseInvoice | null | void = null;
+      let maybeInvoice: PurchaseInvoice | null = null;
       if (checkoutState.mode === 'self') {
         maybeInvoice = await onSubscribeVoskPlus(
           checkoutState.tier,
