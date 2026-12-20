@@ -468,7 +468,10 @@ interface PackedServerMeta {
   sectionOrder?: string[];
   bannedIds?: string[];
   timeouts?: Record<string, number>;
-  voiceModerations?: Record<string, { muted?: boolean; deafened?: boolean }>;
+  voiceModerations?: Record<
+    string,
+    { muted?: boolean; deafened?: boolean; soundboardMuted?: boolean }
+  >;
   memberRoles?: Record<string, ServerRole>;
   hubRoles?: Record<string, HubRole>;
   slowmodeSeconds?: number;
@@ -625,22 +628,33 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
       ? (metaRaw.timeouts as Record<string, number>)
       : undefined;
   let voiceModerations:
-    | Record<string, { muted?: boolean; deafened?: boolean }>
+    | Record<
+        string,
+        { muted?: boolean; deafened?: boolean; soundboardMuted?: boolean }
+      >
     | undefined;
   if (
     metaRaw?.voiceModerations &&
     typeof metaRaw.voiceModerations === 'object'
   ) {
-    const parsed: Record<string, { muted?: boolean; deafened?: boolean }> = {};
+    const parsed: Record<
+      string,
+      { muted?: boolean; deafened?: boolean; soundboardMuted?: boolean }
+    > = {};
     Object.entries(
       metaRaw.voiceModerations as Record<string, unknown>
     ).forEach(([k, v]) => {
       if (v && typeof v === 'object') {
-        const rec = v as { muted?: unknown; deafened?: unknown };
+        const rec = v as {
+          muted?: unknown;
+          deafened?: unknown;
+          soundboardMuted?: unknown;
+        };
         const muted = Boolean(rec.muted);
         const deafened = Boolean(rec.deafened);
-        if (muted || deafened) {
-          parsed[k] = { muted, deafened };
+        const soundboardMuted = Boolean(rec.soundboardMuted);
+        if (muted || deafened || soundboardMuted) {
+          parsed[k] = { muted, deafened, soundboardMuted };
         }
       }
     });

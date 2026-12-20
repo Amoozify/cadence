@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AudioLines,
+  BellOff,
   Bot,
   ChevronDown,
   Eye,
@@ -28,10 +30,12 @@ import {
 import { MemberPresence } from '../types/voice';
 import { LofiPlayerState } from '../utils/lofiPlayer';
 import { MusicChannelKind } from '../utils/onboardingValidation';
+import { SoundboardPad } from '../utils/soundboardCatalog';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { LofiChillScene } from './LofiChillScene';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
 import { HeaderNotificationBell } from './NotificationCenter';
+import { SoundboardPopover } from './SoundboardPopover';
 
 export interface RemoteScreenShareItem {
   uid: string;
@@ -84,6 +88,16 @@ interface VoiceRoomViewProps {
   onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
   disabledStreamUids?: Record<string, boolean>;
   onSetStreamDisabled?: (peerUid: string, disabled: boolean) => void;
+  onPlaySoundboardPad?: (pad: SoundboardPad) => void;
+  onStopSoundboard?: () => void;
+  soundboardVolume?: number;
+  onChangeSoundboardVolume?: (vol: number) => void;
+  soundboardMutedAll?: boolean;
+  onToggleSoundboardMuteAll?: () => void;
+  soundboardRestrictedReason?: string | null;
+  soundboardActiveByUid?: Record<string, { padName: string; padEmoji: string }>;
+  soundboardMutedUids?: Record<string, boolean>;
+  serverSoundboardMutedUids?: Record<string, boolean>;
 }
 
 const ScreenShareVideoCard: React.FC<{
@@ -320,11 +334,23 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   onContextMenuMember,
   disabledStreamUids = {},
   onSetStreamDisabled,
+  onPlaySoundboardPad,
+  onStopSoundboard,
+  soundboardVolume = 80,
+  onChangeSoundboardVolume,
+  soundboardMutedAll = false,
+  onToggleSoundboardMuteAll,
+  soundboardRestrictedReason = null,
+  soundboardActiveByUid = {},
+  soundboardMutedUids = {},
+  serverSoundboardMutedUids = {},
 }) => {
   const [showMemberTilesWhileSharing, setShowMemberTilesWhileSharing] =
     useState(false);
   const [hiddenStreamUids, setHiddenStreamUids] = useState<string[]>([]);
-  const [openDockMenu, setOpenDockMenu] = useState<'mic' | 'more' | null>(null);
+  const [openDockMenu, setOpenDockMenu] = useState<
+    'mic' | 'more' | 'soundboard' | null
+  >(null);
   const dockRef = useRef<HTMLDivElement | null>(null);
   const isRestrictedMute = isChillingChannel || Boolean(speakRestrictedReason);
 
@@ -837,6 +863,33 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                     </span>
                   )}
 
+                  {soundboardActiveByUid[member.uid] && (
+                    <span className="absolute left-3 top-3 inline-flex max-w-[140px] items-center gap-1 rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-2 py-0.5 text-[10px] font-extrabold text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E]">
+                      <span className="shrink-0">
+                        {soundboardActiveByUid[member.uid].padEmoji}
+                      </span>
+                      <span className="truncate">
+                        {soundboardActiveByUid[member.uid].padName}
+                      </span>
+                    </span>
+                  )}
+
+                  {!soundboardActiveByUid[member.uid] &&
+                    (Boolean(soundboardMutedUids[member.uid]) ||
+                      Boolean(serverSoundboardMutedUids[member.uid])) && (
+                      <span
+                        title={
+                          serverSoundboardMutedUids[member.uid]
+                            ? 'Soundboard muted by moderator'
+                            : 'Soundboard muted by you'
+                        }
+                        className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full border border-[#11131C] bg-[#FFE4E8] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#9F1239] dark:border-[#6B2137] dark:bg-[#3A1924] dark:text-[#FDA4AF]"
+                      >
+                        <BellOff className="h-2.5 w-2.5" />
+                        <span>SB MUTED</span>
+                      </span>
+                    )}
+
                   <div className="relative">
                     <DecoratedAvatar
                       src={member.avatar}
@@ -1135,6 +1188,37 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
             <button
               type="button"
               onClick={() =>
+                setOpenDockMenu((prev) =>
+                  prev === 'soundboard' ? null : 'soundboard'
+                )
+              }
+              aria-pressed={openDockMenu === 'soundboard'}
+              aria-expanded={openDockMenu === 'soundboard'}
+              aria-label="Open Soundboard (1,050+ sounds)"
+              title={
+                soundboardRestrictedReason
+                  ? soundboardRestrictedReason
+                  : soundboardMutedAll
+                  ? 'Soundboard (Incoming Muted)'
+                  : 'Soundboard'
+              }
+              className={`relative flex h-9 w-10 items-center justify-center rounded-xl transition-all active:translate-y-[1px] ${
+                openDockMenu === 'soundboard'
+                  ? 'border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]'
+                  : soundboardMutedAll || Boolean(soundboardRestrictedReason)
+                  ? 'text-[#E11D48] hover:bg-[#FFE4E8] dark:text-[#FB7185] dark:hover:bg-[#3A1924]'
+                  : 'text-[#11131C] hover:bg-[#D8DCFF] dark:text-[#F1F4FF] dark:hover:bg-[#313958]'
+              }`}
+            >
+              <AudioLines className="h-[18px] w-[18px]" />
+              {(soundboardMutedAll || Boolean(soundboardRestrictedReason)) && (
+                <BellOff className="absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full bg-[#11131C] p-[1px] text-white" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
                 setOpenDockMenu((prev) => (prev === 'more' ? null : 'more'))
               }
               aria-label="More call options"
@@ -1149,11 +1233,47 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
               <MoreHorizontal className="h-[19px] w-[19px]" />
             </button>
 
+            {openDockMenu === 'soundboard' && onPlaySoundboardPad && (
+              <SoundboardPopover
+                onPlayPad={onPlaySoundboardPad}
+                onStopAll={() => onStopSoundboard?.()}
+                volume={soundboardVolume}
+                onChangeVolume={(vol) => onChangeSoundboardVolume?.(vol)}
+                soundboardMutedAll={soundboardMutedAll}
+                onToggleMuteAll={() => onToggleSoundboardMuteAll?.()}
+                restrictedReason={soundboardRestrictedReason}
+                onClose={() => setOpenDockMenu(null)}
+              />
+            )}
+
             {openDockMenu === 'more' && (
               <div
                 role="menu"
                 className="ink-card absolute bottom-[calc(100%+10px)] right-0 z-40 w-56 rounded-2xl bg-[#ECEEFF] p-2 text-xs text-[#11131C] dark:bg-[#1E2336] dark:text-[#F1F4FF]"
               >
+                {onToggleSoundboardMuteAll && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onToggleSoundboardMuteAll();
+                      setOpenDockMenu(null);
+                    }}
+                    className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left font-bold transition-colors ${
+                      soundboardMutedAll
+                        ? 'text-[#15803D] hover:bg-[#DCFCE7] dark:text-[#48E58B] dark:hover:bg-[#163326]'
+                        : 'text-[#E11D48] hover:bg-[#FFE4E8] dark:text-[#FB7185] dark:hover:bg-[#3A1924]'
+                    }`}
+                  >
+                    <BellOff className="h-4 w-4 shrink-0" />
+                    <span>
+                      {soundboardMutedAll
+                        ? 'Unmute Soundboard'
+                        : 'Mute Soundboard'}
+                    </span>
+                  </button>
+                )}
+
                 {hasVisibleScreenShare && (
                   <button
                     type="button"

@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowRightLeft,
   Ban,
+  BellOff,
   Check,
   Clock,
   Gavel,
@@ -30,11 +31,13 @@ export interface MemberContextMenuProps {
   isBlocked: boolean;
   localVolume: number;
   localMuted: boolean;
+  localSoundboardMuted?: boolean;
   streamDisabled: boolean;
   canModerateTarget: boolean;
   serverName?: string | null;
   serverVoiceMuted: boolean;
   serverVoiceDeafened: boolean;
+  serverSoundboardMuted?: boolean;
   timeoutUntilMs: number;
   onClose: () => void;
   onInspectProfile: (member: MemberPresence) => void;
@@ -45,10 +48,12 @@ export interface MemberContextMenuProps {
   onRemoveRelation: (relationId: string) => void;
   onChangeLocalVolume: (uid: string, volume: number) => void;
   onToggleLocalMute: (uid: string) => void;
+  onToggleLocalSoundboardMute?: (uid: string) => void;
   onToggleDisableStream: (uid: string) => void;
   onToggleBlock: (member: MemberPresence, currentlyBlocked: boolean) => void;
   onToggleServerVoiceMute?: (member: MemberPresence) => void;
   onToggleServerVoiceMuteDeafen?: (member: MemberPresence) => void;
+  onToggleServerSoundboardMute?: (member: MemberPresence) => void;
   onDisconnectMember?: (member: MemberPresence) => void;
   canMoveTarget?: boolean;
   voiceChannels?: Array<{ id: string; name: string }>;
@@ -77,11 +82,13 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
   isBlocked,
   localVolume,
   localMuted,
+  localSoundboardMuted = false,
   streamDisabled,
   canModerateTarget,
   serverName,
   serverVoiceMuted,
   serverVoiceDeafened,
+  serverSoundboardMuted = false,
   timeoutUntilMs,
   onClose,
   onInspectProfile,
@@ -92,10 +99,12 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
   onRemoveRelation,
   onChangeLocalVolume,
   onToggleLocalMute,
+  onToggleLocalSoundboardMute,
   onToggleDisableStream,
   onToggleBlock,
   onToggleServerVoiceMute,
   onToggleServerVoiceMuteDeafen,
+  onToggleServerSoundboardMute,
   onDisconnectMember,
   canMoveTarget = false,
   voiceChannels = [],
@@ -313,6 +322,30 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
               </span>
             </button>
 
+            {!member.isBot && onToggleLocalSoundboardMute && (
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={localSoundboardMuted}
+                onClick={() => onToggleLocalSoundboardMute(member.uid)}
+                className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition-colors hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
+              >
+                <span className="flex items-center gap-2">
+                  <BellOff className="h-3.5 w-3.5 opacity-80" />
+                  <span>Mute Soundboard</span>
+                </span>
+                <span
+                  className={`flex h-4 w-4 items-center justify-center rounded border-[1.5px] transition-colors ${
+                    localSoundboardMuted
+                      ? 'border-[#4B55F6] bg-[#4B55F6] text-white'
+                      : 'border-[#4B5270]/60 bg-transparent dark:border-[#8E98C2]/60'
+                  }`}
+                >
+                  {localSoundboardMuted && <Check className="h-3 w-3 stroke-[3]" />}
+                </span>
+              </button>
+            )}
+
             {!member.isBot && (
               <button
                 type="button"
@@ -391,6 +424,32 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
                       }`}
                     >
                       {isBothMutedAndDeafened && (
+                        <Check className="h-3 w-3 stroke-[3]" />
+                      )}
+                    </span>
+                  </button>
+                )}
+
+                {onToggleServerSoundboardMute && (
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={serverSoundboardMuted}
+                    onClick={() => onToggleServerSoundboardMute(member)}
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition-colors hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
+                  >
+                    <span className="flex items-center gap-2">
+                      <BellOff className="h-3.5 w-3.5 text-[#F43F5E]" />
+                      <span>Mute Soundboard (All)</span>
+                    </span>
+                    <span
+                      className={`flex h-4 w-4 items-center justify-center rounded border-[1.5px] transition-colors ${
+                        serverSoundboardMuted
+                          ? 'border-[#F43F5E] bg-[#F43F5E] text-white'
+                          : 'border-[#4B5270]/60 bg-transparent dark:border-[#8E98C2]/60'
+                      }`}
+                    >
+                      {serverSoundboardMuted && (
                         <Check className="h-3 w-3 stroke-[3]" />
                       )}
                     </span>

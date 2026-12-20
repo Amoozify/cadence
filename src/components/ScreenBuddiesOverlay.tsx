@@ -48,9 +48,11 @@ import {
   PixelUmbrellaProp,
 } from './PixelBuddyEffects';
 import {
-  BUDDY_ANIMATIONS_CATALOG,
   BuddyAnimationSpec,
+  IndexedNoRepeatDeck,
   NoRepeatDeck,
+  TOTAL_ANIMATIONS_COUNT,
+  getBuddyAnimationByIndex,
 } from '../utils/buddyAnimationsCatalog';
 import {
   COMFORTED_LINES_CATALOG,
@@ -417,7 +419,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
   const duoCooldownRef = useRef(4800);
 
   // Persistent non-repeating shuffle decks across page refreshes!
-  const animDeckRef = useRef<NoRepeatDeck<BuddyAnimationSpec> | null>(null);
+  const animDeckRef = useRef<IndexedNoRepeatDeck<BuddyAnimationSpec> | null>(null);
   const convoDeckRef = useRef<NoRepeatDeck<ConversationScript> | null>(null);
   const soloDeckRef = useRef<NoRepeatDeck<string> | null>(null);
   const hurtDeckRef = useRef<NoRepeatDeck<string> | null>(null);
@@ -426,9 +428,10 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
   const comfortDeckRef = useRef<NoRepeatDeck<string> | null>(null);
 
   if (!animDeckRef.current) {
-    animDeckRef.current = new NoRepeatDeck(
-      BUDDY_ANIMATIONS_CATALOG,
-      'cadence_buddy_anim_deck_v1'
+    animDeckRef.current = new IndexedNoRepeatDeck(
+      TOTAL_ANIMATIONS_COUNT,
+      getBuddyAnimationByIndex,
+      'cadence_buddy_anim_deck_v2'
     );
   }
   if (!convoDeckRef.current) {
@@ -2070,17 +2073,21 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
         const animSpec = ent.aiState === 'custom_anim' ? ent.activeAnim : null;
         if (animSpec) {
           ent.animAgeMs += dt;
-          if (animSpec.motion === 'float_wave') {
-            ent.airY = -18 + Math.sin(now / 280 + ent.x * 0.02) * 6;
+          if (animSpec.motion === 'float_wave' || animSpec.motion === 'hover_bob') {
+            const bobAmp = animSpec.motion === 'hover_bob' ? 9 : 6;
+            const bobBase = animSpec.motion === 'hover_bob' ? -12 : -18;
+            ent.airY = bobBase + Math.sin(now / 260 + ent.x * 0.02) * bobAmp;
             ent.airVy = 0;
           } else if (
-            (animSpec.motion === 'bounce_hop' || animSpec.motion === 'spin_hop') &&
+            (animSpec.motion === 'bounce_hop' ||
+              animSpec.motion === 'spin_hop' ||
+              animSpec.motion === 'pogo_bounce') &&
             ent.airY === 0 &&
             ent.airVy === 0 &&
-            Math.random() < 0.045 &&
+            Math.random() < (animSpec.motion === 'pogo_bounce' ? 0.14 : 0.045) &&
             ent.speech === null
           ) {
-            ent.airVy = -245;
+            ent.airVy = animSpec.motion === 'pogo_bounce' ? -305 : -245;
           }
           if (Math.random() < animSpec.particleRate * 0.55) {
             spawnParticles(
@@ -2095,7 +2102,8 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
 
         // Air hop/knockback gravity
         if (
-          (!animSpec || animSpec.motion !== 'float_wave') &&
+          (!animSpec ||
+            (animSpec.motion !== 'float_wave' && animSpec.motion !== 'hover_bob')) &&
           (ent.airY < 0 || ent.airVy < 0)
         ) {
           ent.airVy += GRAVITY_PX_S2 * dtSec;
@@ -2359,6 +2367,39 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
               ent.x += ent.vx * dtSec;
               ent.y += ent.vy * dtSec;
             }
+          } else if (animSpec.motion === 'spiral_zoom') {
+            const ang = ent.animAgeMs * 0.0065;
+            const pulse = 0.65 + 0.55 * Math.sin(ent.animAgeMs * 0.003);
+            const dx = Math.cos(ang) * animSpec.speed * pulse;
+            const dy = Math.sin(ang) * animSpec.speed * pulse;
+            ent.x += dx * dtSec;
+            ent.y += dy * dtSec;
+            ent.facing = dx >= 0 ? 'right' : 'left';
+          } else if (animSpec.motion === 'skid_slide') {
+            const burst = Math.abs(Math.cos(ent.animAgeMs * 0.0045));
+            ent.x += ent.vx * (0.35 + burst * 1.15) * dtSec;
+            ent.y += ent.vy * (0.35 + burst * 1.15) * dtSec;
+          } else if (animSpec.motion === 'patrol_box') {
+            const leg = Math.floor(ent.animAgeMs / 750) % 4;
+            const spd = Math.max(40, animSpec.speed);
+            if (leg === 0) {
+              ent.x += spd * dtSec;
+              ent.facing = 'right';
+            } else if (leg === 1) {
+              ent.y += spd * 0.75 * dtSec;
+            } else if (leg === 2) {
+              ent.x -= spd * dtSec;
+              ent.facing = 'left';
+            } else {
+              ent.y -= spd * 0.75 * dtSec;
+            }
+          } else if (animSpec.motion === 'boomerang') {
+            const osc = Math.sin(ent.animAgeMs * 0.0035);
+            const dx = ent.vx * osc * 1.25;
+            const dy = ent.vy * osc * 0.9;
+            ent.x += dx * dtSec;
+            ent.y += dy * dtSec;
+            if (Math.abs(dx) > 4) ent.facing = dx >= 0 ? 'right' : 'left';
           } else {
             ent.x += ent.vx * dtSec;
             ent.y += ent.vy * dtSec;
@@ -2941,6 +2982,8 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             : 0;
 
         let innerRotateDeg = 0;
+        let innerScaleX = 1;
+        let innerScaleY = 1;
         if (animSpec) {
           if (animSpec.rotate === 'sway') {
             innerRotateDeg = ent.breathe ? 4 : -4;
@@ -2950,6 +2993,17 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             innerRotateDeg = ent.facing === 'right' ? 9 : -9;
           } else if (animSpec.rotate === 'flip_spin') {
             innerRotateDeg = (ent.effectPhase * 45) % 360;
+          } else if (animSpec.rotate === 'headbang') {
+            innerRotateDeg = ent.effectPhase % 2 === 0 ? 12 : -5;
+            innerScaleY = ent.effectPhase % 2 === 0 ? 0.93 : 1.04;
+          } else if (animSpec.rotate === 'barrel_roll') {
+            innerRotateDeg = (ent.effectPhase * 90) % 360;
+            innerScaleX = 0.94;
+          } else if (animSpec.rotate === 'squish_bounce') {
+            innerScaleX = ent.effectPhase % 2 === 0 ? 1.12 : 0.92;
+            innerScaleY = ent.effectPhase % 2 === 0 ? 0.88 : 1.1;
+          } else if (animSpec.rotate === 'pendulum') {
+            innerRotateDeg = ent.effectPhase % 2 === 0 ? -14 : 14;
           }
         }
 
@@ -3178,7 +3232,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                   </button>
                   <button
                     type="button"
-                    title="Next animation (1,440+ animations!)"
+                    title="Next animation (120,000+ animations!)"
                     aria-label={`Play random animation for ${buddy.name}`}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -3426,8 +3480,10 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             >
               <div
                 style={
-                  innerRotateDeg !== 0
-                    ? { transform: `rotate(${innerRotateDeg}deg)` }
+                  innerRotateDeg !== 0 || innerScaleX !== 1 || innerScaleY !== 1
+                    ? {
+                        transform: `rotate(${innerRotateDeg}deg) scale(${innerScaleX}, ${innerScaleY})`,
+                      }
                     : undefined
                 }
                 className={`transition-transform duration-150 ${

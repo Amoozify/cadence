@@ -123,6 +123,8 @@ import {
   loadVoiceKeybindSettings,
   saveVoiceKeybindSettings,
 } from './utils/voiceKeybinds';
+import { SoundboardPad } from './utils/soundboardCatalog';
+import { soundboardEngine } from './utils/soundboardEngine';
 import { createSimulatedScreenStream } from './utils/screenStreamFallback';
 import {
   ThemeMode,
@@ -1084,6 +1086,15 @@ export default function App() {
   const [disabledStreamUids, setDisabledStreamUids] = useState<
     Record<string, boolean>
   >({});
+  const [soundboardVolume, setSoundboardVolume] = useState<number>(80);
+  const [soundboardMutedAll, setSoundboardMutedAll] = useState<boolean>(false);
+  const [soundboardMutedUids, setSoundboardMutedUids] = useState<
+    Record<string, boolean>
+  >({});
+  const [soundboardActiveByUid, setSoundboardActiveByUid] = useState<
+    Record<string, { padName: string; padEmoji: string }>
+  >({});
+  const soundboardActiveTimersRef = useRef<Record<string, number>>({});
   const [memberMenuState, setMemberMenuState] = useState<{
     member: MemberPresence;
     x: number;
@@ -1126,7 +1137,14 @@ export default function App() {
 
   useEffect(() => {
     lofiPlayer.setMuted(isDeafened);
+    if (isDeafened) {
+      soundboardEngine.stopAll();
+    }
   }, [isDeafened]);
+
+  useEffect(() => {
+    soundboardEngine.setVolume(soundboardVolume);
+  }, [soundboardVolume]);
 
   useEffect(() => () => lofiPlayer.stop(), []);
 
@@ -3290,6 +3308,9 @@ export default function App() {
 
   const isServerVoiceMuted = Boolean(activeVoiceServerVoiceMod?.muted);
   const isServerVoiceDeafened = Boolean(activeVoiceServerVoiceMod?.deafened);
+  const isServerSoundboardMuted = Boolean(
+    activeVoiceServerVoiceMod?.soundboardMuted
+  );
 
   const activeVoiceSpeakRestrictedReason = useMemo(() => {
     if (!activeVoice) return null;
@@ -3317,6 +3338,23 @@ export default function App() {
     isSelfPrivileged,
     isServerVoiceMuted,
     isServerVoiceDeafened,
+  ]);
+
+  const activeVoiceSoundboardRestrictedReason = useMemo(() => {
+    if (!activeVoice) return null;
+    if (isServerSoundboardMuted) {
+      return 'Your soundboard is muted by a moderator.';
+    }
+    if (isServerVoiceDeafened || isServerVoiceMuted) {
+      return activeVoiceSpeakRestrictedReason;
+    }
+    return activeVoiceSpeakRestrictedReason;
+  }, [
+    activeVoice,
+    isServerSoundboardMuted,
+    isServerVoiceDeafened,
+    isServerVoiceMuted,
+    activeVoiceSpeakRestrictedReason,
   ]);
 
   useEffect(() => {
@@ -3935,7 +3973,50 @@ export default function App() {
     } catch {
       setDisabledStreamUids({});
     }
+    try {
+      const rawSbVol = window.localStorage.getItem(
+        `cadence_sb_volume_${selfUid}`
+      );
+      if (rawSbVol !== null) {
+        const parsedVol = Number(rawSbVol);
+        if (Number.isFinite(parsedVol)) {
+          setSoundboardVolume(Math.max(0, Math.min(100, Math.round(parsedVol))));
+        }
+      }
+      const rawSbMuteAll = window.localStorage.getItem(
+        `cadence_sb_muted_all_${selfUid}`
+      );
+      setSoundboardMutedAll(rawSbMuteAll === 'true');
+      const rawSbMutedUids = window.localStorage.getItem(
+        `cadence_sb_muted_uids_${selfUid}`
+      );
+      const parsedSbUids = rawSbMutedUids ? JSON.parse(rawSbMutedUids) : {};
+      setSoundboardMutedUids(
+        parsedSbUids && typeof parsedSbUids === 'object' ? parsedSbUids : {}
+      );
+    } catch {
+      setSoundboardMutedUids({});
+    }
   }, [selfUid]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        `cadence_sb_volume_${selfUid}`,
+        String(soundboardVolume)
+      );
+      window.localStorage.setItem(
+        `cadence_sb_muted_all_${selfUid}`,
+        soundboardMutedAll ? 'true' : 'false'
+      );
+      window.localStorage.setItem(
+        `cadence_sb_muted_uids_${selfUid}`,
+        JSON.stringify(soundboardMutedUids)
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [soundboardVolume, soundboardMutedAll, soundboardMutedUids, selfUid]);
 
   useEffect(() => {
     try {
@@ -6438,6 +6519,34 @@ export default function App() {
         }
         return next;
       });
+    } else if (signal.kind === 'voice_soundboard_play') {
+      if (
+        !activeVoice ||
+        activeVoice.serverId !== signal.serverId ||
+        activeVoice.channelId !== signal.channelId ||
+        signal.fromUid === selfUid
+      ) {
+        return;
+      }
+      const srv = servers.find((s) => s.id === signal.serverId);
+      const senderServerMod = srv?.voiceModerations?.[signal.fromUid];
+      if (
+        senderServerMod?.soundboardMuted ||
+        senderServerMod?.muted ||
+        senderServerMod?.deafened
+      ) {
+        return;
+      }
+      if (
+        isDeafened ||
+        soundboardMutedAll ||
+        soundboardMutedUids[signal.fromUid] ||
+        blockedUidSet.has(signal.fromUid)
+      ) {
+        return;
+      }
+      soundboardEngine.playPadById(signal.padId, soundboardVolume);
+      triggerSoundboardTileBadge(signal.fromUid, signal.padName, signal.padEmoji);
     } else if (signal.kind === 'voice_moderation') {
       if (signal.action === 'disconnect') {
         setLivePresenceMap((prev) => {
@@ -6555,12 +6664,30 @@ export default function App() {
           if (s.id !== signal.serverId) return s;
           if (signal.action === 'voice_state') {
             const nextVoiceMods = { ...(s.voiceModerations ?? {}) };
-            if (!signal.muted && !signal.deafened) {
+            const prevMod = nextVoiceMods[signal.targetUid] ?? {};
+            const keepSb = Boolean(prevMod.soundboardMuted);
+            if (!signal.muted && !signal.deafened && !keepSb) {
               delete nextVoiceMods[signal.targetUid];
             } else {
               nextVoiceMods[signal.targetUid] = {
                 muted: Boolean(signal.muted),
                 deafened: Boolean(signal.deafened),
+                soundboardMuted: keepSb,
+              };
+            }
+            return { ...s, voiceModerations: nextVoiceMods };
+          }
+          if (signal.action === 'soundboard_state') {
+            const nextVoiceMods = { ...(s.voiceModerations ?? {}) };
+            const prevMod = nextVoiceMods[signal.targetUid] ?? {};
+            const sbMuted = Boolean(signal.soundboardMuted);
+            if (!prevMod.muted && !prevMod.deafened && !sbMuted) {
+              delete nextVoiceMods[signal.targetUid];
+            } else {
+              nextVoiceMods[signal.targetUid] = {
+                muted: Boolean(prevMod.muted),
+                deafened: Boolean(prevMod.deafened),
+                soundboardMuted: sbMuted,
               };
             }
             return { ...s, voiceModerations: nextVoiceMods };
@@ -7719,6 +7846,7 @@ export default function App() {
     setActiveVoice(null);
     setIsVoiceChatOpen(false);
     lofiPlayer.stop();
+    soundboardEngine.stopAll();
     playVoiceLeaveCue(userProfile?.soundEnabled === false);
 
     if (!options?.skipNavigate && destination.kind === 'voice') {
@@ -8770,6 +8898,108 @@ export default function App() {
   const handleToggleDisableStream = (peerUid: string) => {
     const nextDisabled = !Boolean(disabledStreamUids[peerUid]);
     handleSetStreamDisabled(peerUid, nextDisabled);
+  };
+
+  const triggerSoundboardTileBadge = (
+    uid: string,
+    padName: string,
+    padEmoji: string
+  ) => {
+    const existingTimer = soundboardActiveTimersRef.current[uid];
+    if (existingTimer) {
+      window.clearTimeout(existingTimer);
+    }
+    setSoundboardActiveByUid((prev) => ({
+      ...prev,
+      [uid]: { padName, padEmoji },
+    }));
+    soundboardActiveTimersRef.current[uid] = window.setTimeout(() => {
+      setSoundboardActiveByUid((prev) => {
+        if (!(uid in prev)) return prev;
+        const next = { ...prev };
+        delete next[uid];
+        return next;
+      });
+      delete soundboardActiveTimersRef.current[uid];
+    }, 2400);
+  };
+
+  const handlePlaySoundboardPad = (pad: SoundboardPad) => {
+    if (!activeVoice) return;
+    if (activeVoiceSoundboardRestrictedReason) {
+      setVoiceDisconnectToast({
+        id: `${Date.now()}`,
+        message: activeVoiceSoundboardRestrictedReason,
+        tone: 'danger',
+      });
+      return;
+    }
+    if (!isDeafened) {
+      soundboardEngine.playPad(pad, soundboardVolume);
+    }
+    triggerSoundboardTileBadge(selfUid, pad.name, pad.emoji);
+    presenceRef.current?.sendChatSignal({
+      kind: 'voice_soundboard_play',
+      serverId: activeVoice.serverId,
+      channelId: activeVoice.channelId,
+      fromUid: selfUid,
+      fromName: selfMember.displayName,
+      padId: pad.id,
+      padName: pad.name,
+      padEmoji: pad.emoji,
+      sentAtMs: Date.now(),
+    });
+  };
+
+  const handleToggleSoundboardMuteAll = () => {
+    setSoundboardMutedAll((prev) => {
+      const next = !prev;
+      if (next) {
+        soundboardEngine.stopAll();
+      }
+      return next;
+    });
+  };
+
+  const handleToggleLocalSoundboardMute = (peerUid: string) => {
+    setSoundboardMutedUids((prev) => {
+      const next = { ...prev };
+      if (next[peerUid]) {
+        delete next[peerUid];
+      } else {
+        next[peerUid] = true;
+      }
+      return next;
+    });
+  };
+
+  const handleToggleServerSoundboardMute = (target: MemberPresence) => {
+    const srv = moderationContextServer;
+    if (!srv || !canCallerModerateTarget(srv, target)) return;
+    const prevMod = srv.voiceModerations?.[target.uid] ?? {};
+    const nextSbMuted = !Boolean(prevMod.soundboardMuted);
+    const nextVoiceMods = { ...(srv.voiceModerations ?? {}) };
+    if (!prevMod.muted && !prevMod.deafened && !nextSbMuted) {
+      delete nextVoiceMods[target.uid];
+    } else {
+      nextVoiceMods[target.uid] = {
+        muted: Boolean(prevMod.muted),
+        deafened: Boolean(prevMod.deafened),
+        soundboardMuted: nextSbMuted,
+      };
+    }
+    const nextSrv: DiscordServer = {
+      ...srv,
+      voiceModerations: nextVoiceMods,
+    };
+    persistServerModerationUpdate(nextSrv);
+    presenceRef.current?.sendChatSignal({
+      kind: 'voice_moderation',
+      serverId: srv.id,
+      targetUid: target.uid,
+      action: 'soundboard_state',
+      soundboardMuted: nextSbMuted,
+    });
   };
 
   const persistServerModerationUpdate = (nextSrv: DiscordServer) => {
@@ -10366,6 +10596,24 @@ export default function App() {
             onContextMenuMember={handleOpenMemberContextMenu}
             disabledStreamUids={disabledStreamUids}
             onSetStreamDisabled={handleSetStreamDisabled}
+            onPlaySoundboardPad={handlePlaySoundboardPad}
+            onStopSoundboard={() => soundboardEngine.stopAll()}
+            soundboardVolume={soundboardVolume}
+            onChangeSoundboardVolume={setSoundboardVolume}
+            soundboardMutedAll={soundboardMutedAll}
+            onToggleSoundboardMuteAll={handleToggleSoundboardMuteAll}
+            soundboardRestrictedReason={
+              activeVoice?.serverId === destination.serverId
+                ? activeVoiceSoundboardRestrictedReason
+                : roomSpeakBlockedReason
+            }
+            soundboardActiveByUid={soundboardActiveByUid}
+            soundboardMutedUids={soundboardMutedUids}
+            serverSoundboardMutedUids={Object.fromEntries(
+              Object.entries(srv?.voiceModerations ?? {})
+                .filter(([, mod]) => Boolean(mod?.soundboardMuted))
+                .map(([uid]) => [uid, true])
+            )}
           />
           {isVoiceChatOpen && (
             <div className="hidden h-full w-80 shrink-0 border-l-2 border-[#11131C] dark:border-[#323958] md:flex md:flex-col">
@@ -11405,11 +11653,13 @@ export default function App() {
               isBlocked={blockedUidSet.has(liveMember.uid)}
               localVolume={isBotTarget ? botVolumePct : audioPref.volume}
               localMuted={isBotTarget ? botMuted : audioPref.muted}
+              localSoundboardMuted={Boolean(soundboardMutedUids[liveMember.uid])}
               streamDisabled={Boolean(disabledStreamUids[liveMember.uid])}
               canModerateTarget={canMod}
               serverName={moderationContextServer?.name ?? null}
               serverVoiceMuted={Boolean(srvVoiceMod?.muted)}
               serverVoiceDeafened={Boolean(srvVoiceMod?.deafened)}
+              serverSoundboardMuted={Boolean(srvVoiceMod?.soundboardMuted)}
               timeoutUntilMs={timeoutUntilMs}
               onClose={() => setMemberMenuState(null)}
               onInspectProfile={(m) => openMemberProfile(m.uid)}
@@ -11445,10 +11695,12 @@ export default function App() {
                     }
                   : handleTogglePeerLocalMute
               }
+              onToggleLocalSoundboardMute={handleToggleLocalSoundboardMute}
               onToggleDisableStream={handleToggleDisableStream}
               onToggleBlock={handleToggleBlockUser}
               onToggleServerVoiceMute={handleToggleServerVoiceMute}
               onToggleServerVoiceMuteDeafen={handleToggleServerVoiceMuteDeafen}
+              onToggleServerSoundboardMute={handleToggleServerSoundboardMute}
               onDisconnectMember={handleDisconnectVoiceMember}
               canMoveTarget={canCallerMoveTarget(
                 moderationContextServer,

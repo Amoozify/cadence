@@ -184,7 +184,10 @@ export interface DiscordServer {
   sectionOrder?: string[];
   bannedIds?: string[];
   timeouts?: Record<string, number>;
-  voiceModerations?: Record<string, { muted?: boolean; deafened?: boolean }>;
+  voiceModerations?: Record<
+    string,
+    { muted?: boolean; deafened?: boolean; soundboardMuted?: boolean }
+  >;
   memberRoles?: Record<string, ServerRole>;
   hubRoles?: Record<string, HubRole>;
   slowmodeSeconds?: number;

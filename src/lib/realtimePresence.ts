@@ -137,12 +137,31 @@ export type ChatRealtimeSignal =
       kind: 'voice_moderation';
       serverId: string;
       targetUid: string;
-      action: 'voice_state' | 'disconnect' | 'move' | 'timeout' | 'kick' | 'ban';
+      action:
+        | 'voice_state'
+        | 'soundboard_state'
+        | 'disconnect'
+        | 'move'
+        | 'timeout'
+        | 'kick'
+        | 'ban';
       muted?: boolean;
       deafened?: boolean;
+      soundboardMuted?: boolean;
       timeoutUntil?: number;
       targetChannelId?: string;
       actorName?: string;
+    }
+  | {
+      kind: 'voice_soundboard_play';
+      serverId: string;
+      channelId: string;
+      fromUid: string;
+      fromName: string;
+      padId: string;
+      padName: string;
+      padEmoji: string;
+      sentAtMs: number;
     }
   | {
       kind: 'friend_relation_update';
