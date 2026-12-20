@@ -11,6 +11,7 @@ import {
 import { supabaseAuth } from './supabase';
 import {
   isSupabasePostgresChangesEnabled,
+  isSupabaseRealtimeFallbackEnabled,
   resolveRealtimeEndpoint,
   type RealtimeTransport,
 } from './realtimeConfig';
@@ -1091,6 +1092,7 @@ export class RealtimePresenceClient {
             }, 20000);
           }
           const shouldSwitchToFallback =
+            isSupabaseRealtimeFallbackEnabled() &&
             !this.joined &&
             this.transport !== 'supabase' &&
             !this.useSupabaseFallback;

@@ -1,5 +1,9 @@
 import { supabaseAuth } from './supabase';
-import { resolveRealtimeEndpoint, type RealtimeTransport } from './realtimeConfig';
+import {
+  isSupabaseRealtimeFallbackEnabled,
+  resolveRealtimeEndpoint,
+  type RealtimeTransport,
+} from './realtimeConfig';
 
 export type PeerConnectionMode = 'connecting' | 'p2p' | 'relay';
 
@@ -814,6 +818,7 @@ export class VoiceWebRtcManager {
       this.clearSocketTimers();
       if (!this.destroyed) {
         const shouldSwitchToFallback =
+          isSupabaseRealtimeFallbackEnabled() &&
           !this.joined &&
           this.transport !== 'supabase' &&
           !this.useSupabaseFallback;

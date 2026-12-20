@@ -62,6 +62,19 @@ export function resolveRealtimeEndpoint(
 }
 
 /**
+ * Dedicated flag controlling whether Realtime clients may fall back to Supabase Realtime
+ * if Cloudflare Workers (`VITE_REALTIME_WS_URL`) and `/api/realtime` are unavailable.
+ * Disabled by default to guarantee ZERO unexpected Supabase Realtime egress.
+ */
+export function isSupabaseRealtimeFallbackEnabled(): boolean {
+  return (
+    typeof import.meta !== 'undefined' &&
+    String(import.meta.env?.VITE_ENABLE_SUPABASE_REALTIME_FALLBACK || '').toLowerCase() ===
+      'true'
+  );
+}
+
+/**
  * Supabase `postgres_changes` subscribes to REPLICA IDENTITY FULL WAL events and multiplies
  * egress across every online client. Off by default; enable only if explicitly needed.
  */

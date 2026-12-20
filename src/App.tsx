@@ -1392,18 +1392,15 @@ export default function App() {
           if (viewRef.current === 'auth' || viewRef.current === 'onboarding') {
             setShowAppSplash(true);
           }
-          // Load full banner & sync member row in background so startup never blocks
+          // Load banner in background without rewriting it back into server_messages on every boot
           void supabaseDb.getUserBanner(adapted.uid).then((bannerUrl) => {
-            if (!bannerUrl) return;
+            if (!bannerUrl || bannerUrl.startsWith('data:')) return;
             setUserProfile((prev) => {
               if (!prev || prev.uid !== adapted.uid) return prev;
               const next = { ...prev, banner: bannerUrl };
               saveCachedUserProfile(adapted.uid, next);
               return next;
             });
-            void supabaseDb
-              .saveUserProfileBanner(adapted.uid, bannerUrl)
-              .catch(() => undefined);
           });
           let otherTabHoldsVoice = false;
           try {
@@ -1597,10 +1594,10 @@ export default function App() {
       const wsConnected = Boolean(presenceRef.current?.isConnected());
       const delayMs =
         transientFailureStreak > 0
-          ? Math.min(45_000, 5_000 * 2 ** Math.min(3, transientFailureStreak - 1))
+          ? Math.min(60_000, 5_000 * 2 ** Math.min(3, transientFailureStreak - 1))
           : wsConnected
-          ? 90_000
-          : 30_000;
+          ? 180_000
+          : 60_000;
       pollTimer = window.setTimeout(() => {
         if (cancelled) return;
         if (document.visibilityState === 'visible') {
@@ -1629,7 +1626,7 @@ export default function App() {
         full ||
         lastServersSyncAt === 0 ||
         forceServersRefreshRef.current ||
-        nowMs - lastServersSyncAt > 180_000;
+        nowMs - lastServersSyncAt > 300_000;
       if (shouldFetchServers) {
         forceServersRefreshRef.current = false;
       }
@@ -1637,7 +1634,7 @@ export default function App() {
         full ||
         lastMembersSyncAt === 0 ||
         forceMembersRefreshRef.current ||
-        nowMs - lastMembersSyncAt > 600_000;
+        nowMs - lastMembersSyncAt > 900_000;
       if (shouldFetchMembersFull) {
         forceMembersRefreshRef.current = false;
       }
@@ -1645,26 +1642,26 @@ export default function App() {
         !shouldFetchMembersFull &&
         !wsConnected &&
         (lastLightPresenceSyncAt === 0 ||
-          nowMs - lastLightPresenceSyncAt > 90_000);
+          nowMs - lastLightPresenceSyncAt > 120_000);
       const shouldFetchFriends =
         full ||
         lastFriendsSyncAt === 0 ||
         forceFriendsRefreshRef.current ||
-        nowMs - lastFriendsSyncAt > 180_000;
+        nowMs - lastFriendsSyncAt > 300_000;
       if (shouldFetchFriends) {
         forceFriendsRefreshRef.current = false;
       }
       const shouldFetchHeavyMeta =
         lastHeavyMetaAt === 0 ||
         forceMetaRefreshRef.current ||
-        nowMs - lastHeavyMetaAt > 900_000;
+        nowMs - lastHeavyMetaAt > 1_800_000;
       if (shouldFetchHeavyMeta) {
         forceMetaRefreshRef.current = false;
       }
       const shouldFetchDmRx =
-        lastDmRxAt === 0 || nowMs - lastDmRxAt > 180_000;
+        lastDmRxAt === 0 || nowMs - lastDmRxAt > 300_000;
       const shouldFetchDmIds =
-        lastDmIdsAt === 0 || full || nowMs - lastDmIdsAt > 180_000;
+        lastDmIdsAt === 0 || full || nowMs - lastDmIdsAt > 300_000;
       const needsInitialDms =
         dmHydratedUidRef.current !== uid || dmServerMaxMsRef.current === 0;
 
@@ -1847,7 +1844,7 @@ export default function App() {
               const [addedDms, liveIds] = await Promise.all([
                 supabaseDb.listDmMessagesSince(
                   uid,
-                  Math.max(0, dmServerMaxMsRef.current - 30_000)
+                  Math.max(0, dmServerMaxMsRef.current)
                 ),
                 shouldFetchDmIds
                   ? supabaseDb.listDmMessageIds(uid)
@@ -1862,10 +1859,10 @@ export default function App() {
               const curMs = getServerNowMs();
               const byId = new Map<string, DirectMessage>();
               const currentList = dmMessagesRef.current;
-              const newestWindowStart = Math.max(0, currentList.length - 180);
+              const newestWindowStart = Math.max(0, currentList.length - 100);
               currentList.forEach((m, idx) => {
                 const isOutsideTop250Window =
-                  liveIds !== null && liveIds.length >= 250 && idx < newestWindowStart;
+                  liveIds !== null && liveIds.length >= 120 && idx < newestWindowStart;
                 if (
                   liveSet === null ||
                   liveSet.has(m.id) ||
@@ -1955,7 +1952,7 @@ export default function App() {
                 } else {
                   const addedStubs =
                     await supabaseDb.listVisibleChannelMessageStubsSince(
-                      Math.max(0, stubMaxMs - 10_000)
+                      Math.max(0, stubMaxMs)
                     );
                   if (cancelled || addedStubs.length === 0) return;
                   setChannelMessageStubs((prev) => {
@@ -2098,7 +2095,7 @@ export default function App() {
       if (dmTimer !== null) {
         window.clearTimeout(dmTimer);
       }
-      const delayMs = presenceRef.current?.isConnected() ? 30_000 : 15_000;
+      const delayMs = presenceRef.current?.isConnected() ? 60_000 : 25_000;
       dmTimer = window.setTimeout(() => {
         if (cancelled) return;
         if (document.visibilityState === 'visible') {
@@ -2115,8 +2112,8 @@ export default function App() {
       try {
         const useIncremental = hydratedKey && keyMaxCreatedAtMs > 0;
         const fetched = useIncremental
-          ? await supabaseDb.listDmMessagesForKeySince(dmKey, keyMaxCreatedAtMs, 60)
-          : await supabaseDb.listDmMessagesForKey(dmKey, 100);
+          ? await supabaseDb.listDmMessagesForKeySince(dmKey, keyMaxCreatedAtMs, 40)
+          : await supabaseDb.listDmMessagesForKey(dmKey, 50);
         if (cancelled) return;
         const curMs = getServerNowMs();
         const prevReactions = new Map<string, MessageReaction[]>();
@@ -2876,10 +2873,10 @@ export default function App() {
       }
       const delayMs =
         msgTransientFailures > 0
-          ? Math.min(45_000, 4_500 * 2 ** Math.min(3, msgTransientFailures - 1))
+          ? Math.min(60_000, 4_500 * 2 ** Math.min(3, msgTransientFailures - 1))
           : presenceRef.current?.isConnected()
-          ? 90_000
-          : 30_000;
+          ? 180_000
+          : 60_000;
       msgTimer = window.setTimeout(() => {
         if (cancelled) return;
         if (document.visibilityState === 'visible') {
@@ -2947,11 +2944,11 @@ export default function App() {
         const shouldFetchMeta =
           forceMeta ||
           lastServerMetaAt === 0 ||
-          nowLocal - lastServerMetaAt > 180_000;
+          nowLocal - lastServerMetaAt > 300_000;
         const [added, meta] = await Promise.all([
           supabaseDb.listServerMessagesSince(
             activeMsgServerId,
-            Math.max(0, channelServerMaxMsRef.current - 30_000)
+            Math.max(0, channelServerMaxMsRef.current)
           ),
           shouldFetchMeta
             ? supabaseDb.listServerMessageMeta(activeMsgServerId)
@@ -3028,7 +3025,7 @@ export default function App() {
         window.clearTimeout(msgTimer);
       }
     };
-  }, [authReady, authUser, activeMsgServerId, syncedServerIds]);
+  }, [authReady, authUser, activeMsgServerId, syncedServerIds.join(',')]);
 
   // Real microphone capture + level listener while connected in voice
   useEffect(() => {
@@ -4742,10 +4739,12 @@ export default function App() {
     const serialized = JSON.stringify(questState);
     if (serialized === lastRemoteQuestSnapshotRef.current) return;
 
+    // Throttle background progress writes (e.g. text/voice quest counters) to save DB churn;
+    // immediate actions (claims, purchases, gifts) call saveUserQuestState directly.
     const timer = window.setTimeout(() => {
       lastRemoteQuestSnapshotRef.current = serialized;
       void supabaseDb.saveUserQuestState(authUser.uid, questState).catch(() => undefined);
-    }, 1200);
+    }, 15_000);
 
     return () => {
       window.clearTimeout(timer);

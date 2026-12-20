@@ -74,6 +74,24 @@ function isMissingColumnError(err: unknown): boolean {
   );
 }
 
+/**
+ * Hard-blocks oversized inline base64 data: URLs from being stored inside Supabase Postgres
+ * (prevents massive repeated egress across every online user).
+ */
+function sanitizeStoredMediaUrl(raw: string | undefined | null, fallback = ''): string {
+  const val = typeof raw === 'string' ? raw.trim() : '';
+  if (!val) return fallback;
+  if (val.startsWith('data:') && val.length > 4096) {
+    return fallback;
+  }
+  return val;
+}
+
+const SERVER_MSG_SELECT =
+  'id,server_id,channel_id,author_id,author_name,author_username,author_avatar,content,timestamp_label,reactions,created_at_ms,created_at';
+const DM_MSG_SELECT =
+  'id,dm_key,from_uid,to_uid,author_name,author_avatar,content,timestamp_label,created_at_ms,created_at';
+
 export interface ChannelMessageStub {
   id: string;
   serverId: string;
@@ -803,10 +821,10 @@ export const supabaseDb = {
         email: profile.email,
         display_name: profile.displayName,
         username: profile.username,
-        avatar: profile.avatar,
+        avatar: sanitizeStoredMediaUrl(profile.avatar),
         status: profile.status,
         custom_status: profile.customStatus,
-        banner: profile.banner ?? '',
+        banner: sanitizeStoredMediaUrl(profile.banner),
         about_me: profile.aboutMe ?? '',
         accent_color: profile.accentColor ?? '#4B55F6',
         profile_effect: profile.profileEffect ?? 'sparkle',
@@ -851,7 +869,7 @@ export const supabaseDb = {
       uid: member.uid,
       display_name: member.displayName,
       username: member.username,
-      avatar: member.avatar,
+      avatar: sanitizeStoredMediaUrl(member.avatar),
       status: member.status,
       custom_status: member.customStatus,
       is_directory_listed: member.isDirectoryListed,
@@ -868,7 +886,7 @@ export const supabaseDb = {
         prefer: 'resolution=merge-duplicates,return=minimal',
         body: {
           ...baseBody,
-          banner: member.banner ?? '',
+          banner: sanitizeStoredMediaUrl(member.banner),
         },
       });
     } catch (err) {
@@ -890,7 +908,7 @@ export const supabaseDb = {
     };
     if (patch.displayName !== undefined) body.display_name = patch.displayName;
     if (patch.username !== undefined) body.username = patch.username;
-    if (patch.avatar !== undefined) body.avatar = patch.avatar;
+    if (patch.avatar !== undefined) body.avatar = sanitizeStoredMediaUrl(patch.avatar);
     if (patch.status !== undefined) body.status = patch.status;
     if (patch.customStatus !== undefined) body.custom_status = patch.customStatus;
     if (patch.activeVoiceServerId !== undefined)
@@ -1122,7 +1140,7 @@ export const supabaseDb = {
 
   async listVisibleServers(): Promise<DiscordServer[]> {
     const rows = await restRequest<Record<string, unknown>[]>(
-      'servers?select=*&limit=50'
+      'servers?select=id,owner_id,name,short_code,is_public,invite_code,member_ids,text_channels,voice_channels,updated_at&limit=50'
     );
     return rows.map(mapServerRow);
   },
@@ -1456,7 +1474,7 @@ export const supabaseDb = {
         serverId
       )}&channel_id=neq.${encodeURIComponent(
         DECORATION_META_CHANNEL_ID
-      )}&order=created_at.desc&limit=120`
+      )}&select=${SERVER_MSG_SELECT}&order=created_at.desc&limit=60`
     );
     return rows
       .filter((r) => String(r.channel_id ?? '') !== DECORATION_META_CHANNEL_ID)
@@ -1468,9 +1486,8 @@ export const supabaseDb = {
     serverId: string,
     afterCreatedAtMs: number
   ): Promise<ChannelMessage[]> {
-    const safeSinceIso = new Date(
-      Math.max(0, Math.floor(afterCreatedAtMs))
-    ).toISOString();
+    const safeAfterMs = Math.max(0, Math.floor(afterCreatedAtMs));
+    const safeSinceIso = new Date(safeAfterMs + 1).toISOString();
     const rows = await restRequest<Record<string, unknown>[]>(
       `server_messages?server_id=eq.${encodeURIComponent(
         serverId
@@ -1478,9 +1495,7 @@ export const supabaseDb = {
         DECORATION_META_CHANNEL_ID
       )}&or=(created_at.gt.${encodeURIComponent(
         safeSinceIso
-      )},created_at_ms.gt.${Math.floor(
-        afterCreatedAtMs
-      )})&order=created_at.asc&limit=120`
+      )},created_at_ms.gt.${safeAfterMs})&select=${SERVER_MSG_SELECT}&order=created_at.asc&limit=60`
     );
     return rows
       .filter((r) => String(r.channel_id ?? '') !== DECORATION_META_CHANNEL_ID)
@@ -1496,7 +1511,7 @@ export const supabaseDb = {
         serverId
       )}&channel_id=neq.${encodeURIComponent(
         DECORATION_META_CHANNEL_ID
-      )}&select=id,reactions&order=created_at.desc&limit=160`
+      )}&select=id,reactions&order=created_at.desc&limit=80`
     );
     return rows.map((r) => ({
       id: String(r.id ?? ''),
@@ -1510,7 +1525,7 @@ export const supabaseDb = {
     const rows = await restRequest<Record<string, unknown>[]>(
       `server_messages?channel_id=neq.${encodeURIComponent(
         DECORATION_META_CHANNEL_ID
-      )}&select=id,server_id,channel_id,author_id,author_name,content,created_at_ms&order=created_at_ms.desc&limit=100`
+      )}&select=id,server_id,channel_id,author_id,author_name,content,created_at_ms&order=created_at_ms.desc&limit=40`
     );
     return rows
       .filter((r) => String(r.channel_id ?? '') !== DECORATION_META_CHANNEL_ID)
@@ -1533,12 +1548,11 @@ export const supabaseDb = {
   async listVisibleChannelMessageStubsSince(
     afterCreatedAtMs: number
   ): Promise<ChannelMessageStub[]> {
+    const safeAfterMs = Math.max(0, Math.floor(afterCreatedAtMs));
     const rows = await restRequest<Record<string, unknown>[]>(
       `server_messages?channel_id=neq.${encodeURIComponent(
         DECORATION_META_CHANNEL_ID
-      )}&created_at_ms=gt.${Math.floor(
-        afterCreatedAtMs
-      )}&select=id,server_id,channel_id,author_id,author_name,content,created_at_ms&order=created_at_ms.desc&limit=60`
+      )}&created_at_ms=gt.${safeAfterMs}&select=id,server_id,channel_id,author_id,author_name,content,created_at_ms&order=created_at_ms.desc&limit=30`
     );
     return rows
       .filter((r) => String(r.channel_id ?? '') !== DECORATION_META_CHANNEL_ID)
@@ -1574,7 +1588,7 @@ export const supabaseDb = {
           author_id: msg.authorId,
           author_name: msg.authorName,
           author_username: msg.authorUsername,
-          author_avatar: msg.authorAvatar,
+          author_avatar: sanitizeStoredMediaUrl(msg.authorAvatar),
           content: msg.content,
           timestamp_label: msg.timestampLabel,
           reactions: msg.reactions,
@@ -1689,7 +1703,7 @@ export const supabaseDb = {
         READ_CURSOR_DM_KEY
       )},${encodeURIComponent(
         DM_REACTION_DM_KEY
-      )})&order=created_at.desc&limit=140`
+      )})&select=${DM_MSG_SELECT}&order=created_at.desc&limit=60`
     );
     return rows
       .filter(
@@ -1709,9 +1723,8 @@ export const supabaseDb = {
     uid: string,
     afterCreatedAtMs: number
   ): Promise<DirectMessage[]> {
-    const safeSinceIso = new Date(
-      Math.max(0, Math.floor(afterCreatedAtMs))
-    ).toISOString();
+    const safeAfterMs = Math.max(0, Math.floor(afterCreatedAtMs));
+    const safeSinceIso = new Date(safeAfterMs + 1).toISOString();
     const rows = await restRequest<Record<string, unknown>[]>(
       `dm_messages?or=(from_uid.eq.${encodeURIComponent(
         uid
@@ -1723,9 +1736,7 @@ export const supabaseDb = {
         DM_REACTION_DM_KEY
       )})&or=(created_at.gt.${encodeURIComponent(
         safeSinceIso
-      )},created_at_ms.gt.${Math.floor(
-        afterCreatedAtMs
-      )})&order=created_at.asc&limit=120`
+      )},created_at_ms.gt.${safeAfterMs})&select=${DM_MSG_SELECT}&order=created_at.asc&limit=60`
     );
     return rows
       .filter(
@@ -1741,12 +1752,12 @@ export const supabaseDb = {
       .sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id));
   },
 
-  async listDmMessagesForKey(dmKey: string, limit = 80): Promise<DirectMessage[]> {
+  async listDmMessagesForKey(dmKey: string, limit = 50): Promise<DirectMessage[]> {
     if (!dmKey) return [];
     const rows = await restRequest<Record<string, unknown>[]>(
       `dm_messages?dm_key=eq.${encodeURIComponent(
         dmKey
-      )}&order=created_at.desc&limit=${Math.max(10, Math.min(200, limit))}`
+      )}&select=${DM_MSG_SELECT}&order=created_at.desc&limit=${Math.max(10, Math.min(100, limit))}`
     );
     return rows
       .filter(
@@ -1762,17 +1773,18 @@ export const supabaseDb = {
   async listDmMessagesForKeySince(
     dmKey: string,
     afterCreatedAtMs: number,
-    limit = 60
+    limit = 40
   ): Promise<DirectMessage[]> {
     if (!dmKey) return [];
-    const safeLimit = Math.max(10, Math.min(200, limit));
-    const sinceIso = new Date(Math.max(0, afterCreatedAtMs - 15_000)).toISOString();
+    const safeLimit = Math.max(10, Math.min(100, limit));
+    const safeAfterMs = Math.max(0, Math.floor(afterCreatedAtMs));
+    const sinceIso = new Date(safeAfterMs + 1).toISOString();
     const rows = await restRequest<Record<string, unknown>[]>(
       `dm_messages?dm_key=eq.${encodeURIComponent(
         dmKey
-      )}&created_at=gte.${encodeURIComponent(
+      )}&or=(created_at.gt.${encodeURIComponent(
         sinceIso
-      )}&order=created_at.asc&limit=${safeLimit}`
+      )},created_at_ms.gt.${safeAfterMs})&select=${DM_MSG_SELECT}&order=created_at.asc&limit=${safeLimit}`
     );
     return rows
       .filter(
@@ -1795,7 +1807,7 @@ export const supabaseDb = {
         READ_CURSOR_DM_KEY
       )},${encodeURIComponent(
         DM_REACTION_DM_KEY
-      )})&select=id&order=created_at.desc&limit=250`
+      )})&select=id&order=created_at.desc&limit=120`
     );
     return rows
       .map((r) => String(r.id ?? ''))
@@ -1975,7 +1987,7 @@ export const supabaseDb = {
           from_uid: msg.fromUid,
           to_uid: msg.toUid,
           author_name: msg.authorName,
-          author_avatar: msg.authorAvatar,
+          author_avatar: sanitizeStoredMediaUrl(msg.authorAvatar),
           content: msg.content,
           timestamp_label: msg.timestampLabel,
           created_at_ms: msg.createdAtMs,
@@ -2265,7 +2277,10 @@ export const supabaseDb = {
   },
 
   async saveUserProfileBanner(uid: string, banner: string): Promise<void> {
-    const clean = banner.trim();
+    const clean = sanitizeStoredMediaUrl(banner);
+    if (!clean && banner.trim().startsWith('data:')) {
+      return;
+    }
     const rowId = getBannerRowId(uid);
 
     await restRequest<unknown>('server_messages?on_conflict=id', {
@@ -2288,12 +2303,13 @@ export const supabaseDb = {
   },
 
   async listUserBanners(): Promise<Record<string, string>> {
+    // Only return https:// R2/CDN banners — strictly exclude legacy inline base64 data: blobs!
     const rows = await restRequest<Record<string, unknown>[]>(
       `server_messages?server_id=eq.${encodeURIComponent(
         DEFAULT_COMMUNITY_SERVER.id
       )}&channel_id=eq.${encodeURIComponent(
         DECORATION_META_CHANNEL_ID
-      )}&author_name=eq.__sys_banner__&select=author_id,content&limit=500`
+      )}&author_name=eq.__sys_banner__&content=like.https%3A%2F%2F*&select=author_id,content&limit=500`
     );
 
     const map: Record<string, string> = {};
