@@ -26,6 +26,12 @@ export interface MovieTrailer {
   id: string;
   title: string;
   type: string;
+  provider?: 'dailymotion';
+}
+
+export interface MovieProductionCompany {
+  name: string;
+  logoUrl: string;
 }
 
 export interface MovieCastMember {
@@ -60,6 +66,8 @@ export interface MovieDetail {
   year: string;
   released: string;
   runtime: string;
+  runtimeMinutes: number | null;
+  language: string;
   description: string;
   genres: string[];
   cast: string[];
@@ -71,7 +79,9 @@ export interface MovieDetail {
   voteCount: number;
   posterUrl: string;
   backdropUrl: string;
+  logoUrl: string;
   trailers: MovieTrailer[];
+  productionCompanies: MovieProductionCompany[];
   streaming: {
     country: string;
     justWatchUrl: string | null;
@@ -556,12 +566,15 @@ export async function resolveMovieDetail(params: {
 
   const appendExtra =
     mediaType === 'series'
-      ? 'videos,credits,similar,watch/providers,content_ratings'
-      : 'videos,credits,similar,watch/providers,release_dates';
+      ? 'credits,similar,watch/providers,content_ratings,images'
+      : 'credits,similar,watch/providers,release_dates,images';
 
   const raw = await fetchTmdbJson(
     `/${tmdbKind}/${tmdbId}`,
-    { append_to_response: appendExtra },
+    {
+      append_to_response: appendExtra,
+      include_image_language: 'en,null',
+    },
     11000
   );
 
@@ -577,42 +590,28 @@ export async function resolveMovieDetail(params: {
     }
   }
 
-  // Videos (official YouTube trailers, teasers, featurettes)
-  const videosObj = raw.videos as { results?: Array<Record<string, unknown>> } | undefined;
-  const videoList = Array.isArray(videosObj?.results) ? videosObj.results : [];
-  const trailers: MovieTrailer[] = [];
-  const seenVid = new Set<string>();
-  const rankVideo = (v: Record<string, unknown>): number => {
-    const t = String(v.type ?? '').toLowerCase();
-    const official = Boolean(v.official);
-    if (t === 'trailer' && official) return 0;
-    if (t === 'trailer') return 1;
-    if (t === 'teaser' && official) return 2;
-    if (t === 'teaser') return 3;
-    return 4;
-  };
-  const sortedVideos = [...videoList].sort((a, b) => rankVideo(a) - rankVideo(b));
-  for (const v of sortedVideos) {
-    if (
-      String(v.site ?? '').toLowerCase() !== 'youtube' ||
-      typeof v.key !== 'string' ||
-      !v.key.trim()
-    ) {
-      continue;
-    }
-    const key = v.key.trim();
-    if (seenVid.has(key)) continue;
-    seenVid.add(key);
-    trailers.push({
-      id: key,
-      title:
-        typeof v.name === 'string' && v.name.trim()
-          ? v.name.trim()
-          : `${summary.title} Trailer`,
-      type: typeof v.type === 'string' ? v.type : 'Trailer',
+  // Transparent title logo from TMDB images
+  let logoUrl = '';
+  const imagesObj = raw.images as { logos?: Array<Record<string, unknown>> } | undefined;
+  const logosList = Array.isArray(imagesObj?.logos) ? imagesObj.logos : [];
+  const validLogos = logosList.filter(
+    (l) => typeof l?.file_path === 'string' && l.file_path.startsWith('/')
+  );
+  if (validLogos.length > 0) {
+    validLogos.sort((a, b) => {
+      const aEn = a.iso_639_1 === 'en' ? 1 : 0;
+      const bEn = b.iso_639_1 === 'en' ? 1 : 0;
+      if (aEn !== bEn) return bEn - aEn;
+      const aSvg = String(a.file_path).endsWith('.svg') ? 1 : 0;
+      const bSvg = String(b.file_path).endsWith('.svg') ? 1 : 0;
+      if (aSvg !== bSvg) return aSvg - bSvg; // prefer crisp PNG over SVG
+      return Number(b.vote_average || 0) - Number(a.vote_average || 0);
     });
-    if (trailers.length >= 6) break;
+    logoUrl = `${TMDB_IMG_W500}${String(validLogos[0].file_path)}`;
   }
+
+  // Non-YouTube trailers via Dailymotion API
+  const trailers = await resolveNonYoutubeTrailers(summary.title, summary.year, mediaType);
 
   // Cast & crew
   const credits = raw.credits as
@@ -667,14 +666,55 @@ export async function resolveMovieDetail(params: {
 
   // Runtime
   let runtime = '';
+  let runtimeMinutes: number | null = null;
   if (typeof raw.runtime === 'number' && raw.runtime > 0) {
+    runtimeMinutes = Math.round(raw.runtime);
     runtime = formatRuntime(raw.runtime);
   } else if (
     Array.isArray(raw.episode_run_time) &&
     typeof raw.episode_run_time[0] === 'number' &&
     raw.episode_run_time[0] > 0
   ) {
+    runtimeMinutes = Math.round(raw.episode_run_time[0]);
     runtime = `${formatRuntime(raw.episode_run_time[0])} / ep`;
+  }
+
+  // Spoken / Original Language
+  let language = '';
+  if (Array.isArray(raw.spoken_languages) && raw.spoken_languages.length > 0) {
+    const firstLang = raw.spoken_languages[0] as { english_name?: unknown; name?: unknown };
+    if (typeof firstLang?.english_name === 'string' && firstLang.english_name.trim()) {
+      language = firstLang.english_name.trim();
+    } else if (typeof firstLang?.name === 'string' && firstLang.name.trim()) {
+      language = firstLang.name.trim();
+    }
+  }
+  if (!language && typeof raw.original_language === 'string' && raw.original_language.trim()) {
+    try {
+      const dn = new Intl.DisplayNames(['en'], { type: 'language' });
+      language = dn.of(raw.original_language.trim()) || raw.original_language.toUpperCase();
+    } catch {
+      language = raw.original_language.toUpperCase();
+    }
+  }
+
+  // Production companies / studio logos
+  const productionCompanies: MovieProductionCompany[] = [];
+  if (Array.isArray(raw.production_companies)) {
+    for (const pc of raw.production_companies.slice(0, 6)) {
+      if (!pc || typeof pc !== 'object') continue;
+      const name = typeof (pc as { name?: unknown }).name === 'string'
+        ? ((pc as { name: string }).name).trim()
+        : '';
+      const logoPath = typeof (pc as { logo_path?: unknown }).logo_path === 'string'
+        ? (pc as { logo_path: string }).logo_path
+        : '';
+      if (!name) continue;
+      productionCompanies.push({
+        name,
+        logoUrl: logoPath.startsWith('/') ? `${TMDB_IMG_W185}${logoPath}` : '',
+      });
+    }
   }
 
   // Countries
@@ -782,6 +822,8 @@ export async function resolveMovieDetail(params: {
     year: summary.year,
     released: summary.released,
     runtime,
+    runtimeMinutes,
+    language,
     description: summary.description,
     genres: genres.length > 0 ? genres : summary.genres,
     cast,
@@ -793,7 +835,9 @@ export async function resolveMovieDetail(params: {
     voteCount: summary.voteCount,
     posterUrl: summary.posterUrl,
     backdropUrl: summary.backdropUrl,
+    logoUrl,
     trailers,
+    productionCompanies,
     streaming:
       providers.length > 0 || justWatchUrl
         ? {
@@ -812,10 +856,259 @@ export async function resolveMovieDetail(params: {
   };
 }
 
+export const DAILYMOTION_ID_RE = /^[a-zA-Z0-9]{4,20}$/;
+
+function isAllowedHlsProxyUrl(rawUrl: string): URL | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'dailymotion.com' ||
+      host.endsWith('.dailymotion.com') ||
+      host === 'dmcdn.net' ||
+      host.endsWith('.dmcdn.net')
+    ) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function rewriteHlsManifest(manifest: string, baseUrl: string): string {
+  const toProxy = (rawRef: string): string => {
+    try {
+      const abs = new URL(rawRef.trim(), baseUrl).toString();
+      if (!isAllowedHlsProxyUrl(abs)) return rawRef;
+      return `/api/movies?mode=hls_proxy&url=${encodeURIComponent(abs)}`;
+    } catch {
+      return rawRef;
+    }
+  };
+
+  return manifest
+    .split(/\r?\n/)
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return line;
+      if (trimmed.startsWith('#')) {
+        return line.replace(/URI="([^"]+)"/g, (_m, uri: string) => `URI="${toProxy(uri)}"`);
+      }
+      return toProxy(trimmed);
+    })
+    .join('\n');
+}
+
+export async function resolveNonYoutubeTrailers(
+  title: string,
+  year: string,
+  mediaType: MovieMediaType
+): Promise<MovieTrailer[]> {
+  const cleanTitle = title.replace(/[:\-–]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleanTitle) return [];
+
+  const titleTokens = cleanTitle
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+  const queries = [
+    `${cleanTitle} ${year ? `${year} ` : ''}official trailer`,
+    `${cleanTitle} trailer`,
+  ];
+
+  const badWords =
+    /\b(reaction|review|explained|ending|breakdown|recap|parody|ost|soundtrack|interview|podcast|gameplay|full movie)\b/i;
+
+  const candidates: Array<{ score: number; trailer: MovieTrailer }> = [];
+  const seenIds = new Set<string>();
+
+  for (const q of queries) {
+    try {
+      const url = new URL('https://api.dailymotion.com/videos');
+      url.searchParams.set('search', q);
+      url.searchParams.set('limit', '10');
+      url.searchParams.set('fields', 'id,title,duration');
+      url.searchParams.set('flags', 'no_live');
+
+      const res = await fetch(url.toString(), {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(5500),
+      });
+      if (!res.ok) continue;
+      const json = (await res.json()) as {
+        list?: Array<{ id?: string; title?: string; duration?: number }>;
+      };
+      for (const item of json.list ?? []) {
+        const vid = typeof item.id === 'string' ? item.id.trim() : '';
+        const vTitle = typeof item.title === 'string' ? item.title.trim() : '';
+        const duration = Number(item.duration) || 0;
+        if (!vid || !DAILYMOTION_ID_RE.test(vid) || seenIds.has(vid) || !vTitle) {
+          continue;
+        }
+        if (duration > 0 && (duration < 18 || duration > 320)) continue;
+        if (badWords.test(vTitle)) continue;
+
+        const lower = vTitle.toLowerCase();
+        const matchedTokens = titleTokens.filter((t) => lower.includes(t)).length;
+        if (titleTokens.length > 0 && matchedTokens === 0) continue;
+
+        let score = matchedTokens * 10;
+        if (lower.includes('official trailer')) score += 25;
+        else if (lower.includes('trailer')) score += 16;
+        else if (lower.includes('teaser')) score += 10;
+        if (year && lower.includes(year)) score += 8;
+        if (mediaType === 'series' && /\b(season|series|tv)\b/i.test(lower)) score += 4;
+        if (duration >= 45 && duration <= 210) score += 6;
+
+        seenIds.add(vid);
+        candidates.push({
+          score,
+          trailer: {
+            id: vid,
+            title: vTitle,
+            type: lower.includes('teaser') ? 'Teaser' : 'Trailer',
+            provider: 'dailymotion',
+          },
+        });
+      }
+      if (candidates.length >= 3) break;
+    } catch {
+      // Non-fatal fallback
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates.slice(0, 4).map((c) => c.trailer);
+}
+
+export async function resolveTrailerHls(vid: string): Promise<{
+  contentType: string;
+  body: string;
+} | null> {
+  if (!DAILYMOTION_ID_RE.test(vid)) return null;
+  const metaRes = await fetch(
+    `https://www.dailymotion.com/player/metadata/video/${encodeURIComponent(vid)}`,
+    {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        Referer: 'https://www.dailymotion.com/',
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(9000),
+    }
+  );
+  if (!metaRes.ok) return null;
+  const meta = (await metaRes.json()) as {
+    qualities?: Record<string, Array<{ type?: string; url?: string }>>;
+  };
+  const autoList = meta.qualities?.auto ?? [];
+  const masterUrl =
+    autoList.find((q) => typeof q?.url === 'string' && q.url.includes('.m3u8'))?.url ??
+    autoList[0]?.url;
+  if (!masterUrl || !isAllowedHlsProxyUrl(masterUrl)) return null;
+
+  const m3u8Res = await fetch(masterUrl, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      Referer: 'https://www.dailymotion.com/',
+    },
+    signal: AbortSignal.timeout(9000),
+  });
+  if (!m3u8Res.ok) return null;
+  const rawManifest = await m3u8Res.text();
+  return {
+    contentType: 'application/vnd.apple.mpegurl; charset=utf-8',
+    body: rewriteHlsManifest(rawManifest, m3u8Res.url || masterUrl),
+  };
+}
+
+export async function resolveHlsProxy(rawUrl: string): Promise<{
+  status: number;
+  contentType: string;
+  data: Buffer | string;
+} | null> {
+  const allowed = isAllowedHlsProxyUrl(rawUrl);
+  if (!allowed) return null;
+
+  const upstream = await fetch(allowed.toString(), {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      Referer: 'https://www.dailymotion.com/',
+    },
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!upstream.ok) {
+    return {
+      status: upstream.status,
+      contentType: 'text/plain',
+      data: `Upstream error (${upstream.status})`,
+    };
+  }
+
+  const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
+  const isManifest =
+    contentType.toLowerCase().includes('mpegurl') ||
+    allowed.pathname.toLowerCase().endsWith('.m3u8');
+
+  if (isManifest) {
+    const text = await upstream.text();
+    return {
+      status: 200,
+      contentType: 'application/vnd.apple.mpegurl; charset=utf-8',
+      data: rewriteHlsManifest(text, upstream.url || allowed.toString()),
+    };
+  }
+
+  const buf = Buffer.from(await upstream.arrayBuffer());
+  return {
+    status: 200,
+    contentType,
+    data: buf,
+  };
+}
+
 export async function GET(req: Request): Promise<Response> {
   try {
     const url = new URL(req.url);
     const mode = url.searchParams.get('mode') ?? 'catalog';
+
+    if (mode === 'trailer_hls') {
+      const vid = (url.searchParams.get('vid') ?? '').trim();
+      if (!DAILYMOTION_ID_RE.test(vid)) {
+        return Response.json({ error: 'Invalid trailer id.' }, { status: 400 });
+      }
+      const hls = await resolveTrailerHls(vid);
+      if (!hls) {
+        return Response.json({ error: 'Trailer stream unavailable.' }, { status: 404 });
+      }
+      return new Response(hls.body, {
+        status: 200,
+        headers: {
+          'Content-Type': hls.contentType,
+          'Cache-Control': 'public, max-age=180',
+        },
+      });
+    }
+
+    if (mode === 'hls_proxy') {
+      const targetUrl = (url.searchParams.get('url') ?? '').trim();
+      const proxied = await resolveHlsProxy(targetUrl);
+      if (!proxied) {
+        return Response.json({ error: 'Invalid or disallowed stream URL.' }, { status: 400 });
+      }
+      return new Response(
+        typeof proxied.data === 'string' ? proxied.data : new Uint8Array(proxied.data),
+        {
+          status: proxied.status,
+          headers: {
+            'Content-Type': proxied.contentType,
+            'Cache-Control': 'public, max-age=120',
+          },
+        }
+      );
+    }
 
     if (mode === 'season') {
       const id = (url.searchParams.get('id') ?? '').trim();

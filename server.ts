@@ -13,10 +13,13 @@ import {
   resolveMusicRequest,
 } from './api/music.ts';
 import {
+  DAILYMOTION_ID_RE,
   TMDB_ID_RE,
+  resolveHlsProxy,
   resolveMovieDetail,
   resolveMoviesCatalog,
   resolveSeasonEpisodes,
+  resolveTrailerHls,
 } from './api/movies.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -774,6 +777,34 @@ async function startServer() {
   app.get('/api/movies', async (req: Request, res: Response) => {
     try {
       const mode = String(req.query.mode ?? 'catalog');
+      if (mode === 'trailer_hls') {
+        const vid = String(req.query.vid ?? '').trim();
+        if (!DAILYMOTION_ID_RE.test(vid)) {
+          res.status(400).json({ error: 'Invalid video id.' });
+          return;
+        }
+        const manifest = await resolveTrailerHls(vid);
+        if (!manifest) {
+          res.status(404).json({ error: 'Trailer stream unavailable.' });
+          return;
+        }
+        res.setHeader('Content-Type', manifest.contentType);
+        res.setHeader('Cache-Control', 'no-store');
+        res.send(manifest.body);
+        return;
+      }
+      if (mode === 'hls_proxy') {
+        const targetUrl = String(req.query.url ?? '').trim();
+        const proxied = await resolveHlsProxy(targetUrl);
+        if (!proxied) {
+          res.status(400).json({ error: 'Invalid or disallowed stream URL.' });
+          return;
+        }
+        res.setHeader('Content-Type', proxied.contentType);
+        res.setHeader('Cache-Control', 'public, max-age=120');
+        res.status(proxied.status).send(proxied.data);
+        return;
+      }
       if (mode === 'season') {
         const id = String(req.query.id ?? '').trim();
         const season = Number.parseInt(String(req.query.season ?? '1'), 10) || 1;

@@ -69,6 +69,7 @@ import {
   toggleMessageReaction,
 } from './utils/onboardingValidation';
 import {
+  MovieSharePayload,
   encodeRichMessage,
   summarizeMessageForSearch,
 } from './utils/chatPayloads';
@@ -766,6 +767,7 @@ export default function App() {
   // Navigation & Voice State
   const [navMode, setNavMode] = useState<'home' | 'server'>('home');
   const [focusedPulseId, setFocusedPulseId] = useState<string | null>(null);
+  const [focusedMovie, setFocusedMovie] = useState<MovieSharePayload | null>(null);
   const [activeServerId, setActiveServerId] = useState<string>(
     DEFAULT_COMMUNITY_SERVER.id
   );
@@ -9861,6 +9863,35 @@ export default function App() {
       return (
         <MoviesView
           selfMember={selfMember}
+          members={allMembersWithSelf}
+          friendPeerUids={acceptedFriends}
+          focusedMovie={focusedMovie}
+          onClearFocusedMovie={() => setFocusedMovie(null)}
+          onShareMovieToDm={(peerUid, movie, note) => {
+            const payload = encodeRichMessage({
+              replyTo: null,
+              movieShare: {
+                id: movie.id,
+                type: movie.type,
+                title: movie.title,
+                year: movie.year || undefined,
+                genres: movie.genres.slice(0, 4),
+                imdbRating: movie.imdbRating,
+                runtime: movie.runtime || undefined,
+                posterUrl: movie.posterUrl,
+                backdropUrl: movie.backdropUrl || undefined,
+                description: movie.description ? movie.description.slice(0, 240) : undefined,
+                badge: movie.badge,
+                ...(note?.trim() ? { note: note.trim() } : {}),
+              },
+              body: '',
+            });
+            handleSendDm(peerUid, payload);
+          }}
+          onOpenDm={(peerUid) => {
+            setNavMode('home');
+            setDestination({ kind: 'dm', peerUid });
+          }}
           onOpenProfileSettings={() => {
             setSettingsInitialTab('profile');
             setIsSettingsOpen(true);
@@ -10037,6 +10068,11 @@ export default function App() {
             setFocusedPulseId(reelId ?? null);
             setNavMode('home');
             setDestination({ kind: 'explore' });
+          }}
+          onOpenMovie={(movie) => {
+            setFocusedMovie(movie);
+            setNavMode('home');
+            setDestination({ kind: 'movies' });
           }}
         />
       );
@@ -10254,6 +10290,11 @@ export default function App() {
                     isTyping
                   )
                 }
+                onOpenMovie={(movie) => {
+                  setFocusedMovie(movie);
+                  setNavMode('home');
+                  setDestination({ kind: 'movies' });
+                }}
               />
             </div>
           )}
@@ -10355,6 +10396,11 @@ export default function App() {
           setFocusedPulseId(reelId ?? null);
           setNavMode('home');
           setDestination({ kind: 'explore' });
+        }}
+        onOpenMovie={(movie) => {
+          setFocusedMovie(movie);
+          setNavMode('home');
+          setDestination({ kind: 'movies' });
         }}
       />
     );

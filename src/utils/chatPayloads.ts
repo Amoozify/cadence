@@ -60,12 +60,28 @@ export interface ReelSharePayload {
   note?: string;
 }
 
+export interface MovieSharePayload {
+  id: string;
+  type: 'movie' | 'series';
+  title: string;
+  year?: string;
+  genres?: string[];
+  imdbRating?: number | null;
+  runtime?: string;
+  posterUrl: string;
+  backdropUrl?: string;
+  description?: string;
+  badge?: string | null;
+  note?: string;
+}
+
 export interface ParsedRichMessage {
   replyTo: { authorName: string; messageId?: string; snippet: string } | null;
   attachments: ChatAttachment[];
   giftReceipt: VcoinGiftReceiptPayload | null;
   musicShare: MusicSharePayload | null;
   reelShare: ReelSharePayload | null;
+  movieShare: MovieSharePayload | null;
   body: string;
   isEdited: boolean;
 }
@@ -78,6 +94,8 @@ const MUSIC_PREFIX = '[[music_share:';
 const MUSIC_SUFFIX = ']]';
 const REEL_PREFIX = '[[reel_share:';
 const REEL_SUFFIX = ']]';
+const MOVIE_PREFIX = '[[movie_share:';
+const MOVIE_SUFFIX = ']]';
 const EDITED_MARKER = '[[edited]]';
 
 const TEXT_EXTENSIONS = new Set([
@@ -239,6 +257,10 @@ export function formatReplySnippetForDisplay(rawSnippet: string): string {
     return handleMatch?.[1]
       ? `✦ Pulse Drop (@${handleMatch[1]})`
       : '✦ Pulse Drop';
+  }
+  if (text.includes('[[movie_share:')) {
+    const titleMatch = text.match(/"title"\s*:\s*"([^"]+)"/);
+    return titleMatch?.[1] ? `🎬 ${titleMatch[1]}` : '🎬 Shared Movie';
   }
   if (text.includes('[[vcoin_gift:')) {
     return 'Vcoin Gift';
@@ -483,6 +505,69 @@ function tryParseReelShareLine(line: string): ReelSharePayload | null {
   return parseReelShareJson(jsonRaw);
 }
 
+const INLINE_MOVIE_REGEX = /\[\[movie_share:\s*(\{[\s\S]*?\})\s*\]\]/;
+
+function parseMovieShareJson(jsonRaw: string): MovieSharePayload | null {
+  try {
+    const parsed = JSON.parse(jsonRaw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const id = typeof parsed.id === 'string' ? parsed.id.trim().slice(0, 80) : '';
+    const title = typeof parsed.title === 'string' ? parsed.title.trim().slice(0, 140) : '';
+    const posterUrl = sanitizeHttpUrl(parsed.posterUrl);
+    if (!id || !title || !posterUrl) return null;
+    const type: 'movie' | 'series' = parsed.type === 'series' ? 'series' : 'movie';
+    const genres = Array.isArray(parsed.genres)
+      ? parsed.genres
+          .filter((g: unknown): g is string => typeof g === 'string' && g.trim().length > 0)
+          .slice(0, 4)
+      : undefined;
+    const ratingRaw = Number(parsed.imdbRating);
+    return {
+      id,
+      type,
+      title,
+      year:
+        typeof parsed.year === 'string' && parsed.year.trim()
+          ? parsed.year.trim().slice(0, 12)
+          : undefined,
+      genres,
+      imdbRating:
+        parsed.imdbRating !== null && Number.isFinite(ratingRaw) && ratingRaw > 0
+          ? Number(ratingRaw.toFixed(1))
+          : null,
+      runtime:
+        typeof parsed.runtime === 'string' && parsed.runtime.trim()
+          ? parsed.runtime.trim().slice(0, 40)
+          : undefined,
+      posterUrl,
+      backdropUrl: sanitizeHttpUrl(parsed.backdropUrl) || undefined,
+      description:
+        typeof parsed.description === 'string' && parsed.description.trim()
+          ? parsed.description.trim().slice(0, 260)
+          : undefined,
+      badge:
+        typeof parsed.badge === 'string' && parsed.badge.trim()
+          ? parsed.badge.trim().slice(0, 24)
+          : null,
+      note:
+        typeof parsed.note === 'string' && parsed.note.trim()
+          ? parsed.note.trim().slice(0, 220)
+          : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function tryParseMovieShareLine(line: string): MovieSharePayload | null {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith(MOVIE_PREFIX) || !trimmed.endsWith(MOVIE_SUFFIX)) {
+    return null;
+  }
+  const jsonRaw = trimmed.slice(MOVIE_PREFIX.length, -MOVIE_SUFFIX.length);
+  return parseMovieShareJson(jsonRaw);
+}
+
 export function parseRichMessage(rawContent: string): ParsedRichMessage {
   const normalized = String(rawContent ?? '').replace(/\r\n/g, '\n');
   const { replyTo, body: afterReply } = parseReplyMessage(normalized);
@@ -493,6 +578,7 @@ export function parseRichMessage(rawContent: string): ParsedRichMessage {
   let giftReceipt: VcoinGiftReceiptPayload | null = null;
   let musicShare: MusicSharePayload | null = null;
   let reelShare: ReelSharePayload | null = null;
+  let movieShare: MovieSharePayload | null = null;
   let isEdited = false;
 
   for (const line of lines) {
@@ -557,6 +643,25 @@ export function parseRichMessage(rawContent: string): ParsedRichMessage {
       }
     }
 
+    const parsedMovie = tryParseMovieShareLine(line);
+    if (parsedMovie) {
+      movieShare = parsedMovie;
+      continue;
+    }
+
+    const inlineMovieMatch = line.match(INLINE_MOVIE_REGEX);
+    if (inlineMovieMatch) {
+      const inlineMovie = parseMovieShareJson(inlineMovieMatch[1]);
+      if (inlineMovie) {
+        movieShare = inlineMovie;
+        const cleanedLine = line.replace(INLINE_MOVIE_REGEX, '').trim();
+        if (cleanedLine) {
+          remainingLines.push(cleanedLine);
+        }
+        continue;
+      }
+    }
+
     const parsed = tryParseAttachmentLine(line);
     if (parsed) {
       collectedAttachments.push(...parsed);
@@ -571,12 +676,14 @@ export function parseRichMessage(rawContent: string): ParsedRichMessage {
     giftReceipt,
     musicShare,
     reelShare,
+    movieShare,
     body:
       collectedAttachments.length > 0 ||
       isEdited ||
       Boolean(giftReceipt) ||
       Boolean(musicShare) ||
-      Boolean(reelShare)
+      Boolean(reelShare) ||
+      Boolean(movieShare)
         ? remainingLines.join('\n').trim()
         : afterReply,
     isEdited,
@@ -589,6 +696,7 @@ export function encodeRichMessage(options: {
   giftReceipt?: VcoinGiftReceiptPayload | null;
   musicShare?: MusicSharePayload | null;
   reelShare?: ReelSharePayload | null;
+  movieShare?: MovieSharePayload | null;
   body: string;
   edited?: boolean;
 }): string {
@@ -600,7 +708,8 @@ export function encodeRichMessage(options: {
     attachments.length === 0 &&
     !options.giftReceipt &&
     !options.musicShare &&
-    !options.reelShare
+    !options.reelShare &&
+    !options.movieShare
   ) {
     return '';
   }
@@ -622,6 +731,8 @@ export function encodeRichMessage(options: {
         ? `♪ ${parsedTarget.musicShare.title} — ${parsedTarget.musicShare.artist}`
         : parsedTarget.reelShare
         ? `✦ Pulse Drop (@${parsedTarget.reelShare.creatorHandle})`
+        : parsedTarget.movieShare
+        ? `🎬 ${parsedTarget.movieShare.title}`
         : parsedTarget.attachments.length > 0
         ? `[${parsedTarget.attachments[0].name}]`
         : 'Attachment');
@@ -657,6 +768,10 @@ export function encodeRichMessage(options: {
     segments.push(`${REEL_PREFIX}${JSON.stringify(options.reelShare)}${REEL_SUFFIX}`);
   }
 
+  if (options.movieShare) {
+    segments.push(`${MOVIE_PREFIX}${JSON.stringify(options.movieShare)}${MOVIE_SUFFIX}`);
+  }
+
   if (attachments.length > 0) {
     segments.push(`${ATT_PREFIX}${JSON.stringify(attachments)}${ATT_SUFFIX}`);
   }
@@ -685,6 +800,7 @@ export function rebuildEditedMessageContent(
     giftReceipt: parsed.giftReceipt,
     musicShare: parsed.musicShare,
     reelShare: parsed.reelShare,
+    movieShare: parsed.movieShare,
     body: nextBody,
     edited: true,
   });
@@ -702,5 +818,8 @@ export function summarizeMessageForSearch(rawContent: string): string {
   const reelText = parsed.reelShare
     ? `pulse reel drop ${parsed.reelShare.creatorHandle} ${parsed.reelShare.caption} ${parsed.reelShare.note ?? ''}`
     : '';
-  return `${stripCustomEmojiTokensForDisplay(parsed.body)} ${attNames} ${giftText} ${musicText} ${reelText}`.trim();
+  const movieText = parsed.movieShare
+    ? `movie series ${parsed.movieShare.title} ${parsed.movieShare.year ?? ''} ${(parsed.movieShare.genres ?? []).join(' ')} ${parsed.movieShare.note ?? ''}`
+    : '';
+  return `${stripCustomEmojiTokensForDisplay(parsed.body)} ${attNames} ${giftText} ${musicText} ${reelText} ${movieText}`.trim();
 }

@@ -26,6 +26,12 @@ export interface MovieTrailer {
   id: string;
   title: string;
   type: string;
+  provider?: 'dailymotion';
+}
+
+export interface MovieProductionCompany {
+  name: string;
+  logoUrl: string;
 }
 
 export interface MovieCastMember {
@@ -60,6 +66,8 @@ export interface MovieDetail {
   year: string;
   released: string;
   runtime: string;
+  runtimeMinutes: number | null;
+  language: string;
   description: string;
   genres: string[];
   cast: string[];
@@ -71,7 +79,9 @@ export interface MovieDetail {
   voteCount: number;
   posterUrl: string;
   backdropUrl: string;
+  logoUrl: string;
   trailers: MovieTrailer[];
+  productionCompanies: MovieProductionCompany[];
   streaming: {
     country: string;
     justWatchUrl: string | null;
@@ -214,6 +224,10 @@ export async function fetchSeasonEpisodes(
     episodes?: MovieEpisode[];
   };
   return Array.isArray(body.episodes) ? body.episodes : [];
+}
+
+export function getTrailerHlsUrl(videoId: string): string {
+  return `/api/movies?mode=trailer_hls&vid=${encodeURIComponent(videoId.trim())}`;
 }
 
 export function loadWatchlist(): MovieSummary[] {
