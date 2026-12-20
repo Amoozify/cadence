@@ -12,6 +12,12 @@ import {
   resolveMusicRandom,
   resolveMusicRequest,
 } from './api/music.ts';
+import {
+  TMDB_ID_RE,
+  resolveMovieDetail,
+  resolveMoviesCatalog,
+  resolveSeasonEpisodes,
+} from './api/movies.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -761,6 +767,56 @@ async function startServer() {
       res.status(502).json({
         error: err instanceof Error ? err.message : 'Music lookup failed.',
         tracks: [],
+      });
+    }
+  });
+
+  app.get('/api/movies', async (req: Request, res: Response) => {
+    try {
+      const mode = String(req.query.mode ?? 'catalog');
+      if (mode === 'season') {
+        const id = String(req.query.id ?? '').trim();
+        const season = Number.parseInt(String(req.query.season ?? '1'), 10) || 1;
+        if (!TMDB_ID_RE.test(id)) {
+          res.status(400).json({ error: 'Invalid TMDB series id.' });
+          return;
+        }
+        const episodes = await resolveSeasonEpisodes({ id, season });
+        res.setHeader('Cache-Control', 'public, max-age=900');
+        res.json({ episodes });
+        return;
+      }
+      if (mode === 'detail') {
+        const id = String(req.query.id ?? '').trim();
+        const type = String(req.query.type ?? 'movie').trim();
+        if (!TMDB_ID_RE.test(id)) {
+          res.status(400).json({ error: 'Invalid TMDB title id.' });
+          return;
+        }
+        const detail = await resolveMovieDetail({ type, id });
+        if (!detail) {
+          res.status(404).json({ error: 'Title not found.' });
+          return;
+        }
+        res.setHeader('Cache-Control', 'public, max-age=900');
+        res.json({ detail });
+        return;
+      }
+
+      const type = String(req.query.type ?? 'movie');
+      const genre = String(req.query.genre ?? 'All');
+      const q = String(req.query.q ?? '');
+      const skip = Number.parseInt(String(req.query.skip ?? '0'), 10) || 0;
+      const data = await resolveMoviesCatalog({ type, genre, q, skip });
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.json(data);
+    } catch (err) {
+      const status = (err as Error & { statusCode?: number }).statusCode || 502;
+      const code = (err as Error & { code?: string }).code;
+      res.status(status).json({
+        error: err instanceof Error ? err.message : 'TMDB lookup failed.',
+        code,
+        items: [],
       });
     }
   });

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Disc3, Globe, MonitorUp, Plus, Users, Volume2 } from 'lucide-react';
+import { Disc3, Globe, MonitorUp, Plus, Tv, Users, Volume2 } from 'lucide-react';
 import { ReelsIcon } from './ReelsIcon';
 import { DiscordServer, MemberPresence } from '../types/voice';
 import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
@@ -19,6 +19,7 @@ interface ServerRailProps {
   isExploreActive?: boolean;
   isMusicActive?: boolean;
   isMusicPlaying?: boolean;
+  isMoviesActive?: boolean;
   unreadByServer?: Record<string, number>;
   mentionUnreadByServer?: Record<string, number>;
   unreadDmNotifications?: UnreadDmNotification[];
@@ -26,6 +27,7 @@ interface ServerRailProps {
   onSelectHome: () => void;
   onSelectExplore?: () => void;
   onSelectMusic?: () => void;
+  onSelectMovies?: () => void;
   onSelectDm?: (peerUid: string) => void;
   onSelectServer: (serverId: string) => void;
   onOpenCreateServer: () => void;
@@ -47,6 +49,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   isExploreActive = false,
   isMusicActive = false,
   isMusicPlaying = false,
+  isMoviesActive = false,
   unreadByServer = {},
   mentionUnreadByServer = {},
   unreadDmNotifications = [],
@@ -54,6 +57,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   onSelectHome,
   onSelectExplore,
   onSelectMusic,
+  onSelectMovies,
   onSelectDm,
   onSelectServer,
   onOpenCreateServer,
@@ -379,6 +383,35 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                   />
                 </span>
               )}
+            </button>
+          </div>
+        )}
+
+        {onSelectMovies && (
+          <div className="relative flex items-center">
+            {isMoviesActive && (
+              <span
+                aria-hidden="true"
+                className="absolute -left-3 h-7 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#38BDF8]"
+              />
+            )}
+            <button
+              type="button"
+              onClick={onSelectMovies}
+              aria-label="Movies & TV"
+              title="Movies & TV"
+              aria-current={isMoviesActive ? 'page' : undefined}
+              className={`ink-btn relative flex h-11 w-11 items-center justify-center bg-gradient-to-br from-[#38BDF8] via-[#6366F1] to-[#A855F7] text-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#38BDF8] ${
+                isMoviesActive
+                  ? 'rounded-xl ring-2 ring-[#38BDF8] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#38BDF8] dark:ring-offset-[#131622]'
+                  : 'rounded-full'
+              }`}
+            >
+              <Tv
+                className={`h-[21px] w-[21px] stroke-[2.25] drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)] transition-transform duration-200 ${
+                  isMoviesActive ? 'scale-105' : ''
+                }`}
+              />
             </button>
           </div>
         )}

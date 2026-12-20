@@ -141,59 +141,60 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
             }
           : undefined
       }
-      className="absolute bottom-full left-2 z-50 mb-2.5 w-[292px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#1E2336] dark:text-[#F1F4FF] dark:shadow-[4px_4px_0px_#06070C] sm:w-[304px]"
+      className="absolute bottom-full left-2 z-50 mb-2 max-h-[calc(100vh-88px)] w-[286px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#1E2336] dark:text-[#F1F4FF] dark:shadow-[4px_4px_0px_#06070C] sm:w-[296px]"
     >
-      {/* Top Banner matching Discord profile card */}
-      <div
-        className="relative h-20 border-b-2 border-[#11131C] bg-[#4B55F6] bg-cover bg-center dark:border-[#323958]"
-        style={
-          effectiveBanner
-            ? { backgroundImage: `url(${effectiveBanner})` }
-            : profileThemeStyle
-            ? { backgroundImage: profileThemeStyle.bannerBackground }
-            : undefined
-        }
-      >
-        {!effectiveBanner && !profileThemeStyle && (
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 opacity-20"
-            style={{
-              backgroundImage:
-                'radial-gradient(#FFFFFF 1.5px, transparent 1.5px)',
-              backgroundSize: '12px 12px',
-            }}
-          />
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            onClose();
-            onEditProfile();
-          }}
-          aria-label="More profile options"
-          title="Edit Profile"
-          className="absolute right-2.5 top-2.5 flex h-7 w-7 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#11131C]/75 text-white hover:bg-[#11131C] dark:border-[#07090E]"
+      <div className="max-h-[calc(100vh-92px)] overflow-y-auto">
+        {/* Top Banner matching Discord profile card */}
+        <div
+          className="relative h-16 border-b-2 border-[#11131C] bg-[#4B55F6] bg-cover bg-center dark:border-[#323958]"
+          style={
+            effectiveBanner
+              ? { backgroundImage: `url(${effectiveBanner})` }
+              : profileThemeStyle
+              ? { backgroundImage: profileThemeStyle.bannerBackground }
+              : undefined
+          }
         >
-          <MoreHorizontal className="h-4 w-4" />
-        </button>
-      </div>
-
-      {/* Avatar + Speech-Bubble Status Row */}
-      <div className="relative px-3.5 pb-3.5">
-        <div className="flex items-end gap-2.5">
-          <div className="relative -mt-9 shrink-0">
-            <DecoratedAvatar
-              src={selfMember.avatar}
-              alt={selfMember.displayName}
-              decorationId={selfMember.avatarDecoration}
-              sizeClass="h-[72px] w-[72px]"
-              imgClassName="border-[3px] border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
-              statusDotClass={activeStatus.dotClass}
-              statusDotSizeClass="h-5 w-5 border-[3px]"
-              statusTitle={activeStatus.label}
+          {!effectiveBanner && !profileThemeStyle && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 opacity-20"
+              style={{
+                backgroundImage:
+                  'radial-gradient(#FFFFFF 1.5px, transparent 1.5px)',
+                backgroundSize: '12px 12px',
+              }}
             />
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onEditProfile();
+            }}
+            aria-label="More profile options"
+            title="Edit Profile"
+            className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#11131C]/75 text-white hover:bg-[#11131C] dark:border-[#07090E]"
+          >
+            <MoreHorizontal className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {/* Avatar + Speech-Bubble Status Row */}
+        <div className="relative px-3 pb-2.5">
+          <div className="flex items-end gap-2">
+            <div className="relative z-10 -mt-8 shrink-0">
+              <DecoratedAvatar
+                src={selfMember.avatar}
+                alt={selfMember.displayName}
+                decorationId={selfMember.avatarDecoration}
+                sizeClass="h-16 w-16"
+                imgClassName="border-[3px] border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
+                statusDotClass={activeStatus.dotClass}
+                statusDotSizeClass="h-4 w-4 border-[2.5px]"
+                statusTitle={activeStatus.label}
+              />
+            </div>
 
           {/* Speech Bubble Custom Status */}
           <div className="-mt-3 min-w-0 flex-1">
@@ -246,11 +247,11 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
         </div>
 
         {/* Display Name & @username */}
-        <div className="mt-2.5">
+        <div className="mt-1.5">
           <div className="flex items-center gap-1.5">
             <h3
               style={profileThemeStyle ? { color: profileThemeStyle.textColor } : undefined}
-              className="truncate font-display text-lg font-extrabold leading-tight text-[#11131C] dark:text-[#F1F4FF]"
+              className="truncate font-display text-base font-extrabold leading-tight text-[#11131C] dark:text-[#F1F4FF]"
             >
               {selfMember.displayName}
             </h3>
@@ -259,7 +260,7 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
           </div>
           <p
             style={profileThemeStyle ? { color: profileThemeStyle.subTextColor } : undefined}
-            className="truncate font-mono text-xs font-bold text-[#3B4260] dark:text-[#8E98C2]"
+            className="truncate font-mono text-[11px] font-bold text-[#3B4260] dark:text-[#8E98C2]"
           >
             @{selfMember.username}
           </p>
@@ -276,18 +277,18 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
                   }
                 : undefined
             }
-            className="mt-2.5 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]"
+            className="mt-1.5 rounded-xl border-2 border-[#11131C] bg-white px-2.5 py-1.5 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]"
           >
             <p
               style={profileThemeStyle ? { color: profileThemeStyle.subTextColor } : undefined}
-              className="text-[11px] font-bold text-[#4B5270] dark:text-[#9CA6CF]"
+              className="text-[10px] font-bold text-[#4B5270] dark:text-[#9CA6CF]"
             >
               About Me
             </p>
             <p
               dir="auto"
               style={profileThemeStyle ? { color: profileThemeStyle.textColor } : undefined}
-              className="mt-0.5 whitespace-pre-wrap break-words text-xs font-semibold leading-relaxed text-[#11131C] dark:text-[#E5EAFF]"
+              className="mt-0.5 line-clamp-2 whitespace-pre-wrap break-words text-[11px] font-semibold leading-snug text-[#11131C] dark:text-[#E5EAFF]"
             >
               {selfMember.aboutMe.trim()}
             </p>
@@ -305,17 +306,17 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
                   }
                 : undefined
             }
-            className="mt-2.5 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]"
+            className="mt-1.5 flex items-center justify-between rounded-xl border-2 border-[#11131C] bg-white px-2.5 py-1.5 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]"
           >
             <p
               style={profileThemeStyle ? { color: profileThemeStyle.subTextColor } : undefined}
-              className="text-[11px] font-bold text-[#4B5270] dark:text-[#9CA6CF]"
+              className="text-[10px] font-bold text-[#4B5270] dark:text-[#9CA6CF]"
             >
               Member Since
             </p>
             <p
               style={profileThemeStyle ? { color: profileThemeStyle.textColor } : undefined}
-              className="mt-0.5 text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
+              className="text-[11px] font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
             >
               {memberSinceLabel}
             </p>
@@ -325,7 +326,7 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
         {/* Discord-style live "Listening to Vosk Music" Rich Presence card */}
         <ListeningActivityCard
           compact
-          className="mt-2.5"
+          className="mt-1.5"
           onOpenMusic={
             onOpenMusic
               ? () => {
@@ -354,21 +355,21 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
             onClose();
             onEditProfile();
           }}
-          className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#4B55F6] py-2 text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
+          className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#4B55F6] py-1.5 text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
         >
           <Edit3 className="h-3.5 w-3.5" />
           <span>Edit Profile</span>
         </button>
 
         {/* Grouped Action Cards */}
-        <div className="mt-3 space-y-2">
+        <div className="mt-2 space-y-1.5">
           {/* Status Card */}
           <div className="overflow-hidden rounded-xl border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
             <button
               type="button"
               onClick={() => setStatusMenuOpen((v) => !v)}
               aria-expanded={statusMenuOpen}
-              className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs font-extrabold text-[#11131C] hover:bg-[#F4F5FF] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
+              className="flex w-full items-center justify-between px-2.5 py-2 text-left text-xs font-extrabold text-[#11131C] hover:bg-[#F4F5FF] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
             >
               <span className="flex items-center gap-2.5">
                 <span
@@ -439,7 +440,7 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
                 onClose();
                 onSignOut();
               }}
-              className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs font-extrabold text-[#11131C] hover:bg-[#F4F5FF] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
+              className="flex w-full items-center justify-between px-2.5 py-2 text-left text-xs font-extrabold text-[#11131C] hover:bg-[#F4F5FF] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
             >
               <span className="flex items-center gap-2.5">
                 <UserCheck className="h-4 w-4 text-[#4B55F6] dark:text-[#8B95FF]" />
@@ -452,7 +453,7 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
               <button
                 type="button"
                 onClick={() => void handleCopyId()}
-                className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs font-extrabold text-[#11131C] hover:bg-[#F4F5FF] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
+                className="flex w-full items-center justify-between px-2.5 py-2 text-left text-xs font-extrabold text-[#11131C] hover:bg-[#F4F5FF] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
               >
                 <span className="flex items-center gap-2.5">
                   <span className="flex h-4 w-4 items-center justify-center rounded border border-[#11131C] bg-[#D0D6FF] font-mono text-[8px] font-extrabold text-[#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF]">
@@ -469,6 +470,7 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
             </div>
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

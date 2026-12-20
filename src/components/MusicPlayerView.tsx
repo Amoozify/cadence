@@ -12,6 +12,7 @@ import {
   Music2,
   PanelRight,
   Pause,
+  PictureInPicture2,
   Play,
   Plus,
   Radio,
@@ -63,6 +64,8 @@ interface MusicPlayerViewProps {
   onOpenMobileSidebar?: () => void;
   isRightPanelOpen?: boolean;
   onToggleRightPanel?: () => void;
+  isMiniPlayerEnabled?: boolean;
+  onToggleMiniPlayer?: () => void;
 }
 
 type DeckTab = 'discover' | 'daily' | 'radio' | 'liked' | 'playlists' | 'queue';
@@ -229,6 +232,8 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
   onOpenMobileSidebar,
   isRightPanelOpen,
   onToggleRightPanel,
+  isMiniPlayerEnabled = true,
+  onToggleMiniPlayer,
 }) => {
   const [snap, setSnap] = useState<MusicDeckSnapshot>(() =>
     musicDeckEngine.getSnapshot()
@@ -2472,6 +2477,30 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
         </div>
 
         <div className="order-2 hidden min-w-[140px] flex-1 items-center justify-end gap-2 xl:order-3 xl:flex">
+          {onToggleMiniPlayer && (
+            <button
+              type="button"
+              onClick={onToggleMiniPlayer}
+              aria-pressed={isMiniPlayerEnabled}
+              aria-label={
+                isMiniPlayerEnabled
+                  ? 'Floating mini-player shortcut enabled'
+                  : 'Enable floating mini-player shortcut'
+              }
+              title={
+                isMiniPlayerEnabled
+                  ? 'Floating Shortcut: ON (shown in other tabs)'
+                  : 'Floating Shortcut: OFF (click to enable)'
+              }
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition-all ${
+                isMiniPlayerEnabled
+                  ? 'border-2 border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-[1px] hover:bg-[#5CF29B] active:translate-y-[1px] active:shadow-none dark:border-[#07090E]'
+                  : 'border-2 border-transparent text-[#4B5270] hover:bg-white hover:text-[#11131C] dark:text-[#9CA6D1] dark:hover:bg-[#242A42] dark:hover:text-white'
+              }`}
+            >
+              <PictureInPicture2 className="h-4 w-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setTab('queue')}

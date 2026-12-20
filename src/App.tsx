@@ -177,6 +177,7 @@ import { SendVcoinGiftModal } from './components/SendVcoinGiftModal';
 import { ShopView } from './components/ShopView';
 import { VoskPlusView } from './components/VoskPlusView';
 import { MusicPlayerView } from './components/MusicPlayerView';
+import { MoviesView } from './components/MoviesView';
 import { FloatingMusicWidget } from './components/FloatingMusicWidget';
 import { ExplorePulseView } from './components/ExplorePulseView';
 import {
@@ -799,11 +800,51 @@ export default function App() {
   );
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isMusicDeckPlaying, setIsMusicDeckPlaying] = useState(false);
+  const [isFloatingMusicEnabled, setIsFloatingMusicEnabled] = useState<boolean>(
+    () => {
+      if (typeof window === 'undefined') return true;
+      try {
+        return (
+          window.localStorage.getItem('voskchat_floating_music_enabled_v1') !==
+          '0'
+        );
+      } catch {
+        return true;
+      }
+    }
+  );
+  const prevMusicPlayingRef = useRef(false);
+  const prevMusicTrackIdRef = useRef<string | null>(null);
   const [selfListeningActivity, setSelfListeningActivity] =
     useState<LiveListeningActivity | null>(null);
 
+  const setFloatingMusicEnabled = useCallback((next: boolean) => {
+    setIsFloatingMusicEnabled(next);
+    try {
+      window.localStorage.setItem(
+        'voskchat_floating_music_enabled_v1',
+        next ? '1' : '0'
+      );
+    } catch {
+      // Ignore storage write errors
+    }
+  }, []);
+
   useEffect(() => {
     return musicDeckEngine.subscribe((snap) => {
+      const nextTrackId = snap.currentTrack?.id ?? null;
+      const resumedPlayback = !prevMusicPlayingRef.current && snap.isPlaying;
+      const switchedTrack =
+        nextTrackId !== null &&
+        prevMusicTrackIdRef.current !== null &&
+        nextTrackId !== prevMusicTrackIdRef.current;
+      prevMusicPlayingRef.current = snap.isPlaying;
+      prevMusicTrackIdRef.current = nextTrackId;
+
+      if (resumedPlayback || switchedTrack) {
+        setFloatingMusicEnabled(true);
+      }
+
       setIsMusicDeckPlaying((prev) =>
         prev === snap.isPlaying ? prev : snap.isPlaying
       );
@@ -9780,6 +9821,10 @@ export default function App() {
           members={allMembersWithSelf}
           friendPeerUids={acceptedFriends}
           selfUid={selfUid}
+          isMiniPlayerEnabled={isFloatingMusicEnabled}
+          onToggleMiniPlayer={() =>
+            setFloatingMusicEnabled(!isFloatingMusicEnabled)
+          }
           onShareTrackToDm={(peerUid, track, note) => {
             musicTasteEngine.recordShare(track);
             const payload = encodeRichMessage({
@@ -9808,6 +9853,19 @@ export default function App() {
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           isRightPanelOpen={isRightPanelOpen}
           onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
+        />
+      );
+    }
+
+    if (destination.kind === 'movies') {
+      return (
+        <MoviesView
+          selfMember={selfMember}
+          onOpenProfileSettings={() => {
+            setSettingsInitialTab('profile');
+            setIsSettingsOpen(true);
+          }}
+          onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
         />
       );
     }
@@ -10336,11 +10394,13 @@ export default function App() {
           isHomeActive={
             navMode === 'home' &&
             destination.kind !== 'explore' &&
-            destination.kind !== 'music'
+            destination.kind !== 'music' &&
+            destination.kind !== 'movies'
           }
           isExploreActive={destination.kind === 'explore'}
           isMusicActive={destination.kind === 'music'}
           isMusicPlaying={isMusicDeckPlaying}
+          isMoviesActive={destination.kind === 'movies'}
           unreadByServer={unreadByServer}
           mentionUnreadByServer={mentionUnreadByServer}
           unreadDmNotifications={unreadDmNotifications}
@@ -10357,6 +10417,10 @@ export default function App() {
           onSelectMusic={() => {
             setNavMode('home');
             setDestination({ kind: 'music' });
+          }}
+          onSelectMovies={() => {
+            setNavMode('home');
+            setDestination({ kind: 'movies' });
           }}
           onSelectDm={(peerUid) => {
             setNavMode('home');
@@ -10376,7 +10440,7 @@ export default function App() {
           }}
           onOpenCreateServer={() => setIsCreateServerOpen(true)}
         />
-        {destination.kind !== 'explore' && (
+        {destination.kind !== 'explore' && destination.kind !== 'movies' && (
         <ChannelSidebar
           mode={navMode}
           server={activeServer}
@@ -10487,11 +10551,13 @@ export default function App() {
               isHomeActive={
                 navMode === 'home' &&
                 destination.kind !== 'explore' &&
-                destination.kind !== 'music'
+                destination.kind !== 'music' &&
+                destination.kind !== 'movies'
               }
               isExploreActive={destination.kind === 'explore'}
               isMusicActive={destination.kind === 'music'}
               isMusicPlaying={isMusicDeckPlaying}
+              isMoviesActive={destination.kind === 'movies'}
               unreadByServer={unreadByServer}
               mentionUnreadByServer={mentionUnreadByServer}
               unreadDmNotifications={unreadDmNotifications}
@@ -10510,6 +10576,11 @@ export default function App() {
               onSelectMusic={() => {
                 setNavMode('home');
                 setDestination({ kind: 'music' });
+                setIsMobileSidebarOpen(false);
+              }}
+              onSelectMovies={() => {
+                setNavMode('home');
+                setDestination({ kind: 'movies' });
                 setIsMobileSidebarOpen(false);
               }}
               onSelectDm={(peerUid) => {
@@ -10805,6 +10876,7 @@ export default function App() {
         destination.kind !== 'admin' &&
         destination.kind !== 'voskplus' &&
         destination.kind !== 'music' &&
+        destination.kind !== 'movies' &&
         destination.kind !== 'explore' && (
         <div className="fixed inset-y-0 right-0 z-30 flex lg:static lg:z-auto">
           <RightPanel
@@ -11192,11 +11264,12 @@ export default function App() {
           );
         })()}
       <FloatingMusicWidget
-        visible={destination.kind !== 'music'}
+        visible={destination.kind !== 'music' && isFloatingMusicEnabled}
         onOpenPlayer={() => {
           setNavMode('home');
           setDestination({ kind: 'music' });
         }}
+        onDismiss={() => setFloatingMusicEnabled(false)}
       />
       <NotificationDrawer />
     </div>
