@@ -1319,6 +1319,32 @@ export const supabaseDb = {
     });
   },
 
+  async lookupServerByInvite(code: string): Promise<DiscordServer | null> {
+    const normalizedCode = code.trim().toLowerCase();
+    if (!normalizedCode) return null;
+    try {
+      const invRows = await restRequest<Record<string, unknown>[]>(
+        `server_invites?invite_code=ilike.${encodeURIComponent(normalizedCode)}&select=server_id&limit=1`
+      );
+      let serverId = invRows.length > 0 ? String(invRows[0].server_id ?? '') : '';
+      if (!serverId) {
+        const directSrvRows = await restRequest<Record<string, unknown>[]>(
+          `servers?invite_code=ilike.${encodeURIComponent(normalizedCode)}&select=*&limit=1`
+        );
+        if (directSrvRows.length > 0) {
+          return mapServerRow(directSrvRows[0]);
+        }
+        return null;
+      }
+      const srvRows = await restRequest<Record<string, unknown>[]>(
+        `servers?id=eq.${encodeURIComponent(serverId)}&select=*&limit=1`
+      );
+      return srvRows.length > 0 ? mapServerRow(srvRows[0]) : null;
+    } catch {
+      return null;
+    }
+  },
+
   async joinServerByInvite(code: string, uid: string): Promise<DiscordServer | null> {
     const normalizedCode = code.trim().toLowerCase();
     if (!normalizedCode) return null;

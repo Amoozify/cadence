@@ -11,6 +11,24 @@ interface ImageCropModalProps {
   onApply: (croppedDataUrl: string) => void;
 }
 
+export function dataUrlToFile(dataUrl: string, baseName = 'avatar'): File {
+  const [header, base64 = ''] = dataUrl.split(',');
+  const mimeMatch = header?.match(/data:([^;]+)/i);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/webp';
+  const ext =
+    mime === 'image/png'
+      ? 'png'
+      : mime === 'image/jpeg'
+        ? 'jpg'
+        : 'webp';
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new File([bytes], `${baseName}.${ext}`, { type: mime });
+}
+
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 3.5;
 
@@ -113,7 +131,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
       if (!active) return;
       setLoadError(
         isRemote
-          ? 'Unable to crop this remote image directly. Click Upload Logo to pick it from your device.'
+          ? 'Unable to crop this remote image directly. Upload it from your device to crop.'
           : 'Unable to load this image for cropping.'
       );
     };

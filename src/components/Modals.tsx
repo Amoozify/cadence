@@ -3,6 +3,7 @@ import {
   Check,
   ChevronLeft,
   Copy,
+  Crop,
   Hash,
   ImagePlus,
   Keyboard,
@@ -48,6 +49,7 @@ import {
 import { ThemeMode } from '../utils/theme';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { ChannelPermissionPicker } from './EditChannelModal';
+import { ImageCropModal, dataUrlToFile } from './ImageCropModal';
 import { VcoinLogoIcon } from './QuestsView';
 import {
   PROFILE_THEME_PRESETS,
@@ -1115,8 +1117,32 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [cropAvatarSrc, setCropAvatarSrc] = useState<string | null>(null);
   const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
   const bannerFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleApplyCroppedAvatar = async (croppedDataUrl: string) => {
+    setCropAvatarSrc(null);
+    setError(null);
+    setUploadingAvatar(true);
+    try {
+      const croppedFile = dataUrlToFile(croppedDataUrl, 'profile-avatar');
+      const uploadedUrl = await uploadProfileMedia(
+        croppedFile,
+        profile.uid,
+        'avatar'
+      );
+      setDraft((d) => ({ ...d, avatar: uploadedUrl }));
+    } catch (err) {
+      // Fall back to the cropped data URL directly if upload service is unreachable
+      setDraft((d) => ({ ...d, avatar: croppedDataUrl }));
+      setError(
+        err instanceof Error ? err.message : 'Unable to upload cropped avatar.'
+      );
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
 
   const handleUploadFile = async (
     file: File | undefined,
@@ -1124,6 +1150,39 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
   ) => {
     if (!file) return;
     setError(null);
+
+    if (kind === 'avatar') {
+      const isImage =
+        file.type.startsWith('image/') ||
+        /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.name || '');
+      if (!isImage) {
+        setError('Please select an image file for your avatar.');
+        return;
+      }
+      const isGif =
+        file.type === 'image/gif' || /\.gif$/i.test(file.name || '');
+      if (!isGif) {
+        try {
+          const rawDataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result ?? ''));
+            reader.onerror = () =>
+              reject(new Error('Failed to read image file.'));
+            reader.readAsDataURL(file);
+          });
+          if (!rawDataUrl) {
+            setError('Unable to read that image file.');
+            return;
+          }
+          setCropAvatarSrc(rawDataUrl);
+          return;
+        } catch {
+          setError('Unable to read that image file.');
+          return;
+        }
+      }
+    }
+
     if (kind === 'avatar') setUploadingAvatar(true);
     else setUploadingBanner(true);
 
@@ -1544,21 +1603,34 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                         Pick any picture or animated GIF directly from your computer.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      disabled={uploadingAvatar}
-                      onClick={() => avatarFileInputRef.current?.click()}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-3.5 py-2 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 disabled:opacity-60"
-                    >
-                      {uploadingAvatar ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Upload className="h-3.5 w-3.5" />
+                    <div className="flex shrink-0 items-center gap-2">
+                      {draft.avatar && (
+                        <button
+                          type="button"
+                          disabled={uploadingAvatar}
+                          onClick={() => setCropAvatarSrc(draft.avatar)}
+                          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 disabled:opacity-60"
+                        >
+                          <Crop className="h-3.5 w-3.5" />
+                          <span>Crop</span>
+                        </button>
                       )}
-                      <span>
-                        {uploadingAvatar ? 'Uploading...' : 'Choose File'}
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        disabled={uploadingAvatar}
+                        onClick={() => avatarFileInputRef.current?.click()}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-3.5 py-2 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 disabled:opacity-60"
+                      >
+                        {uploadingAvatar ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {uploadingAvatar ? 'Uploading...' : 'Choose File'}
+                        </span>
+                      </button>
+                    </div>
                   </div>
 
                   <p className="mb-2 text-[11px] font-bold text-[#8A95C5]">
@@ -2955,6 +3027,19 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
           </form>
         </div>
       </div>
+
+      {cropAvatarSrc && (
+        <ImageCropModal
+          imageSrc={cropAvatarSrc}
+          title="Edit Image"
+          outputSize={512}
+          maxDataUrlBytes={180_000}
+          onCancel={() => setCropAvatarSrc(null)}
+          onApply={(croppedDataUrl) => {
+            void handleApplyCroppedAvatar(croppedDataUrl);
+          }}
+        />
+      )}
     </div>
   );
 };

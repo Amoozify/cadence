@@ -35,7 +35,7 @@ import {
   VideoOff,
   X,
 } from 'lucide-react';
-import { HubRole, MemberPresence, MessageReaction } from '../types/voice';
+import { DiscordServer, HubRole, MemberPresence, MessageReaction } from '../types/voice';
 import { HeaderNotificationBell } from './NotificationCenter';
 import {
   MusicChannelKind,
@@ -76,6 +76,7 @@ import {
   LinkEmbedCard,
   extractEmbedUrlsFromText,
 } from './LinkEmbedCard';
+import { ServerInviteCard } from './ServerInviteCard';
 
 export interface DisplayMessage {
   id: string;
@@ -126,6 +127,7 @@ interface ChatPanelProps {
   onToggleDmCallMute?: () => void;
   onEndDmCall?: () => void;
   onJoinInvite?: (inviteCode: string) => Promise<string | null>;
+  servers?: DiscordServer[];
   disableInputReason?: string | null;
   slowmodeNotice?: string | null;
   onDismissSlowmodeNotice?: () => void;
@@ -681,6 +683,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onToggleDmCallMute,
   onEndDmCall,
   onJoinInvite,
+  servers,
   disableInputReason = null,
   slowmodeNotice = null,
   onDismissSlowmodeNotice,
@@ -2909,47 +2912,35 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
                       {onJoinInvite &&
                         parsed.body &&
-                        extractInviteCodesFromText(parsed.body).map((code) => {
-                          const err = inviteJoinStatus[code];
-                          return (
-                            <div
-                              key={code}
-                              className="mt-2 max-w-xs rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]"
-                            >
-                              <p className="font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:text-[#B8C1E6]">
-                                Server Invite
-                              </p>
-                              <p className="mt-0.5 font-mono text-xs font-extrabold text-[#4B55F6] dark:text-[#8B95FF]">
-                                Invite Code: {code}
-                              </p>
-                              {err && (
-                                <p className="mt-1 text-[11px] font-bold text-[#E11D48] dark:text-[#FB7185]">
-                                  {err}
-                                </p>
-                              )}
-                              <button
-                                type="button"
-                                disabled={joiningInviteCode === code}
-                                onClick={async () => {
-                                  setJoiningInviteCode(code);
-                                  const msgErr = await onJoinInvite(code);
-                                  setJoiningInviteCode(null);
-                                  if (msgErr) {
-                                    setInviteJoinStatus((prev) => ({
-                                      ...prev,
-                                      [code]: msgErr,
-                                    }));
-                                  }
-                                }}
-                                className="ink-btn mt-2.5 w-full rounded-lg bg-[#48E58B] py-1.5 text-xs font-extrabold text-[#11131C] disabled:opacity-60"
-                              >
-                                {joiningInviteCode === code
-                                  ? 'Joining...'
-                                  : 'Join Server'}
-                              </button>
-                            </div>
-                          );
-                        })}
+                        extractInviteCodesFromText(parsed.body).map((code) => (
+                          <ServerInviteCard
+                            key={code}
+                            inviteCode={code}
+                            servers={servers}
+                            allMembers={allMembers}
+                            selfUid={selfUid}
+                            joining={joiningInviteCode === code}
+                            error={inviteJoinStatus[code]}
+                            onJoin={async (targetCode) => {
+                              setJoiningInviteCode(targetCode);
+                              const msgErr = await onJoinInvite(targetCode);
+                              setJoiningInviteCode(null);
+                              if (msgErr) {
+                                setInviteJoinStatus((prev) => ({
+                                  ...prev,
+                                  [targetCode]: msgErr,
+                                }));
+                              } else {
+                                setInviteJoinStatus((prev) => {
+                                  if (!prev[targetCode]) return prev;
+                                  const next = { ...prev };
+                                  delete next[targetCode];
+                                  return next;
+                                });
+                              }
+                            }}
+                          />
+                        ))}
 
                       {msg.reactions &&
                         msg.reactions.length > 0 &&

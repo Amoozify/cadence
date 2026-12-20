@@ -10011,6 +10011,7 @@ export default function App() {
           onToggleDmCallMute={handleToggleDmCallMute}
           onEndDmCall={handleEndDmCall}
           onJoinInvite={handleJoinServerByInvite}
+          servers={servers}
           onOpenSendGift={
             peer ? () => setDmGiftPeerUid(destination.peerUid) : undefined
           }
@@ -10225,6 +10226,7 @@ export default function App() {
                 }
                 onInspectAuthor={(uid) => openMemberProfile(uid)}
                 onJoinInvite={handleJoinServerByInvite}
+                servers={servers}
                 isInVoiceChannel={Boolean(activeVoice)}
                 activeVoiceChannelName={activeVoiceChannel?.name ?? null}
                 activeVoiceSummonedBot={activeVoiceSummonedBot}
@@ -10321,6 +10323,7 @@ export default function App() {
         onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
         onInspectAuthor={(uid) => openMemberProfile(uid)}
         onJoinInvite={handleJoinServerByInvite}
+        servers={servers}
         isInVoiceChannel={Boolean(activeVoice)}
         activeVoiceChannelName={activeVoiceChannel?.name ?? null}
         activeVoiceSummonedBot={activeVoiceSummonedBot}

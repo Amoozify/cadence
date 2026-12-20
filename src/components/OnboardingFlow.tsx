@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Crop,
   Loader2,
   Mic,
   MicOff,
@@ -23,6 +24,7 @@ import {
 } from '../utils/onboardingValidation';
 import { ThemeMode } from '../utils/theme';
 import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
+import { ImageCropModal, dataUrlToFile } from './ImageCropModal';
 
 interface OnboardingFlowProps {
   initialDraft: OnboardingDraft;
@@ -51,6 +53,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const [draft, setDraft] = useState<OnboardingDraft>(initialDraft);
   const [errors, setErrors] = useState<OnboardingValidationErrors>({});
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [cropAvatarSrc, setCropAvatarSrc] = useState<string | null>(null);
   const [micTesting, setMicTesting] = useState(false);
   const [micMeter, setMicMeter] = useState(0);
   const [micError, setMicError] = useState<string | null>(null);
@@ -59,10 +62,56 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const micStreamRef = useRef<MediaStream | null>(null);
   const micRafRef = useRef<number | null>(null);
 
-  const handleUploadAvatarFile = async (file: File | undefined) => {
-    if (!file) return;
+  const handleApplyCroppedAvatar = async (croppedDataUrl: string) => {
+    setCropAvatarSrc(null);
     setUploadingAvatar(true);
     setErrors((e) => ({ ...e, avatar: undefined }));
+    try {
+      const croppedFile = dataUrlToFile(croppedDataUrl, 'onboarding-avatar');
+      const uploadedUrl = await uploadProfileMedia(croppedFile, selfUid, 'avatar');
+      setDraft((d) => ({ ...d, avatar: uploadedUrl }));
+    } catch {
+      setDraft((d) => ({ ...d, avatar: croppedDataUrl }));
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleUploadAvatarFile = async (file: File | undefined) => {
+    if (!file) return;
+    setErrors((e) => ({ ...e, avatar: undefined }));
+    const isImage =
+      file.type.startsWith('image/') ||
+      /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.name || '');
+    if (!isImage) {
+      setErrors((e) => ({
+        ...e,
+        avatar: 'Please select an image file for your avatar.',
+      }));
+      return;
+    }
+    const isGif = file.type === 'image/gif' || /\.gif$/i.test(file.name || '');
+    if (!isGif) {
+      try {
+        const rawDataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result ?? ''));
+          reader.onerror = () => reject(new Error('Failed to read image file.'));
+          reader.readAsDataURL(file);
+        });
+        if (!rawDataUrl) {
+          setErrors((e) => ({ ...e, avatar: 'Unable to read that image file.' }));
+          return;
+        }
+        setCropAvatarSrc(rawDataUrl);
+        return;
+      } catch {
+        setErrors((e) => ({ ...e, avatar: 'Unable to read that image file.' }));
+        return;
+      }
+    }
+
+    setUploadingAvatar(true);
     try {
       const uploadedUrl = await uploadProfileMedia(file, selfUid, 'avatar');
       setDraft((d) => ({ ...d, avatar: uploadedUrl }));
@@ -299,9 +348,17 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                         alt="Uploaded avatar"
                         className="h-11 w-11 rounded-full border-2 border-[#11131C] bg-white object-cover dark:border-[#07090E]"
                       />
-                      <span className="text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                      <span className="flex-1 text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                         Custom photo uploaded!
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => setCropAvatarSrc(draft.avatar)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border-2 border-[#11131C] bg-white px-2.5 py-1 text-[11px] font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 dark:border-[#353D5E] dark:bg-[#1A1F30] dark:text-[#F1F4FF]"
+                      >
+                        <Crop className="h-3 w-3" />
+                        <span>Crop</span>
+                      </button>
                     </div>
                   )}
 
@@ -555,6 +612,19 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           )}
         </div>
       </main>
+
+      {cropAvatarSrc && (
+        <ImageCropModal
+          imageSrc={cropAvatarSrc}
+          title="Edit Image"
+          outputSize={512}
+          maxDataUrlBytes={180_000}
+          onCancel={() => setCropAvatarSrc(null)}
+          onApply={(croppedDataUrl) => {
+            void handleApplyCroppedAvatar(croppedDataUrl);
+          }}
+        />
+      )}
     </div>
   );
 };

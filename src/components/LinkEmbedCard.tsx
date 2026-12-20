@@ -24,6 +24,10 @@ export function extractEmbedUrlsFromText(text: string, limit = 2): string[] {
       const parsed = new URL(cleaned);
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
       // Skip internal GIF/emote CDN links or Vosk invite codes handled separately
+      const inviteParam = parsed.searchParams.get('invite');
+      if (inviteParam && /^[a-zA-Z0-9_-]{4,24}$/.test(inviteParam)) {
+        continue;
+      }
       const host = parsed.hostname.toLowerCase();
       if (
         host.endsWith('giphy.com') ||
