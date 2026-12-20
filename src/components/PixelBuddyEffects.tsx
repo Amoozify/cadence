@@ -392,3 +392,435 @@ export const PixelSpeechCloud: React.FC<PixelSpeechCloudProps> = ({
     </div>
   );
 };
+
+/* --------------------------------------------------------------------------
+ * Crisp Pixel Umbrella Prop
+ * -------------------------------------------------------------------------- */
+export const PixelUmbrellaProp: React.FC<{
+  accentColor: string;
+  size?: number;
+}> = ({ accentColor, size = 56 }) => {
+  const rects: PxRect[] = [];
+  const px = (x: number, y: number, c: string, w = 1, h = 1) => {
+    rects.push({ x, y, w, h, c });
+  };
+  px(7, 0, '#11131C', 2, 1);
+  px(4, 1, '#11131C', 8, 2);
+  px(2, 3, '#11131C', 12, 3);
+  px(1, 5, '#11131C', 14, 1);
+  px(5, 2, accentColor, 6, 3);
+  px(3, 3, accentColor, 10, 2);
+  px(6, 2, '#FFFFFF', 2, 3);
+  px(10, 3, '#FFFFFF', 2, 2);
+  // Handle
+  px(7, 6, '#78350F', 1, 7);
+  px(8, 12, '#78350F', 2, 1);
+
+  return (
+    <svg
+      width={size}
+      height={Math.round((size * 14) / 16)}
+      viewBox="0 0 16 14"
+      shapeRendering="crispEdges"
+      className="pointer-events-none select-none"
+      style={{ imageRendering: 'pixelated' }}
+    >
+      {rects.map((r, i) => (
+        <rect key={i} x={r.x} y={r.y} width={r.w ?? 1} height={r.h ?? 1} fill={r.c} />
+      ))}
+    </svg>
+  );
+};
+
+/* --------------------------------------------------------------------------
+ * Crisp Pixel Balloon Prop
+ * -------------------------------------------------------------------------- */
+export const PixelBalloonProp: React.FC<{
+  accentColor: string;
+  frame: number;
+  size?: number;
+}> = ({ accentColor, frame, size = 34 }) => {
+  const rects: PxRect[] = [];
+  const px = (x: number, y: number, c: string, w = 1, h = 1) => {
+    rects.push({ x, y, w, h, c });
+  };
+  const sway = frame % 2;
+  px(3, 0, '#11131C', 6, 7);
+  px(2, 1, '#11131C', 8, 5);
+  px(3, 1, accentColor, 6, 5);
+  px(4, 2, '#FFFFFF', 2, 2);
+  px(5, 7, '#11131C', 2, 1);
+  // Wavy string
+  px(5 + sway, 8, '#CBD5E1', 1, 2);
+  px(6 - sway, 10, '#CBD5E1', 1, 2);
+  px(5, 12, '#CBD5E1', 1, 2);
+
+  return (
+    <svg
+      width={size}
+      height={Math.round((size * 14) / 12)}
+      viewBox="0 0 12 14"
+      shapeRendering="crispEdges"
+      className="pointer-events-none select-none"
+      style={{ imageRendering: 'pixelated' }}
+    >
+      {rects.map((r, i) => (
+        <rect key={i} x={r.x} y={r.y} width={r.w ?? 1} height={r.h ?? 1} fill={r.c} />
+      ))}
+    </svg>
+  );
+};
+
+/* --------------------------------------------------------------------------
+ * Crisp Pixel Artist Easel Prop
+ * -------------------------------------------------------------------------- */
+export const PixelEaselProp: React.FC<{
+  accentColor: string;
+  size?: number;
+}> = ({ accentColor, size = 36 }) => {
+  const rects: PxRect[] = [];
+  const px = (x: number, y: number, c: string, w = 1, h = 1) => {
+    rects.push({ x, y, w, h, c });
+  };
+  // Wooden legs
+  px(5, 0, '#78350F', 2, 14);
+  px(2, 9, '#92400E', 2, 5);
+  px(8, 9, '#92400E', 2, 5);
+  // Canvas
+  px(1, 2, '#11131C', 10, 8);
+  px(2, 3, '#FFFBEB', 8, 6);
+  // Tiny sunset + heart painting
+  px(3, 7, '#22C55E', 6, 2);
+  px(3, 4, '#38BDF8', 6, 3);
+  px(7, 4, '#FDE047', 2, 2);
+  px(4, 5, accentColor, 2, 2);
+
+  return (
+    <svg
+      width={size}
+      height={Math.round((size * 14) / 12)}
+      viewBox="0 0 12 14"
+      shapeRendering="crispEdges"
+      className="pointer-events-none select-none"
+      style={{ imageRendering: 'pixelated' }}
+    >
+      {rects.map((r, i) => (
+        <rect key={i} x={r.x} y={r.y} width={r.w ?? 1} height={r.h ?? 1} fill={r.c} />
+      ))}
+    </svg>
+  );
+};
+
+/* --------------------------------------------------------------------------
+ * Animated Flapping Pixel Butterfly
+ * -------------------------------------------------------------------------- */
+export const PixelButterflyProp: React.FC<{
+  frame: number;
+  size?: number;
+}> = ({ frame, size = 24 }) => {
+  const rects: PxRect[] = [];
+  const px = (x: number, y: number, c: string, w = 1, h = 1) => {
+    rects.push({ x, y, w, h, c });
+  };
+  const wingsOpen = frame % 2 === 0;
+  // Body
+  px(4, 2, '#11131C', 1, 5);
+  if (wingsOpen) {
+    px(1, 1, '#F472B6', 3, 3);
+    px(5, 1, '#F472B6', 3, 3);
+    px(2, 2, '#FDE047', 1, 1);
+    px(6, 2, '#FDE047', 1, 1);
+    px(2, 4, '#C084FC', 2, 2);
+    px(5, 4, '#C084FC', 2, 2);
+  } else {
+    px(3, 1, '#F472B6', 1, 4);
+    px(5, 1, '#F472B6', 1, 4);
+  }
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 9 8"
+      shapeRendering="crispEdges"
+      className="pointer-events-none select-none"
+      style={{ imageRendering: 'pixelated' }}
+    >
+      {rects.map((r, i) => (
+        <rect key={i} x={r.x} y={r.y} width={r.w ?? 1} height={r.h ?? 1} fill={r.c} />
+      ))}
+    </svg>
+  );
+};
+
+/* --------------------------------------------------------------------------
+ * Flickering Pixel Campfire (Duo Scene!)
+ * -------------------------------------------------------------------------- */
+export const PixelCampfireProp: React.FC<{
+  frame: number;
+  size?: number;
+}> = ({ frame, size = 44 }) => {
+  const rects: PxRect[] = [];
+  const px = (x: number, y: number, c: string, w = 1, h = 1) => {
+    rects.push({ x, y, w, h, c });
+  };
+  const flicker = frame % 2;
+  // Glow base
+  px(1, 11, 'rgba(251,146,60,0.35)', 12, 2);
+  // Crossed logs
+  px(2, 10, '#11131C', 10, 3);
+  px(3, 10, '#78350F', 8, 2);
+  px(4, 11, '#92400E', 6, 1);
+  // Animated flames
+  px(4, 5, '#EF4444', 6, 5);
+  px(5, 3 + flicker, '#F97316', 4, 6);
+  px(6, 1 + (1 - flicker), '#F97316', 2, 3);
+  px(6, 5 + flicker, '#FDE047', 2, 4);
+  px(5 + flicker, 2, '#FDE047', 1, 1); // spark
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 14 14"
+      shapeRendering="crispEdges"
+      className="pointer-events-none select-none"
+      style={{ imageRendering: 'pixelated' }}
+    >
+      {rects.map((r, i) => (
+        <rect key={i} x={r.x} y={r.y} width={r.w ?? 1} height={r.h ?? 1} fill={r.c} />
+      ))}
+    </svg>
+  );
+};
+
+/* --------------------------------------------------------------------------
+ * Pulsing Retro Pixel Boombox (Duo Dance Party!)
+ * -------------------------------------------------------------------------- */
+export const PixelBoomboxProp: React.FC<{
+  frame: number;
+  size?: number;
+}> = ({ frame, size = 46 }) => {
+  const rects: PxRect[] = [];
+  const px = (x: number, y: number, c: string, w = 1, h = 1) => {
+    rects.push({ x, y, w, h, c });
+  };
+  const pulse = frame % 2 === 0;
+  // Handle
+  px(4, 2, '#11131C', 8, 1);
+  px(4, 3, '#11131C', 1, 2);
+  px(11, 3, '#11131C', 1, 2);
+  // Body
+  px(1, 4, '#11131C', 14, 7);
+  px(2, 5, '#475569', 12, 5);
+  px(2, 5, '#94A3B8', 12, 1);
+  // Speakers
+  px(3, 6, '#1E293B', 3, 3);
+  px(10, 6, '#1E293B', 3, 3);
+  px(4, 7, pulse ? '#38BDF8' : '#F472B6', 1, 1);
+  px(11, 7, pulse ? '#F472B6' : '#38BDF8', 1, 1);
+  // Cassette deck
+  px(7, 6, '#11131C', 2, 3);
+  px(7, 7, '#FDE047', 2, 1);
+
+  return (
+    <svg
+      width={size}
+      height={Math.round((size * 12) / 16)}
+      viewBox="0 0 16 12"
+      shapeRendering="crispEdges"
+      className="pointer-events-none select-none"
+      style={{ imageRendering: 'pixelated' }}
+    >
+      {rects.map((r, i) => (
+        <rect key={i} x={r.x} y={r.y} width={r.w ?? 1} height={r.h ?? 1} fill={r.c} />
+      ))}
+    </svg>
+  );
+};
+
+/* --------------------------------------------------------------------------
+ * Wrapped Pixel Gift Box (Duo Surprise!)
+ * -------------------------------------------------------------------------- */
+export const PixelGiftBoxProp: React.FC<{
+  size?: number;
+}> = ({ size = 30 }) => {
+  const rects: PxRect[] = [];
+  const px = (x: number, y: number, c: string, w = 1, h = 1) => {
+    rects.push({ x, y, w, h, c });
+  };
+  // Ribbon bow
+  px(3, 1, '#FDE047', 2, 2);
+  px(7, 1, '#FDE047', 2, 2);
+  // Lid
+  px(1, 3, '#11131C', 10, 3);
+  px(2, 4, '#FB7185', 8, 1);
+  // Box
+  px(2, 6, '#11131C', 8, 5);
+  px(3, 6, '#F43F5E', 6, 4);
+  // Gold cross ribbon
+  px(5, 3, '#FDE047', 2, 7);
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 12 12"
+      shapeRendering="crispEdges"
+      className="pointer-events-none select-none"
+      style={{ imageRendering: 'pixelated' }}
+    >
+      {rects.map((r, i) => (
+        <rect key={i} x={r.x} y={r.y} width={r.w ?? 1} height={r.h ?? 1} fill={r.c} />
+      ))}
+    </svg>
+  );
+};
+
+/* --------------------------------------------------------------------------
+ * Crisp Pixel Surfboard Prop
+ * -------------------------------------------------------------------------- */
+export const PixelSurfboardProp: React.FC<{
+  accentColor: string;
+  size?: number;
+}> = ({ accentColor, size = 64 }) => {
+  const rects: PxRect[] = [];
+  const px = (x: number, y: number, c: string, w = 1, h = 1) => {
+    rects.push({ x, y, w, h, c });
+  };
+  px(2, 2, '#11131C', 14, 2);
+  px(1, 2, '#11131C', 2, 1);
+  px(16, 1, '#11131C', 2, 2);
+  px(3, 2, accentColor, 13, 1);
+  px(6, 2, '#FFFFFF', 4, 1);
+  px(4, 4, '#38BDF8', 10, 1);
+
+  return (
+    <svg
+      width={size}
+      height={Math.round((size * 6) / 18)}
+      viewBox="0 0 18 6"
+      shapeRendering="crispEdges"
+      className="pointer-events-none select-none"
+      style={{ imageRendering: 'pixelated' }}
+    >
+      {rects.map((r, i) => (
+        <rect key={i} x={r.x} y={r.y} width={r.w ?? 1} height={r.h ?? 1} fill={r.c} />
+      ))}
+    </svg>
+  );
+};
+
+/* --------------------------------------------------------------------------
+ * Cute Pixel Snowman Prop
+ * -------------------------------------------------------------------------- */
+export const PixelSnowmanProp: React.FC<{
+  size?: number;
+}> = ({ size = 38 }) => {
+  const rects: PxRect[] = [];
+  const px = (x: number, y: number, c: string, w = 1, h = 1) => {
+    rects.push({ x, y, w, h, c });
+  };
+  px(4, 1, '#11131C', 4, 2);
+  px(3, 3, '#11131C', 6, 1);
+  px(3, 4, '#FFFFFF', 6, 3);
+  px(4, 5, '#11131C', 1, 1);
+  px(7, 5, '#11131C', 1, 1);
+  px(5, 6, '#F97316', 2, 1);
+  px(3, 7, '#EF4444', 6, 1);
+  px(2, 8, '#FFFFFF', 8, 5);
+  px(5, 9, '#11131C', 1, 1);
+  px(5, 11, '#11131C', 1, 1);
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 12 14"
+      shapeRendering="crispEdges"
+      className="pointer-events-none select-none"
+      style={{ imageRendering: 'pixelated' }}
+    >
+      {rects.map((r, i) => (
+        <rect key={i} x={r.x} y={r.y} width={r.w ?? 1} height={r.h ?? 1} fill={r.c} />
+      ))}
+    </svg>
+  );
+};
+
+/* --------------------------------------------------------------------------
+ * Pixel Treasure Chest (Duo Treasure Hunt!)
+ * -------------------------------------------------------------------------- */
+export const PixelTreasureChestProp: React.FC<{
+  open?: boolean;
+  size?: number;
+}> = ({ open = false, size = 40 }) => {
+  const rects: PxRect[] = [];
+  const px = (x: number, y: number, c: string, w = 1, h = 1) => {
+    rects.push({ x, y, w, h, c });
+  };
+  px(2, open ? 2 : 4, '#78350F', 10, 3);
+  px(2, open ? 2 : 4, '#FACC15', 1, 3);
+  px(11, open ? 2 : 4, '#FACC15', 1, 3);
+  if (open) {
+    px(3, 5, '#FDE047', 8, 2);
+    px(5, 4, '#38BDF8', 2, 1);
+    px(8, 4, '#F43F5E', 2, 1);
+  }
+  px(2, 7, '#11131C', 10, 5);
+  px(3, 8, '#92400E', 8, 3);
+  px(6, 7, '#FACC15', 2, 2);
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 14 14"
+      shapeRendering="crispEdges"
+      className="pointer-events-none select-none"
+      style={{ imageRendering: 'pixelated' }}
+    >
+      {rects.map((r, i) => (
+        <rect key={i} x={r.x} y={r.y} width={r.w ?? 1} height={r.h ?? 1} fill={r.c} />
+      ))}
+    </svg>
+  );
+};
+
+/* --------------------------------------------------------------------------
+ * Pixel Tea Table (Duo Tea Party!)
+ * -------------------------------------------------------------------------- */
+export const PixelTeaTableProp: React.FC<{
+  size?: number;
+}> = ({ size = 42 }) => {
+  const rects: PxRect[] = [];
+  const px = (x: number, y: number, c: string, w = 1, h = 1) => {
+    rects.push({ x, y, w, h, c });
+  };
+  // Teapot & teacups
+  px(5, 3, '#F472B6', 4, 3);
+  px(4, 4, '#F472B6', 1, 1);
+  px(9, 4, '#F472B6', 1, 1);
+  px(2, 5, '#FFFFFF', 2, 1);
+  px(10, 5, '#FFFFFF', 2, 1);
+  // Tablecloth & legs
+  px(1, 6, '#FFFBEB', 12, 2);
+  px(2, 8, '#78350F', 2, 5);
+  px(10, 8, '#78350F', 2, 5);
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 14 14"
+      shapeRendering="crispEdges"
+      className="pointer-events-none select-none"
+      style={{ imageRendering: 'pixelated' }}
+    >
+      {rects.map((r, i) => (
+        <rect key={i} x={r.x} y={r.y} width={r.w ?? 1} height={r.h ?? 1} fill={r.c} />
+      ))}
+    </svg>
+  );
+};
+

@@ -1,5 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Car, Heart, LocateFixed, Sparkles, Utensils, X } from 'lucide-react';
+import {
+  Car,
+  Heart,
+  LocateFixed,
+  Sparkles,
+  Utensils,
+  Wand2,
+  X,
+} from 'lucide-react';
 import {
   MAX_ACTIVE_SCREEN_BUDDIES,
   getScreenBuddyById,
@@ -7,18 +15,45 @@ import {
 } from '../utils/screenBuddies';
 import {
   BuddyEyePose,
+  BuddyHatKind,
+  BuddyHeldItem,
   BuddyMotionPose,
   PixelBuddySprite,
 } from './PixelBuddySprite';
 import {
   PIXEL_FOOD_KINDS,
   PIXEL_FOOD_LABELS,
+  PixelBalloonProp,
+  PixelBoomboxProp,
+  PixelButterflyProp,
+  PixelCampfireProp,
   PixelCarProp,
+  PixelEaselProp,
   PixelFoodKind,
   PixelFoodProp,
+  PixelGiftBoxProp,
   PixelSkateboardProp,
+  PixelSnowmanProp,
   PixelSpeechCloud,
+  PixelSurfboardProp,
+  PixelTeaTableProp,
+  PixelTreasureChestProp,
+  PixelUmbrellaProp,
 } from './PixelBuddyEffects';
+import {
+  BUDDY_ANIMATIONS_CATALOG,
+  BuddyAnimationSpec,
+  NoRepeatDeck,
+} from '../utils/buddyAnimationsCatalog';
+import {
+  COMFORTED_LINES_CATALOG,
+  ConversationScript,
+  DIZZY_LINES_CATALOG,
+  DUO_CONVERSATIONS_CATALOG,
+  HUNGRY_LINES_CATALOG,
+  HURT_LINES_CATALOG,
+  SOLO_THOUGHTS_CATALOG,
+} from '../utils/buddyConversationsCatalog';
 
 interface ScreenBuddiesOverlayProps {
   activeBuddyIds: string[];
@@ -32,6 +67,7 @@ type BuddyAiState =
   | 'hop'
   | 'fall'
   | 'hurt'
+  | 'dizzy'
   | 'dragged'
   | 'eat'
   | 'car'
@@ -40,6 +76,7 @@ type BuddyAiState =
   | 'phone'
   | 'coffee'
   | 'nap'
+  | 'custom_anim'
   | 'duo';
 
 type SpeechTone = 'normal' | 'hurt' | 'hungry' | 'happy' | 'car' | 'sleep';
@@ -79,6 +116,8 @@ interface BuddyEntity {
   facing: 'right' | 'left';
   aiState: BuddyAiState;
   stateTimerMs: number;
+  animAgeMs: number;
+  activeAnim: BuddyAnimationSpec | null;
   stepPhase: number;
   stepTimerMs: number;
   wheelFrame: number;
@@ -91,8 +130,12 @@ interface BuddyEntity {
   lookTimerMs: number;
   heartTimerMs: number;
   hurtTimerMs: number;
+  dizzyTimerMs: number;
+  shakeVisualScore: number;
   fallPeakY: number;
   isSpawnDrop: boolean;
+  umbrellaGlide: boolean;
+  cameraFlashMs: number;
   hunger: number;
   energy: number;
   mood: number;
@@ -105,6 +148,9 @@ interface BuddyEntity {
   effectPhase: number;
   effectTimerMs: number;
   duoVisualPose: BuddyMotionPose | null;
+  duoEyePose: BuddyEyePose | null;
+  duoHat: BuddyHatKind;
+  duoHeldItem: BuddyHeldItem;
 }
 
 type DuoKind =
@@ -112,7 +158,32 @@ type DuoKind =
   | 'share_snack'
   | 'sync_dance'
   | 'tag_boop'
-  | 'comfort_hurt';
+  | 'comfort_hurt'
+  | 'camp_fire'
+  | 'boombox_party'
+  | 'gift_surprise'
+  | 'selfie_duo'
+  | 'high_five'
+  | 'dizzy_laugh'
+  | 'sword_duel'
+  | 'rock_concert'
+  | 'tea_party'
+  | 'snowball_fight'
+  | 'treasure_hunt'
+  | 'magic_show'
+  | 'surf_duo'
+  | 'yoga_sync';
+
+type DuoSharedProp =
+  | 'campfire'
+  | 'boombox'
+  | 'gift_closed'
+  | 'gift_open'
+  | 'tea_table'
+  | 'snowman'
+  | 'chest_closed'
+  | 'chest_open'
+  | null;
 
 interface DuoSession {
   kind: DuoKind;
@@ -124,12 +195,16 @@ interface DuoSession {
   targetBx: number;
   timerMs: number;
   crashed: boolean;
+  sharedProp: DuoSharedProp;
+  sharedPropX: number;
+  sharedPropY: number;
+  duoFlashMs: number;
 }
 
 interface ConversationSession {
   speakerA: string;
   speakerB: string;
-  lines: Array<{ who: 'a' | 'b'; text: string; tone?: SpeechTone }>;
+  lines: ConversationScript;
   stepIndex: number;
   waitMs: number;
 }
@@ -138,27 +213,6 @@ const BUDDY_SIZE = 72;
 const GRAVITY_PX_S2 = 1380;
 const HURT_FALL_DISTANCE = 195;
 const HURT_IMPACT_VY = 590;
-
-const HURT_LINES = [
-  'Ouch!! That was way too high! >_<',
-  'Ow ow ow... my poor knees! T_T',
-  'Hey! Be gentle with me pls!!',
-  'Oof... seeing little pixel stars...',
-  'Why did you drop me like that?! :(',
-];
-
-const COMFORTED_LINES = [
-  'Aww thank u!! All better now ♥',
-  'Hugs heal everything~ ♥',
-  'Hehe okay I forgive you!',
-];
-
-const HUNGRY_LINES = [
-  '*tummy rumbles*... need snacks!',
-  'So hungry... food pls! >.<',
-  'Wait, is it snack time yet?',
-  'My energy bar is critically low!',
-];
 
 const CAR_LINES = [
   'Beep beep!! Outta my way! 🚗',
@@ -195,45 +249,6 @@ const NAP_LINES = [
   'Just 5 more mins... zzz',
   '*sleepy yawn*... nighty...',
   'Recharging pixel batteries...',
-];
-
-const SOLO_CHAT_LINES = [
-  'Living my best pixel life~',
-  'Wait... is someone watching me?',
-  'Wonder what happens if I jump!',
-  'Today feels like a great day!',
-  'Do pixels dream of electric snacks?',
-  'Hey! Drag me around sometime~',
-];
-
-const CONVERSATION_SCRIPTS: Array<
-  Array<{ who: 'a' | 'b'; text: string; tone?: SpeechTone }>
-> = [
-  [
-    { who: 'a', text: 'Psst! Wanna race cars later?' },
-    { who: 'b', text: 'Only if you let me win!!' },
-    { who: 'a', text: 'No promises~ vroom vroom!' },
-  ],
-  [
-    { who: 'a', text: 'Did you eat my last slice of pizza?' },
-    { who: 'b', text: 'Uh... maybe? It looked lonely!' },
-    { who: 'a', text: 'Okay fair, let’s get ramen next!' },
-  ],
-  [
-    { who: 'a', text: 'Careful! Gravity is super strong today!' },
-    { who: 'b', text: 'Tell me about it... ouch!' },
-    { who: 'a', text: 'Stick close to me then! ♥', tone: 'happy' },
-  ],
-  [
-    { who: 'a', text: 'What song is stuck in your head?' },
-    { who: 'b', text: 'Lo-fi beats on loop 24/7 ♪' },
-    { who: 'a', text: 'Elite taste honestly!' },
-  ],
-  [
-    { who: 'a', text: 'Do you ever feel tiny on this huge screen?' },
-    { who: 'b', text: 'Yeah, but we own the whole workspace!' },
-    { who: 'a', text: 'True!! Pixel squad forever!' },
-  ],
 ];
 
 function pickRandom<T>(arr: readonly T[]): T {
@@ -288,8 +303,8 @@ function setBuddySpeech(
   ent: BuddyEntity,
   text: string,
   tone: SpeechTone = 'normal',
-  holdMs = 2800,
-  delayMs = 220
+  holdMs = 2600,
+  delayMs = 190
 ): void {
   ent.speech = {
     text,
@@ -299,38 +314,44 @@ function setBuddySpeech(
     holdTimerMs: holdMs,
     tone,
   };
-  ent.speechCooldownMs = 5500 + Math.random() * 4500;
+  ent.speechCooldownMs = 4600 + Math.random() * 3800;
 }
 
 function createInitialEntity(id: string, index: number): BuddyEntity {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 760;
-  const { minY, maxY } = getBounds(vw, vh);
+  const { minX, maxX, minY, maxY } = getBounds(vw, vh);
+  const halfSpan = Math.max(80, (maxX - minX) * 0.45);
+  const zoneMin = index % 2 === 0 ? minX : minX + halfSpan;
+  const zoneMax = index % 2 === 0 ? minX + halfSpan : maxX;
   const startX = Math.max(
-    84,
-    Math.min(vw - 120, vw * (0.3 + (index % 2) * 0.34))
+    minX,
+    Math.min(maxX, zoneMin + Math.random() * Math.max(40, zoneMax - zoneMin))
   );
   const landY = Math.max(
-    minY + 40,
-    Math.min(maxY, minY + (maxY - minY) * (0.45 + (index % 2) * 0.25))
+    minY + 36,
+    Math.min(maxY, minY + (maxY - minY) * (0.28 + Math.random() * 0.66))
   );
-  const startY = Math.max(28, landY - 140);
+  const startY = Math.max(24, landY - (110 + Math.random() * 90));
   const next = pick2DRoamTarget(vw, vh, startX, landY);
+  const dropWithUmbrella = Math.random() < 0.4;
 
   return {
     id,
     x: startX,
     y: startY,
-    vx: (index % 2 === 0 ? 1 : -1) * 20,
+    vx: (Math.random() < 0.5 ? 1 : -1) * (15 + Math.random() * 25),
     vy: 0,
     airY: 0,
     airVy: 0,
     targetX: next.targetX,
     targetY: next.targetY,
     fallLandY: landY,
-    facing: index % 2 === 0 ? 'right' : 'left',
+    facing: Math.random() < 0.5 ? 'right' : 'left',
     aiState: 'fall',
     stateTimerMs: 2000,
+    animAgeMs: 0,
+    activeAnim: null,
     stepPhase: 0,
     stepTimerMs: 0,
     wheelFrame: 0,
@@ -343,102 +364,28 @@ function createInitialEntity(id: string, index: number): BuddyEntity {
     lookTimerMs: 1100,
     heartTimerMs: 0,
     hurtTimerMs: 0,
+    dizzyTimerMs: 0,
+    shakeVisualScore: 0,
     fallPeakY: startY,
     isSpawnDrop: true,
-    hunger: 74 + ((index * 11) % 20),
-    energy: 80 + ((index * 9) % 16),
+    umbrellaGlide: dropWithUmbrella,
+    cameraFlashMs: 0,
+    hunger: 68 + Math.floor(Math.random() * 28),
+    energy: 72 + Math.floor(Math.random() * 25),
     mood: 88,
-    foodKind: PIXEL_FOOD_KINDS[index % PIXEL_FOOD_KINDS.length],
+    foodKind: pickRandom(PIXEL_FOOD_KINDS),
     speech: null,
-    speechCooldownMs: 2400 + index * 1400,
+    speechCooldownMs: 2200 + index * 1200,
     lonelyCooldownMs: 8000,
     reuniteTargetId: null,
     ollieDone: false,
     effectPhase: 0,
     effectTimerMs: 0,
     duoVisualPose: null,
+    duoEyePose: null,
+    duoHat: 'none',
+    duoHeldItem: 'none',
   };
-}
-
-function startActivity(
-  ent: BuddyEntity,
-  activity: BuddyAiState,
-  vw: number,
-  vh: number
-): void {
-  ent.aiState = activity;
-  ent.duoVisualPose = null;
-  ent.vx = 0;
-  ent.vy = 0;
-
-  if (activity === 'eat') {
-    ent.foodKind = pickRandom(PIXEL_FOOD_KINDS);
-    ent.stateTimerMs = 5400;
-    const label = PIXEL_FOOD_LABELS[ent.foodKind];
-    setBuddySpeech(ent, `Nom nom~ ${label} time!`, 'hungry', 2500, 180);
-    return;
-  }
-
-  if (activity === 'car') {
-    ent.stateTimerMs = 5200 + Math.random() * 2200;
-    const next = pick2DRoamTarget(vw, vh, ent.x, ent.y);
-    ent.targetX = next.targetX;
-    ent.targetY = next.targetY;
-    steerEntity2D(ent, 175 + Math.random() * 35);
-    setBuddySpeech(ent, pickRandom(CAR_LINES), 'car', 1900, 140);
-    return;
-  }
-
-  if (activity === 'skateboard') {
-    ent.stateTimerMs = 4600 + Math.random() * 1800;
-    ent.ollieDone = false;
-    const next = pick2DRoamTarget(vw, vh, ent.x, ent.y);
-    ent.targetX = next.targetX;
-    ent.targetY = next.targetY;
-    steerEntity2D(ent, 138 + Math.random() * 30);
-    setBuddySpeech(ent, pickRandom(SKATE_LINES), 'happy', 1900, 160);
-    return;
-  }
-
-  if (activity === 'music') {
-    ent.stateTimerMs = 4800 + Math.random() * 2000;
-    setBuddySpeech(ent, pickRandom(MUSIC_LINES), 'happy', 2500, 200);
-    return;
-  }
-
-  if (activity === 'phone') {
-    ent.stateTimerMs = 4000 + Math.random() * 2000;
-    setBuddySpeech(ent, pickRandom(PHONE_LINES), 'normal', 2500, 220);
-    return;
-  }
-
-  if (activity === 'coffee') {
-    ent.stateTimerMs = 4400 + Math.random() * 1800;
-    setBuddySpeech(ent, pickRandom(COFFEE_LINES), 'normal', 2500, 220);
-    return;
-  }
-
-  if (activity === 'nap') {
-    ent.stateTimerMs = 5200 + Math.random() * 2200;
-    setBuddySpeech(ent, pickRandom(NAP_LINES), 'sleep', 2500, 240);
-    return;
-  }
-
-  if (activity === 'sit') {
-    ent.stateTimerMs = 2000 + Math.random() * 1800;
-    return;
-  }
-
-  if (activity === 'walk') {
-    const next = pick2DRoamTarget(vw, vh, ent.x, ent.y);
-    ent.targetX = next.targetX;
-    ent.targetY = next.targetY;
-    steerEntity2D(ent, 58 + Math.random() * 26);
-    ent.stateTimerMs = 3000 + Math.random() * 2800;
-    return;
-  }
-
-  ent.stateTimerMs = 1500 + Math.random() * 1400;
 }
 
 export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
@@ -458,9 +405,61 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
   const dustRef = useRef<DustParticle[]>([]);
   const nextDustIdRef = useRef(1);
   const convoRef = useRef<ConversationSession | null>(null);
-  const convoCooldownRef = useRef(8500);
+  const convoCooldownRef = useRef(3600);
   const duoRef = useRef<DuoSession | null>(null);
-  const duoCooldownRef = useRef(6500);
+  const duoCooldownRef = useRef(4800);
+
+  // Persistent non-repeating shuffle decks across page refreshes!
+  const animDeckRef = useRef<NoRepeatDeck<BuddyAnimationSpec> | null>(null);
+  const convoDeckRef = useRef<NoRepeatDeck<ConversationScript> | null>(null);
+  const soloDeckRef = useRef<NoRepeatDeck<string> | null>(null);
+  const hurtDeckRef = useRef<NoRepeatDeck<string> | null>(null);
+  const dizzyDeckRef = useRef<NoRepeatDeck<string> | null>(null);
+  const hungryDeckRef = useRef<NoRepeatDeck<string> | null>(null);
+  const comfortDeckRef = useRef<NoRepeatDeck<string> | null>(null);
+
+  if (!animDeckRef.current) {
+    animDeckRef.current = new NoRepeatDeck(
+      BUDDY_ANIMATIONS_CATALOG,
+      'cadence_buddy_anim_deck_v1'
+    );
+  }
+  if (!convoDeckRef.current) {
+    convoDeckRef.current = new NoRepeatDeck(
+      DUO_CONVERSATIONS_CATALOG,
+      'cadence_buddy_convo_deck_v1'
+    );
+  }
+  if (!soloDeckRef.current) {
+    soloDeckRef.current = new NoRepeatDeck(
+      SOLO_THOUGHTS_CATALOG,
+      'cadence_buddy_solo_deck_v1'
+    );
+  }
+  if (!hurtDeckRef.current) {
+    hurtDeckRef.current = new NoRepeatDeck(
+      HURT_LINES_CATALOG,
+      'cadence_buddy_hurt_deck_v1'
+    );
+  }
+  if (!dizzyDeckRef.current) {
+    dizzyDeckRef.current = new NoRepeatDeck(
+      DIZZY_LINES_CATALOG,
+      'cadence_buddy_dizzy_deck_v1'
+    );
+  }
+  if (!hungryDeckRef.current) {
+    hungryDeckRef.current = new NoRepeatDeck(
+      HUNGRY_LINES_CATALOG,
+      'cadence_buddy_hungry_deck_v1'
+    );
+  }
+  if (!comfortDeckRef.current) {
+    comfortDeckRef.current = new NoRepeatDeck(
+      COMFORTED_LINES_CATALOG,
+      'cadence_buddy_comfort_deck_v1'
+    );
+  }
 
   const dragRef = useRef<{
     id: string;
@@ -475,6 +474,11 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
     lastTime: number;
     vx: number;
     vy: number;
+    shakeScore: number;
+    lastShakeSignX: number;
+    lastShakeSignY: number;
+    shakeDecayMs: number;
+    sparkThrottleMs: number;
   } | null>(null);
 
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -509,9 +513,139 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
         size: Math.random() < 0.5 ? 6 : 8,
       });
     }
-    if (dustRef.current.length > 50) {
-      dustRef.current = dustRef.current.slice(-50);
+    if (dustRef.current.length > 68) {
+      dustRef.current = dustRef.current.slice(-68);
     }
+  };
+
+  const startCustomCatalogAnimation = (
+    ent: BuddyEntity,
+    vw: number,
+    vh: number,
+    withSpeech = true
+  ) => {
+    const spec = animDeckRef.current!.next();
+    ent.aiState = 'custom_anim';
+    ent.activeAnim = spec;
+    ent.animAgeMs = 0;
+    ent.stateTimerMs = spec.durationMs;
+    ent.duoVisualPose = null;
+    ent.duoEyePose = null;
+    ent.duoHat = 'none';
+    ent.duoHeldItem = 'none';
+    ent.vx = 0;
+    ent.vy = 0;
+    ent.airY = 0;
+    ent.airVy = 0;
+
+    if (spec.companionProp === 'food') {
+      ent.foodKind = pickRandom(PIXEL_FOOD_KINDS);
+    }
+    if (spec.pose === 'camera' || spec.poseAlt === 'camera') {
+      ent.cameraFlashMs = 340;
+    }
+
+    if (spec.motion !== 'still' && spec.speed > 0) {
+      const next = pick2DRoamTarget(vw, vh, ent.x, ent.y);
+      ent.targetX = next.targetX;
+      ent.targetY = next.targetY;
+      steerEntity2D(ent, spec.speed);
+    }
+
+    if (withSpeech) {
+      setBuddySpeech(ent, spec.line, 'happy', 2100, 140);
+    }
+
+    spawnParticles(
+      ent.x + BUDDY_SIZE * 0.5,
+      ent.y + BUDDY_SIZE * 0.45,
+      7,
+      spec.particleColors,
+      105
+    );
+  };
+
+  const startActivity = (
+    ent: BuddyEntity,
+    activity: BuddyAiState,
+    vw: number,
+    vh: number
+  ) => {
+    if (activity === 'custom_anim') {
+      startCustomCatalogAnimation(ent, vw, vh, true);
+      return;
+    }
+
+    ent.aiState = activity;
+    ent.activeAnim = null;
+    ent.duoVisualPose = null;
+    ent.duoEyePose = null;
+    ent.duoHat = 'none';
+    ent.duoHeldItem = 'none';
+    ent.vx = 0;
+    ent.vy = 0;
+    ent.umbrellaGlide = false;
+    ent.cameraFlashMs = 0;
+
+    if (activity === 'eat') {
+      ent.foodKind = pickRandom(PIXEL_FOOD_KINDS);
+      ent.stateTimerMs = 5000;
+      const label = PIXEL_FOOD_LABELS[ent.foodKind];
+      setBuddySpeech(ent, `Nom nom~ ${label} time!`, 'hungry', 2400, 160);
+      return;
+    }
+    if (activity === 'car') {
+      ent.stateTimerMs = 5000 + Math.random() * 1800;
+      const next = pick2DRoamTarget(vw, vh, ent.x, ent.y);
+      ent.targetX = next.targetX;
+      ent.targetY = next.targetY;
+      steerEntity2D(ent, 180 + Math.random() * 35);
+      setBuddySpeech(ent, pickRandom(CAR_LINES), 'car', 1900, 140);
+      return;
+    }
+    if (activity === 'skateboard') {
+      ent.stateTimerMs = 4600 + Math.random() * 1600;
+      ent.ollieDone = false;
+      const next = pick2DRoamTarget(vw, vh, ent.x, ent.y);
+      ent.targetX = next.targetX;
+      ent.targetY = next.targetY;
+      steerEntity2D(ent, 145 + Math.random() * 25);
+      setBuddySpeech(ent, pickRandom(SKATE_LINES), 'happy', 1900, 160);
+      return;
+    }
+    if (activity === 'music') {
+      ent.stateTimerMs = 4500 + Math.random() * 1500;
+      setBuddySpeech(ent, pickRandom(MUSIC_LINES), 'happy', 2300, 180);
+      return;
+    }
+    if (activity === 'phone') {
+      ent.stateTimerMs = 3800 + Math.random() * 1600;
+      setBuddySpeech(ent, pickRandom(PHONE_LINES), 'normal', 2300, 200);
+      return;
+    }
+    if (activity === 'coffee') {
+      ent.stateTimerMs = 4200 + Math.random() * 1500;
+      setBuddySpeech(ent, pickRandom(COFFEE_LINES), 'normal', 2300, 200);
+      return;
+    }
+    if (activity === 'nap') {
+      ent.stateTimerMs = 5000 + Math.random() * 1600;
+      setBuddySpeech(ent, pickRandom(NAP_LINES), 'sleep', 2300, 220);
+      return;
+    }
+    if (activity === 'sit') {
+      ent.stateTimerMs = 1900 + Math.random() * 1400;
+      return;
+    }
+    if (activity === 'walk') {
+      const next = pick2DRoamTarget(vw, vh, ent.x, ent.y);
+      ent.targetX = next.targetX;
+      ent.targetY = next.targetY;
+      steerEntity2D(ent, 60 + Math.random() * 26);
+      ent.stateTimerMs = 2800 + Math.random() * 2200;
+      return;
+    }
+    ent.stateTimerMs = 1400 + Math.random() * 1200;
   };
 
   const triggerDuoScene = (
@@ -537,18 +671,30 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
 
     const choices: DuoKind[] = [
       'car_bump',
-      'car_bump',
+      'camp_fire',
+      'boombox_party',
+      'gift_surprise',
+      'selfie_duo',
+      'high_five',
       'share_snack',
       'sync_dance',
       'tag_boop',
+      'sword_duel',
+      'rock_concert',
+      'tea_party',
+      'snowball_fight',
+      'treasure_hunt',
+      'magic_show',
+      'surf_duo',
+      'yoga_sync',
     ];
     const kind = forcedKind ?? pickRandom(choices);
     const midX = Math.max(
-      minX + 145,
-      Math.min(maxX - 145, (a.x + b.x) * 0.5)
+      minX + 140,
+      Math.min(maxX - 140, (a.x + b.x) * 0.5)
     );
     const laneY = Math.max(
-      minY + 36,
+      minY + 42,
       Math.min(maxY - 24, (a.y + b.y) * 0.5)
     );
 
@@ -557,70 +703,129 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
     b.speech = null;
     a.reuniteTargetId = null;
     b.reuniteTargetId = null;
+    a.activeAnim = null;
+    b.activeAnim = null;
+    a.duoEyePose = null;
+    b.duoEyePose = null;
+    a.duoHat = 'none';
+    b.duoHat = 'none';
+    a.duoHeldItem = 'none';
+    b.duoHeldItem = 'none';
+    a.airY = 0;
+    b.airY = 0;
+    a.airVy = 0;
+    b.airVy = 0;
+
+    const baseSession = (
+      ax: number,
+      bx: number,
+      sharedProp: DuoSharedProp = null,
+      phase: DuoSession['phase'] = 'setup'
+    ): DuoSession => {
+      a.aiState = 'duo';
+      b.aiState = 'duo';
+      return {
+        kind,
+        phase,
+        aId: a.id,
+        bId: b.id,
+        laneY,
+        targetAx: ax,
+        targetBx: bx,
+        timerMs: 3600,
+        crashed: false,
+        sharedProp,
+        sharedPropX: midX,
+        sharedPropY: laneY,
+        duoFlashMs: 0,
+      };
+    };
 
     if (kind === 'car_bump') {
       const aOnLeft = a.x <= b.x;
       const targetAx = Math.max(minX, midX - 135);
       const targetBx = Math.min(maxX, midX + 135);
-      a.aiState = 'duo';
-      b.aiState = 'duo';
-      a.duoVisualPose = 'walkA';
-      b.duoVisualPose = 'walkA';
-      duoRef.current = {
-        kind: 'car_bump',
-        phase: 'setup',
-        aId: a.id,
-        bId: b.id,
-        laneY,
-        targetAx: aOnLeft ? targetAx : targetBx,
-        targetBx: aOnLeft ? targetBx : targetAx,
-        timerMs: 3600,
-        crashed: false,
-      };
+      duoRef.current = baseSession(
+        aOnLeft ? targetAx : targetBx,
+        aOnLeft ? targetBx : targetAx
+      );
+    } else if (kind === 'camp_fire') {
+      duoRef.current = baseSession(
+        Math.max(minX, midX - 60),
+        Math.min(maxX, midX + 60),
+        'campfire'
+      );
+    } else if (kind === 'boombox_party') {
+      duoRef.current = baseSession(
+        Math.max(minX, midX - 60),
+        Math.min(maxX, midX + 60),
+        'boombox'
+      );
+    } else if (kind === 'gift_surprise') {
+      duoRef.current = baseSession(
+        Math.max(minX, midX - 52),
+        Math.min(maxX, midX + 52),
+        'gift_closed'
+      );
+    } else if (kind === 'tea_party') {
+      duoRef.current = baseSession(
+        Math.max(minX, midX - 58),
+        Math.min(maxX, midX + 58),
+        'tea_table'
+      );
+    } else if (kind === 'snowball_fight') {
+      duoRef.current = baseSession(
+        Math.max(minX, midX - 88),
+        Math.min(maxX, midX + 88),
+        'snowman'
+      );
+    } else if (kind === 'treasure_hunt') {
+      duoRef.current = baseSession(
+        Math.max(minX, midX - 56),
+        Math.min(maxX, midX + 56),
+        'chest_closed'
+      );
+    } else if (kind === 'selfie_duo') {
+      duoRef.current = baseSession(
+        Math.max(minX, midX - 38),
+        Math.min(maxX, midX + 38)
+      );
+    } else if (kind === 'high_five' || kind === 'sword_duel') {
+      duoRef.current = baseSession(
+        Math.max(minX, midX - 34),
+        Math.min(maxX, midX + 34)
+      );
+    } else if (kind === 'rock_concert') {
+      duoRef.current = baseSession(
+        Math.max(minX, midX - 62),
+        Math.min(maxX, midX + 62),
+        'boombox'
+      );
+    } else if (kind === 'magic_show') {
+      duoRef.current = baseSession(
+        Math.max(minX, midX - 54),
+        Math.min(maxX, midX + 54),
+        'gift_closed'
+      );
+    } else if (kind === 'surf_duo' || kind === 'yoga_sync') {
+      duoRef.current = baseSession(
+        Math.max(minX, midX - 50),
+        Math.min(maxX, midX + 50)
+      );
     } else if (kind === 'share_snack') {
       a.foodKind = pickRandom(PIXEL_FOOD_KINDS);
       b.foodKind = a.foodKind;
-      a.aiState = 'duo';
-      b.aiState = 'duo';
-      duoRef.current = {
-        kind: 'share_snack',
-        phase: 'setup',
-        aId: a.id,
-        bId: b.id,
-        laneY,
-        targetAx: Math.max(minX, midX - 42),
-        targetBx: Math.min(maxX, midX + 42),
-        timerMs: 3600,
-        crashed: false,
-      };
+      duoRef.current = baseSession(
+        Math.max(minX, midX - 42),
+        Math.min(maxX, midX + 42)
+      );
     } else if (kind === 'sync_dance') {
-      a.aiState = 'duo';
-      b.aiState = 'duo';
-      duoRef.current = {
-        kind: 'sync_dance',
-        phase: 'setup',
-        aId: a.id,
-        bId: b.id,
-        laneY,
-        targetAx: Math.max(minX, midX - 44),
-        targetBx: Math.min(maxX, midX + 44),
-        timerMs: 3600,
-        crashed: false,
-      };
+      duoRef.current = baseSession(
+        Math.max(minX, midX - 44),
+        Math.min(maxX, midX + 44)
+      );
     } else if (kind === 'tag_boop') {
-      a.aiState = 'duo';
-      b.aiState = 'duo';
-      duoRef.current = {
-        kind: 'tag_boop',
-        phase: 'action',
-        aId: a.id,
-        bId: b.id,
-        laneY,
-        targetAx: b.x,
-        targetBx: b.y,
-        timerMs: 4200,
-        crashed: false,
-      };
+      duoRef.current = baseSession(b.x, b.y, null, 'action');
     } else if (kind === 'comfort_hurt') {
       const hurtOne = a.hurtTimerMs > 0 ? a : b;
       const helper = hurtOne.id === a.id ? b : a;
@@ -631,27 +836,69 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
         aId: helper.id,
         bId: hurtOne.id,
         laneY: hurtOne.y,
-        targetAx:
-          hurtOne.x > vw * 0.5 ? hurtOne.x - 66 : hurtOne.x + 66,
+        targetAx: hurtOne.x > vw * 0.5 ? hurtOne.x - 66 : hurtOne.x + 66,
         targetBx: hurtOne.x,
         timerMs: 3600,
         crashed: false,
+        sharedProp: null,
+        sharedPropX: hurtOne.x,
+        sharedPropY: hurtOne.y,
+        duoFlashMs: 0,
+      };
+    } else if (kind === 'dizzy_laugh') {
+      const dizzyOne = a.aiState === 'dizzy' ? a : b;
+      const helper = dizzyOne.id === a.id ? b : a;
+      helper.aiState = 'duo';
+      dizzyOne.aiState = 'duo';
+      dizzyOne.duoVisualPose = 'dizzy';
+      dizzyOne.duoEyePose = 'dizzy';
+      duoRef.current = {
+        kind: 'dizzy_laugh',
+        phase: 'setup',
+        aId: helper.id,
+        bId: dizzyOne.id,
+        laneY: dizzyOne.y,
+        targetAx: dizzyOne.x > vw * 0.5 ? dizzyOne.x - 66 : dizzyOne.x + 66,
+        targetBx: dizzyOne.x,
+        timerMs: 3400,
+        crashed: false,
+        sharedProp: null,
+        sharedPropX: dizzyOne.x,
+        sharedPropY: dizzyOne.y,
+        duoFlashMs: 0,
       };
     }
   };
 
-  // Sync entity map with activeBuddyIds (max 2)
+  // Sync entity map with activeBuddyIds (max 2) — launch random unseen animations on refresh!
   useEffect(() => {
     const map = entitiesRef.current;
     const activeSet = new Set(buddies.map((b) => b.id));
     for (const key of Array.from(map.keys())) {
       if (!activeSet.has(key)) map.delete(key);
     }
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 760;
+
     buddies.forEach((b, idx) => {
       if (!map.has(b.id)) {
         const ent = createInitialEntity(b.id, idx);
         map.set(b.id, ent);
-        setBuddySpeech(ent, `Hi! ${b.name} is here~`, 'happy', 2400, 320);
+        if (Math.random() < 0.55) {
+          // Spawn directly into a random unseen animation from the 1,440+ deck!
+          ent.y = ent.fallLandY;
+          ent.isSpawnDrop = false;
+          ent.umbrellaGlide = false;
+          startCustomCatalogAnimation(ent, vw, vh, idx === 0 || Math.random() < 0.65);
+        } else {
+          setBuddySpeech(
+            ent,
+            ent.umbrellaGlide ? 'Parachute arrival!! ☂' : soloDeckRef.current!.next(),
+            'happy',
+            2200,
+            240
+          );
+        }
       }
     });
     if (buddies.length < 2) {
@@ -661,7 +908,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
     setRenderTick((t) => (t + 1) % 100000);
   }, [buddies]);
 
-  // Main physics, 2D roaming, gravity, stop-on-speak, and duo interactions loop
+  // Main physics, 1440+ animations, 1500+ conversations, and duo interactions loop
   useEffect(() => {
     if (buddies.length === 0) return;
 
@@ -682,6 +929,21 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
       const vh = window.innerHeight;
       const { minX, maxX, minY, maxY } = getBounds(vw, vh);
 
+      // Update drag shake decay while holding buddy still
+      if (dragRef.current) {
+        const d = dragRef.current;
+        if (d.sparkThrottleMs > 0) d.sparkThrottleMs = Math.max(0, d.sparkThrottleMs - dt);
+        if (d.shakeDecayMs > 0) {
+          d.shakeDecayMs -= dt;
+        } else if (d.shakeScore > 0) {
+          d.shakeScore = Math.max(0, d.shakeScore - dtSec * 3.5);
+          const draggedEnt = entitiesRef.current.get(d.id);
+          if (draggedEnt) {
+            draggedEnt.shakeVisualScore = d.shakeScore;
+          }
+        }
+      }
+
       // Update particles
       if (dustRef.current.length > 0) {
         dustRef.current = dustRef.current.filter((p) => {
@@ -695,10 +957,13 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
       }
 
       // ----------------------------------------------------------------------
-      // DUO INTERACTION DIRECTOR (2 buddies doing cute things together!)
+      // DUO INTERACTION DIRECTOR (19+ distinct interactive duo scenes!)
       // ----------------------------------------------------------------------
       if (duoRef.current) {
         const duo = duoRef.current;
+        if (duo.duoFlashMs > 0) {
+          duo.duoFlashMs = Math.max(0, duo.duoFlashMs - dt);
+        }
         const a = entitiesRef.current.get(duo.aId);
         const b = entitiesRef.current.get(duo.bId);
         if (
@@ -712,58 +977,90 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
           if (a && a.aiState === 'duo') {
             a.aiState = 'idle';
             a.duoVisualPose = null;
+            a.duoEyePose = null;
+            a.duoHat = 'none';
+            a.duoHeldItem = 'none';
           }
           if (b && b.aiState === 'duo') {
             b.aiState = 'idle';
             b.duoVisualPose = null;
+            b.duoEyePose = null;
+            b.duoHat = 'none';
+            b.duoHeldItem = 'none';
           }
           duoRef.current = null;
         } else {
           duo.timerMs -= dt;
 
+          const finishDuo = () => {
+            a.aiState = 'idle';
+            b.aiState = 'idle';
+            a.duoVisualPose = null;
+            b.duoVisualPose = null;
+            a.duoEyePose = null;
+            b.duoEyePose = null;
+            a.duoHat = 'none';
+            b.duoHat = 'none';
+            a.duoHeldItem = 'none';
+            b.duoHeldItem = 'none';
+            a.dizzyTimerMs = 0;
+            b.dizzyTimerMs = 0;
+            a.stateTimerMs = 1400;
+            b.stateTimerMs = 1400;
+            duoRef.current = null;
+            duoCooldownRef.current = 9500 + Math.random() * 6000;
+          };
+
+          const moveBothToTargets = (
+            speed: number,
+            arrivedPoseA: BuddyMotionPose,
+            arrivedPoseB: BuddyMotionPose
+          ) => {
+            const dxA = duo.targetAx - a.x;
+            const dyA = duo.laneY - a.y;
+            const dA = Math.hypot(dxA, dyA);
+            const dxB = duo.targetBx - b.x;
+            const dyB = duo.laneY - b.y;
+            const dB = Math.hypot(dxB, dyB);
+
+            if (dA > 8) {
+              a.vx = (dxA / dA) * speed;
+              a.vy = (dyA / dA) * speed;
+              a.x += a.vx * dtSec;
+              a.y += a.vy * dtSec;
+              a.facing = a.vx >= 0 ? 'right' : 'left';
+              a.duoVisualPose = a.stepPhase % 2 === 0 ? 'walkA' : 'walkB';
+            } else {
+              a.x = duo.targetAx;
+              a.y = duo.laneY;
+              a.vx = 0;
+              a.vy = 0;
+              a.facing = b.x >= a.x ? 'right' : 'left';
+              a.duoVisualPose = arrivedPoseA;
+            }
+
+            if (dB > 8) {
+              b.vx = (dxB / dB) * speed;
+              b.vy = (dyB / dB) * speed;
+              b.x += b.vx * dtSec;
+              b.y += b.vy * dtSec;
+              b.facing = b.vx >= 0 ? 'right' : 'left';
+              b.duoVisualPose = b.stepPhase % 2 === 0 ? 'walkA' : 'walkB';
+            } else {
+              b.x = duo.targetBx;
+              b.y = duo.laneY;
+              b.vx = 0;
+              b.vy = 0;
+              b.facing = a.x >= b.x ? 'right' : 'left';
+              b.duoVisualPose = arrivedPoseB;
+            }
+
+            return (dA <= 8 && dB <= 8) || duo.timerMs <= 0;
+          };
+
           if (duo.kind === 'car_bump') {
             if (duo.phase === 'setup') {
-              // Walk to opposite sides on shared laneY
-              const dxA = duo.targetAx - a.x;
-              const dyA = duo.laneY - a.y;
-              const dA = Math.hypot(dxA, dyA);
-              const dxB = duo.targetBx - b.x;
-              const dyB = duo.laneY - b.y;
-              const dB = Math.hypot(dxB, dyB);
-
-              if (dA > 8) {
-                a.vx = (dxA / dA) * 140;
-                a.vy = (dyA / dA) * 140;
-                a.x += a.vx * dtSec;
-                a.y += a.vy * dtSec;
-                a.facing = a.vx >= 0 ? 'right' : 'left';
-                a.duoVisualPose = a.stepPhase % 2 === 0 ? 'walkA' : 'walkB';
-              } else {
-                a.x = duo.targetAx;
-                a.y = duo.laneY;
-                a.vx = 0;
-                a.vy = 0;
-                a.facing = duo.targetBx >= duo.targetAx ? 'right' : 'left';
-                a.duoVisualPose = 'stand';
-              }
-
-              if (dB > 8) {
-                b.vx = (dxB / dB) * 140;
-                b.vy = (dyB / dB) * 140;
-                b.x += b.vx * dtSec;
-                b.y += b.vy * dtSec;
-                b.facing = b.vx >= 0 ? 'right' : 'left';
-                b.duoVisualPose = b.stepPhase % 2 === 0 ? 'walkA' : 'walkB';
-              } else {
-                b.x = duo.targetBx;
-                b.y = duo.laneY;
-                b.vx = 0;
-                b.vy = 0;
-                b.facing = duo.targetAx >= duo.targetBx ? 'right' : 'left';
-                b.duoVisualPose = 'stand';
-              }
-
-              if ((dA <= 8 && dB <= 8) || duo.timerMs <= 0) {
+              if (moveBothToTargets(145, 'stand', 'stand')) {
                 duo.phase = 'action';
                 duo.timerMs = 3200;
                 a.duoVisualPose = 'car';
@@ -772,25 +1069,17 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                 b.facing = a.x >= b.x ? 'right' : 'left';
                 a.vx = (a.facing === 'right' ? 1 : -1) * 195;
                 b.vx = (b.facing === 'right' ? 1 : -1) * 195;
-                a.vy = 0;
-                b.vy = 0;
               }
             } else if (duo.phase === 'action') {
               a.x += a.vx * dtSec;
               b.x += b.vx * dtSec;
-              a.duoVisualPose = 'car';
-              b.duoVisualPose = 'car';
-
               if (Math.abs(a.x - b.x) <= 74 || duo.timerMs <= 0) {
-                // CRASH!! Both cars bump into each other!
                 duo.phase = 'aftermath';
                 duo.crashed = true;
                 duo.timerMs = 520;
-                const midCrashX = (a.x + b.x) * 0.5 + BUDDY_SIZE * 0.5;
-                const midCrashY = duo.laneY + BUDDY_SIZE * 0.55;
                 spawnParticles(
-                  midCrashX,
-                  midCrashY,
+                  (a.x + b.x) * 0.5 + BUDDY_SIZE * 0.5,
+                  duo.laneY + BUDDY_SIZE * 0.55,
                   14,
                   ['#FACC15', '#FB923C', '#F43F5E', '#FFFFFF'],
                   165
@@ -800,8 +1089,6 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                 b.vx = -pushDir * 135;
                 a.airVy = -215;
                 b.airVy = -215;
-                a.heartTimerMs = 0;
-                b.heartTimerMs = 0;
               }
             } else if (duo.phase === 'aftermath') {
               a.x = Math.max(minX, Math.min(maxX, a.x + a.vx * dtSec));
@@ -809,88 +1096,458 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
               a.vx *= Math.pow(0.08, dtSec);
               b.vx *= Math.pow(0.08, dtSec);
               if (duo.timerMs <= 0) {
-                // Both stop in place & talk!
                 a.vx = 0;
                 b.vx = 0;
                 a.facing = b.x >= a.x ? 'right' : 'left';
                 b.facing = a.x >= b.x ? 'right' : 'left';
-                a.duoVisualPose = 'car';
-                b.duoVisualPose = 'car';
                 duo.phase = 'talk1';
-                setBuddySpeech(
-                  a,
-                  'BONK!! Watch ur bumper!! >_<',
-                  'hurt',
-                  2200,
+                setBuddySpeech(a, 'BONK!! Watch ur bumper!! >_<', 'hurt', 2100, 140);
+              }
+            } else if (duo.phase === 'talk1') {
+              if (!a.speech) {
+                duo.phase = 'talk2';
+                setBuddySpeech(b, 'Haha oops!! Rematch?! 🚗', 'car', 2100, 140);
+              }
+            } else if (duo.phase === 'talk2') {
+              if (!b.speech) finishDuo();
+            }
+          } else if (duo.kind === 'sword_duel') {
+            if (duo.phase === 'setup') {
+              a.duoHat = 'viking';
+              b.duoHat = 'crown';
+              a.duoHeldItem = 'sword';
+              b.duoHeldItem = 'katana';
+              if (moveBothToTargets(140, 'hero', 'hero')) {
+                duo.phase = 'action';
+                duo.timerMs = 1800;
+                a.duoEyePose = 'concentrate';
+                b.duoEyePose = 'concentrate';
+              }
+            } else if (duo.phase === 'action') {
+              if (Math.random() < 0.25) {
+                spawnParticles(
+                  duo.sharedPropX + BUDDY_SIZE * 0.5,
+                  duo.laneY + 28,
+                  2,
+                  ['#FDE047', '#FFFFFF', '#38BDF8'],
                   140
                 );
               }
+              if (duo.timerMs <= 0) {
+                duo.phase = 'talk1';
+                a.duoVisualPose = 'cheer';
+                b.duoVisualPose = 'hop';
+                a.airVy = -180;
+                b.airVy = -180;
+                setBuddySpeech(a, 'En garde!! Sword duel!! ⚔️', 'happy', 2000, 120);
+              }
             } else if (duo.phase === 'talk1') {
-              a.vx = 0;
-              b.vx = 0;
               if (!a.speech) {
                 duo.phase = 'talk2';
-                setBuddySpeech(
-                  b,
-                  'Haha oops!! Rematch?! 🚗',
-                  'car',
-                  2200,
-                  160
-                );
+                setBuddySpeech(b, 'Haha it’s a draw, knight ♥', 'happy', 2100, 120);
               }
             } else if (duo.phase === 'talk2') {
-              a.vx = 0;
-              b.vx = 0;
-              if (!b.speech) {
-                a.aiState = 'idle';
-                b.aiState = 'idle';
-                a.duoVisualPose = null;
-                b.duoVisualPose = null;
-                a.stateTimerMs = 1500;
-                b.stateTimerMs = 1500;
-                duoRef.current = null;
-                duoCooldownRef.current = 11000 + Math.random() * 6000;
+              if (!b.speech) finishDuo();
+            }
+          } else if (duo.kind === 'rock_concert') {
+            if (duo.phase === 'setup') {
+              a.duoHat = 'headband';
+              b.duoHat = 'party_hat';
+              a.duoHeldItem = 'mic';
+              b.duoHeldItem = 'guitar';
+              if (moveBothToTargets(140, 'danceA', 'danceB')) {
+                duo.phase = 'action';
+                duo.timerMs = 2400;
+                a.duoEyePose = 'cool';
+                b.duoEyePose = 'sparkle';
               }
+            } else if (duo.phase === 'action') {
+              a.duoVisualPose = a.effectPhase % 2 === 0 ? 'danceA' : 'danceB';
+              b.duoVisualPose = b.effectPhase % 2 === 0 ? 'danceB' : 'danceA';
+              if (Math.random() < 0.24) {
+                spawnParticles(
+                  duo.sharedPropX + BUDDY_SIZE * 0.5,
+                  duo.laneY + 20,
+                  2,
+                  ['#F472B6', '#38BDF8', '#FDE047'],
+                  125
+                );
+              }
+              if (duo.timerMs <= 0) {
+                duo.phase = 'talk1';
+                setBuddySpeech(a, 'PIXEL ROCK SHOW!! 🎸🔥', 'happy', 2100, 120);
+              }
+            } else if (duo.phase === 'talk1') {
+              if (!a.speech) {
+                duo.phase = 'talk2';
+                setBuddySpeech(b, 'SOLD OUT CROWD TONIGHT!! ♫', 'happy', 2100, 120);
+              }
+            } else if (duo.phase === 'talk2') {
+              if (!b.speech) finishDuo();
+            }
+          } else if (duo.kind === 'tea_party') {
+            if (duo.phase === 'setup') {
+              a.duoHat = 'top_hat';
+              b.duoHat = 'bow';
+              a.duoHeldItem = 'tea';
+              b.duoHeldItem = 'tea';
+              if (moveBothToTargets(120, 'sit', 'sit')) {
+                duo.phase = 'action';
+                duo.timerMs = 1900;
+                a.duoEyePose = 'happy';
+                b.duoEyePose = 'happy';
+                a.heartTimerMs = 1500;
+                b.heartTimerMs = 1500;
+              }
+            } else if (duo.phase === 'action') {
+              if (duo.timerMs <= 0) {
+                duo.phase = 'talk1';
+                setBuddySpeech(a, 'Pinkies up!! Fancy tea~ 🍵', 'happy', 2100, 120);
+              }
+            } else if (duo.phase === 'talk1') {
+              if (!a.speech) {
+                duo.phase = 'talk2';
+                setBuddySpeech(b, 'Exquisite vibes darling ♥', 'happy', 2100, 120);
+              }
+            } else if (duo.phase === 'talk2') {
+              if (!b.speech) finishDuo();
+            }
+          } else if (duo.kind === 'snowball_fight') {
+            if (duo.phase === 'setup') {
+              a.duoHat = 'santa';
+              b.duoHat = 'cat_beanie';
+              if (moveBothToTargets(135, 'cheer', 'cheer')) {
+                duo.phase = 'action';
+                duo.timerMs = 1900;
+                a.duoEyePose = 'sparkle';
+                b.duoEyePose = 'wide';
+              }
+            } else if (duo.phase === 'action') {
+              if (Math.random() < 0.28) {
+                spawnParticles(
+                  duo.sharedPropX + BUDDY_SIZE * 0.5,
+                  duo.laneY + 26,
+                  3,
+                  ['#FFFFFF', '#BAE6FD', '#38BDF8'],
+                  140
+                );
+              }
+              if (duo.timerMs <= 0) {
+                duo.phase = 'talk1';
+                b.airVy = -200;
+                setBuddySpeech(a, 'SNOWBALL INCOMING!! ❄️', 'happy', 2000, 120);
+              }
+            } else if (duo.phase === 'talk1') {
+              if (!a.speech) {
+                duo.phase = 'talk2';
+                setBuddySpeech(b, 'Direct hit!! Truce for cocoa? ⛄', 'happy', 2200, 120);
+              }
+            } else if (duo.phase === 'talk2') {
+              if (!b.speech) finishDuo();
+            }
+          } else if (duo.kind === 'treasure_hunt') {
+            if (duo.phase === 'setup') {
+              a.duoHat = 'pirate';
+              b.duoHat = 'pirate';
+              a.duoHeldItem = 'lantern';
+              b.duoHeldItem = 'sword';
+              if (moveBothToTargets(130, 'stand', 'stand')) {
+                duo.phase = 'action';
+                duo.timerMs = 1400;
+              }
+            } else if (duo.phase === 'action') {
+              if (duo.timerMs <= 0) {
+                duo.sharedProp = 'chest_open';
+                a.duoVisualPose = 'hop';
+                b.duoVisualPose = 'cheer';
+                a.duoEyePose = 'sparkle';
+                b.duoEyePose = 'love';
+                a.airVy = -220;
+                b.airVy = -220;
+                spawnParticles(
+                  duo.sharedPropX + BUDDY_SIZE * 0.5,
+                  duo.laneY + 34,
+                  16,
+                  ['#FACC15', '#FDE047', '#38BDF8', '#F43F5E'],
+                  150
+                );
+                duo.phase = 'talk1';
+                setBuddySpeech(a, 'JACKPOT!! Pixel treasure!! 💎', 'happy', 2100, 120);
+              }
+            } else if (duo.phase === 'talk1') {
+              if (!a.speech) {
+                duo.phase = 'talk2';
+                setBuddySpeech(b, 'We’re boba billionaires now!! 🪙', 'happy', 2100, 120);
+              }
+            } else if (duo.phase === 'talk2') {
+              if (!b.speech) finishDuo();
+            }
+          } else if (duo.kind === 'magic_show') {
+            if (duo.phase === 'setup') {
+              a.duoHeldItem = 'gem_staff';
+              b.duoHat = 'bunny_ears';
+              if (moveBothToTargets(130, 'magic', 'stand')) {
+                duo.phase = 'action';
+                duo.timerMs = 1500;
+                a.duoEyePose = 'sparkle';
+                b.duoEyePose = 'wide';
+              }
+            } else if (duo.phase === 'action') {
+              if (Math.random() < 0.25) {
+                spawnParticles(
+                  duo.sharedPropX + BUDDY_SIZE * 0.5,
+                  duo.laneY + 28,
+                  3,
+                  ['#C084FC', '#FDE047', '#38BDF8'],
+                  130
+                );
+              }
+              if (duo.timerMs <= 0) {
+                duo.sharedProp = 'gift_open';
+                b.duoVisualPose = 'hop';
+                b.airVy = -230;
+                duo.phase = 'talk1';
+                setBuddySpeech(a, 'ABRACADABRA!! Sparkle spell ✨', 'happy', 2100, 120);
+              }
+            } else if (duo.phase === 'talk1') {
+              if (!a.speech) {
+                duo.phase = 'talk2';
+                setBuddySpeech(b, 'Whoa!! How did u do that?! 🔮', 'happy', 2100, 120);
+              }
+            } else if (duo.phase === 'talk2') {
+              if (!b.speech) finishDuo();
+            }
+          } else if (duo.kind === 'surf_duo') {
+            if (duo.phase === 'setup') {
+              a.duoHeldItem = 'watermelon';
+              b.duoHat = 'flower';
+              if (moveBothToTargets(135, 'surf', 'surf')) {
+                duo.phase = 'action';
+                duo.timerMs = 1800;
+                a.duoEyePose = 'cool';
+                b.duoEyePose = 'happy';
+              }
+            } else if (duo.phase === 'action') {
+              if (Math.random() < 0.2) {
+                spawnParticles(
+                  duo.sharedPropX + BUDDY_SIZE * 0.5,
+                  duo.laneY + 56,
+                  2,
+                  ['#38BDF8', '#BAE6FD', '#FFFFFF'],
+                  90
+                );
+              }
+              if (duo.timerMs <= 0) {
+                duo.phase = 'talk1';
+                setBuddySpeech(a, 'Surf’s up across the screen!! 🌊', 'happy', 2100, 120);
+              }
+            } else if (duo.phase === 'talk1') {
+              if (!a.speech) {
+                duo.phase = 'talk2';
+                setBuddySpeech(b, 'Cowabunga!! Hang ten buddy 🏄', 'happy', 2100, 120);
+              }
+            } else if (duo.phase === 'talk2') {
+              if (!b.speech) finishDuo();
+            }
+          } else if (duo.kind === 'yoga_sync') {
+            if (duo.phase === 'setup') {
+              a.duoHat = 'halo';
+              b.duoHat = 'sprout';
+              if (moveBothToTargets(115, 'meditate', 'meditate')) {
+                duo.phase = 'action';
+                duo.timerMs = 2000;
+                a.duoEyePose = 'sleep';
+                b.duoEyePose = 'sleep';
+              }
+            } else if (duo.phase === 'action') {
+              if (Math.random() < 0.14) {
+                spawnParticles(
+                  duo.sharedPropX + BUDDY_SIZE * 0.5,
+                  duo.laneY + 26,
+                  2,
+                  ['#86EFAC', '#A5F3FC', '#C084FC'],
+                  70
+                );
+              }
+              if (duo.timerMs <= 0) {
+                duo.phase = 'talk1';
+                a.duoEyePose = 'happy';
+                b.duoEyePose = 'happy';
+                setBuddySpeech(a, 'Inner pixel peace unlocked~ 🪷', 'happy', 2100, 120);
+              }
+            } else if (duo.phase === 'talk1') {
+              if (!a.speech) {
+                duo.phase = 'talk2';
+                setBuddySpeech(b, 'Ommm... super zen duo ✨', 'happy', 2100, 120);
+              }
+            } else if (duo.phase === 'talk2') {
+              if (!b.speech) finishDuo();
+            }
+          } else if (duo.kind === 'camp_fire') {
+            if (duo.phase === 'setup') {
+              if (moveBothToTargets(125, 'sit', 'sit')) {
+                duo.phase = 'action';
+                duo.timerMs = 2200;
+                a.duoEyePose = 'happy';
+                b.duoEyePose = 'happy';
+                a.heartTimerMs = 1500;
+                b.heartTimerMs = 1500;
+              }
+            } else if (duo.phase === 'action') {
+              if (Math.random() < 0.16) {
+                spawnParticles(
+                  duo.sharedPropX + BUDDY_SIZE * 0.5,
+                  duo.sharedPropY + 34,
+                  2,
+                  ['#F97316', '#FDE047'],
+                  60
+                );
+              }
+              if (duo.timerMs <= 0) {
+                duo.phase = 'talk1';
+                setBuddySpeech(a, 'Cozy campfire night~ 🔥', 'happy', 2100, 140);
+              }
+            } else if (duo.phase === 'talk1') {
+              if (!a.speech) {
+                duo.phase = 'talk2';
+                b.heartTimerMs = 1400;
+                setBuddySpeech(b, 'Extra toasty!! ♥', 'happy', 2100, 140);
+              }
+            } else if (duo.phase === 'talk2') {
+              if (!b.speech) finishDuo();
+            }
+          } else if (duo.kind === 'boombox_party') {
+            if (duo.phase === 'setup') {
+              if (moveBothToTargets(135, 'music', 'music')) {
+                duo.phase = 'action';
+                duo.timerMs = 2400;
+                a.duoEyePose = 'cool';
+                b.duoEyePose = 'cool';
+                spawnParticles(
+                  duo.sharedPropX + BUDDY_SIZE * 0.5,
+                  duo.sharedPropY + 28,
+                  10,
+                  ['#38BDF8', '#F472B6', '#FDE047', '#48E58B'],
+                  130
+                );
+              }
+            } else if (duo.phase === 'action') {
+              if (duo.timerMs <= 0) {
+                duo.phase = 'talk1';
+                setBuddySpeech(a, 'Turn it up!! ♫', 'happy', 2000, 120);
+              }
+            } else if (duo.phase === 'talk1') {
+              if (!a.speech) {
+                duo.phase = 'talk2';
+                a.airVy = -190;
+                b.airVy = -190;
+                setBuddySpeech(b, 'Party mode ON!! ♪', 'happy', 2100, 120);
+              }
+            } else if (duo.phase === 'talk2') {
+              if (!b.speech) finishDuo();
+            }
+          } else if (duo.kind === 'gift_surprise') {
+            if (duo.phase === 'setup') {
+              if (moveBothToTargets(130, 'stand', 'stand')) {
+                duo.phase = 'talk1';
+                a.heartTimerMs = 1500;
+                a.duoEyePose = 'happy';
+                setBuddySpeech(a, 'Surprise gift for u! 🎁', 'happy', 2100, 120);
+              }
+            } else if (duo.phase === 'talk1') {
+              if (!a.speech) {
+                duo.phase = 'talk2';
+                duo.sharedProp = 'gift_open';
+                b.duoVisualPose = 'hop';
+                b.duoEyePose = 'love';
+                b.airVy = -240;
+                b.heartTimerMs = 2000;
+                spawnParticles(
+                  duo.sharedPropX + BUDDY_SIZE * 0.5,
+                  duo.sharedPropY + 34,
+                  14,
+                  ['#F43F5E', '#FDE047', '#38BDF8', '#C084FC'],
+                  140
+                );
+                setBuddySpeech(b, 'OMG I love it!! ♥', 'happy', 2200, 120);
+              }
+            } else if (duo.phase === 'talk2') {
+              if (!b.speech) finishDuo();
+            }
+          } else if (duo.kind === 'selfie_duo') {
+            if (duo.phase === 'setup') {
+              if (moveBothToTargets(135, 'camera', 'cheer')) {
+                duo.phase = 'action';
+                duo.timerMs = 850;
+                a.duoEyePose = 'happy';
+                b.duoEyePose = 'sparkle';
+                a.facing = 'right';
+                b.facing = 'left';
+              }
+            } else if (duo.phase === 'action') {
+              if (duo.timerMs <= 0) {
+                duo.duoFlashMs = 360;
+                spawnParticles(
+                  duo.sharedPropX + BUDDY_SIZE * 0.5,
+                  duo.laneY + 24,
+                  10,
+                  ['#FFFFFF', '#FDE047', '#38BDF8'],
+                  115
+                );
+                duo.phase = 'talk1';
+                setBuddySpeech(a, 'Duo selfie time!! 📸', 'happy', 2100, 120);
+              }
+            } else if (duo.phase === 'talk1') {
+              if (!a.speech) {
+                duo.phase = 'talk2';
+                b.heartTimerMs = 1500;
+                setBuddySpeech(b, "Lookin' iconic!! ♥", 'happy', 2100, 120);
+              }
+            } else if (duo.phase === 'talk2') {
+              if (!b.speech) finishDuo();
+            }
+          } else if (duo.kind === 'high_five') {
+            if (duo.phase === 'setup') {
+              if (moveBothToTargets(150, 'stand', 'stand')) {
+                duo.phase = 'action';
+                duo.timerMs = 750;
+                a.duoVisualPose = 'hop';
+                b.duoVisualPose = 'hop';
+                a.duoEyePose = 'sparkle';
+                b.duoEyePose = 'sparkle';
+                a.airVy = -265;
+                b.airVy = -265;
+                a.heartTimerMs = 1700;
+                b.heartTimerMs = 1700;
+                spawnParticles(
+                  (a.x + b.x) * 0.5 + BUDDY_SIZE * 0.5,
+                  duo.laneY + 12,
+                  14,
+                  ['#FDE047', '#F43F5E', '#38BDF8'],
+                  135
+                );
+              }
+            } else if (duo.phase === 'action') {
+              if (duo.timerMs <= 0) {
+                duo.phase = 'talk1';
+                setBuddySpeech(a, 'HIGH FIVE!! 🙌', 'happy', 2000, 100);
+              }
+            } else if (duo.phase === 'talk1') {
+              if (!a.speech) {
+                duo.phase = 'talk2';
+                setBuddySpeech(b, 'Best team ever!! ♥', 'happy', 2000, 120);
+              }
+            } else if (duo.phase === 'talk2') {
+              if (!b.speech) finishDuo();
             }
           } else if (duo.kind === 'share_snack') {
             if (duo.phase === 'setup') {
-              const dxA = duo.targetAx - a.x;
-              const dyA = duo.laneY - a.y;
-              const dA = Math.hypot(dxA, dyA);
-              const dxB = duo.targetBx - b.x;
-              const dyB = duo.laneY - b.y;
-              const dB = Math.hypot(dxB, dyB);
-
-              if (dA > 8) {
-                a.x += (dxA / dA) * 125 * dtSec;
-                a.y += (dyA / dA) * 125 * dtSec;
-                a.facing = dxA >= 0 ? 'right' : 'left';
-                a.duoVisualPose = a.stepPhase % 2 === 0 ? 'walkA' : 'walkB';
-              } else {
-                a.x = duo.targetAx;
-                a.y = duo.laneY;
-                a.facing = b.x >= a.x ? 'right' : 'left';
-                a.duoVisualPose = 'sit';
-              }
-
-              if (dB > 8) {
-                b.x += (dxB / dB) * 125 * dtSec;
-                b.y += (dyB / dB) * 125 * dtSec;
-                b.facing = dxB >= 0 ? 'right' : 'left';
-                b.duoVisualPose = b.stepPhase % 2 === 0 ? 'walkA' : 'walkB';
-              } else {
-                b.x = duo.targetBx;
-                b.y = duo.laneY;
-                b.facing = a.x >= b.x ? 'right' : 'left';
-                b.duoVisualPose = 'sit';
-              }
-
-              if ((dA <= 8 && dB <= 8) || duo.timerMs <= 0) {
+              if (moveBothToTargets(125, 'sit', 'sit')) {
                 duo.phase = 'talk1';
                 a.duoVisualPose = 'eat';
                 b.duoVisualPose = 'eat';
-                a.facing = b.x >= a.x ? 'right' : 'left';
-                b.facing = a.x >= b.x ? 'right' : 'left';
+                a.duoEyePose = 'happy';
+                b.duoEyePose = 'happy';
                 a.hunger = Math.min(100, a.hunger + 35);
                 b.hunger = Math.min(100, b.hunger + 35);
                 a.heartTimerMs = 1500;
@@ -898,74 +1555,8 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                 const foodLabel = PIXEL_FOOD_LABELS[a.foodKind];
                 setBuddySpeech(
                   a,
-                  `Let’s share ${foodLabel} together! ♥`,
+                  `Sharing ${foodLabel} together! ♥`,
                   'hungry',
-                  2300,
-                  140
-                );
-              }
-            } else if (duo.phase === 'talk1') {
-              if (!a.speech) {
-                duo.phase = 'talk2';
-                b.heartTimerMs = 1500;
-                setBuddySpeech(b, 'Yum!! Best picnic ever~ ♥', 'happy', 2200, 140);
-              }
-            } else if (duo.phase === 'talk2') {
-              if (!b.speech) {
-                a.aiState = 'idle';
-                b.aiState = 'idle';
-                a.duoVisualPose = null;
-                b.duoVisualPose = null;
-                a.stateTimerMs = 1600;
-                b.stateTimerMs = 1600;
-                duoRef.current = null;
-                duoCooldownRef.current = 11000 + Math.random() * 6000;
-              }
-            }
-          } else if (duo.kind === 'sync_dance') {
-            if (duo.phase === 'setup') {
-              const dxA = duo.targetAx - a.x;
-              const dyA = duo.laneY - a.y;
-              const dA = Math.hypot(dxA, dyA);
-              const dxB = duo.targetBx - b.x;
-              const dyB = duo.laneY - b.y;
-              const dB = Math.hypot(dxB, dyB);
-
-              if (dA > 8) {
-                a.x += (dxA / dA) * 125 * dtSec;
-                a.y += (dyA / dA) * 125 * dtSec;
-                a.facing = dxA >= 0 ? 'right' : 'left';
-                a.duoVisualPose = a.stepPhase % 2 === 0 ? 'walkA' : 'walkB';
-              } else {
-                a.duoVisualPose = 'music';
-              }
-              if (dB > 8) {
-                b.x += (dxB / dB) * 125 * dtSec;
-                b.y += (dyB / dB) * 125 * dtSec;
-                b.facing = dxB >= 0 ? 'right' : 'left';
-                b.duoVisualPose = b.stepPhase % 2 === 0 ? 'walkA' : 'walkB';
-              } else {
-                b.duoVisualPose = 'music';
-              }
-
-              if ((dA <= 8 && dB <= 8) || duo.timerMs <= 0) {
-                duo.phase = 'action';
-                duo.timerMs = 2800;
-                a.duoVisualPose = 'music';
-                b.duoVisualPose = 'music';
-                a.facing = b.x >= a.x ? 'right' : 'left';
-                b.facing = a.x >= b.x ? 'right' : 'left';
-              }
-            } else if (duo.phase === 'action') {
-              if (duo.timerMs <= 0) {
-                duo.phase = 'talk1';
-                a.duoVisualPose = 'stand';
-                b.duoVisualPose = 'stand';
-                a.heartTimerMs = 1300;
-                setBuddySpeech(
-                  a,
-                  'We’re totally in sync!! ♪',
-                  'happy',
                   2200,
                   140
                 );
@@ -973,20 +1564,38 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             } else if (duo.phase === 'talk1') {
               if (!a.speech) {
                 duo.phase = 'talk2';
-                b.heartTimerMs = 1300;
-                setBuddySpeech(b, 'Best pixel duo ever! ♫', 'happy', 2200, 140);
+                b.heartTimerMs = 1500;
+                setBuddySpeech(b, 'Yum!! Best picnic ever~ ♥', 'happy', 2100, 140);
               }
             } else if (duo.phase === 'talk2') {
-              if (!b.speech) {
-                a.aiState = 'idle';
-                b.aiState = 'idle';
-                a.duoVisualPose = null;
-                b.duoVisualPose = null;
-                a.stateTimerMs = 1500;
-                b.stateTimerMs = 1500;
-                duoRef.current = null;
-                duoCooldownRef.current = 11000 + Math.random() * 6000;
+              if (!b.speech) finishDuo();
+            }
+          } else if (duo.kind === 'sync_dance') {
+            if (duo.phase === 'setup') {
+              if (moveBothToTargets(125, 'danceA', 'danceB')) {
+                duo.phase = 'action';
+                duo.timerMs = 2400;
+                a.duoEyePose = 'happy';
+                b.duoEyePose = 'happy';
               }
+            } else if (duo.phase === 'action') {
+              a.duoVisualPose = a.effectPhase % 2 === 0 ? 'danceA' : 'danceB';
+              b.duoVisualPose = b.effectPhase % 2 === 0 ? 'danceB' : 'danceA';
+              if (duo.timerMs <= 0) {
+                duo.phase = 'talk1';
+                a.duoVisualPose = 'stand';
+                b.duoVisualPose = 'stand';
+                a.heartTimerMs = 1300;
+                setBuddySpeech(a, 'Totally in sync!! ♪', 'happy', 2100, 140);
+              }
+            } else if (duo.phase === 'talk1') {
+              if (!a.speech) {
+                duo.phase = 'talk2';
+                b.heartTimerMs = 1300;
+                setBuddySpeech(b, 'Best pixel duo ever! ♫', 'happy', 2100, 140);
+              }
+            } else if (duo.phase === 'talk2') {
+              if (!b.speech) finishDuo();
             }
           } else if (duo.kind === 'tag_boop') {
             if (duo.phase === 'action') {
@@ -1000,7 +1609,6 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                 a.facing = dx >= 0 ? 'right' : 'left';
                 a.duoVisualPose = a.stepPhase % 2 === 0 ? 'walkA' : 'walkB';
               } else {
-                // Boop!
                 a.duoVisualPose = 'hop';
                 b.duoVisualPose = 'hop';
                 a.airVy = -220;
@@ -1025,16 +1633,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                 setBuddySpeech(b, 'Hehe my turn next time!', 'happy', 2100, 140);
               }
             } else if (duo.phase === 'talk2') {
-              if (!b.speech) {
-                a.aiState = 'idle';
-                b.aiState = 'idle';
-                a.duoVisualPose = null;
-                b.duoVisualPose = null;
-                a.stateTimerMs = 1400;
-                b.stateTimerMs = 1400;
-                duoRef.current = null;
-                duoCooldownRef.current = 10500 + Math.random() * 6000;
-              }
+              if (!b.speech) finishDuo();
             }
           } else if (duo.kind === 'comfort_hurt') {
             if (duo.phase === 'setup') {
@@ -1055,7 +1654,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                 b.heartTimerMs = 1800;
                 b.hurtTimerMs = Math.min(b.hurtTimerMs, 1100);
                 duo.phase = 'talk1';
-                setBuddySpeech(a, 'Oh no!! Are u okay?! ♥', 'happy', 2200, 120);
+                setBuddySpeech(a, 'Oh no!! Are u okay?! ♥', 'happy', 2100, 120);
               }
             } else if (duo.phase === 'talk1') {
               if (!a.speech) {
@@ -1067,21 +1666,45 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                 setBuddySpeech(b, 'Thank u!! All better ♥', 'happy', 2100, 120);
               }
             } else if (duo.phase === 'talk2') {
-              if (!b.speech) {
-                a.aiState = 'idle';
-                b.aiState = 'idle';
-                a.duoVisualPose = null;
-                b.duoVisualPose = null;
-                a.stateTimerMs = 1400;
-                b.stateTimerMs = 1400;
-                duoRef.current = null;
-                duoCooldownRef.current = 10000 + Math.random() * 5000;
+              if (!b.speech) finishDuo();
+            }
+          } else if (duo.kind === 'dizzy_laugh') {
+            if (duo.phase === 'setup') {
+              const targetX = b.x > vw * 0.5 ? b.x - 62 : b.x + 62;
+              const dx = targetX - a.x;
+              const dy = b.y - a.y;
+              const d = Math.hypot(dx, dy);
+              b.duoVisualPose = 'dizzy';
+              b.duoEyePose = 'dizzy';
+              if (d > 10 && duo.timerMs > 0) {
+                a.x += (dx / d) * 155 * dtSec;
+                a.y += (dy / d) * 155 * dtSec;
+                a.facing = dx >= 0 ? 'right' : 'left';
+                a.duoVisualPose = a.stepPhase % 2 === 0 ? 'walkA' : 'walkB';
+              } else {
+                a.facing = b.x >= a.x ? 'right' : 'left';
+                b.facing = a.x >= b.x ? 'right' : 'left';
+                a.duoVisualPose = 'hop';
+                a.duoEyePose = 'happy';
+                a.airVy = -190;
+                duo.phase = 'talk1';
+                setBuddySpeech(a, 'Whoa u look super dizzy!! 😂', 'happy', 2200, 120);
               }
+            } else if (duo.phase === 'talk1') {
+              b.duoVisualPose = 'dizzy';
+              b.duoEyePose = 'dizzy';
+              if (!a.speech) {
+                duo.phase = 'talk2';
+                setBuddySpeech(b, 'Stop spinning pls @_@', 'normal', 2200, 120);
+              }
+            } else if (duo.phase === 'talk2') {
+              b.duoVisualPose = 'dizzy';
+              b.duoEyePose = 'dizzy';
+              if (!b.speech) finishDuo();
             }
           }
         }
       } else if (buddies.length === 2) {
-        // Check if one buddy is hurt -> auto-comfort!
         const [first, second] = Array.from(entitiesRef.current.values());
         if (first && second) {
           const oneHurt =
@@ -1093,12 +1716,26 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
               first.aiState !== 'hurt' &&
               first.aiState !== 'fall' &&
               first.aiState !== 'dragged');
+          const oneDizzy =
+            (first.aiState === 'dizzy' &&
+              second.aiState !== 'dizzy' &&
+              second.aiState !== 'hurt' &&
+              second.aiState !== 'fall' &&
+              second.aiState !== 'dragged') ||
+            (second.aiState === 'dizzy' &&
+              first.aiState !== 'dizzy' &&
+              first.aiState !== 'hurt' &&
+              first.aiState !== 'fall' &&
+              first.aiState !== 'dragged');
+
           if (oneHurt) {
             triggerDuoScene('comfort_hurt', vw, vh);
+          } else if (oneDizzy && Math.random() < 0.04) {
+            triggerDuoScene('dizzy_laugh', vw, vh);
           } else {
             duoCooldownRef.current -= dt;
             if (duoCooldownRef.current <= 0) {
-              duoCooldownRef.current = 11000 + Math.random() * 7000;
+              duoCooldownRef.current = 10000 + Math.random() * 6500;
               triggerDuoScene(undefined, vw, vh);
             }
           }
@@ -1106,7 +1743,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
       }
 
       // ----------------------------------------------------------------------
-      // MULTI-BUDDY CONVERSATION (when not in a DuoScene)
+      // NON-REPEATING 1,500+ CONVERSATION ENGINE
       // ----------------------------------------------------------------------
       if (!duoRef.current && convoRef.current) {
         const convo = convoRef.current;
@@ -1124,7 +1761,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             if (convo.waitMs <= 0) {
               if (convo.stepIndex >= convo.lines.length) {
                 convoRef.current = null;
-                convoCooldownRef.current = 12000 + Math.random() * 8000;
+                convoCooldownRef.current = 6800 + Math.random() * 5200;
               } else {
                 const line = convo.lines[convo.stepIndex];
                 const whoEnt = line.who === 'a' ? a : b;
@@ -1135,11 +1772,11 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                   whoEnt,
                   line.text,
                   line.tone ?? 'normal',
-                  2300,
+                  2200,
                   180
                 );
                 convo.stepIndex += 1;
-                convo.waitMs = 380;
+                convo.waitMs = 340;
               }
             }
           }
@@ -1147,18 +1784,24 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
       } else if (!duoRef.current && buddies.length === 2) {
         convoCooldownRef.current -= dt;
         if (convoCooldownRef.current <= 0) {
-          convoCooldownRef.current = 9500 + Math.random() * 7000;
+          convoCooldownRef.current = 6500 + Math.random() * 4500;
           const list = Array.from(entitiesRef.current.values()).filter(
             (e) =>
               (e.aiState === 'idle' ||
                 e.aiState === 'walk' ||
-                e.aiState === 'sit') &&
+                e.aiState === 'sit' ||
+                e.aiState === 'custom_anim') &&
               !e.speech
           );
-          if (list.length === 2 && Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y) <= 300) {
+          if (
+            list.length === 2 &&
+            Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y) <= 340
+          ) {
             const [a, b] = list;
             a.aiState = 'idle';
             b.aiState = 'idle';
+            a.activeAnim = null;
+            b.activeAnim = null;
             a.vx = 0;
             a.vy = 0;
             b.vx = 0;
@@ -1168,7 +1811,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             convoRef.current = {
               speakerA: a.id,
               speakerB: b.id,
-              lines: pickRandom(CONVERSATION_SCRIPTS),
+              lines: convoDeckRef.current!.next(),
               stepIndex: 0,
               waitMs: 120,
             };
@@ -1176,7 +1819,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
         }
       }
 
-      // Check separation loneliness in 2D when 2 buddies are far apart
+      // Separation loneliness in 2D
       const entityList = Array.from(entitiesRef.current.values());
       if (!duoRef.current && entityList.length === 2) {
         const farThreshold = Math.max(410, vw * 0.5);
@@ -1191,7 +1834,10 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             !ent.speech
           ) {
             const other = entityList.find((o) => o.id !== ent.id);
-            if (other && Math.hypot(other.x - ent.x, other.y - ent.y) > farThreshold) {
+            if (
+              other &&
+              Math.hypot(other.x - ent.x, other.y - ent.y) > farThreshold
+            ) {
               ent.lonelyCooldownMs = 18000;
               ent.reuniteTargetId = other.id;
               ent.aiState = 'walk';
@@ -1207,7 +1853,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                 ent,
                 "Hey wait! You're too far away! :(",
                 'hurt',
-                2400,
+                2200,
                 140
               );
             }
@@ -1224,6 +1870,9 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
         }
         if (ent.speechCooldownMs > 0) {
           ent.speechCooldownMs = Math.max(0, ent.speechCooldownMs - dt);
+        }
+        if (ent.cameraFlashMs > 0) {
+          ent.cameraFlashMs = Math.max(0, ent.cameraFlashMs - dt);
         }
 
         // Typewriter speech cloud update
@@ -1253,10 +1902,10 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
           ent.aiState === 'walk' || ent.aiState === 'skateboard'
             ? 1.45
             : ent.aiState === 'car'
-            ? 1.05
+            ? 1.15
             : ent.aiState === 'eat'
             ? 0
-            : 0.9;
+            : 0.85;
         ent.hunger = Math.max(0, ent.hunger - hungerDrainPerSec * dtSec);
 
         if (ent.aiState === 'eat') {
@@ -1267,19 +1916,21 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
         } else if (ent.aiState === 'coffee') {
           ent.energy = Math.min(100, ent.energy + 11 * dtSec);
         } else {
-          ent.energy = Math.max(0, ent.energy - 0.6 * dtSec);
+          ent.energy = Math.max(0, ent.energy - 0.55 * dtSec);
         }
 
         ent.effectTimerMs += dt;
-        if (ent.effectTimerMs >= 320) {
+        if (ent.effectTimerMs >= 240) {
           ent.effectTimerMs = 0;
-          ent.effectPhase = (ent.effectPhase + 1) % 6;
+          ent.effectPhase = (ent.effectPhase + 1) % 8;
         }
 
         if (
           ent.aiState === 'car' ||
           ent.aiState === 'skateboard' ||
-          ent.duoVisualPose === 'car'
+          ent.duoVisualPose === 'car' ||
+          ent.activeAnim?.companionProp === 'car' ||
+          ent.activeAnim?.companionProp === 'skateboard'
         ) {
           ent.wheelTimerMs += dt;
           if (ent.wheelTimerMs >= 95) {
@@ -1288,9 +1939,9 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
           }
         }
 
-        // Step cycle for walking / duo walking
         if (
-          (ent.aiState === 'walk' && ent.speech === null) ||
+          ((ent.aiState === 'walk' || ent.aiState === 'custom_anim') &&
+            ent.speech === null) ||
           ent.duoVisualPose === 'walkA' ||
           ent.duoVisualPose === 'walkB'
         ) {
@@ -1301,18 +1952,50 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
           }
         }
 
-        // Breathing cycle
         ent.breatheTimerMs += dt;
-        if (
-          ent.breatheTimerMs >=
-          (ent.aiState === 'music' || ent.duoVisualPose === 'music' ? 320 : 600)
-        ) {
+        const breathePeriod =
+          ent.aiState === 'dizzy' || ent.aiState === 'custom_anim'
+            ? 210
+            : ent.aiState === 'music' || ent.duoVisualPose === 'music'
+            ? 320
+            : 580;
+        if (ent.breatheTimerMs >= breathePeriod) {
           ent.breatheTimerMs = 0;
           ent.breathe = !ent.breathe;
         }
 
-        // Air hop/knockback gravity (above current 2D ground y)
-        if (ent.airY < 0 || ent.airVy < 0) {
+        // Custom catalog animation airborne / float physics
+        const animSpec = ent.aiState === 'custom_anim' ? ent.activeAnim : null;
+        if (animSpec) {
+          ent.animAgeMs += dt;
+          if (animSpec.motion === 'float_wave') {
+            ent.airY = -18 + Math.sin(now / 280 + ent.x * 0.02) * 6;
+            ent.airVy = 0;
+          } else if (
+            (animSpec.motion === 'bounce_hop' || animSpec.motion === 'spin_hop') &&
+            ent.airY === 0 &&
+            ent.airVy === 0 &&
+            Math.random() < 0.045 &&
+            ent.speech === null
+          ) {
+            ent.airVy = -245;
+          }
+          if (Math.random() < animSpec.particleRate * 0.55) {
+            spawnParticles(
+              ent.x + BUDDY_SIZE * 0.5,
+              ent.y + ent.airY + BUDDY_SIZE * 0.5,
+              1,
+              animSpec.particleColors,
+              65
+            );
+          }
+        }
+
+        // Air hop/knockback gravity
+        if (
+          (!animSpec || animSpec.motion !== 'float_wave') &&
+          (ent.airY < 0 || ent.airVy < 0)
+        ) {
           ent.airVy += GRAVITY_PX_S2 * dtSec;
           ent.airY += ent.airVy * dtSec;
           if (ent.airY >= 0) {
@@ -1330,8 +2013,18 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
           duoRef.current?.kind === 'car_bump' &&
           (duoRef.current.phase === 'aftermath' ||
             duoRef.current.phase === 'talk1');
-        if (ent.aiState === 'hurt' || (ent.aiState === 'duo' && duoHurt)) {
+        if (ent.aiState === 'duo' && ent.duoEyePose) {
+          ent.eyePose = ent.duoEyePose;
+        } else if (ent.aiState === 'hurt' || (ent.aiState === 'duo' && duoHurt)) {
           ent.eyePose = ent.hurtTimerMs > 1600 || duoHurt ? 'hurt' : 'sad';
+        } else if (
+          ent.aiState === 'dizzy' ||
+          (ent.aiState === 'dragged' && ent.shakeVisualScore >= 4.2) ||
+          (ent.aiState === 'fall' && ent.dizzyTimerMs > 0)
+        ) {
+          ent.eyePose = 'dizzy';
+        } else if (animSpec) {
+          ent.eyePose = animSpec.eyePose;
         } else if (ent.aiState === 'nap') {
           ent.eyePose = 'sleep';
         } else if (ent.aiState === 'dragged' || ent.aiState === 'fall') {
@@ -1381,9 +2074,31 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
         }
 
         if (prefersReducedMotion) return;
+        if (ent.aiState === 'duo') return;
 
-        // Duo state is driven by the Duo Director above
-        if (ent.aiState === 'duo') {
+        // Dizzy stagger recovery after being shaken!
+        if (ent.aiState === 'dizzy') {
+          ent.dizzyTimerMs -= dt;
+          if (ent.speech === null) {
+            const wobbleVx = Math.sin(now / 145 + ent.stepPhase) * 44;
+            ent.x = Math.max(minX, Math.min(maxX, ent.x + wobbleVx * dtSec));
+          }
+          if (Math.random() < 0.14) {
+            spawnParticles(
+              ent.x + BUDDY_SIZE * 0.5,
+              ent.y + 4,
+              1,
+              ['#FDE047', '#38BDF8', '#F472B6'],
+              55
+            );
+          }
+          if (ent.dizzyTimerMs <= 0) {
+            ent.dizzyTimerMs = 0;
+            ent.shakeVisualScore = 0;
+            ent.aiState = 'idle';
+            ent.stateTimerMs = 1300;
+            setBuddySpeech(ent, 'Whew... head stopped spinning!', 'happy', 2000, 100);
+          }
           return;
         }
 
@@ -1398,9 +2113,12 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
           return;
         }
 
-        // Falling downward under real gravity (drag-drop / spawn drop)
+        // Falling downward under real gravity
         if (ent.aiState === 'fall') {
           ent.vy += GRAVITY_PX_S2 * dtSec;
+          if (ent.umbrellaGlide) {
+            ent.vy = Math.min(ent.vy, 118);
+          }
           ent.x += ent.vx * dtSec;
           ent.y += ent.vy * dtSec;
           ent.vx *= Math.pow(0.28, dtSec);
@@ -1430,14 +2148,34 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             ent.vx = 0;
 
             const wasSpawn = ent.isSpawnDrop;
+            const wasUmbrella = ent.umbrellaGlide;
             ent.isSpawnDrop = false;
+            ent.umbrellaGlide = false;
 
-            if (
+            if (ent.dizzyTimerMs > 0) {
+              ent.aiState = 'dizzy';
+              ent.mood = Math.max(25, ent.mood - 10);
+              spawnParticles(
+                ent.x + BUDDY_SIZE / 2,
+                ent.y + 8,
+                8,
+                ['#FDE047', '#38BDF8', '#F472B6'],
+                120
+              );
+              setBuddySpeech(
+                ent,
+                dizzyDeckRef.current!.next(),
+                'normal',
+                2600,
+                110
+              );
+            } else if (
               !wasSpawn &&
+              !wasUmbrella &&
               (fallDist >= HURT_FALL_DISTANCE || impactVy >= HURT_IMPACT_VY)
             ) {
               ent.aiState = 'hurt';
-              ent.hurtTimerMs = fallDist >= 360 ? 5200 : 3900;
+              ent.hurtTimerMs = fallDist >= 360 ? 5000 : 3800;
               ent.mood = Math.max(10, ent.mood - 26);
               spawnParticles(
                 ent.x + BUDDY_SIZE / 2,
@@ -1445,13 +2183,30 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                 8,
                 ['#FDA4AF', '#CBD5E1']
               );
-              setBuddySpeech(ent, pickRandom(HURT_LINES), 'hurt', 3000, 120);
+              setBuddySpeech(
+                ent,
+                hurtDeckRef.current!.next(),
+                'hurt',
+                2800,
+                120
+              );
+            } else if (wasSpawn) {
+              if (impactVy > 180) {
+                spawnParticles(ent.x + BUDDY_SIZE / 2, ent.y + BUDDY_SIZE - 4, 5);
+              }
+              // Immediately launch a random unseen animation upon landing from refresh drop!
+              startCustomCatalogAnimation(
+                ent,
+                vw,
+                vh,
+                ent.speech === null
+              );
             } else {
               if (impactVy > 200) {
                 spawnParticles(ent.x + BUDDY_SIZE / 2, ent.y + BUDDY_SIZE - 4, 5);
               }
               ent.aiState = 'idle';
-              ent.stateTimerMs = 1100 + Math.random() * 1000;
+              ent.stateTimerMs = 900 + Math.random() * 800;
             }
           }
           return;
@@ -1461,15 +2216,77 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
         ent.x = Math.max(minX, Math.min(maxX, ent.x));
         ent.y = Math.max(minY, Math.min(maxY, ent.y));
 
-        // IMPORTANT: Stand still in one place whenever speaking!
+        // Stand still in one place whenever speaking!
         const isSpeaking = ent.speech !== null;
+        const isMovingCore =
+          ent.aiState === 'walk' ||
+          ent.aiState === 'car' ||
+          ent.aiState === 'skateboard';
 
-        if (
-          !isSpeaking &&
-          (ent.aiState === 'walk' ||
-            ent.aiState === 'car' ||
-            ent.aiState === 'skateboard')
-        ) {
+        if (!isSpeaking && animSpec && animSpec.motion !== 'still') {
+          if (animSpec.motion === 'orbit') {
+            const ang = ent.animAgeMs * 0.004;
+            ent.x += Math.cos(ang) * animSpec.speed * 0.85 * dtSec;
+            ent.y += Math.sin(ang) * animSpec.speed * 0.85 * dtSec;
+            ent.facing = Math.cos(ang) >= 0 ? 'right' : 'left';
+          } else if (animSpec.motion === 'figure8') {
+            const ang = ent.animAgeMs * 0.0032;
+            const dx = Math.cos(ang) * animSpec.speed * 1.1;
+            const dy = Math.cos(ang * 2) * animSpec.speed * 0.7;
+            ent.x += dx * dtSec;
+            ent.y += dy * dtSec;
+            ent.facing = dx >= 0 ? 'right' : 'left';
+          } else if (animSpec.motion === 'zigzag') {
+            const weave = Math.sin(ent.animAgeMs * 0.008) * 75;
+            ent.x += ent.vx * dtSec;
+            ent.y += (ent.vy + weave) * dtSec;
+          } else if (animSpec.motion === 'moonwalk') {
+            ent.x += ent.vx * 0.7 * dtSec;
+            ent.y += ent.vy * 0.7 * dtSec;
+            // Face opposite of velocity for classic moonwalk!
+            if (Math.abs(ent.vx) > 4) {
+              ent.facing = ent.vx >= 0 ? 'left' : 'right';
+            }
+          } else if (animSpec.motion === 'stealth_creep') {
+            const stepMove = Math.sin(ent.animAgeMs * 0.006) > -0.2;
+            if (stepMove) {
+              ent.x += ent.vx * dtSec;
+              ent.y += ent.vy * dtSec;
+            }
+          } else {
+            ent.x += ent.vx * dtSec;
+            ent.y += ent.vy * dtSec;
+          }
+
+          if (ent.x <= minX) {
+            ent.x = minX;
+            ent.vx = Math.abs(ent.vx);
+            if (animSpec.motion !== 'moonwalk') ent.facing = 'right';
+          } else if (ent.x >= maxX) {
+            ent.x = maxX;
+            ent.vx = -Math.abs(ent.vx);
+            if (animSpec.motion !== 'moonwalk') ent.facing = 'left';
+          }
+          if (ent.y <= minY) {
+            ent.y = minY;
+            ent.vy = Math.abs(ent.vy);
+          } else if (ent.y >= maxY) {
+            ent.y = maxY;
+            ent.vy = -Math.abs(ent.vy);
+          }
+
+          if (
+            (animSpec.motion === 'pace' ||
+              animSpec.motion === 'roam_fast' ||
+              animSpec.motion === 'dash') &&
+            Math.hypot(ent.targetX - ent.x, ent.targetY - ent.y) <= 22
+          ) {
+            const next = pick2DRoamTarget(vw, vh, ent.x, ent.y);
+            ent.targetX = next.targetX;
+            ent.targetY = next.targetY;
+            steerEntity2D(ent, Math.max(45, animSpec.speed));
+          }
+        } else if (!isSpeaking && isMovingCore) {
           ent.x += ent.vx * dtSec;
           ent.y += ent.vy * dtSec;
 
@@ -1482,7 +2299,6 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             ent.vx = -Math.abs(ent.vx);
             ent.facing = 'left';
           }
-
           if (ent.y <= minY) {
             ent.y = minY;
             ent.vy = Math.abs(ent.vy);
@@ -1503,7 +2319,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                 ent.airVy = -270;
                 ent.heartTimerMs = 1400;
                 ent.mood = Math.min(100, ent.mood + 18);
-                setBuddySpeech(ent, 'Yay! Found you~ ♥', 'happy', 2200, 140);
+                setBuddySpeech(ent, 'Yay! Found you~ ♥', 'happy', 2100, 140);
                 return;
               }
             } else if (
@@ -1513,13 +2329,12 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                 const next = pick2DRoamTarget(vw, vh, ent.x, ent.y);
                 ent.targetX = next.targetX;
                 ent.targetY = next.targetY;
-                steerEntity2D(ent, 56 + Math.random() * 26);
+                steerEntity2D(ent, 58 + Math.random() * 26);
               } else {
                 ent.stateTimerMs = 0;
               }
             }
           } else {
-            // Car / skateboard smooth 2D waypoint steering
             if (Math.hypot(ent.targetX - ent.x, ent.targetY - ent.y) <= 24) {
               const next = pick2DRoamTarget(vw, vh, ent.x, ent.y);
               ent.targetX = next.targetX;
@@ -1545,12 +2360,24 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
           ent.aiState !== 'nap' &&
           ent.aiState !== 'car' &&
           ent.aiState !== 'skateboard' &&
-          Math.random() < 0.008
+          Math.random() < 0.0085
         ) {
           if (ent.hunger < 38) {
-            setBuddySpeech(ent, pickRandom(HUNGRY_LINES), 'hungry', 2500, 200);
+            setBuddySpeech(
+              ent,
+              hungryDeckRef.current!.next(),
+              'hungry',
+              2300,
+              180
+            );
           } else {
-            setBuddySpeech(ent, pickRandom(SOLO_CHAT_LINES), 'normal', 2500, 220);
+            setBuddySpeech(
+              ent,
+              soloDeckRef.current!.next(),
+              'normal',
+              2300,
+              190
+            );
           }
         }
 
@@ -1559,6 +2386,10 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
 
         ent.stateTimerMs -= dt;
         if (ent.stateTimerMs <= 0) {
+          ent.airY = 0;
+          ent.airVy = 0;
+          ent.activeAnim = null;
+
           if (ent.hunger <= 34 && ent.aiState !== 'eat') {
             startActivity(ent, 'eat', vw, vh);
             return;
@@ -1585,23 +2416,27 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             return;
           }
 
+          // Autonomous variety: frequently pick from the 1,440-animation catalog!
           const r = Math.random();
-          if (ent.aiState === 'walk') {
-            if (r < 0.14) startActivity(ent, 'car', vw, vh);
-            else if (r < 0.25) startActivity(ent, 'skateboard', vw, vh);
-            else if (r < 0.37) startActivity(ent, 'music', vw, vh);
-            else if (r < 0.47) startActivity(ent, 'phone', vw, vh);
-            else if (r < 0.57) startActivity(ent, 'coffee', vw, vh);
-            else if (r < 0.70) startActivity(ent, 'sit', vw, vh);
-            else if (r < 0.84) startActivity(ent, 'idle', vw, vh);
-            else {
+          if (ent.aiState === 'walk' || ent.aiState === 'idle') {
+            if (r < 0.62) {
+              startCustomCatalogAnimation(ent, vw, vh, Math.random() < 0.72);
+            } else if (r < 0.72) {
+              startActivity(ent, 'car', vw, vh);
+            } else if (r < 0.8) {
+              startActivity(ent, 'skateboard', vw, vh);
+            } else if (r < 0.9) {
+              startActivity(ent, 'sit', vw, vh);
+            } else {
               ent.aiState = 'hop';
               ent.airVy = -280;
             }
           } else {
-            if (r < 0.14) startActivity(ent, 'car', vw, vh);
-            else if (r < 0.24) startActivity(ent, 'skateboard', vw, vh);
-            else startActivity(ent, 'walk', vw, vh);
+            if (r < 0.45) {
+              startCustomCatalogAnimation(ent, vw, vh, Math.random() < 0.7);
+            } else {
+              startActivity(ent, 'walk', vw, vh);
+            }
           }
         }
       });
@@ -1618,7 +2453,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, [buddies.length]);
 
-  // Global pointer & touch listeners for smooth desktop + mobile dragging with gravity
+  // Global pointer & touch listeners for desktop + mobile dragging + SHAKE-TO-DIZZY
   useEffect(() => {
     const updateDragPosition = (clientX: number, clientY: number) => {
       const drag = dragRef.current;
@@ -1640,6 +2475,36 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
 
       const instVx = (nextX - drag.lastX) / dtSec;
       const instVy = (nextY - drag.lastY) / dtSec;
+
+      if (Math.abs(instVx) > 250) {
+        const signX = instVx >= 0 ? 1 : -1;
+        if (drag.lastShakeSignX !== 0 && signX !== drag.lastShakeSignX) {
+          drag.shakeScore += 1.3;
+          drag.shakeDecayMs = 460;
+        }
+        drag.lastShakeSignX = signX;
+      }
+      if (Math.abs(instVy) > 250) {
+        const signY = instVy >= 0 ? 1 : -1;
+        if (drag.lastShakeSignY !== 0 && signY !== drag.lastShakeSignY) {
+          drag.shakeScore += 1.15;
+          drag.shakeDecayMs = 460;
+        }
+        drag.lastShakeSignY = signY;
+      }
+
+      ent.shakeVisualScore = drag.shakeScore;
+      if (drag.shakeScore >= 4.2 && drag.sparkThrottleMs <= 0) {
+        drag.sparkThrottleMs = 150;
+        spawnParticles(
+          nextX + BUDDY_SIZE * 0.5,
+          nextY + 8,
+          2,
+          ['#FDE047', '#38BDF8', '#F472B6'],
+          95
+        );
+      }
+
       drag.vx = drag.vx * 0.55 + instVx * 0.45;
       drag.vy = drag.vy * 0.55 + instVy * 0.45;
       drag.lastX = nextX;
@@ -1662,27 +2527,72 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
       const ent = entitiesRef.current.get(drag.id);
       if (ent) {
         const { maxY } = getBounds(window.innerWidth, window.innerHeight);
+        const wasShaken = drag.shakeScore >= 5.0;
+        ent.shakeVisualScore = 0;
+
         if (!drag.moved) {
           if (ent.hurtTimerMs > 0) {
             ent.hurtTimerMs = 0;
             ent.mood = Math.min(100, ent.mood + 30);
-            setBuddySpeech(ent, pickRandom(COMFORTED_LINES), 'happy', 2300, 100);
+            setBuddySpeech(
+              ent,
+              comfortDeckRef.current!.next(),
+              'happy',
+              2200,
+              100
+            );
+          } else if (ent.dizzyTimerMs > 0) {
+            setBuddySpeech(
+              ent,
+              'Hehe still spinning~ @_@ ♥',
+              'happy',
+              2000,
+              100
+            );
           }
           ent.aiState = 'hop';
+          ent.activeAnim = null;
           ent.airVy = -270;
           ent.vx = 0;
           ent.vy = 0;
           ent.heartTimerMs = 1400;
-          // On touch/tap, show compact action bar briefly so mobile users can also feed/car
           setHoveredId(drag.id);
         } else {
-          // Dropped / thrown -> gravity pulls down to floor!
           ent.vx = Math.max(-380, Math.min(380, drag.vx * 0.42));
           ent.vy = Math.max(-420, Math.min(280, drag.vy * 0.42));
           ent.fallPeakY = ent.y;
           ent.isSpawnDrop = false;
+          ent.activeAnim = null;
+          ent.umbrellaGlide =
+            !wasShaken && ent.y < maxY - 190 && Math.random() < 0.22;
+          ent.dizzyTimerMs = wasShaken
+            ? Math.min(6200, 3800 + Math.round(drag.shakeScore * 200))
+            : 0;
+
           if (ent.y < maxY - 8 || ent.vy < -40) {
             ent.aiState = 'fall';
+            if (ent.umbrellaGlide) {
+              setBuddySpeech(ent, 'Umbrella parachute!! ☂', 'happy', 2000, 80);
+            }
+          } else if (wasShaken) {
+            ent.y = maxY;
+            ent.vx = 0;
+            ent.vy = 0;
+            ent.aiState = 'dizzy';
+            spawnParticles(
+              ent.x + BUDDY_SIZE / 2,
+              ent.y + 8,
+              8,
+              ['#FDE047', '#38BDF8', '#F472B6'],
+              120
+            );
+            setBuddySpeech(
+              ent,
+              dizzyDeckRef.current!.next(),
+              'normal',
+              2600,
+              100
+            );
           } else {
             ent.y = maxY;
             ent.vx = 0;
@@ -1743,13 +2653,14 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
   if (buddies.length === 0) return null;
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+  const activeDuo = duoRef.current;
 
   return (
     <div
       aria-hidden="false"
       className="pointer-events-none fixed inset-0 z-40 overflow-hidden"
     >
-      {/* Pixel Dust & Crash Spark Particles */}
+      {/* Pixel Dust, Sparks & Magic Particles */}
       {dustRef.current.map((p) => (
         <div
           key={p.id}
@@ -1764,28 +2675,111 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
         />
       ))}
 
+      {/* Shared Duo Props (Campfire / Boombox / Gift / Tea / Snowman / Chest) */}
+      {activeDuo && activeDuo.phase !== 'setup' && activeDuo.sharedProp && (
+        <div
+          style={{
+            transform: `translate3d(${Math.round(
+              activeDuo.sharedPropX + BUDDY_SIZE * 0.5
+            )}px, ${Math.round(
+              activeDuo.sharedPropY + BUDDY_SIZE - 42
+            )}px, 0) translateX(-50%)`,
+          }}
+          className="pointer-events-none absolute top-0 left-0 z-30"
+        >
+          {activeDuo.sharedProp === 'campfire' && (
+            <PixelCampfireProp
+              frame={entitiesRef.current.get(activeDuo.aId)?.effectPhase ?? 0}
+              size={44}
+            />
+          )}
+          {activeDuo.sharedProp === 'boombox' && (
+            <PixelBoomboxProp
+              frame={entitiesRef.current.get(activeDuo.aId)?.effectPhase ?? 0}
+              size={46}
+            />
+          )}
+          {activeDuo.sharedProp === 'gift_closed' && (
+            <PixelGiftBoxProp size={30} />
+          )}
+          {activeDuo.sharedProp === 'tea_table' && <PixelTeaTableProp size={42} />}
+          {activeDuo.sharedProp === 'snowman' && <PixelSnowmanProp size={38} />}
+          {activeDuo.sharedProp === 'chest_closed' && (
+            <PixelTreasureChestProp open={false} size={40} />
+          )}
+          {activeDuo.sharedProp === 'chest_open' && (
+            <PixelTreasureChestProp open={true} size={40} />
+          )}
+        </div>
+      )}
+
+      {activeDuo && activeDuo.duoFlashMs > 0 && (
+        <div
+          style={{
+            transform: `translate3d(${Math.round(
+              activeDuo.sharedPropX + BUDDY_SIZE * 0.5 - 32
+            )}px, ${Math.round(activeDuo.laneY - 8)}px, 0)`,
+          }}
+          className="pointer-events-none absolute top-0 left-0 z-50 h-16 w-16 animate-ping rounded-full bg-white/80"
+        />
+      )}
+
       {buddies.map((buddy) => {
         const ent = entitiesRef.current.get(buddy.id);
         if (!ent) return null;
 
+        const animSpec = ent.aiState === 'custom_anim' ? ent.activeAnim : null;
+
         let pose: BuddyMotionPose = 'stand';
-        if (ent.aiState === 'duo' && ent.duoVisualPose) {
-          pose = ent.duoVisualPose;
-        } else if (ent.speech !== null && ent.aiState === 'walk') {
-          // Stand still when talking!
-          pose = 'stand';
+        let hat: BuddyHatKind = 'none';
+        let heldItem: BuddyHeldItem = 'none';
+        let companionProp = animSpec ? animSpec.companionProp : 'none';
+
+        if (ent.aiState === 'duo') {
+          pose = ent.duoVisualPose ?? 'stand';
+          hat = ent.duoHat;
+          heldItem = ent.duoHeldItem;
+        } else if (
+          ent.speech !== null &&
+          (ent.aiState === 'walk' ||
+            (animSpec && animSpec.motion !== 'still'))
+        ) {
+          pose = animSpec?.pose === 'box' ? 'box' : 'stand';
+          if (animSpec) {
+            hat = animSpec.hat;
+            heldItem = animSpec.heldItem;
+          }
         } else if (ent.aiState === 'hop') pose = 'hop';
-        else if (ent.aiState === 'fall' || ent.aiState === 'dragged') pose = 'fall';
+        else if (ent.aiState === 'fall' || ent.aiState === 'dragged') {
+          pose = ent.umbrellaGlide
+            ? 'umbrella'
+            : ent.shakeVisualScore >= 4.2
+            ? 'dizzy'
+            : 'fall';
+        } else if (ent.aiState === 'dizzy') pose = 'dizzy';
         else if (ent.aiState === 'hurt') pose = 'hurt';
         else if (ent.aiState === 'nap') pose = 'sleep';
-        else if (ent.aiState === 'eat') pose = 'eat';
-        else if (ent.aiState === 'car') pose = 'car';
-        else if (ent.aiState === 'skateboard') pose = 'skateboard';
-        else if (ent.aiState === 'music') pose = 'music';
+        else if (ent.aiState === 'eat') {
+          pose = 'eat';
+          companionProp = 'food';
+        } else if (ent.aiState === 'car') {
+          pose = 'car';
+          companionProp = 'car';
+        } else if (ent.aiState === 'skateboard') {
+          pose = 'skateboard';
+          companionProp = 'skateboard';
+        } else if (ent.aiState === 'music') pose = 'music';
         else if (ent.aiState === 'phone') pose = 'phone';
         else if (ent.aiState === 'coffee') pose = 'coffee';
         else if (ent.aiState === 'sit') pose = 'sit';
-        else if (ent.aiState === 'walk') {
+        else if (animSpec) {
+          pose =
+            animSpec.poseAlt && ent.effectPhase % 2 === 1
+              ? animSpec.poseAlt
+              : animSpec.pose;
+          hat = animSpec.hat;
+          heldItem = animSpec.heldItem;
+        } else if (ent.aiState === 'walk') {
           pose =
             ent.stepPhase === 0
               ? 'walkA'
@@ -1794,11 +2788,14 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
               : 'stand';
         }
 
-        const isCarRender = pose === 'car';
-        const isSkateRender = pose === 'skateboard';
-        const isEatRender = pose === 'eat';
-        const isMusicRender = pose === 'music';
+        const isCarRender = pose === 'car' || companionProp === 'car';
+        const isSkateRender = pose === 'skateboard' || companionProp === 'skateboard';
+        const isSurfRender = pose === 'surf' || companionProp === 'surfboard';
+        const isEatRender = pose === 'eat' || companionProp === 'food';
+        const isMusicRender =
+          pose === 'music' || pose === 'danceA' || pose === 'danceB';
         const isHurtRender = pose === 'hurt' || ent.eyePose === 'hurt';
+        const isDizzyRender = pose === 'dizzy' || ent.eyePose === 'dizzy';
         const isNapRender = pose === 'sleep';
 
         const isHovered = hoveredId === buddy.id;
@@ -1814,12 +2811,39 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
               ? -1
               : 1
             : 0;
+        const dizzyWobbleX =
+          isDizzyRender && ent.aiState !== 'dragged'
+            ? ent.effectPhase % 2 === 0
+              ? -2
+              : 2
+            : 0;
+        const vibeJitterX =
+          animSpec?.motion === 'vibrating'
+            ? ent.effectPhase % 2 === 0
+              ? -1
+              : 1
+            : 0;
+
+        let innerRotateDeg = 0;
+        if (animSpec) {
+          if (animSpec.rotate === 'sway') {
+            innerRotateDeg = ent.breathe ? 4 : -4;
+          } else if (animSpec.rotate === 'wobble') {
+            innerRotateDeg = ent.effectPhase % 2 === 0 ? -8 : 8;
+          } else if (animSpec.rotate === 'tilt_forward') {
+            innerRotateDeg = ent.facing === 'right' ? 9 : -9;
+          } else if (animSpec.rotate === 'flip_spin') {
+            innerRotateDeg = (ent.effectPhase * 45) % 360;
+          }
+        }
 
         // Clamp speech bubble horizontally so it never clips off edges
         const centerX = ent.x + BUDDY_SIZE / 2;
         let speechShiftX = 0;
-        if (centerX < 140) speechShiftX = 140 - centerX;
-        else if (centerX > vw - 140) speechShiftX = vw - 140 - centerX;
+        if (centerX < 150) speechShiftX = 150 - centerX;
+        else if (centerX > vw - 150) speechShiftX = vw - 150 - centerX;
+
+        const orbitOffset = ent.effectPhase % 2 === 0 ? -7 : 7;
 
         return (
           <div
@@ -1830,7 +2854,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             }
             style={{
               transform: `translate3d(${Math.round(
-                ent.x + hurtShiverX
+                ent.x + hurtShiverX + dizzyWobbleX + vibeJitterX
               )}px, ${Math.round(ent.y + ent.airY + carBounceY)}px, 0)`,
               width: BUDDY_SIZE,
               height: BUDDY_SIZE,
@@ -1857,8 +2881,34 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
               </div>
             )}
 
+            {/* Orbiting Dizzy Pixel Stars when Shaken! */}
+            {isDizzyRender && !ent.speech && (
+              <div
+                style={{ transform: `translateX(${orbitOffset}px)` }}
+                className="pointer-events-none absolute -top-5 left-1/2 flex -translate-x-1/2 items-center gap-1.5 font-mono text-[11px] font-black drop-shadow-[1px_1px_0_#11131C] transition-transform"
+              >
+                <span className="text-[#FDE047]">★</span>
+                <span className="text-[#38BDF8]">@</span>
+                <span className="text-[#F472B6]">✦</span>
+              </div>
+            )}
+
+            {/* Floating Custom Animation Badge */}
+            {animSpec?.floatingSymbol && !ent.speech && !isDizzyRender && (
+              <div
+                style={{
+                  transform: `translateY(${
+                    ent.effectPhase % 2 === 0 ? -1 : -5
+                  }px)`,
+                }}
+                className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 font-mono text-xs font-black drop-shadow-[1px_1px_0_#11131C] transition-transform"
+              >
+                {animSpec.floatingSymbol}
+              </div>
+            )}
+
             {/* Dizzy Pixel Stars when Hurt */}
-            {isHurtRender && !ent.speech && (
+            {isHurtRender && !isDizzyRender && !ent.speech && (
               <div
                 style={{
                   transform: `translateX(${
@@ -1888,7 +2938,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             )}
 
             {/* Floating Pixel Music Notes while Vibing */}
-            {isMusicRender && !ent.speech && (
+            {isMusicRender && !ent.speech && !animSpec?.floatingSymbol && (
               <div
                 style={{
                   transform: `translateY(${
@@ -1900,6 +2950,11 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                 <span>♪</span>
                 <span className="text-[#F472B6]">♫</span>
               </div>
+            )}
+
+            {/* Solo Camera Flash Pulse */}
+            {ent.cameraFlashMs > 0 && (
+              <div className="pointer-events-none absolute top-4 -right-4 h-10 w-10 animate-ping rounded-full bg-white/85" />
             )}
 
             {/* Low Hunger Badge */}
@@ -1931,13 +2986,23 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                       ent.hurtTimerMs = 0;
                       setBuddySpeech(
                         ent,
-                        pickRandom(COMFORTED_LINES),
+                        comfortDeckRef.current!.next(),
                         'happy',
                         2200,
                         100
                       );
+                    } else if (ent.aiState === 'dizzy') {
+                      ent.dizzyTimerMs = 0;
+                      setBuddySpeech(
+                        ent,
+                        'Thanks! Head feels better ♥',
+                        'happy',
+                        2100,
+                        100
+                      );
                     }
                     ent.aiState = 'hop';
+                    ent.activeAnim = null;
                     ent.airVy = -270;
                     ent.vx = 0;
                     ent.vy = 0;
@@ -1984,15 +3049,35 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                 >
                   <Car className="h-3 w-3" />
                 </button>
+                <button
+                  type="button"
+                  title="Next animation (1,440+ animations!)"
+                  aria-label={`Play random animation for ${buddy.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    duoRef.current = null;
+                    ent.dizzyTimerMs = 0;
+                    ent.hurtTimerMs = 0;
+                    startCustomCatalogAnimation(
+                      ent,
+                      window.innerWidth,
+                      window.innerHeight,
+                      true
+                    );
+                  }}
+                  className="flex h-5 w-5 items-center justify-center rounded-md text-[#059669] hover:bg-[#D1FAE5]"
+                >
+                  <Wand2 className="h-3 w-3" />
+                </button>
                 {buddies.length === 2 && (
                   <button
                     type="button"
-                    title="Bumper cars / Play together!"
+                    title="Play together!"
                     aria-label="Play together with both buddies"
                     onClick={(e) => {
                       e.stopPropagation();
                       triggerDuoScene(
-                        'car_bump',
+                        undefined,
                         window.innerWidth,
                         window.innerHeight
                       );
@@ -2009,6 +3094,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                   onClick={(e) => {
                     e.stopPropagation();
                     duoRef.current = null;
+                    ent.activeAnim = null;
                     ent.x = window.innerWidth * 0.5 - BUDDY_SIZE / 2;
                     ent.y = window.innerHeight * 0.35 - BUDDY_SIZE / 2;
                     ent.aiState = 'fall';
@@ -2043,7 +3129,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             <div
               role="button"
               tabIndex={0}
-              aria-label={`${buddy.name} screen buddy — drag or click`}
+              aria-label={`${buddy.name} screen buddy — drag or shake`}
               style={{
                 touchAction: 'none',
                 WebkitUserSelect: 'none',
@@ -2058,12 +3144,17 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                   // Ignore if pointer capture is unsupported
                 }
                 ent.aiState = 'dragged';
+                ent.activeAnim = null;
                 ent.duoVisualPose = null;
+                ent.duoEyePose = null;
+                ent.duoHat = 'none';
+                ent.duoHeldItem = 'none';
                 ent.vx = 0;
                 ent.vy = 0;
                 ent.airY = 0;
                 ent.airVy = 0;
                 ent.reuniteTargetId = null;
+                ent.umbrellaGlide = false;
                 dragRef.current = {
                   id: buddy.id,
                   pointerId: e.pointerId,
@@ -2077,18 +3168,28 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                   lastTime: performance.now(),
                   vx: 0,
                   vy: 0,
+                  shakeScore: 0,
+                  lastShakeSignX: 0,
+                  lastShakeSignY: 0,
+                  shakeDecayMs: 0,
+                  sparkThrottleMs: 0,
                 };
               }}
               onTouchStart={(e) => {
                 if (dragRef.current || e.touches.length === 0) return;
                 const t = e.touches[0];
                 ent.aiState = 'dragged';
+                ent.activeAnim = null;
                 ent.duoVisualPose = null;
+                ent.duoEyePose = null;
+                ent.duoHat = 'none';
+                ent.duoHeldItem = 'none';
                 ent.vx = 0;
                 ent.vy = 0;
                 ent.airY = 0;
                 ent.airVy = 0;
                 ent.reuniteTargetId = null;
+                ent.umbrellaGlide = false;
                 dragRef.current = {
                   id: buddy.id,
                   pointerId: null,
@@ -2102,6 +3203,11 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                   lastTime: performance.now(),
                   vx: 0,
                   vy: 0,
+                  shakeScore: 0,
+                  lastShakeSignX: 0,
+                  lastShakeSignY: 0,
+                  shakeDecayMs: 0,
+                  sparkThrottleMs: 0,
                 };
               }}
               onKeyDown={(e) => {
@@ -2119,24 +3225,35 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
               }`}
             >
               <div
-                className={
+                style={
+                  innerRotateDeg !== 0
+                    ? { transform: `rotate(${innerRotateDeg}deg)` }
+                    : undefined
+                }
+                className={`transition-transform duration-150 ${
                   isCarRender
                     ? '-translate-y-2'
-                    : isSkateRender
+                    : isSkateRender || isSurfRender
                     ? '-translate-y-2.5'
                     : ''
-                }
+                }`}
               >
                 <PixelBuddySprite
                   buddy={buddy}
                   pose={pose}
                   eyePose={ent.eyePose}
+                  hat={hat}
+                  heldItem={heldItem}
                   breathe={ent.breathe}
                   facing={ent.facing}
                   size={BUDDY_SIZE}
                   hideShadow={
                     isCarRender ||
                     isSkateRender ||
+                    isSurfRender ||
+                    pose === 'jetpack' ||
+                    pose === 'balloon' ||
+                    pose === 'astro' ||
                     ent.aiState === 'fall' ||
                     ent.aiState === 'dragged'
                   }
@@ -2163,6 +3280,124 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                     wheelFrame={ent.wheelFrame}
                     size={62}
                   />
+                </div>
+              )}
+
+              {isSurfRender && (
+                <div className="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2">
+                  <PixelSurfboardProp
+                    accentColor={buddy.accentColor}
+                    size={64}
+                  />
+                </div>
+              )}
+
+              {(pose === 'umbrella' || companionProp === 'umbrella') && (
+                <div
+                  className={`pointer-events-none absolute -top-6 ${
+                    ent.facing === 'right' ? '-right-2' : '-left-2'
+                  }`}
+                >
+                  <PixelUmbrellaProp accentColor={buddy.accentColor} size={52} />
+                </div>
+              )}
+
+              {(pose === 'balloon' || companionProp === 'balloon') && (
+                <div
+                  className={`pointer-events-none absolute -top-8 ${
+                    ent.facing === 'right' ? '-right-2' : '-left-2'
+                  }`}
+                >
+                  <PixelBalloonProp
+                    accentColor={buddy.accentColor}
+                    frame={ent.effectPhase}
+                    size={32}
+                  />
+                </div>
+              )}
+
+              {(pose === 'paint' || companionProp === 'easel') && (
+                <div
+                  className={`pointer-events-none absolute bottom-0 ${
+                    ent.facing === 'right' ? '-right-6' : '-left-6'
+                  }`}
+                >
+                  <PixelEaselProp accentColor={buddy.accentColor} size={38} />
+                </div>
+              )}
+
+              {(pose === 'butterfly' || companionProp === 'butterfly') && (
+                <div
+                  style={{
+                    transform: `translateY(${
+                      ent.effectPhase % 2 === 0 ? -4 : 2
+                    }px)`,
+                  }}
+                  className={`pointer-events-none absolute -top-3 transition-transform ${
+                    ent.facing === 'right' ? '-right-4' : '-left-4'
+                  }`}
+                >
+                  <PixelButterflyProp frame={ent.effectPhase} size={24} />
+                </div>
+              )}
+
+              {companionProp === 'campfire' && (
+                <div
+                  className={`pointer-events-none absolute bottom-0 ${
+                    ent.facing === 'right' ? '-right-7' : '-left-7'
+                  }`}
+                >
+                  <PixelCampfireProp frame={ent.effectPhase} size={34} />
+                </div>
+              )}
+
+              {companionProp === 'boombox' && (
+                <div
+                  className={`pointer-events-none absolute bottom-0 ${
+                    ent.facing === 'right' ? '-right-7' : '-left-7'
+                  }`}
+                >
+                  <PixelBoomboxProp frame={ent.effectPhase} size={36} />
+                </div>
+              )}
+
+              {companionProp === 'gift' && (
+                <div
+                  className={`pointer-events-none absolute bottom-1 ${
+                    ent.facing === 'right' ? '-right-4' : '-left-4'
+                  }`}
+                >
+                  <PixelGiftBoxProp size={26} />
+                </div>
+              )}
+
+              {companionProp === 'snowman' && (
+                <div
+                  className={`pointer-events-none absolute bottom-0 ${
+                    ent.facing === 'right' ? '-right-6' : '-left-6'
+                  }`}
+                >
+                  <PixelSnowmanProp size={32} />
+                </div>
+              )}
+
+              {companionProp === 'chest' && (
+                <div
+                  className={`pointer-events-none absolute bottom-0 ${
+                    ent.facing === 'right' ? '-right-6' : '-left-6'
+                  }`}
+                >
+                  <PixelTreasureChestProp open={true} size={32} />
+                </div>
+              )}
+
+              {companionProp === 'tea_table' && (
+                <div
+                  className={`pointer-events-none absolute bottom-0 ${
+                    ent.facing === 'right' ? '-right-7' : '-left-7'
+                  }`}
+                >
+                  <PixelTeaTableProp size={34} />
                 </div>
               )}
 
