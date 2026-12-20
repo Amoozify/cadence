@@ -106,6 +106,11 @@ import {
   sanitizeOwnedDecorations,
 } from './utils/avatarDecorations';
 import {
+  ScreenBuddyItem,
+  sanitizeActivePets,
+  sanitizeOwnedPets,
+} from './utils/screenBuddies';
+import {
   LofiPlayerState,
   MUSIC_STATION_BY_KIND,
   lofiPlayer,
@@ -176,6 +181,7 @@ import { EditChannelModal } from './components/EditChannelModal';
 import { VcoinGiftModal } from './components/VcoinGiftModal';
 import { SendVcoinGiftModal } from './components/SendVcoinGiftModal';
 import { ShopView } from './components/ShopView';
+import { ScreenBuddiesOverlay } from './components/ScreenBuddiesOverlay';
 import { VoskPlusView } from './components/VoskPlusView';
 import { MusicPlayerView } from './components/MusicPlayerView';
 import { MoviesView } from './components/MoviesView';
@@ -306,6 +312,7 @@ function loadQuestState(uid: string): UserQuestState {
     const raw = window.localStorage.getItem(`voskchat_quests_${uid}`);
     if (!raw) return { ...DEFAULT_USER_QUEST_STATE };
     const parsed = JSON.parse(raw) as Partial<UserQuestState>;
+    const ownedPets = sanitizeOwnedPets(parsed.ownedPets);
     return {
       vcoinBalance: Math.max(0, Math.floor(Number(parsed.vcoinBalance ?? 0)) || 0),
       lastDailyClaimAtMs: Math.max(
@@ -339,6 +346,8 @@ function loadQuestState(uid: string): UserQuestState {
       ),
       ownedDecorations: sanitizeOwnedDecorations(parsed.ownedDecorations),
       equippedDecorationId: normalizeDecorationId(parsed.equippedDecorationId),
+      ownedPets,
+      activePetIds: sanitizeActivePets(parsed.activePetIds, ownedPets),
       purchaseInvoices: sanitizePurchaseInvoices(parsed.purchaseInvoices),
       claimedGiftIds: Array.isArray(parsed.claimedGiftIds)
         ? parsed.claimedGiftIds
@@ -4441,6 +4450,7 @@ export default function App() {
               prev.vcoinBalance > 0 ||
               prev.lastDailyClaimAtMs > 0 ||
               (prev.ownedDecorations?.length ?? 0) > 0 ||
+              (prev.ownedPets?.length ?? 0) > 0 ||
               (prev.purchaseInvoices?.length ?? 0) > 0 ||
               Boolean(prev.voskPlus)
                 ? prev
@@ -4451,6 +4461,25 @@ export default function App() {
             ]);
             const mergedEquipped = normalizeDecorationId(
               remote.equippedDecorationId ?? base.equippedDecorationId
+            );
+            const remoteOwnedPets = sanitizeOwnedPets(remote.ownedPets);
+            const baseOwnedPets = sanitizeOwnedPets(base.ownedPets);
+            const mergedOwnedPets = sanitizeOwnedPets([
+              ...baseOwnedPets,
+              ...remoteOwnedPets,
+            ]);
+            const remoteOwnedSet = new Set(remoteOwnedPets);
+            const localOnlyActivePets = (base.activePetIds ?? []).filter(
+              (id) => !remoteOwnedSet.has(id)
+            );
+            const mergedActivePets = sanitizeActivePets(
+              [
+                ...(remoteOwnedPets.length > 0
+                  ? remote.activePetIds ?? []
+                  : base.activePetIds ?? []),
+                ...localOnlyActivePets,
+              ],
+              mergedOwnedPets
             );
             const mergedClaimedGifts = Array.from(
               new Set([
@@ -4522,6 +4551,8 @@ export default function App() {
                 mergedEquipped && mergedOwned.includes(mergedEquipped)
                   ? mergedEquipped
                   : null,
+              ownedPets: mergedOwnedPets,
+              activePetIds: mergedActivePets,
               purchaseInvoices: mergePurchaseInvoices(
                 base.purchaseInvoices,
                 remote.purchaseInvoices
@@ -5555,6 +5586,88 @@ export default function App() {
       uid: selfUid,
       decorationId: normalized,
     });
+  };
+
+  const handleBuyScreenBuddy = async (
+    buddy: ScreenBuddyItem
+  ): Promise<PurchaseInvoice | null> => {
+    const cur = questStateRef.current;
+    const ownedPets = sanitizeOwnedPets(cur.ownedPets);
+    if (ownedPets.includes(buddy.id)) return null;
+    if (cur.vcoinBalance < buddy.price) {
+      throw new Error(
+        `You need ${(buddy.price - cur.vcoinBalance).toLocaleString()} more Vcoin to unlock ${buddy.name}.`
+      );
+    }
+
+    const nowMs = Date.now();
+    const invoice: PurchaseInvoice = {
+      invoiceId: `INV-PET-${nowMs.toString(36).toUpperCase().slice(-4)}-${Math.random()
+        .toString(36)
+        .slice(2, 6)
+        .toUpperCase()}`,
+      itemId: buddy.id,
+      itemName: `${buddy.name} (Screen Buddy)`,
+      itemCategory: buddy.category,
+      price: buddy.price,
+      currency: 'Vcoin',
+      purchasedAtMs: nowMs,
+      accentColor: buddy.accentColor,
+    };
+
+    const nextOwnedPets = sanitizeOwnedPets([...ownedPets, buddy.id]);
+    const nextActivePets = sanitizeActivePets(
+      [buddy.id, ...(cur.activePetIds ?? [])],
+      nextOwnedPets
+    );
+    const nextInvoices = sanitizePurchaseInvoices([
+      invoice,
+      ...(cur.purchaseInvoices ?? []),
+    ]);
+    const nextState: UserQuestState = {
+      ...cur,
+      vcoinBalance: Math.max(0, cur.vcoinBalance - buddy.price),
+      ownedPets: nextOwnedPets,
+      activePetIds: nextActivePets,
+      purchaseInvoices: nextInvoices,
+    };
+
+    setQuestState(nextState);
+    saveQuestStateLocal(selfUid, nextState);
+    if (authUser) {
+      lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+      await supabaseDb
+        .saveUserQuestState(authUser.uid, nextState)
+        .catch(() => undefined);
+    }
+    playShopPurchaseCue(isDeafened || userProfile?.soundEnabled === false);
+    return invoice;
+  };
+
+  const handleToggleScreenBuddy = async (buddyId: string) => {
+    const cur = questStateRef.current;
+    const ownedPets = sanitizeOwnedPets(cur.ownedPets);
+    if (!ownedPets.includes(buddyId)) return;
+    const currentActive = sanitizeActivePets(cur.activePetIds, ownedPets);
+    const isActive = currentActive.includes(buddyId);
+    const nextActive = isActive
+      ? currentActive.filter((id) => id !== buddyId)
+      : sanitizeActivePets([buddyId, ...currentActive], ownedPets);
+
+    const nextState: UserQuestState = {
+      ...cur,
+      ownedPets,
+      activePetIds: nextActive,
+    };
+
+    setQuestState(nextState);
+    saveQuestStateLocal(selfUid, nextState);
+    if (authUser) {
+      lastRemoteQuestSnapshotRef.current = JSON.stringify(nextState);
+      await supabaseDb
+        .saveUserQuestState(authUser.uid, nextState)
+        .catch(() => undefined);
+    }
   };
 
   const handleRootOwnerAddVcoin = async (amount: number) => {
@@ -9756,6 +9869,8 @@ export default function App() {
           onBuyDecoration={handleBuyDecoration}
           onGiftDecoration={handleGiftDecoration}
           onEquipDecoration={handleEquipDecoration}
+          onBuyBuddy={handleBuyScreenBuddy}
+          onToggleBuddy={handleToggleScreenBuddy}
           onOpenPurchaseInvoices={() => {
             setSettingsInitialTab('invoices');
             setIsSettingsOpen(true);
@@ -11358,6 +11473,10 @@ export default function App() {
           setDestination({ kind: 'music' });
         }}
         onDismiss={() => setFloatingMusicEnabled(false)}
+      />
+      <ScreenBuddiesOverlay
+        activeBuddyIds={questState.activePetIds ?? []}
+        onDeactivateBuddy={(id) => void handleToggleScreenBuddy(id)}
       />
       <NotificationDrawer />
     </div>

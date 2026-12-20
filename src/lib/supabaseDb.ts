@@ -34,6 +34,10 @@ import {
   normalizeDecorationId,
   sanitizeOwnedDecorations,
 } from '../utils/avatarDecorations';
+import {
+  sanitizeActivePets,
+  sanitizeOwnedPets,
+} from '../utils/screenBuddies';
 import { sanitizeVoskPlusSubscription } from '../utils/voskPlus';
 import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseAuth } from './supabase';
 
@@ -424,6 +428,8 @@ export const DEFAULT_USER_QUEST_STATE: UserQuestState = {
   textQuestTier: 0,
   ownedDecorations: [],
   equippedDecorationId: null,
+  ownedPets: [],
+  activePetIds: [],
   purchaseInvoices: [],
   claimedGiftIds: [],
   voskPlus: null,
@@ -2012,6 +2018,11 @@ export const supabaseDb = {
           ),
           ownedDecorations: sanitizeOwnedDecorations(parsed.ownedDecorations),
           equippedDecorationId: normalizeDecorationId(parsed.equippedDecorationId),
+          ownedPets: sanitizeOwnedPets(parsed.ownedPets),
+          activePetIds: sanitizeActivePets(
+            parsed.activePetIds,
+            sanitizeOwnedPets(parsed.ownedPets)
+          ),
           purchaseInvoices: sanitizePurchaseInvoices(parsed.purchaseInvoices),
           claimedGiftIds: sanitizeClaimedGiftIds(parsed.claimedGiftIds),
           voskPlus: sanitizeVoskPlusSubscription(parsed.voskPlus),
@@ -2026,6 +2037,8 @@ export const supabaseDb = {
   async saveUserQuestState(uid: string, state: UserQuestState): Promise<void> {
     const owned = sanitizeOwnedDecorations(state.ownedDecorations);
     const equipped = normalizeDecorationId(state.equippedDecorationId);
+    const ownedPets = sanitizeOwnedPets(state.ownedPets);
+    const activePetIds = sanitizeActivePets(state.activePetIds, ownedPets);
     const invoices = sanitizePurchaseInvoices(state.purchaseInvoices);
     const claimedGiftIds = sanitizeClaimedGiftIds(state.claimedGiftIds);
     const voskPlus = sanitizeVoskPlusSubscription(state.voskPlus);
@@ -2062,6 +2075,8 @@ export const supabaseDb = {
       ),
       ownedDecorations: owned,
       equippedDecorationId: equipped,
+      ownedPets,
+      activePetIds,
       purchaseInvoices: invoices,
       claimedGiftIds,
       voskPlus,

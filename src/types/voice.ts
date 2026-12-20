@@ -50,6 +50,8 @@ export interface UserQuestState {
   textQuestTier?: number;
   ownedDecorations?: string[];
   equippedDecorationId?: string | null;
+  ownedPets?: string[];
+  activePetIds?: string[];
   purchaseInvoices?: PurchaseInvoice[];
   claimedGiftIds?: string[];
   voskPlus?: VoskPlusSubscription | null;

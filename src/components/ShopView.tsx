@@ -24,10 +24,16 @@ import {
   DecorationCategory,
   normalizeDecorationId,
 } from '../utils/avatarDecorations';
+import {
+  BuddyCategory,
+  SCREEN_BUDDIES,
+  ScreenBuddyItem,
+} from '../utils/screenBuddies';
 import { getActiveVoskPlusTier } from '../utils/voskPlus';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { GiftDecorationModal } from './GiftDecorationModal';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
+import { LiveBuddyPreview } from './PixelBuddySprite';
 import { VcoinLogoIcon } from './QuestsView';
 import { VcoinBalanceButton } from './VcoinBalancePopover';
 
@@ -60,6 +66,10 @@ interface ShopViewProps {
     note?: string
   ) => Promise<PurchaseInvoice | null> | PurchaseInvoice | null;
   onEquipDecoration: (decorationId: string | null) => Promise<void> | void;
+  onBuyBuddy?: (
+    buddy: ScreenBuddyItem
+  ) => Promise<PurchaseInvoice | null> | PurchaseInvoice | null;
+  onToggleBuddy?: (buddyId: string) => Promise<void> | void;
   onOpenPurchaseInvoices?: () => void;
   onOpenVoskPlus?: () => void;
   onOpenQuests?: () => void;
@@ -68,7 +78,9 @@ interface ShopViewProps {
   onToggleRightPanel: () => void;
 }
 
+type ShopSection = 'frames' | 'buddies';
 type ShopFilterTab = 'All' | DecorationCategory | 'Owned';
+type BuddyFilterTab = 'All' | BuddyCategory | 'Owned';
 
 export const ShopView: React.FC<ShopViewProps> = ({
   selfMember,
@@ -78,6 +90,8 @@ export const ShopView: React.FC<ShopViewProps> = ({
   onBuyDecoration,
   onGiftDecoration,
   onEquipDecoration,
+  onBuyBuddy,
+  onToggleBuddy,
   onOpenPurchaseInvoices,
   onOpenVoskPlus,
   onOpenQuests,
@@ -94,18 +108,35 @@ export const ShopView: React.FC<ShopViewProps> = ({
     () => new Set(questState.ownedDecorations ?? []),
     [questState.ownedDecorations]
   );
+  const ownedBuddySet = useMemo(
+    () => new Set(questState.ownedPets ?? []),
+    [questState.ownedPets]
+  );
+  const activeBuddySet = useMemo(
+    () => new Set(questState.activePetIds ?? []),
+    [questState.activePetIds]
+  );
   const equippedId = normalizeDecorationId(
     questState.equippedDecorationId ?? selfMember.avatarDecoration
   );
 
+  const [shopSection, setShopSection] = useState<ShopSection>('frames');
   const [selectedCategory, setSelectedCategory] = useState<ShopFilterTab>('All');
+  const [selectedBuddyCategory, setSelectedBuddyCategory] =
+    useState<BuddyFilterTab>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [inspectedItem, setInspectedItem] =
     useState<AvatarDecorationItem | null>(null);
+  const [inspectedBuddy, setInspectedBuddy] =
+    useState<ScreenBuddyItem | null>(null);
+  const [buddyPreviewMode, setBuddyPreviewMode] = useState<
+    'auto' | 'walk' | 'idle' | 'sit' | 'hop'
+  >('auto');
   const [purchasingItemId, setPurchasingItemId] = useState<string | null>(null);
   const [purchaseSuccess, setPurchaseSuccess] = useState<{
     invoice: PurchaseInvoice;
-    item: AvatarDecorationItem;
+    item?: AvatarDecorationItem;
+    buddy?: ScreenBuddyItem;
   } | null>(null);
   const [giftTargetItem, setGiftTargetItem] =
     useState<AvatarDecorationItem | null>(null);
@@ -114,13 +145,16 @@ export const ShopView: React.FC<ShopViewProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!inspectedItem && !purchaseSuccess && !giftTargetItem) return;
+    if (!inspectedItem && !inspectedBuddy && !purchaseSuccess && !giftTargetItem)
+      return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (giftTargetItem) {
           setGiftTargetItem(null);
         } else if (purchaseSuccess) {
           setPurchaseSuccess(null);
+        } else if (inspectedBuddy) {
+          setInspectedBuddy(null);
         } else {
           setInspectedItem(null);
         }
@@ -128,7 +162,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [inspectedItem, purchaseSuccess, giftTargetItem]);
+  }, [inspectedItem, inspectedBuddy, purchaseSuccess, giftTargetItem]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -149,6 +183,27 @@ export const ShopView: React.FC<ShopViewProps> = ({
       );
     });
   }, [selectedCategory, searchQuery, ownedSet]);
+
+  const filteredBuddies = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return SCREEN_BUDDIES.filter((buddy) => {
+      if (selectedBuddyCategory === 'Owned' && !ownedBuddySet.has(buddy.id))
+        return false;
+      if (
+        selectedBuddyCategory !== 'All' &&
+        selectedBuddyCategory !== 'Owned' &&
+        buddy.category !== selectedBuddyCategory
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        buddy.name.toLowerCase().includes(q) ||
+        buddy.category.toLowerCase().includes(q) ||
+        buddy.description.toLowerCase().includes(q)
+      );
+    });
+  }, [selectedBuddyCategory, searchQuery, ownedBuddySet]);
 
   const handleAction = async (item: AvatarDecorationItem) => {
     if (purchasingItemId) return;
@@ -207,6 +262,66 @@ export const ShopView: React.FC<ShopViewProps> = ({
     }
   };
 
+  const handleBuddyAction = async (buddy: ScreenBuddyItem) => {
+    if (purchasingItemId) return;
+    setErrorMessage(null);
+    setFeedbackMessage(null);
+
+    if (ownedBuddySet.has(buddy.id)) {
+      const willActivate = !activeBuddySet.has(buddy.id);
+      if (onToggleBuddy) {
+        await onToggleBuddy(buddy.id);
+      }
+      setFeedbackMessage(
+        willActivate
+          ? `${buddy.name} is now walking on your screen!`
+          : `${buddy.name} hidden from your screen.`
+      );
+      return;
+    }
+
+    if (questState.vcoinBalance < buddy.price) {
+      const shortfall = buddy.price - questState.vcoinBalance;
+      setErrorMessage(
+        `You need ${shortfall.toLocaleString()} more Vcoin to unlock ${buddy.name}.`
+      );
+      return;
+    }
+
+    if (!onBuyBuddy) return;
+    setPurchasingItemId(buddy.id);
+    try {
+      const maybeInvoice = await onBuyBuddy(buddy);
+      const invoice: PurchaseInvoice = maybeInvoice ?? {
+        invoiceId: `INV-PET-${Date.now().toString(36).toUpperCase().slice(-4)}-${Math.random()
+          .toString(36)
+          .slice(2, 6)
+          .toUpperCase()}`,
+        itemId: buddy.id,
+        itemName: buddy.name,
+        itemCategory: buddy.category,
+        price: buddy.price,
+        currency: 'Vcoin',
+        purchasedAtMs: Date.now(),
+        accentColor: buddy.accentColor,
+      };
+      setInspectedBuddy(null);
+      setCopiedInvoiceId(false);
+      setPurchaseSuccess({ invoice, buddy });
+      setFeedbackMessage(
+        `Unlocked ${buddy.name} (Invoice ${invoice.invoiceId}) — now roaming on your screen!`
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : `Could not complete purchase for ${buddy.name}.`
+      );
+    } finally {
+      setPurchasingItemId(null);
+    }
+  };
+
   const handleCopyInvoiceId = async (invoiceId: string) => {
     try {
       await navigator.clipboard.writeText(invoiceId);
@@ -238,10 +353,14 @@ export const ShopView: React.FC<ShopViewProps> = ({
           </span>
           <div className="min-w-0">
             <h1 className="truncate font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-              Avatar Decoration Shop
+              {shopSection === 'buddies'
+                ? 'Pixel Screen Buddies'
+                : 'Avatar Decoration Shop'}
             </h1>
             <p className="hidden truncate text-[11px] font-semibold text-[#3B4260] dark:text-[#8E98C2] sm:block">
-              Click any avatar frame below to preview it live on your profile &amp; chat
+              {shopSection === 'buddies'
+                ? 'Unlock animated pixel companions that walk, breathe, blink & roam across your screen'
+                : 'Click any avatar frame below to preview it live on your profile & chat'}
             </p>
           </div>
         </div>
@@ -369,10 +488,20 @@ export const ShopView: React.FC<ShopViewProps> = ({
                 <div className="mt-1 flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setInspectedItem(featuredPromoItem)}
+                    onClick={() => {
+                      if (shopSection === 'buddies') {
+                        setBuddyPreviewMode('auto');
+                        setInspectedBuddy(SCREEN_BUDDIES[0]);
+                      } else {
+                        setShopSection('buddies');
+                        setSearchQuery('');
+                      }
+                    }}
                     className="ink-btn flex-1 rounded-xl bg-[#4B55F6] px-3 py-2 text-xs font-extrabold text-white"
                   >
-                    Featured Look
+                    {shopSection === 'buddies'
+                      ? 'Featured Buddy'
+                      : 'Screen Buddies'}
                   </button>
                   {onOpenPurchaseInvoices && (
                     <button
@@ -385,7 +514,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
                       <span>{(questState.purchaseInvoices ?? []).length}</span>
                     </button>
                   )}
-                  {equippedId && (
+                  {equippedId && shopSection === 'frames' && (
                     <button
                       type="button"
                       onClick={() => {
@@ -402,36 +531,103 @@ export const ShopView: React.FC<ShopViewProps> = ({
             </div>
           </section>
 
+          {/* Primary Store Section Switcher (Avatar Frames vs Screen Buddies) */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-1.5 rounded-2xl border-2 border-[#11131C] bg-[#D8DCFF] p-1 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#151928] dark:shadow-[3px_3px_0px_#06070C]">
+              <button
+                type="button"
+                onClick={() => {
+                  setShopSection('frames');
+                  setSearchQuery('');
+                }}
+                className={`rounded-xl px-4 py-2 font-display text-xs font-extrabold transition-colors whitespace-nowrap ${
+                  shopSection === 'frames'
+                    ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
+                    : 'text-[#2A304A] hover:bg-white/60 dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'
+                }`}
+              >
+                Avatar Frames ({AVATAR_DECORATIONS.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShopSection('buddies');
+                  setSearchQuery('');
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 font-display text-xs font-extrabold transition-colors whitespace-nowrap ${
+                  shopSection === 'buddies'
+                    ? 'bg-[#48E58B] text-[#11131C] shadow-[2px_2px_0px_#11131C]'
+                    : 'text-[#2A304A] hover:bg-white/60 dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'
+                }`}
+              >
+                <span>Screen Buddies ({SCREEN_BUDDIES.length})</span>
+                {activeBuddySet.size > 0 && (
+                  <span className="font-mono text-[10px] font-black opacity-80">
+                    · {activeBuddySet.size} Active
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+
           {/* Filter & Search Toolbar */}
           <div className="flex flex-col gap-3 @2xl:flex-row @2xl:items-center @2xl:justify-between">
             <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  'All',
-                  'Cosmic & Energy',
-                  'Arcane & Mythic',
-                  'Cyber & Neon',
-                  'Owned',
-                ] as const
-              ).map((tab) => {
-                const active = selectedCategory === tab;
-                const label =
-                  tab === 'Owned' ? `Owned (${ownedSet.size})` : tab;
-                return (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setSelectedCategory(tab)}
-                    className={`rounded-xl border-2 px-3 py-1.5 text-xs font-extrabold transition-colors ${
-                      active
-                        ? 'border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#8B95FF] dark:shadow-[2px_2px_0px_#06070C]'
-                        : 'border-[#11131C]/20 bg-[#ECEEFF] text-[#2A304A] hover:bg-white dark:border-[#323958] dark:bg-[#242A42] dark:text-[#CBD3F2] dark:hover:bg-[#2C3352]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
+              {shopSection === 'frames'
+                ? (
+                    [
+                      'All',
+                      'Cosmic & Energy',
+                      'Arcane & Mythic',
+                      'Cyber & Neon',
+                      'Owned',
+                    ] as const
+                  ).map((tab) => {
+                    const active = selectedCategory === tab;
+                    const label =
+                      tab === 'Owned' ? `Owned (${ownedSet.size})` : tab;
+                    return (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setSelectedCategory(tab)}
+                        className={`rounded-xl border-2 px-3 py-1.5 text-xs font-extrabold transition-colors ${
+                          active
+                            ? 'border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#8B95FF] dark:shadow-[2px_2px_0px_#06070C]'
+                            : 'border-[#11131C]/20 bg-[#ECEEFF] text-[#2A304A] hover:bg-white dark:border-[#323958] dark:bg-[#242A42] dark:text-[#CBD3F2] dark:hover:bg-[#2C3352]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })
+                : (
+                    [
+                      'All',
+                      'Vocal Pixel',
+                      'Critter Pal',
+                      'Hero & Mage',
+                      'Owned',
+                    ] as const
+                  ).map((tab) => {
+                    const active = selectedBuddyCategory === tab;
+                    const label =
+                      tab === 'Owned' ? `Owned (${ownedBuddySet.size})` : tab;
+                    return (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setSelectedBuddyCategory(tab)}
+                        className={`rounded-xl border-2 px-3 py-1.5 text-xs font-extrabold transition-colors ${
+                          active
+                            ? 'border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#8B95FF] dark:shadow-[2px_2px_0px_#06070C]'
+                            : 'border-[#11131C]/20 bg-[#ECEEFF] text-[#2A304A] hover:bg-white dark:border-[#323958] dark:bg-[#242A42] dark:text-[#CBD3F2] dark:hover:bg-[#2C3352]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
             </div>
 
             <div className="relative w-full @2xl:w-60 shrink-0">
@@ -440,8 +636,12 @@ export const ShopView: React.FC<ShopViewProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search decorations..."
-                aria-label="Search avatar decorations"
+                placeholder={
+                  shopSection === 'buddies'
+                    ? 'Search pixel buddies...'
+                    : 'Search decorations...'
+                }
+                aria-label="Search shop items"
                 className="h-9 w-full rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] pl-8 pr-8 text-xs font-semibold text-[#11131C] placeholder:text-[#64748B] focus:bg-white focus:outline-none dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2]"
               />
               {searchQuery && (
@@ -457,8 +657,146 @@ export const ShopView: React.FC<ShopViewProps> = ({
             </div>
           </div>
 
-          {/* Decoration Catalog Grid */}
-          {filteredItems.length === 0 ? (
+          {/* Shop Catalog Grid */}
+          {shopSection === 'buddies' ? (
+            filteredBuddies.length === 0 ? (
+              <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-10 text-center shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]">
+                <p className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                  {selectedBuddyCategory === 'Owned'
+                    ? 'You have not unlocked any Screen Buddies yet'
+                    : 'No Screen Buddies match your search'}
+                </p>
+                <p className="mt-1 text-xs font-medium text-[#3B4260] dark:text-[#8E98C2]">
+                  {selectedBuddyCategory === 'Owned'
+                    ? 'Switch to All to adopt a pixel companion that walks and breathes across your screen.'
+                    : 'Clear the search filter to browse all pixel companions.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedBuddyCategory('All');
+                    setSearchQuery('');
+                  }}
+                  className="ink-btn mt-4 rounded-xl bg-[#48E58B] px-4 py-2 text-xs font-extrabold text-[#11131C]"
+                >
+                  Browse All Buddies
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 @md:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
+                {filteredBuddies.map((buddy) => {
+                  const isOwned = ownedBuddySet.has(buddy.id);
+                  const isActive = activeBuddySet.has(buddy.id);
+                  const isInspected = inspectedBuddy?.id === buddy.id;
+                  const canAfford = questState.vcoinBalance >= buddy.price;
+
+                  return (
+                    <article
+                      key={buddy.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
+                        setBuddyPreviewMode('auto');
+                        setInspectedBuddy(buddy);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setBuddyPreviewMode('auto');
+                          setInspectedBuddy(buddy);
+                        }
+                      }}
+                      className={`group flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border-2 bg-[#ECEEFF] transition-transform duration-150 hover:-translate-y-0.5 dark:bg-[#242A42] ${
+                        isInspected
+                          ? 'border-[#4B55F6] shadow-[4px_4px_0px_#4B55F6] dark:border-[#8B95FF] dark:shadow-[4px_4px_0px_#06070C]'
+                          : 'border-[#11131C] shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:shadow-[3px_3px_0px_#06070C]'
+                      }`}
+                    >
+                      {/* Animated Pixel Walking Stage */}
+                      <div className="relative flex h-44 flex-col items-center justify-end overflow-hidden border-b-2 border-[#11131C] bg-[#161923] pb-5 dark:border-[#323958]">
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-x-0 bottom-0 h-8 border-t border-white/10 bg-[#1D2233]"
+                        />
+                        <div className="relative z-10">
+                          <LiveBuddyPreview
+                            buddy={buddy}
+                            size={82}
+                            patrolWidth={52}
+                          />
+                        </div>
+                        {isActive ? (
+                          <span className="absolute right-2.5 top-2.5 rounded-md border border-[#11131C] bg-[#48E58B] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C]">
+                            ACTIVE
+                          </span>
+                        ) : isOwned ? (
+                          <span className="absolute right-2.5 top-2.5 rounded-md border border-[#353D5E] bg-[#242A42] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#CBD3F2]">
+                            OWNED
+                          </span>
+                        ) : buddy.badgeTag ? (
+                          <span className="absolute left-2.5 top-2.5 rounded-md border border-white/15 bg-white/10 px-2 py-0.5 font-mono text-[9px] font-extrabold text-white/90 uppercase">
+                            {buddy.badgeTag}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <div className="flex flex-1 flex-col justify-between p-4">
+                        <div>
+                          <p className="font-mono text-[11px] font-bold text-[#4B5270] dark:text-[#8E98C2]">
+                            {buddy.category}
+                          </p>
+                          <h3 className="mt-0.5 font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                            {buddy.name}
+                          </h3>
+                          <p className="mt-1 line-clamp-2 text-xs font-medium text-[#4B5270] dark:text-[#9CA6C9]">
+                            {buddy.description}
+                          </p>
+                        </div>
+
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#11131C]/12 pt-3 dark:border-white/10">
+                          <div className="flex shrink-0 items-center gap-1.5 font-display text-sm font-extrabold text-[#11131C] tabular-nums dark:text-[#FDE047]">
+                            <VcoinLogoIcon className="h-4 w-4 shrink-0" />
+                            <span>{buddy.price.toLocaleString()}</span>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={purchasingItemId === buddy.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleBuddyAction(buddy);
+                            }}
+                            className={`ink-btn inline-flex shrink-0 items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-extrabold disabled:opacity-70 ${
+                              isActive
+                                ? 'bg-white text-[#11131C] dark:bg-[#171B2A] dark:text-[#F1F4FF]'
+                                : isOwned
+                                ? 'bg-[#48E58B] text-[#11131C]'
+                                : canAfford
+                                ? 'bg-[#4B55F6] text-white'
+                                : 'bg-[#CBD5E1] text-[#334155] dark:bg-[#323958] dark:text-[#CBD3F2]'
+                            }`}
+                          >
+                            {purchasingItemId === buddy.id ? (
+                              <>
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                <span>Buying...</span>
+                              </>
+                            ) : isActive ? (
+                              'Deactivate'
+                            ) : isOwned ? (
+                              'Activate'
+                            ) : (
+                              'Buy'
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )
+          ) : filteredItems.length === 0 ? (
             <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-10 text-center shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]">
               <p className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                 {selectedCategory === 'Owned'
@@ -862,6 +1200,195 @@ export const ShopView: React.FC<ShopViewProps> = ({
             </div>
           );
         })()}
+
+      {/* Live Screen Buddy Inspection Modal */}
+      {inspectedBuddy &&
+        (() => {
+          const isOwned = ownedBuddySet.has(inspectedBuddy.id);
+          const isActive = activeBuddySet.has(inspectedBuddy.id);
+          const canAfford = questState.vcoinBalance >= inspectedBuddy.price;
+          const shortfall = Math.max(
+            0,
+            inspectedBuddy.price - questState.vcoinBalance
+          );
+
+          return (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`${inspectedBuddy.name} Buddy Preview`}
+              onClick={() => setInspectedBuddy(null)}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-5"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="relative grid w-full max-w-4xl grid-cols-1 overflow-hidden rounded-3xl border-2 border-[#11131C] bg-[#1A1C24] text-[#F1F4FF] shadow-[10px_10px_0px_#11131C] dark:border-[#353D5E] md:grid-cols-12"
+              >
+                <div className="flex flex-col justify-between border-b-2 border-white/10 bg-[#1B1D26] p-6 md:col-span-5 md:border-r-2 md:border-b-0">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 font-mono text-[10px] font-extrabold tracking-wider text-white uppercase">
+                        {inspectedBuddy.category}
+                      </span>
+                      {inspectedBuddy.badgeTag && (
+                        <span className="rounded-full bg-[#4B55F6] px-2.5 py-0.5 font-mono text-[10px] font-extrabold tracking-wider text-white uppercase">
+                          {inspectedBuddy.badgeTag}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="my-6 flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-[#13151C] py-6">
+                      <LiveBuddyPreview
+                        buddy={inspectedBuddy}
+                        size={96}
+                        patrolWidth={90}
+                        forcedMode={buddyPreviewMode}
+                      />
+                      <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
+                        {(['auto', 'walk', 'idle', 'sit', 'hop'] as const).map(
+                          (m) => (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => setBuddyPreviewMode(m)}
+                              className={`rounded-lg px-2 py-1 font-mono text-[10px] font-extrabold uppercase ${
+                                buddyPreviewMode === m
+                                  ? 'bg-[#48E58B] text-[#11131C]'
+                                  : 'bg-white/10 text-[#CBD3F2] hover:bg-white/20'
+                              }`}
+                            >
+                              {m === 'idle' ? 'Breathe' : m}
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
+
+                    <h2 className="font-display text-2xl font-extrabold text-white">
+                      {inspectedBuddy.name}
+                    </h2>
+                    <p className="mt-1.5 text-xs font-medium leading-relaxed text-[#B8C1E6]">
+                      {inspectedBuddy.description}
+                    </p>
+                  </div>
+
+                  <div className="mt-6 space-y-3 border-t border-white/10 pt-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 font-display text-lg font-extrabold text-[#FDE047] tabular-nums">
+                        <VcoinLogoIcon className="h-5 w-5" />
+                        <span>{inspectedBuddy.price.toLocaleString()} Vcoin</span>
+                      </div>
+                      {isActive ? (
+                        <span className="font-mono text-[11px] font-extrabold text-[#48E58B]">
+                          ACTIVE ON SCREEN
+                        </span>
+                      ) : isOwned ? (
+                        <span className="font-mono text-[11px] font-extrabold text-[#CBD3F2]">
+                          OWNED
+                        </span>
+                      ) : !canAfford ? (
+                        <span className="font-mono text-[11px] font-bold text-[#FB7185]">
+                          Need {shortfall.toLocaleString()} more
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={purchasingItemId === inspectedBuddy.id}
+                      onClick={() => void handleBuddyAction(inspectedBuddy)}
+                      className={`ink-btn flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-extrabold disabled:opacity-75 ${
+                        isActive
+                          ? 'bg-[#2B3042] text-white'
+                          : isOwned
+                          ? 'bg-[#48E58B] text-[#11131C]'
+                          : canAfford
+                          ? 'bg-[#5865F2] text-white'
+                          : 'bg-[#2F3448] text-[#CBD3F2]'
+                      }`}
+                    >
+                      {purchasingItemId === inspectedBuddy.id ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <span>Completing Purchase...</span>
+                        </>
+                      ) : isActive ? (
+                        <>
+                          <Check className="h-4 w-4" />
+                          <span>Active · Hide from Screen</span>
+                        </>
+                      ) : isOwned ? (
+                        <>
+                          <Sparkles className="h-4 w-4" />
+                          <span>Activate on Screen</span>
+                        </>
+                      ) : (
+                        <>
+                          <ShoppingBag className="h-4 w-4" />
+                          <span>
+                            Buy for {inspectedBuddy.price.toLocaleString()} Vcoin
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Right Column: Live Screen Roaming Simulation */}
+                <div
+                  className="relative flex min-h-[380px] flex-col justify-between overflow-hidden p-5 sm:p-6 md:col-span-7"
+                  style={{
+                    background: `radial-gradient(circle at 30% 25%, ${inspectedBuddy.accentColor}45 0%, rgba(28,31,46,0.94) 55%, #11131D 100%)`,
+                  }}
+                >
+                  <div className="relative z-10 flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/45 px-3 py-1.5 text-xs font-extrabold text-white backdrop-blur-sm">
+                      <Sparkles
+                        className="h-3.5 w-3.5"
+                        style={{ color: inspectedBuddy.accentColor }}
+                      />
+                      <span>Screen Roaming Preview</span>
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => setInspectedBuddy(null)}
+                      aria-label="Close buddy preview"
+                      className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-black/50 text-white transition-colors hover:bg-black/75"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  <div className="relative my-6 flex flex-1 flex-col justify-between rounded-2xl border border-white/15 bg-[#151826]/90 p-4 shadow-2xl">
+                    <div className="flex items-center gap-2 border-b border-white/10 pb-2.5">
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#F43F5E]" />
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#FDE047]" />
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#48E58B]" />
+                      <span className="ml-2 font-mono text-[11px] font-bold text-[#9CA6C9]">
+                        Voskchat Workspace
+                      </span>
+                    </div>
+
+                    <div className="my-auto flex flex-col items-center justify-center py-6">
+                      <LiveBuddyPreview
+                        buddy={inspectedBuddy}
+                        size={104}
+                        patrolWidth={160}
+                        forcedMode={buddyPreviewMode}
+                      />
+                    </div>
+
+                    <div className="rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-center font-mono text-[11px] font-bold text-[#CBD3F2]">
+                      Walks across your screen, breathes, blinks &amp; reacts when
+                      you click or drag!
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       {/* Celebratory Purchase Completed & Invoice Receipt Modal */}
       {purchaseSuccess && (
         <div
@@ -930,13 +1457,22 @@ export const ShopView: React.FC<ShopViewProps> = ({
                 ))}
 
                 <div className="vosk-check-pop relative flex h-24 w-24 items-center justify-center rounded-[26px] border-[2.5px] border-[#11131C] bg-[#161923] shadow-[5px_5px_0px_#11131C]">
-                  <DecoratedAvatar
-                    src={selfMember.avatar}
-                    alt={purchaseSuccess.item.name}
-                    decorationId={purchaseSuccess.item.id}
-                    sizeClass="h-[72px] w-[72px]"
-                    imgClassName="border-2 border-[#232736] bg-[#2D3244]"
-                  />
+                  {purchaseSuccess.buddy ? (
+                    <LiveBuddyPreview
+                      buddy={purchaseSuccess.buddy}
+                      size={74}
+                      patrolWidth={0}
+                      forcedMode="hop"
+                    />
+                  ) : purchaseSuccess.item ? (
+                    <DecoratedAvatar
+                      src={selfMember.avatar}
+                      alt={purchaseSuccess.item.name}
+                      decorationId={purchaseSuccess.item.id}
+                      sizeClass="h-[72px] w-[72px]"
+                      imgClassName="border-2 border-[#232736] bg-[#2D3244]"
+                    />
+                  ) : null}
                   <span className="absolute -bottom-2 -right-2 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#11131C] bg-[#FDE047] text-[#11131C] shadow-[2px_2px_0px_#11131C]">
                     <CheckCircle2 className="h-4.5 w-4.5 stroke-[2.5]" />
                   </span>
@@ -949,10 +1485,12 @@ export const ShopView: React.FC<ShopViewProps> = ({
               </span>
 
               <h2 className="relative mt-2.5 font-display text-2xl font-extrabold tracking-tight text-[#11131C]">
-                {purchaseSuccess.item.name} Unlocked!
+                {(purchaseSuccess.buddy ?? purchaseSuccess.item)?.name} Unlocked!
               </h2>
               <p className="relative mt-1 text-xs font-bold text-[#064E3B]">
-                Your purchase was completed &amp; equipped automatically.
+                {purchaseSuccess.buddy
+                  ? 'Your pixel buddy is now roaming live across your screen!'
+                  : 'Your purchase was completed & equipped automatically.'}
               </p>
             </div>
 
