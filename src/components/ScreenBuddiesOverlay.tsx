@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Car,
+  Footprints,
   Heart,
   LocateFixed,
+  MessageSquare,
+  MessageSquareOff,
   Sparkles,
   Utensils,
   Wand2,
@@ -10,8 +13,12 @@ import {
 } from 'lucide-react';
 import {
   MAX_ACTIVE_SCREEN_BUDDIES,
-  getScreenBuddyById,
+  SCREEN_BUDDY_PREFS_EVENT,
+  ScreenBuddyBehaviorPrefs,
   ScreenBuddyItem,
+  getScreenBuddyById,
+  getScreenBuddyPrefs,
+  setScreenBuddyPrefs,
 } from '../utils/screenBuddies';
 import {
   BuddyEyePose,
@@ -299,7 +306,7 @@ function steerEntity2D(ent: BuddyEntity, speed: number): void {
   }
 }
 
-function setBuddySpeech(
+function applyBuddySpeech(
   ent: BuddyEntity,
   text: string,
   tone: SpeechTone = 'normal',
@@ -482,7 +489,93 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
   } | null>(null);
 
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [buddyPrefs, setBuddyPrefsState] = useState<ScreenBuddyBehaviorPrefs>(() =>
+    getScreenBuddyPrefs()
+  );
+  const buddyPrefsRef = useRef<ScreenBuddyBehaviorPrefs>(buddyPrefs);
+  buddyPrefsRef.current = buddyPrefs;
   const [, setRenderTick] = useState(0);
+
+  const setBuddySpeech = (
+    ent: BuddyEntity,
+    text: string,
+    tone: SpeechTone = 'normal',
+    holdMs = 2600,
+    delayMs = 190
+  ): void => {
+    if (!buddyPrefsRef.current.conversationsEnabled) return;
+    applyBuddySpeech(ent, text, tone, holdMs, delayMs);
+  };
+
+  const applyPrefsSideEffects = (next: ScreenBuddyBehaviorPrefs) => {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 760;
+    if (!next.animationsEnabled) {
+      duoRef.current = null;
+      entitiesRef.current.forEach((ent) => {
+        ent.activeAnim = null;
+        ent.duoVisualPose = null;
+        ent.duoEyePose = null;
+        ent.duoHat = 'none';
+        ent.duoHeldItem = 'none';
+        ent.umbrellaGlide = false;
+        ent.cameraFlashMs = 0;
+        if (
+          ent.aiState !== 'dragged' &&
+          ent.aiState !== 'fall' &&
+          ent.aiState !== 'hurt' &&
+          ent.aiState !== 'dizzy' &&
+          ent.aiState !== 'walk' &&
+          ent.aiState !== 'idle'
+        ) {
+          ent.airY = 0;
+          ent.airVy = 0;
+          ent.aiState = 'walk';
+          const roam = pick2DRoamTarget(vw, vh, ent.x, ent.y);
+          ent.targetX = roam.targetX;
+          ent.targetY = roam.targetY;
+          steerEntity2D(ent, 60 + Math.random() * 24);
+          ent.stateTimerMs = 2800 + Math.random() * 2000;
+        }
+      });
+    }
+    if (!next.conversationsEnabled) {
+      convoRef.current = null;
+      entitiesRef.current.forEach((ent) => {
+        ent.speech = null;
+      });
+    }
+    setRenderTick((t) => (t + 1) % 100000);
+  };
+
+  useEffect(() => {
+    const syncPrefs = () => {
+      const latest = getScreenBuddyPrefs();
+      buddyPrefsRef.current = latest;
+      setBuddyPrefsState(latest);
+      applyPrefsSideEffects(latest);
+    };
+    window.addEventListener(SCREEN_BUDDY_PREFS_EVENT, syncPrefs);
+    return () => window.removeEventListener(SCREEN_BUDDY_PREFS_EVENT, syncPrefs);
+  }, []);
+
+  const toggleAnimationsMode = () => {
+    const next = setScreenBuddyPrefs({
+      animationsEnabled: !buddyPrefsRef.current.animationsEnabled,
+    });
+    buddyPrefsRef.current = next;
+    setBuddyPrefsState(next);
+    applyPrefsSideEffects(next);
+  };
+
+  const toggleConversationsMode = () => {
+    const next = setScreenBuddyPrefs({
+      conversationsEnabled: !buddyPrefsRef.current.conversationsEnabled,
+    });
+    buddyPrefsRef.current = next;
+    setBuddyPrefsState(next);
+    applyPrefsSideEffects(next);
+  };
 
   useEffect(() => {
     if (!hoveredId) return;
@@ -884,7 +977,12 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
       if (!map.has(b.id)) {
         const ent = createInitialEntity(b.id, idx);
         map.set(b.id, ent);
-        if (Math.random() < 0.55) {
+        if (!buddyPrefsRef.current.animationsEnabled) {
+          ent.y = ent.fallLandY;
+          ent.isSpawnDrop = false;
+          ent.umbrellaGlide = false;
+          startActivity(ent, 'walk', vw, vh);
+        } else if (Math.random() < 0.55) {
           // Spawn directly into a random unseen animation from the 1,440+ deck!
           ent.y = ent.fallLandY;
           ent.isSpawnDrop = false;
@@ -1704,7 +1802,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             }
           }
         }
-      } else if (buddies.length === 2) {
+      } else if (buddies.length === 2 && buddyPrefsRef.current.animationsEnabled) {
         const [first, second] = Array.from(entitiesRef.current.values());
         if (first && second) {
           const oneHurt =
@@ -1781,7 +1879,11 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
             }
           }
         }
-      } else if (!duoRef.current && buddies.length === 2) {
+      } else if (
+        !duoRef.current &&
+        buddies.length === 2 &&
+        buddyPrefsRef.current.conversationsEnabled
+      ) {
         convoCooldownRef.current -= dt;
         if (convoCooldownRef.current <= 0) {
           convoCooldownRef.current = 6500 + Math.random() * 4500;
@@ -2194,13 +2296,17 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
               if (impactVy > 180) {
                 spawnParticles(ent.x + BUDDY_SIZE / 2, ent.y + BUDDY_SIZE - 4, 5);
               }
-              // Immediately launch a random unseen animation upon landing from refresh drop!
-              startCustomCatalogAnimation(
-                ent,
-                vw,
-                vh,
-                ent.speech === null
-              );
+              if (buddyPrefsRef.current.animationsEnabled) {
+                // Immediately launch a random unseen animation upon landing from refresh drop!
+                startCustomCatalogAnimation(
+                  ent,
+                  vw,
+                  vh,
+                  ent.speech === null
+                );
+              } else {
+                startActivity(ent, 'walk', vw, vh);
+              }
             } else {
               if (impactVy > 200) {
                 spawnParticles(ent.x + BUDDY_SIZE / 2, ent.y + BUDDY_SIZE - 4, 5);
@@ -2355,6 +2461,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
 
         // Occasional spontaneous solo pixel thought (stops in place while speaking!)
         if (
+          buddyPrefsRef.current.conversationsEnabled &&
           ent.speech === null &&
           ent.speechCooldownMs <= 0 &&
           ent.aiState !== 'nap' &&
@@ -2389,6 +2496,15 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
           ent.airY = 0;
           ent.airVy = 0;
           ent.activeAnim = null;
+
+          if (!buddyPrefsRef.current.animationsEnabled) {
+            if (Math.random() < 0.88) {
+              startActivity(ent, 'walk', vw, vh);
+            } else {
+              startActivity(ent, 'idle', vw, vh);
+            }
+            return;
+          }
 
           if (ent.hunger <= 34 && ent.aiState !== 'eat') {
             startActivity(ent, 'eat', vw, vh);
@@ -2972,156 +3088,240 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
               <div
                 onPointerDown={(e) => e.stopPropagation()}
                 onTouchStart={(e) => e.stopPropagation()}
-                className={`absolute left-1/2 z-40 flex -translate-x-1/2 items-center gap-0.5 rounded-xl border-2 border-[#11131C] bg-white/95 px-1.5 py-0.5 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1A1F33] ${
-                  ent.speech ? '-bottom-8' : '-top-9'
+                className={`absolute left-1/2 z-40 flex -translate-x-1/2 flex-col items-center gap-1 rounded-xl border-2 border-[#11131C] bg-white/95 px-2 py-1 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1A1F33] ${
+                  ent.speech ? '-bottom-14' : '-top-14'
                 }`}
               >
-                <button
-                  type="button"
-                  title={`Pet ${buddy.name}`}
-                  aria-label={`Pet ${buddy.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (ent.aiState === 'hurt') {
-                      ent.hurtTimerMs = 0;
-                      setBuddySpeech(
-                        ent,
-                        comfortDeckRef.current!.next(),
-                        'happy',
-                        2200,
-                        100
-                      );
-                    } else if (ent.aiState === 'dizzy') {
-                      ent.dizzyTimerMs = 0;
-                      setBuddySpeech(
-                        ent,
-                        'Thanks! Head feels better ♥',
-                        'happy',
-                        2100,
-                        100
-                      );
-                    }
-                    ent.aiState = 'hop';
-                    ent.activeAnim = null;
-                    ent.airVy = -270;
-                    ent.vx = 0;
-                    ent.vy = 0;
-                    ent.heartTimerMs = 1500;
-                    ent.mood = Math.min(100, ent.mood + 20);
-                  }}
-                  className="flex h-5 w-5 items-center justify-center rounded-md text-[#F43F5E] hover:bg-[#FFE4E8]"
-                >
-                  <Heart className="h-3 w-3 fill-current" />
-                </button>
-                <button
-                  type="button"
-                  title={`Feed ${buddy.name} (${Math.round(ent.hunger)}% full)`}
-                  aria-label={`Feed ${buddy.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    duoRef.current = null;
-                    startActivity(
-                      ent,
-                      'eat',
-                      window.innerWidth,
-                      window.innerHeight
-                    );
-                  }}
-                  className="flex h-5 w-5 items-center justify-center rounded-md text-[#D97706] hover:bg-[#FEF3C7]"
-                >
-                  <Utensils className="h-3 w-3" />
-                </button>
-                <button
-                  type="button"
-                  title="Drive pixel car"
-                  aria-label={`Drive ${buddy.name} in pixel car`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    duoRef.current = null;
-                    startActivity(
-                      ent,
-                      'car',
-                      window.innerWidth,
-                      window.innerHeight
-                    );
-                  }}
-                  className="flex h-5 w-5 items-center justify-center rounded-md text-[#2563EB] hover:bg-[#DBEAFE]"
-                >
-                  <Car className="h-3 w-3" />
-                </button>
-                <button
-                  type="button"
-                  title="Next animation (1,440+ animations!)"
-                  aria-label={`Play random animation for ${buddy.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    duoRef.current = null;
-                    ent.dizzyTimerMs = 0;
-                    ent.hurtTimerMs = 0;
-                    startCustomCatalogAnimation(
-                      ent,
-                      window.innerWidth,
-                      window.innerHeight,
-                      true
-                    );
-                  }}
-                  className="flex h-5 w-5 items-center justify-center rounded-md text-[#059669] hover:bg-[#D1FAE5]"
-                >
-                  <Wand2 className="h-3 w-3" />
-                </button>
-                {buddies.length === 2 && (
+                <div className="flex items-center gap-0.5">
                   <button
                     type="button"
-                    title="Play together!"
-                    aria-label="Play together with both buddies"
+                    title={`Pet ${buddy.name}`}
+                    aria-label={`Pet ${buddy.name}`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      triggerDuoScene(
-                        undefined,
+                      if (ent.aiState === 'hurt') {
+                        ent.hurtTimerMs = 0;
+                        setBuddySpeech(
+                          ent,
+                          comfortDeckRef.current!.next(),
+                          'happy',
+                          2200,
+                          100
+                        );
+                      } else if (ent.aiState === 'dizzy') {
+                        ent.dizzyTimerMs = 0;
+                        setBuddySpeech(
+                          ent,
+                          'Thanks! Head feels better ♥',
+                          'happy',
+                          2100,
+                          100
+                        );
+                      }
+                      ent.aiState = 'hop';
+                      ent.activeAnim = null;
+                      ent.airVy = -270;
+                      ent.vx = 0;
+                      ent.vy = 0;
+                      ent.heartTimerMs = 1500;
+                      ent.mood = Math.min(100, ent.mood + 20);
+                    }}
+                    className="flex h-5 w-5 items-center justify-center rounded-md text-[#F43F5E] hover:bg-[#FFE4E8]"
+                  >
+                    <Heart className="h-3 w-3 fill-current" />
+                  </button>
+                  <button
+                    type="button"
+                    title={`Feed ${buddy.name} (${Math.round(ent.hunger)}% full)`}
+                    aria-label={`Feed ${buddy.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!buddyPrefsRef.current.animationsEnabled) {
+                        const next = setScreenBuddyPrefs({ animationsEnabled: true });
+                        buddyPrefsRef.current = next;
+                        setBuddyPrefsState(next);
+                      }
+                      duoRef.current = null;
+                      startActivity(
+                        ent,
+                        'eat',
                         window.innerWidth,
                         window.innerHeight
                       );
                     }}
-                    className="flex h-5 w-5 items-center justify-center rounded-md text-[#9333EA] hover:bg-[#F3E8FF]"
+                    className="flex h-5 w-5 items-center justify-center rounded-md text-[#D97706] hover:bg-[#FEF3C7]"
                   >
-                    <Sparkles className="h-3 w-3" />
+                    <Utensils className="h-3 w-3" />
                   </button>
-                )}
-                <button
-                  type="button"
-                  title="Drop from center"
-                  aria-label={`Move ${buddy.name} to center`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    duoRef.current = null;
-                    ent.activeAnim = null;
-                    ent.x = window.innerWidth * 0.5 - BUDDY_SIZE / 2;
-                    ent.y = window.innerHeight * 0.35 - BUDDY_SIZE / 2;
-                    ent.aiState = 'fall';
-                    ent.vy = 0;
-                    ent.vx = 0;
-                    ent.fallPeakY = ent.y;
-                    ent.isSpawnDrop = true;
-                    ent.fallLandY = window.innerHeight * 0.65;
-                  }}
-                  className="flex h-5 w-5 items-center justify-center rounded-md text-[#4B55F6] hover:bg-[#EEF1FF] dark:text-[#8B95FF]"
-                >
-                  <LocateFixed className="h-3 w-3" />
-                </button>
-                {onDeactivateBuddy && (
                   <button
                     type="button"
-                    title={`Hide ${buddy.name}`}
-                    aria-label={`Hide ${buddy.name}`}
+                    title="Drive pixel car"
+                    aria-label={`Drive ${buddy.name} in pixel car`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onDeactivateBuddy(buddy.id);
+                      if (!buddyPrefsRef.current.animationsEnabled) {
+                        const next = setScreenBuddyPrefs({ animationsEnabled: true });
+                        buddyPrefsRef.current = next;
+                        setBuddyPrefsState(next);
+                      }
+                      duoRef.current = null;
+                      startActivity(
+                        ent,
+                        'car',
+                        window.innerWidth,
+                        window.innerHeight
+                      );
                     }}
-                    className="flex h-5 w-5 items-center justify-center rounded-md text-[#5E6684] hover:bg-[#F1F5F9] hover:text-[#11131C] dark:text-[#9CA6C9]"
+                    className="flex h-5 w-5 items-center justify-center rounded-md text-[#2563EB] hover:bg-[#DBEAFE]"
                   >
-                    <X className="h-3 w-3" />
+                    <Car className="h-3 w-3" />
                   </button>
-                )}
+                  <button
+                    type="button"
+                    title="Next animation (1,440+ animations!)"
+                    aria-label={`Play random animation for ${buddy.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!buddyPrefsRef.current.animationsEnabled) {
+                        const next = setScreenBuddyPrefs({ animationsEnabled: true });
+                        buddyPrefsRef.current = next;
+                        setBuddyPrefsState(next);
+                      }
+                      duoRef.current = null;
+                      ent.dizzyTimerMs = 0;
+                      ent.hurtTimerMs = 0;
+                      startCustomCatalogAnimation(
+                        ent,
+                        window.innerWidth,
+                        window.innerHeight,
+                        true
+                      );
+                    }}
+                    className="flex h-5 w-5 items-center justify-center rounded-md text-[#059669] hover:bg-[#D1FAE5]"
+                  >
+                    <Wand2 className="h-3 w-3" />
+                  </button>
+                  {buddies.length === 2 && (
+                    <button
+                      type="button"
+                      title="Play together!"
+                      aria-label="Play together with both buddies"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!buddyPrefsRef.current.animationsEnabled) {
+                          const next = setScreenBuddyPrefs({ animationsEnabled: true });
+                          buddyPrefsRef.current = next;
+                          setBuddyPrefsState(next);
+                        }
+                        triggerDuoScene(
+                          undefined,
+                          window.innerWidth,
+                          window.innerHeight
+                        );
+                      }}
+                      className="flex h-5 w-5 items-center justify-center rounded-md text-[#9333EA] hover:bg-[#F3E8FF]"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    title="Drop from center"
+                    aria-label={`Move ${buddy.name} to center`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      duoRef.current = null;
+                      ent.activeAnim = null;
+                      ent.x = window.innerWidth * 0.5 - BUDDY_SIZE / 2;
+                      ent.y = window.innerHeight * 0.35 - BUDDY_SIZE / 2;
+                      ent.aiState = 'fall';
+                      ent.vy = 0;
+                      ent.vx = 0;
+                      ent.fallPeakY = ent.y;
+                      ent.isSpawnDrop = true;
+                      ent.fallLandY = window.innerHeight * 0.65;
+                    }}
+                    className="flex h-5 w-5 items-center justify-center rounded-md text-[#4B55F6] hover:bg-[#EEF1FF] dark:text-[#8B95FF]"
+                  >
+                    <LocateFixed className="h-3 w-3" />
+                  </button>
+                  {onDeactivateBuddy && (
+                    <button
+                      type="button"
+                      title={`Hide ${buddy.name}`}
+                      aria-label={`Hide ${buddy.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeactivateBuddy(buddy.id);
+                      }}
+                      className="flex h-5 w-5 items-center justify-center rounded-md text-[#5E6684] hover:bg-[#F1F5F9] hover:text-[#11131C] dark:text-[#9CA6C9]"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Mode Toggles Row: Walk-Only (Animations Off) & Silent (Conversations Off) */}
+                <div className="flex w-full items-center justify-center gap-1 border-t border-[#11131C]/10 pt-1 dark:border-white/10">
+                  <button
+                    type="button"
+                    title={
+                      buddyPrefs.animationsEnabled
+                        ? 'Turn animations off (Walk only)'
+                        : 'Turn animations back on'
+                    }
+                    aria-label={
+                      buddyPrefs.animationsEnabled
+                        ? 'Turn animations off (Walk only)'
+                        : 'Turn animations back on'
+                    }
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleAnimationsMode();
+                    }}
+                    className={`flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-extrabold transition-colors ${
+                      !buddyPrefs.animationsEnabled
+                        ? 'bg-[#4B55F6] text-white'
+                        : 'bg-[#EEF1FF] text-[#2A304A] hover:bg-[#DFE5FF] dark:bg-[#252B44] dark:text-[#CBD3F2] dark:hover:bg-[#313858]'
+                    }`}
+                  >
+                    <Footprints className="h-2.5 w-2.5 shrink-0" />
+                    <span>
+                      {buddyPrefs.animationsEnabled ? 'Anims: ON' : 'Walk Only'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    title={
+                      buddyPrefs.conversationsEnabled
+                        ? 'Turn conversations off'
+                        : 'Turn conversations back on'
+                    }
+                    aria-label={
+                      buddyPrefs.conversationsEnabled
+                        ? 'Turn conversations off'
+                        : 'Turn conversations back on'
+                    }
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleConversationsMode();
+                    }}
+                    className={`flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-extrabold transition-colors ${
+                      !buddyPrefs.conversationsEnabled
+                        ? 'bg-[#F43F5E] text-white'
+                        : 'bg-[#EEF1FF] text-[#2A304A] hover:bg-[#DFE5FF] dark:bg-[#252B44] dark:text-[#CBD3F2] dark:hover:bg-[#313858]'
+                    }`}
+                  >
+                    {buddyPrefs.conversationsEnabled ? (
+                      <MessageSquare className="h-2.5 w-2.5 shrink-0" />
+                    ) : (
+                      <MessageSquareOff className="h-2.5 w-2.5 shrink-0" />
+                    )}
+                    <span>
+                      {buddyPrefs.conversationsEnabled ? 'Talk: ON' : 'Talk: OFF'}
+                    </span>
+                  </button>
+                </div>
               </div>
             )}
 

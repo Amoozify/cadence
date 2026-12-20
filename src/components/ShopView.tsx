@@ -4,9 +4,12 @@ import {
   CheckCircle2,
   Coins,
   Copy,
+  Footprints,
   Gift,
   Loader2,
   Menu,
+  MessageSquare,
+  MessageSquareOff,
   PanelRight,
   Plus,
   Receipt,
@@ -28,7 +31,11 @@ import {
   BuddyCategory,
   MAX_ACTIVE_SCREEN_BUDDIES,
   SCREEN_BUDDIES,
+  SCREEN_BUDDY_PREFS_EVENT,
+  ScreenBuddyBehaviorPrefs,
   ScreenBuddyItem,
+  getScreenBuddyPrefs,
+  setScreenBuddyPrefs,
 } from '../utils/screenBuddies';
 import { getActiveVoskPlusTier } from '../utils/voskPlus';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
@@ -144,6 +151,15 @@ export const ShopView: React.FC<ShopViewProps> = ({
   const [copiedInvoiceId, setCopiedInvoiceId] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [buddyPrefs, setBuddyPrefs] = useState<ScreenBuddyBehaviorPrefs>(() =>
+    getScreenBuddyPrefs()
+  );
+
+  useEffect(() => {
+    const syncPrefs = () => setBuddyPrefs(getScreenBuddyPrefs());
+    window.addEventListener(SCREEN_BUDDY_PREFS_EVENT, syncPrefs);
+    return () => window.removeEventListener(SCREEN_BUDDY_PREFS_EVENT, syncPrefs);
+  }, []);
 
   useEffect(() => {
     if (!inspectedItem && !inspectedBuddy && !purchaseSuccess && !giftTargetItem)
@@ -663,6 +679,64 @@ export const ShopView: React.FC<ShopViewProps> = ({
               )}
             </div>
           </div>
+
+          {shopSection === 'buddies' && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#11131C]/15 bg-[#ECEEFF]/90 px-3.5 py-2.5 dark:border-[#323958] dark:bg-[#1D2338]">
+              <div className="text-xs font-bold text-[#2A304A] dark:text-[#CBD3F2]">
+                Screen Buddy Behavior
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBuddyPrefs(
+                      setScreenBuddyPrefs({
+                        animationsEnabled: !buddyPrefs.animationsEnabled,
+                      })
+                    )
+                  }
+                  className={`flex items-center gap-1.5 rounded-xl border-2 px-3 py-1.5 text-xs font-extrabold transition-colors ${
+                    !buddyPrefs.animationsEnabled
+                      ? 'border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#8B95FF] dark:shadow-[2px_2px_0px_#06070C]'
+                      : 'border-[#11131C]/20 bg-white text-[#11131C] hover:bg-[#F8FAFF] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]'
+                  }`}
+                >
+                  <Footprints className="h-3.5 w-3.5" />
+                  <span>
+                    {buddyPrefs.animationsEnabled
+                      ? 'Animations: ON'
+                      : 'Walk Only (Anims OFF)'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBuddyPrefs(
+                      setScreenBuddyPrefs({
+                        conversationsEnabled: !buddyPrefs.conversationsEnabled,
+                      })
+                    )
+                  }
+                  className={`flex items-center gap-1.5 rounded-xl border-2 px-3 py-1.5 text-xs font-extrabold transition-colors ${
+                    !buddyPrefs.conversationsEnabled
+                      ? 'border-[#11131C] bg-[#F43F5E] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#FDA4AF] dark:shadow-[2px_2px_0px_#06070C]'
+                      : 'border-[#11131C]/20 bg-white text-[#11131C] hover:bg-[#F8FAFF] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]'
+                  }`}
+                >
+                  {buddyPrefs.conversationsEnabled ? (
+                    <MessageSquare className="h-3.5 w-3.5" />
+                  ) : (
+                    <MessageSquareOff className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {buddyPrefs.conversationsEnabled
+                      ? 'Conversations: ON'
+                      : 'Conversations: OFF'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Shop Catalog Grid */}
           {shopSection === 'buddies' ? (

@@ -244,3 +244,58 @@ export function sanitizeActivePets(
   }
   return out.slice(0, MAX_ACTIVE_SCREEN_BUDDIES);
 }
+
+export interface ScreenBuddyBehaviorPrefs {
+  animationsEnabled: boolean;
+  conversationsEnabled: boolean;
+}
+
+const BUDDY_PREFS_STORAGE_KEY = 'cadence_screen_buddy_prefs_v1';
+export const SCREEN_BUDDY_PREFS_EVENT = 'cadence:screen-buddy-prefs-changed';
+
+export function getScreenBuddyPrefs(): ScreenBuddyBehaviorPrefs {
+  if (typeof window === 'undefined') {
+    return { animationsEnabled: true, conversationsEnabled: true };
+  }
+  try {
+    const raw = window.localStorage.getItem(BUDDY_PREFS_STORAGE_KEY);
+    if (!raw) return { animationsEnabled: true, conversationsEnabled: true };
+    const parsed = JSON.parse(raw) as Partial<ScreenBuddyBehaviorPrefs>;
+    return {
+      animationsEnabled: parsed.animationsEnabled !== false,
+      conversationsEnabled: parsed.conversationsEnabled !== false,
+    };
+  } catch {
+    return { animationsEnabled: true, conversationsEnabled: true };
+  }
+}
+
+export function setScreenBuddyPrefs(
+  patch: Partial<ScreenBuddyBehaviorPrefs>
+): ScreenBuddyBehaviorPrefs {
+  const current = getScreenBuddyPrefs();
+  const next: ScreenBuddyBehaviorPrefs = {
+    animationsEnabled:
+      patch.animationsEnabled !== undefined
+        ? patch.animationsEnabled
+        : current.animationsEnabled,
+    conversationsEnabled:
+      patch.conversationsEnabled !== undefined
+        ? patch.conversationsEnabled
+        : current.conversationsEnabled,
+  };
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(BUDDY_PREFS_STORAGE_KEY, JSON.stringify(next));
+      window.dispatchEvent(
+        new CustomEvent<ScreenBuddyBehaviorPrefs>(SCREEN_BUDDY_PREFS_EVENT, {
+          detail: next,
+        })
+      );
+    } catch {
+      // Ignore storage / event errors
+    }
+  }
+  return next;
+}
+
