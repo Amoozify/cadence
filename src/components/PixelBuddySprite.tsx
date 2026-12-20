@@ -1,5 +1,7 @@
 import React from 'react';
 import { ScreenBuddyItem } from '../utils/screenBuddies';
+import { isPixelAnimalItem } from '../utils/pixelAnimals';
+import { PixelAnimalSprite } from './PixelAnimalSprite';
 
 export type BuddyMotionPose =
   | 'stand'
@@ -145,6 +147,22 @@ export const PixelBuddySprite: React.FC<PixelBuddySpriteProps> = ({
   hideShadow = false,
   showBandage = false,
 }) => {
+  if (isPixelAnimalItem(buddy)) {
+    return (
+      <PixelAnimalSprite
+        animal={buddy}
+        pose={pose}
+        eyePose={eyePose}
+        hat={hat}
+        breathe={breathe}
+        facing={facing}
+        size={size}
+        className={className}
+        hideShadow={hideShadow}
+        showBandage={showBandage}
+      />
+    );
+  }
   const p = buddy.palette;
   const isSittingPose =
     pose === 'sit' ||

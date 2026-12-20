@@ -1,3 +1,5 @@
+import { PIXEL_ANIMALS, type AnimalCategory, type PixelAnimalMeta } from './pixelAnimals';
+
 export type BuddyCategory = 'Vocal Pixel' | 'Critter Pal' | 'Hero & Mage';
 
 export interface ScreenBuddyPalette {
@@ -33,6 +35,9 @@ export interface ScreenBuddyItem {
     | 'knight'
     | 'mage';
   palette: ScreenBuddyPalette;
+  kind?: 'human' | 'animal';
+  animalCategory?: AnimalCategory;
+  animalMeta?: PixelAnimalMeta;
 }
 
 export const SCREEN_BUDDIES: ScreenBuddyItem[] = [
@@ -198,8 +203,13 @@ export const SCREEN_BUDDIES: ScreenBuddyItem[] = [
   },
 ];
 
+export const ALL_SCREEN_COMPANIONS: ScreenBuddyItem[] = [
+  ...SCREEN_BUDDIES,
+  ...PIXEL_ANIMALS,
+];
+
 export const SCREEN_BUDDY_MAP = new Map<string, ScreenBuddyItem>(
-  SCREEN_BUDDIES.map((item) => [item.id, item])
+  ALL_SCREEN_COMPANIONS.map((item) => [item.id, item])
 );
 
 export function getScreenBuddyById(
@@ -224,7 +234,7 @@ export function sanitizeOwnedPets(raw: unknown): string[] {
   return out;
 }
 
-export const MAX_ACTIVE_SCREEN_BUDDIES = 2;
+export const MAX_ACTIVE_SCREEN_BUDDIES = 3;
 
 export function sanitizeActivePets(
   raw: unknown,

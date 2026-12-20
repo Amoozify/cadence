@@ -20,6 +20,13 @@ import {
   getScreenBuddyPrefs,
   setScreenBuddyPrefs,
 } from '../utils/screenBuddies';
+import { isPixelAnimalItem } from '../utils/pixelAnimals';
+import {
+  buildAnimalAnimalConversation,
+  buildHumanAnimalConversation,
+  getAnimalSound,
+  type AnimalVoicePack,
+} from '../utils/animalVoicesCatalog';
 import {
   BuddyEyePose,
   BuddyHatKind,
@@ -216,6 +223,7 @@ interface ConversationSession {
   lines: ConversationScript;
   stepIndex: number;
   waitMs: number;
+  isCuratedAnimal?: boolean;
 }
 
 const BUDDY_SIZE = 72;
@@ -504,9 +512,36 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
     text: string,
     tone: SpeechTone = 'normal',
     holdMs = 2600,
-    delayMs = 190
+    delayMs = 190,
+    allowCuratedAnimalSound = false
   ): void => {
     if (!buddyPrefsRef.current.conversationsEnabled) return;
+    const buddyMeta = getScreenBuddyById(ent.id);
+    if (isPixelAnimalItem(buddyMeta) && !allowCuratedAnimalSound) {
+      let mood: keyof AnimalVoicePack = 'idle';
+      if (tone === 'hurt' || ent.aiState === 'hurt') {
+        mood = 'hurt';
+      } else if (ent.aiState === 'dizzy') {
+        mood = 'dizzy';
+      } else if (tone === 'hungry' || ent.aiState === 'eat') {
+        mood = 'hungry';
+      } else if (tone === 'sleep' || ent.aiState === 'nap') {
+        mood = 'sleep';
+      } else if (tone === 'car' || ent.aiState === 'car' || ent.aiState === 'skateboard') {
+        mood = 'car';
+      } else if (tone === 'happy') {
+        mood = 'happy';
+      } else if (ent.aiState === 'hop' || ent.aiState === 'custom_anim') {
+        mood = 'play';
+      }
+      const soundText = getAnimalSound(
+        buddyMeta.id,
+        buddyMeta.animalMeta.species,
+        mood
+      );
+      applyBuddySpeech(ent, soundText, tone, holdMs, delayMs);
+      return;
+    }
     applyBuddySpeech(ent, text, tone, holdMs, delayMs);
   };
 
@@ -751,7 +786,21 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
   ) => {
     const list = Array.from(entitiesRef.current.values());
     if (list.length < 2) return;
-    const [a, b] = list;
+    let a = list[0];
+    let b = list[1];
+    if (list.length > 2) {
+      const shuffled = [...list].sort(() => Math.random() - 0.5);
+      // Slightly prefer pairing a human buddy with a pixel animal when both are active!
+      const human = shuffled.find((e) => !isPixelAnimalItem(getScreenBuddyById(e.id)));
+      const animal = shuffled.find((e) => isPixelAnimalItem(getScreenBuddyById(e.id)));
+      if (human && animal && Math.random() < 0.72) {
+        a = human;
+        b = animal;
+      } else {
+        a = shuffled[0];
+        b = shuffled[1];
+      }
+    }
     if (
       a.aiState === 'dragged' ||
       b.aiState === 'dragged' ||
@@ -1874,7 +1923,8 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                   line.text,
                   line.tone ?? 'normal',
                   2200,
-                  180
+                  180,
+                  Boolean(convo.isCuratedAnimal)
                 );
                 convo.stepIndex += 1;
                 convo.waitMs = 340;
@@ -1884,7 +1934,7 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
         }
       } else if (
         !duoRef.current &&
-        buddies.length === 2 &&
+        buddies.length >= 2 &&
         buddyPrefsRef.current.conversationsEnabled
       ) {
         convoCooldownRef.current -= dt;
@@ -1898,35 +1948,84 @@ export const ScreenBuddiesOverlay: React.FC<ScreenBuddiesOverlayProps> = ({
                 e.aiState === 'custom_anim') &&
               !e.speech
           );
-          if (
-            list.length === 2 &&
-            Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y) <= 340
-          ) {
-            const [a, b] = list;
-            a.aiState = 'idle';
-            b.aiState = 'idle';
-            a.activeAnim = null;
-            b.activeAnim = null;
-            a.vx = 0;
-            a.vy = 0;
-            b.vx = 0;
-            b.vy = 0;
-            a.stateTimerMs = 9500;
-            b.stateTimerMs = 9500;
-            convoRef.current = {
-              speakerA: a.id,
-              speakerB: b.id,
-              lines: convoDeckRef.current!.next(),
-              stepIndex: 0,
-              waitMs: 120,
-            };
+          if (list.length >= 2) {
+            let a = list[0];
+            let b = list[1];
+            let bestDist = Infinity;
+            for (let i = 0; i < list.length; i++) {
+              for (let j = i + 1; j < list.length; j++) {
+                const d = Math.hypot(list[i].x - list[j].x, list[i].y - list[j].y);
+                if (d < bestDist) {
+                  bestDist = d;
+                  a = list[i];
+                  b = list[j];
+                }
+              }
+            }
+            if (bestDist <= 380) {
+              const metaA = getScreenBuddyById(a.id);
+              const metaB = getScreenBuddyById(b.id);
+              const aIsAnimal = isPixelAnimalItem(metaA);
+              const bIsAnimal = isPixelAnimalItem(metaB);
+              let script: ConversationScript;
+              let isCuratedAnimal = false;
+
+              if (aIsAnimal && !bIsAnimal && metaB) {
+                script = buildHumanAnimalConversation(
+                  metaB.name,
+                  metaA.id,
+                  metaA.name.replace(/\s*😈/g, '').trim(),
+                  metaA.animalMeta.species,
+                  false
+                );
+                isCuratedAnimal = true;
+              } else if (!aIsAnimal && bIsAnimal && metaA) {
+                script = buildHumanAnimalConversation(
+                  metaA.name,
+                  metaB.id,
+                  metaB.name.replace(/\s*😈/g, '').trim(),
+                  metaB.animalMeta.species,
+                  true
+                );
+                isCuratedAnimal = true;
+              } else if (aIsAnimal && bIsAnimal) {
+                script = buildAnimalAnimalConversation(
+                  metaA.id,
+                  metaA.animalMeta.species,
+                  metaB.id,
+                  metaB.animalMeta.species
+                );
+                isCuratedAnimal = true;
+              } else {
+                script = convoDeckRef.current!.next();
+              }
+
+              a.aiState = 'idle';
+              b.aiState = 'idle';
+              a.activeAnim = null;
+              b.activeAnim = null;
+              a.vx = 0;
+              a.vy = 0;
+              b.vx = 0;
+              b.vy = 0;
+              a.stateTimerMs = 9500;
+              b.stateTimerMs = 9500;
+              convoRef.current = {
+                speakerA: a.id,
+                speakerB: b.id,
+                lines: script,
+                stepIndex: 0,
+                waitMs: 120,
+                isCuratedAnimal,
+              };
+            }
           }
         }
       }
 
       // Separation loneliness in 2D
       const entityList = Array.from(entitiesRef.current.values());
-      if (!duoRef.current && entityList.length === 2) {
+      if (!duoRef.current && entityList.length >= 2) {
         const farThreshold = Math.max(410, vw * 0.5);
         for (const ent of entityList) {
           if (ent.lonelyCooldownMs > 0) {
