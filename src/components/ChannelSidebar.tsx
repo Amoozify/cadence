@@ -133,6 +133,7 @@ interface ChannelSidebarProps {
   onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
   selfSpeaking?: boolean;
   speakingUids?: Record<string, boolean>;
+  soundboardActiveByUid?: Record<string, { padName: string; padEmoji: string }>;
   getVoiceRttMs?: () => Promise<number | null>;
   canMoveVoiceMembers?: boolean;
   onMoveVoiceMember?: (
@@ -350,6 +351,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   onContextMenuMember,
   selfSpeaking = false,
   speakingUids = {},
+  soundboardActiveByUid = {},
   getVoiceRttMs,
   canMoveVoiceMembers = false,
   onMoveVoiceMember,
@@ -1281,13 +1283,17 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             Boolean(member.isOwner) ||
                               isHubPrivilegedRole(member.hubRole)
                           );
+                        const isSoundboardActive =
+                          !member.isBot &&
+                          Boolean(soundboardActiveByUid[member.uid]);
                         const isSpeaking =
-                          canSpeakHere &&
-                          !member.isMuted &&
-                          !member.isDeafened &&
-                          (isSelf
-                            ? selfSpeaking
-                            : Boolean(speakingUids[member.uid]));
+                          (canSpeakHere &&
+                            !member.isMuted &&
+                            !member.isDeafened &&
+                            (isSelf
+                              ? selfSpeaking
+                              : Boolean(speakingUids[member.uid]))) ||
+                          isSoundboardActive;
                         const isLiveSharing =
                           !member.isBot &&
                           Boolean(

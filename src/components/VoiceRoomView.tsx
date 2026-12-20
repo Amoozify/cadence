@@ -673,10 +673,13 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           <div className="flex shrink-0 flex-wrap items-center gap-2 px-1">
             {connectedMembers.map((member) => {
               const isSelf = member.uid === selfUid;
+              const isSoundboardActive =
+                !member.isBot && Boolean(soundboardActiveByUid[member.uid]);
               const speaking =
-                (isSelf ? selfSpeaking : Boolean(speakingUids[member.uid])) &&
-                !member.isMuted &&
-                !member.isDeafened;
+                ((isSelf ? selfSpeaking : Boolean(speakingUids[member.uid])) &&
+                  !member.isMuted &&
+                  !member.isDeafened) ||
+                isSoundboardActive;
               const hasRemoteStream = remoteScreenShares.some(
                 (s) => s.uid === member.uid
               );
@@ -819,11 +822,14 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
               .filter((m) => !m.isBot)
               .map((member) => {
               const isSelf = member.uid === selfUid;
+              const isSoundboardActive =
+                !member.isBot && Boolean(soundboardActiveByUid[member.uid]);
               const speaking =
-                (isSelf ? selfSpeaking : Boolean(speakingUids[member.uid])) &&
-                !member.isMuted &&
-                !member.isDeafened &&
-                !isRestrictedMute;
+                ((isSelf ? selfSpeaking : Boolean(speakingUids[member.uid])) &&
+                  !member.isMuted &&
+                  !member.isDeafened &&
+                  !isRestrictedMute) ||
+                (isSoundboardActive && !isRestrictedMute);
               const memberMuted = member.isMuted || isRestrictedMute;
               const hasRemoteStream = remoteScreenShares.some(
                 (s) => s.uid === member.uid

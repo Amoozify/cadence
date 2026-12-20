@@ -17,6 +17,7 @@ import {
   SoundboardPad,
   pickRandomSoundboardPad,
 } from '../utils/soundboardCatalog';
+import { soundboardEngine } from '../utils/soundboardEngine';
 
 const FAVS_STORAGE_KEY = 'cadence_soundboard_favorites_v1';
 
@@ -65,6 +66,16 @@ export const SoundboardPopover: React.FC<SoundboardPopoverProps> = ({
   const [visibleCount, setVisibleCount] = useState(72);
   const [lastTriggeredId, setLastTriggeredId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    soundboardEngine.unlock();
+    const mp3Urls = SOUNDBOARD_CATALOG.map((p) => p.mp3Url).filter(
+      (u): u is string => Boolean(u)
+    );
+    if (mp3Urls.length > 0) {
+      soundboardEngine.preloadMp3Urls(mp3Urls);
+    }
+  }, []);
 
   const favoriteSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
 
@@ -342,7 +353,11 @@ export const SoundboardPopover: React.FC<SoundboardPopoverProps> = ({
                         {pad.name}
                       </p>
                       <p className="truncate font-mono text-[9px] font-bold opacity-70">
-                        {pad.mp3Url ? 'MP3 CLIP' : pad.category.split(' ')[0]}
+                        {pad.mp3Url
+                          ? 'MP3 CLIP'
+                          : pad.mp3Remix
+                          ? 'MEME REMIX'
+                          : pad.category.split(' ')[0]}
                       </p>
                     </div>
                     <button

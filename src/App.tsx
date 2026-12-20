@@ -123,7 +123,7 @@ import {
   loadVoiceKeybindSettings,
   saveVoiceKeybindSettings,
 } from './utils/voiceKeybinds';
-import { SoundboardPad } from './utils/soundboardCatalog';
+import { SoundboardPad, getSoundboardPadById } from './utils/soundboardCatalog';
 import { soundboardEngine } from './utils/soundboardEngine';
 import { createSimulatedScreenStream } from './utils/screenStreamFallback';
 import {
@@ -6537,16 +6537,28 @@ export default function App() {
       ) {
         return;
       }
+      const padDurationMs = getSoundboardPadById(signal.padId)?.durationMs;
       if (
         isDeafened ||
         soundboardMutedAll ||
         soundboardMutedUids[signal.fromUid] ||
         blockedUidSet.has(signal.fromUid)
       ) {
+        triggerSoundboardTileBadge(
+          signal.fromUid,
+          signal.padName,
+          signal.padEmoji,
+          padDurationMs
+        );
         return;
       }
       soundboardEngine.playPadById(signal.padId, soundboardVolume);
-      triggerSoundboardTileBadge(signal.fromUid, signal.padName, signal.padEmoji);
+      triggerSoundboardTileBadge(
+        signal.fromUid,
+        signal.padName,
+        signal.padEmoji,
+        padDurationMs
+      );
     } else if (signal.kind === 'voice_moderation') {
       if (signal.action === 'disconnect') {
         setLivePresenceMap((prev) => {
@@ -8903,12 +8915,14 @@ export default function App() {
   const triggerSoundboardTileBadge = (
     uid: string,
     padName: string,
-    padEmoji: string
+    padEmoji: string,
+    durationMs = 2400
   ) => {
     const existingTimer = soundboardActiveTimersRef.current[uid];
     if (existingTimer) {
       window.clearTimeout(existingTimer);
     }
+    const clampedMs = Math.max(1200, Math.min(8000, Math.round(durationMs)));
     setSoundboardActiveByUid((prev) => ({
       ...prev,
       [uid]: { padName, padEmoji },
@@ -8921,11 +8935,15 @@ export default function App() {
         return next;
       });
       delete soundboardActiveTimersRef.current[uid];
-    }, 2400);
+    }, clampedMs);
   };
 
   const handlePlaySoundboardPad = (pad: SoundboardPad) => {
-    if (!activeVoice) return;
+    const localVol = soundboardVolume > 0 ? soundboardVolume : 80;
+    if (!activeVoice) {
+      soundboardEngine.playPad(pad, localVol);
+      return;
+    }
     if (activeVoiceSoundboardRestrictedReason) {
       setVoiceDisconnectToast({
         id: `${Date.now()}`,
@@ -8934,10 +8952,8 @@ export default function App() {
       });
       return;
     }
-    if (!isDeafened) {
-      soundboardEngine.playPad(pad, soundboardVolume);
-    }
-    triggerSoundboardTileBadge(selfUid, pad.name, pad.emoji);
+    soundboardEngine.playPad(pad, soundboardVolume);
+    triggerSoundboardTileBadge(selfUid, pad.name, pad.emoji, pad.durationMs);
     presenceRef.current?.sendChatSignal({
       kind: 'voice_soundboard_play',
       serverId: activeVoice.serverId,
@@ -10982,6 +10998,7 @@ export default function App() {
           onContextMenuMember={handleOpenMemberContextMenu}
           selfSpeaking={selfSpeaking}
           speakingUids={remoteSpeakingMap}
+          soundboardActiveByUid={soundboardActiveByUid}
         />
         )}
       </div>
@@ -11189,6 +11206,7 @@ export default function App() {
               }}
               selfSpeaking={selfSpeaking}
               speakingUids={remoteSpeakingMap}
+              soundboardActiveByUid={soundboardActiveByUid}
             />
           </div>
         </div>
