@@ -212,7 +212,7 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
   const [detail, setDetail] = useState<MovieDetail | null>(null);
   const [isDetailLoading, setIsDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
-  const [isTrailerPlaying, setIsTrailerPlaying] = useState(false);
+  const [playerMode, setPlayerMode] = useState<'none' | 'trailer' | 'movie'>('none');
   const [activeTrailerIdx, setActiveTrailerIdx] = useState(0);
 
   // TV Season episode state
@@ -378,7 +378,7 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
       setDetail(null);
       setDetailError(null);
       setIsDetailLoading(true);
-      setIsTrailerPlaying(false);
+      setPlayerMode('none');
       setActiveTrailerIdx(0);
       setSelectedSeason(1);
       setSeasonEpisodesMap({});
@@ -392,8 +392,12 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
           setSelectedSeason(firstSeason);
           setSeasonEpisodesMap({ [firstSeason]: fetched.episodes });
         }
-        if (autoPlay && fetched.trailers.length > 0) {
-          setIsTrailerPlaying(true);
+        if (autoPlay) {
+          if (fetched.type === 'movie') {
+            setPlayerMode('movie');
+          } else if (fetched.trailers.length > 0) {
+            setPlayerMode('trailer');
+          }
         }
       } catch (err) {
         setDetailError(
@@ -425,7 +429,7 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
   const closeDetailModal = useCallback(() => {
     setSelectedItem(null);
     setDetail(null);
-    setIsTrailerPlaying(false);
+    setPlayerMode('none');
     setDetailError(null);
     setSeasonEpisodesMap({});
   }, []);
@@ -442,6 +446,12 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
 
   const activeTrailers = detail?.trailers ?? [];
   const activeTrailer = activeTrailers[activeTrailerIdx] ?? null;
+
+  const activeTmdbId = selectedItem ? selectedItem.id.split(':')[2] ?? null : null;
+  const movieEmbedUrl =
+    selectedItem?.type === 'movie' && activeTmdbId
+      ? `https://bingeapi.st/embed/movie/${activeTmdbId}`
+      : null;
 
   const displayedCards =
     activeTab === 'watchlist' && !isSearchMode ? watchlist : items;
@@ -634,7 +644,7 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
                     className="ink-btn inline-flex items-center gap-2 rounded-2xl bg-[#FDE047] px-5 py-2.5 font-display text-sm font-black text-[#11131C] hover:bg-[#FEF08A] sm:px-6 sm:py-3"
                   >
                     <Play className="h-4 w-4 fill-[#11131C]" />
-                    <span>Watch Trailer</span>
+                    <span>Watch Now</span>
                   </button>
 
                   <button
@@ -928,7 +938,16 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
           >
             {/* Top Player / Backdrop Banner */}
             <div className="relative aspect-video max-h-[420px] w-full shrink-0 overflow-hidden border-b-2 border-[#11131C] bg-[#0B0D14] dark:border-[#353D5E]">
-              {isTrailerPlaying && activeTrailer ? (
+              {playerMode === 'movie' && movieEmbedUrl ? (
+                <iframe
+                  key={movieEmbedUrl}
+                  src={movieEmbedUrl}
+                  title={`${selectedItem.title} - Player`}
+                  allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+                  allowFullScreen
+                  className="h-full w-full border-0"
+                />
+              ) : playerMode === 'trailer' && activeTrailer ? (
                 <iframe
                   key={activeTrailer.id}
                   src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(activeTrailer.id)}?autoplay=1&rel=0`}
@@ -959,16 +978,26 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
                       </p>
                     )}
                     <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                      {movieEmbedUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setPlayerMode('movie')}
+                          className="ink-btn inline-flex items-center gap-2 rounded-2xl bg-[#FDE047] px-5 py-2.5 font-display text-sm font-black text-[#11131C]"
+                        >
+                          <Play className="h-4 w-4 fill-[#11131C]" />
+                          Play Movie
+                        </button>
+                      )}
                       {activeTrailers.length > 0 ? (
                         <button
                           type="button"
-                          onClick={() => setIsTrailerPlaying(true)}
+                          onClick={() => setPlayerMode('trailer')}
                           className="ink-btn inline-flex items-center gap-2 rounded-2xl bg-[#48E58B] px-5 py-2.5 font-display text-sm font-black text-[#11131C]"
                         >
                           <Play className="h-4 w-4 fill-[#11131C]" />
                           Play Trailer
                         </button>
-                      ) : isDetailLoading ? (
+                      ) : !movieEmbedUrl && isDetailLoading ? (
                         <span className="inline-flex items-center gap-2 rounded-2xl border-2 border-[#11131C] bg-white/90 px-4 py-2 font-display text-xs font-extrabold text-[#11131C]">
                           <Loader2 className="h-4 w-4 animate-spin" />
                           Loading TMDB videos...
@@ -1036,10 +1065,10 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
                         type="button"
                         onClick={() => {
                           setActiveTrailerIdx(idx);
-                          setIsTrailerPlaying(true);
+                          setPlayerMode('trailer');
                         }}
                         className={`rounded-lg border-2 border-[#11131C] px-2.5 py-1 font-display text-[11px] font-extrabold transition-all dark:border-[#353D5E] ${
-                          idx === activeTrailerIdx && isTrailerPlaying
+                          idx === activeTrailerIdx && playerMode === 'trailer'
                             ? 'bg-[#48E58B] text-[#11131C] shadow-[2px_2px_0px_#11131C]'
                             : 'bg-[#EEF1FF] text-[#11131C] hover:bg-[#FDE047] dark:bg-[#1E243B] dark:text-white dark:hover:bg-[#313A5E]'
                         }`}

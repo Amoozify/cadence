@@ -2,26 +2,27 @@
 
 ## Product intent & audience
 
-- Web app built with Vite + React; current focus is keeping the dev/preview environment running reliably.
+- Vite + React streaming/media web app ("Binge"-style) with Movies and TV content.
+- Movies section previously only showed trailers; now movies should play directly (not just trailers). TV shows still play trailers.
 
 ## Brand personality & voice
 
-- (Not yet established.)
+- Persian-language user-facing product; assistant communicates in Persian. UI wording includes both English labels ("Watch Now", "Play Movie") and localized copy.
 
 ## Visual design & UX direction
 
-- No design direction established yet.
+- Hero banner has a primary action button ("Watch Now") plus a secondary "Play Trailer" option.
+- Details modal exposes playback actions ("Play Movie" primary, trailer/vidlist as secondary), keeping list browsing and trailer views intact.
 
 ## Decisions, constraints & rationale
 
-- Preview failure root cause: a build-related dependency required a newer engine than the project allowed, blocking install and startup.
-- Fix: aligned the dependency version across both dependency manifests (package.json and lockfile) so installs succeed.
-- Added a missing type-check command to enable clean verification.
-- Verification pipeline: dependency install → type check → production build; all currently pass.
-- Known non-blocking issues: warnings about older Node support and bundle size; accepted for now.
+- Movie playback: embed full movies via iframe `https://bingeapi.st/embed/movie/{tmdbId}` (width/height 100%, allow autoplay/fullscreen/PiP/encrypted-media).
+- TMDB numeric id is extracted from existing internal IDs shaped like `tmdb:movie:27205`; embed URL built per movie automatically.
+- Earlier infra fixes (still relevant): aligned dependency versions across package.json/lockfile to fix engine-blocked installs; added type-check command. Pipeline: install → typecheck → production build; all pass. Non-blocking warnings (old Node support, bundle size) accepted.
+- Never hardcode credentials or embed secrets; iframe URL is public and takes only the TMDB id.
 
 ## Open questions & assumptions
 
-- Bundle size warning unaddressed — may warrant chunking or dependency trimming later.
-- Node/engine version policy not yet decided (whether to support older Node or require newer).
-- The user's actual feature intent beyond fixing preview is unknown.
+- TV embed format unknown (likely `/embed/tv/{id}/{season}/{episode}`?) — TV still plays trailers until the user provides the format.
+- Bundle size and Node/engine version policy still unresolved.
+- Broader feature roadmap beyond movie playback not yet specified.
