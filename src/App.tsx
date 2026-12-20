@@ -3469,6 +3469,7 @@ export default function App() {
       setSelfSpeaking(false);
     }
     voiceRtcRef.current?.setDeafened(effectiveIsDeafened);
+    voiceRtcRef.current?.setSelfMuted(!enabled);
     voiceRtcRef.current?.resumeAudioPlayback();
   }, [
     isMuted,
@@ -3701,6 +3702,7 @@ export default function App() {
 
     voiceRtcRef.current = manager;
     manager.setDeafened(effectiveIsDeafened);
+    manager.setSelfMuted(isMutedOrDeafenedRef.current);
     manager.setAllPeerAudioPrefs(peerAudioPrefs);
     if (micStreamRef.current) {
       manager.setLocalAudioStream(micStreamRef.current);
@@ -7880,6 +7882,7 @@ export default function App() {
     setDestination({ kind: 'voice', serverId, channelId });
     setActiveVoice({ serverId, channelId });
     setIsMobileSidebarOpen(false);
+    voiceRtcRef.current?.resumeAudioPlayback();
 
     if (isJoiningNewChannel && !options?.skipJoinCue) {
       playVoiceJoinCue(userProfile?.soundEnabled === false);
@@ -7990,6 +7993,17 @@ export default function App() {
     }
     wasAutoMutedByChillingRef.current = false;
     const next = !isMuted;
+    const nextMicEnabled =
+      !next &&
+      !effectiveIsDeafened &&
+      (voiceSettings.inputMode === 'voice_activity' || isPttActive);
+    micStreamRef.current?.getAudioTracks().forEach((track) => {
+      track.enabled = nextMicEnabled;
+    });
+    voiceRtcRef.current?.setSelfMuted(!nextMicEnabled);
+    if (!nextMicEnabled) {
+      setSelfSpeaking(false);
+    }
     setIsMuted(next);
     if (authUser) {
       pushSelfLiveTrack({ isMuted: next });
@@ -8012,6 +8026,19 @@ export default function App() {
         : nextDeafen
         ? true
         : isMuted;
+    const nextMicEnabled =
+      !nextMute &&
+      !nextDeafen &&
+      !isServerVoiceDeafened &&
+      (voiceSettings.inputMode === 'voice_activity' || isPttActive);
+    micStreamRef.current?.getAudioTracks().forEach((track) => {
+      track.enabled = nextMicEnabled;
+    });
+    voiceRtcRef.current?.setDeafened(nextDeafen || isServerVoiceDeafened);
+    voiceRtcRef.current?.setSelfMuted(!nextMicEnabled);
+    if (!nextMicEnabled) {
+      setSelfSpeaking(false);
+    }
     setIsDeafened(nextDeafen);
     setIsMuted(nextMute);
     if (authUser) {

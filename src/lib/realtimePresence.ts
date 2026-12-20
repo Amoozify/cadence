@@ -1174,8 +1174,8 @@ export class RealtimePresenceClient {
 
       const shouldAccept =
         !existing ||
-        incomingSeq >= existing.seq ||
-        incomingUpdatedAt > existingUpdatedAt;
+        incomingUpdatedAt > existingUpdatedAt ||
+        (incomingUpdatedAt === existingUpdatedAt && incomingSeq > existing.seq);
 
       if (shouldAccept) {
         const normalized = this.normalizeMeta(inner.fromUid, {
@@ -1586,7 +1586,12 @@ export class RealtimePresenceClient {
         const metaUpdatedAt = normalized.updatedAt ?? 0;
         const broadcastUpdatedAt = existingBroadcast?.state.updatedAt ?? 0;
         const incomingSeq = Number(m.seq ?? 0);
-        if (!existingBroadcast || metaUpdatedAt >= broadcastUpdatedAt) {
+        const isNewer =
+          !existingBroadcast ||
+          metaUpdatedAt > broadcastUpdatedAt ||
+          (metaUpdatedAt === broadcastUpdatedAt &&
+            incomingSeq > existingBroadcast.seq);
+        if (isNewer) {
           this.broadcastBySession.set(sKey, {
             uid,
             sessionId: sId,
@@ -1594,6 +1599,8 @@ export class RealtimePresenceClient {
             lastSeenAt: now,
             state: normalized,
           });
+        } else if (existingBroadcast) {
+          refMap.set(refKey, existingBroadcast.state);
         }
       });
       this.metasByUid.set(uid, refMap);
@@ -1688,7 +1695,6 @@ export class RealtimePresenceClient {
         }
         const refKey = m.phx_ref ?? `join-${Date.now()}-${idx}`;
         const normalized = this.normalizeMeta(uid, m);
-        refMap!.set(refKey, normalized);
 
         const incomingSeq = Number(m.seq ?? 0);
         const incomingUpdatedAt = normalized.updatedAt ?? 0;
@@ -1700,11 +1706,13 @@ export class RealtimePresenceClient {
         const existingBroadcast = this.broadcastBySession.get(sKey);
         const existingUpdatedAt = existingBroadcast?.state.updatedAt ?? 0;
 
-        if (
+        const isNewer =
           !existingBroadcast ||
-          incomingSeq >= existingBroadcast.seq ||
-          incomingUpdatedAt > existingUpdatedAt
-        ) {
+          incomingUpdatedAt > existingUpdatedAt ||
+          (incomingUpdatedAt === existingUpdatedAt &&
+            incomingSeq > existingBroadcast.seq);
+        if (isNewer) {
+          refMap!.set(refKey, normalized);
           this.broadcastBySession.set(sKey, {
             uid,
             sessionId: incomingSessionId,
@@ -1712,6 +1720,8 @@ export class RealtimePresenceClient {
             lastSeenAt: Date.now(),
             state: normalized,
           });
+        } else if (existingBroadcast) {
+          refMap!.set(refKey, existingBroadcast.state);
         }
       });
     });
