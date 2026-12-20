@@ -127,6 +127,7 @@ const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 const TMDB_IMG_W342 = 'https://image.tmdb.org/t/p/w342';
 const TMDB_IMG_W500 = 'https://image.tmdb.org/t/p/w500';
 const TMDB_IMG_W1280 = 'https://image.tmdb.org/t/p/w1280';
+const TMDB_IMG_ORIGINAL = 'https://image.tmdb.org/t/p/original';
 const TMDB_IMG_W185 = 'https://image.tmdb.org/t/p/w185';
 const TMDB_IMG_W92 = 'https://image.tmdb.org/t/p/w92';
 
@@ -834,7 +835,10 @@ export async function resolveMovieDetail(params: {
     imdbRating: summary.imdbRating,
     voteCount: summary.voteCount,
     posterUrl: summary.posterUrl,
-    backdropUrl: summary.backdropUrl,
+    backdropUrl:
+      typeof raw.backdrop_path === 'string' && raw.backdrop_path
+        ? `${TMDB_IMG_ORIGINAL}${raw.backdrop_path}`
+        : summary.backdropUrl,
     logoUrl,
     trailers,
     productionCompanies,

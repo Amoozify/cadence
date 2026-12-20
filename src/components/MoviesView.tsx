@@ -101,7 +101,8 @@ function formatShortRuntime(runtimeMinutes: number | null | undefined, fallback:
 function useHlsVideoAttachment(
   videoEl: HTMLVideoElement | null,
   hlsUrl: string | null,
-  enabled: boolean
+  enabled: boolean,
+  skipIntro = false
 ): { isReady: boolean; hasError: boolean } {
   const [isReady, setIsReady] = useState(false);
   const [hasError, setHasError] = useState(false);
@@ -114,11 +115,34 @@ function useHlsVideoAttachment(
 
     let hls: Hls | null = null;
     let cancelled = false;
+    let didSkipIntro = false;
+
+    const handleLoadedMetadata = () => {
+      if (cancelled || !skipIntro || didSkipIntro) return;
+      if (Number.isFinite(videoEl.duration) && videoEl.duration > 15 && videoEl.currentTime < 1.5) {
+        didSkipIntro = true;
+        try {
+          videoEl.currentTime = 2.6;
+        } catch {
+          // ignore seek failures before buffer
+        }
+      }
+    };
+
+    const handlePlaying = () => {
+      if (cancelled) return;
+      if (videoEl.readyState >= 2) {
+        setIsReady(true);
+      }
+      void videoEl.play().catch(() => undefined);
+    };
 
     const handleCanPlay = () => {
       if (cancelled) return;
-      setIsReady(true);
       void videoEl.play().catch(() => undefined);
+      if (videoEl.readyState >= 3) {
+        setIsReady(true);
+      }
     };
 
     const handleError = () => {
@@ -126,8 +150,9 @@ function useHlsVideoAttachment(
       setHasError(true);
     };
 
+    videoEl.addEventListener('loadedmetadata', handleLoadedMetadata);
     videoEl.addEventListener('canplay', handleCanPlay);
-    videoEl.addEventListener('playing', handleCanPlay);
+    videoEl.addEventListener('playing', handlePlaying);
     videoEl.addEventListener('error', handleError);
 
     if (Hls.isSupported()) {
@@ -136,11 +161,28 @@ function useHlsVideoAttachment(
         lowLatencyMode: false,
         maxBufferLength: 20,
         startLevel: -1,
+        capLevelToPlayerSize: false,
       });
       hls.loadSource(hlsUrl);
       hls.attachMedia(videoEl);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+      hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
         if (cancelled) return;
+        if (data.levels && data.levels.length > 0 && hls) {
+          // Pick crisp 720p/1080p HD level immediately instead of blurry 240p/380p
+          let bestIdx = data.levels.length - 1;
+          let bestScore = -1;
+          data.levels.forEach((lvl, idx) => {
+            const h = lvl.height || 0;
+            const score = h <= 1080 ? h : 1080 - (h - 1080) * 0.1;
+            if (score >= bestScore) {
+              bestScore = score;
+              bestIdx = idx;
+            }
+          });
+          hls.startLevel = bestIdx;
+          hls.currentLevel = bestIdx;
+          hls.nextLevel = bestIdx;
+        }
         void videoEl.play().catch(() => undefined);
       });
       hls.on(Hls.Events.ERROR, (_evt, data) => {
@@ -159,8 +201,9 @@ function useHlsVideoAttachment(
 
     return () => {
       cancelled = true;
+      videoEl.removeEventListener('loadedmetadata', handleLoadedMetadata);
       videoEl.removeEventListener('canplay', handleCanPlay);
-      videoEl.removeEventListener('playing', handleCanPlay);
+      videoEl.removeEventListener('playing', handlePlaying);
       videoEl.removeEventListener('error', handleError);
       if (hls) {
         hls.destroy();
@@ -168,7 +211,7 @@ function useHlsVideoAttachment(
       videoEl.removeAttribute('src');
       videoEl.load();
     };
-  }, [videoEl, hlsUrl, enabled]);
+  }, [videoEl, hlsUrl, enabled, skipIntro]);
 
   return { isReady, hasError };
 }
@@ -657,7 +700,8 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
   const bgTrailerAttach = useHlsVideoAttachment(
     bgVideoEl,
     activeTrailerHlsUrl,
-    Boolean(selectedItem && activeTrailerHlsUrl && playerMode === 'none' && !isBgPaused)
+    Boolean(selectedItem && activeTrailerHlsUrl && playerMode === 'none' && !isBgPaused),
+    true
   );
 
   useEffect(() => {
@@ -846,7 +890,7 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
               onError={(e) => {
                 (e.currentTarget as HTMLImageElement).src = selectedItem.posterUrl;
               }}
-              className="absolute inset-0 h-full w-full object-cover object-center"
+              className="absolute inset-0 h-full w-full object-cover object-center brightness-[1.18] contrast-[1.08] saturate-[1.12]"
             />
 
             {/* Native HTML5 Video Layer (Non-YouTube HLS Trailer Auto-Play) */}
@@ -858,20 +902,20 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
                 loop
                 playsInline
                 aria-hidden="true"
-                className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-700 ${
+                className={`absolute inset-0 h-full w-full object-cover object-center brightness-[1.2] contrast-[1.08] saturate-[1.12] transition-opacity duration-500 ${
                   bgTrailerAttach.isReady ? 'opacity-100' : 'opacity-0'
                 }`}
               />
             )}
 
-            {/* Cinematic Vignette Overlays for High-Contrast Cartoon Legibility */}
+            {/* Ultra-light Edge Vignettes ONLY so center, top, and right remain crisp & luminous */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#090B12]/95 via-[#090B12]/70 to-[#090B12]/25"
+              className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(9,11,18,0.46)_0%,rgba(9,11,18,0.16)_28%,transparent_48%)]"
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#090B12] via-[#090B12]/20 to-[#090B12]/40"
+              className="pointer-events-none absolute inset-0 bg-[linear-gradient(0deg,rgba(9,11,18,0.74)_0%,rgba(9,11,18,0.12)_18%,transparent_34%)]"
             />
 
             {/* Top Bar Controls inside Hero (Back Button + Background Trailer Controls) */}
@@ -957,7 +1001,7 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
 
                 {/* Genres Row (e.g. Science Fiction · Adventure) */}
                 {(detail?.genres ?? selectedItem.genres).length > 0 && (
-                  <p className="mb-4 font-display text-sm font-extrabold tracking-wide text-white/90 drop-shadow-sm sm:text-base">
+                  <p className="mb-4 font-display text-sm font-extrabold tracking-wide text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] sm:text-base">
                     {(detail?.genres ?? selectedItem.genres).slice(0, 3).join(' · ')}
                   </p>
                 )}
@@ -1030,7 +1074,7 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
                 </div>
 
                 {/* Metadata Line: ★ 7.4 · 2026 · 2h 31m · Movie */}
-                <div className="mb-2 flex flex-wrap items-center gap-2 font-mono text-xs font-bold text-white/95 sm:text-[13px]">
+                <div className="mb-2 flex flex-wrap items-center gap-2 font-mono text-xs font-bold text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] sm:text-[13px]">
                   {(detail?.imdbRating ?? selectedItem.imdbRating) !== null && (
                     <span className="inline-flex items-center gap-1 rounded-lg border-[1.5px] border-[#11131C] bg-[#FDE047] px-2 py-0.5 font-black text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] tabular-nums">
                       <Star className="h-3 w-3 fill-[#11131C]" />
@@ -1042,14 +1086,14 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
                   )}
                   {shortRuntime && (
                     <>
-                      <span className="text-white/50">·</span>
+                      <span className="text-white/60">·</span>
                       <span>{shortRuntime}</span>
                     </>
                   )}
-                  <span className="text-white/50">·</span>
+                  <span className="text-white/60">·</span>
                   <span>{selectedItem.type === 'series' ? 'Series' : 'Movie'}</span>
                   {detail?.facts?.certification && (
-                    <span className="rounded-md border border-white/30 bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-white backdrop-blur-sm">
+                    <span className="rounded-md border border-white/30 bg-black/40 px-1.5 py-0.5 text-[10px] font-black text-white backdrop-blur-sm">
                       {detail.facts.certification}
                     </span>
                   )}
@@ -1057,7 +1101,7 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
 
                 {/* Director / Creator Line */}
                 {(detail?.director ?? []).length > 0 && (
-                  <p className="mb-2.5 text-xs font-semibold text-white/80 sm:text-sm">
+                  <p className="mb-2.5 text-xs font-semibold text-white/90 drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)] sm:text-sm">
                     {detail?.type === 'series' ? 'Creator' : 'Director'}:{' '}
                     <span className="font-extrabold text-white">
                       {detail!.director.join(', ')}
@@ -1068,7 +1112,7 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
                 {/* Synopsis with Read More */}
                 <div className="max-w-xl">
                   <p
-                    className={`text-xs font-medium leading-relaxed text-white/85 sm:text-sm ${
+                    className={`text-xs font-medium leading-relaxed text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] sm:text-sm ${
                       isOverviewExpanded ? '' : 'line-clamp-3'
                     }`}
                   >
@@ -1101,7 +1145,7 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
 
               {/* Right Column: Sample-Matched Glass Info Card + Studio Logos */}
               <div className="flex w-full shrink-0 flex-col gap-3 lg:w-[360px]">
-                <div className="rounded-2xl border-2 border-[#11131C] bg-[#111524]/80 p-4 text-xs shadow-[4px_4px_0px_#11131C] backdrop-blur-md dark:border-[#353D5E]">
+                <div className="rounded-2xl border-2 border-[#11131C] bg-[#111524]/65 p-4 text-xs shadow-[4px_4px_0px_#11131C] backdrop-blur-md dark:border-[#353D5E]">
                   <dl className="divide-y divide-white/10">
                     {(shortRuntime || detail?.runtime) && (
                       <div className="flex items-center justify-between gap-4 py-2 first:pt-0">
