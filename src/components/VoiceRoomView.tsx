@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Bot,
+  ChevronDown,
   Eye,
   EyeOff,
   Headphones,
@@ -16,9 +17,11 @@ import {
   MicOff,
   Minimize2,
   MonitorUp,
+  MoreHorizontal,
   Music,
   PanelRight,
   PhoneOff,
+  Settings,
   Users,
   Volume2,
 } from 'lucide-react';
@@ -321,7 +324,29 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   const [showMemberTilesWhileSharing, setShowMemberTilesWhileSharing] =
     useState(false);
   const [hiddenStreamUids, setHiddenStreamUids] = useState<string[]>([]);
+  const [openDockMenu, setOpenDockMenu] = useState<'mic' | 'more' | null>(null);
+  const dockRef = useRef<HTMLDivElement | null>(null);
   const isRestrictedMute = isChillingChannel || Boolean(speakRestrictedReason);
+
+  useEffect(() => {
+    if (!openDockMenu) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (dockRef.current && !dockRef.current.contains(event.target as Node)) {
+        setOpenDockMenu(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenDockMenu(null);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openDockMenu]);
 
   // Clear hidden flags automatically if a remote streamer stops sharing so a future stream opens cleanly
   useEffect(() => {
@@ -875,8 +900,11 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
         )}
       </div>
 
-      {/* Discord Call Controls Bar */}
-      <div className="flex shrink-0 flex-col items-center gap-2 border-t-2 border-[#11131C] bg-[#D0D6FF] px-4 py-3 dark:border-[#323958] dark:bg-[#171B2A]">
+      {/* Discord-Style Grouped Cartoon Call Controls Bar */}
+      <div
+        ref={dockRef}
+        className="relative flex shrink-0 flex-col items-center gap-2 border-t-2 border-[#11131C] bg-[#D0D6FF] px-3 py-3 dark:border-[#323958] dark:bg-[#171B2A] sm:px-4"
+      >
         {inputMode === 'push_to_talk' && !isRestrictedMute && (
           <button
             type="button"
@@ -898,103 +926,310 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           </button>
         )}
 
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <button
-            type="button"
-            onClick={onToggleMute}
-            disabled={isRestrictedMute}
-            aria-pressed={isMuted || isRestrictedMute}
-            title={
-              isChillingChannel
-                ? 'Listeners are automatically muted in 24/7 Music channels'
-                : speakRestrictedReason
-                ? speakRestrictedReason
-                : isMuted
-                ? 'Unmute'
-                : 'Mute'
-            }
-            className={`ink-btn flex h-11 items-center gap-2 rounded-full px-4 text-xs font-extrabold ${
-              isMuted || isRestrictedMute
-                ? 'bg-[#F43F5E] text-white'
-                : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
-            } ${isRestrictedMute ? 'cursor-not-allowed opacity-90' : ''}`}
-          >
-            {isMuted || isRestrictedMute ? (
-              <MicOff className="h-4 w-4" />
-            ) : (
-              <Mic className="h-4 w-4" />
+        <div className="relative flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
+          {/* Group 1: Audio Capsule (Mute + dropdown, Deafen) */}
+          <div className="relative flex h-12 items-center gap-0.5 rounded-[18px] border-2 border-[#11131C] bg-[#ECEEFF] p-1 shadow-[3px_3px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]">
+            <div className="flex items-center">
+              <button
+                type="button"
+                onClick={onToggleMute}
+                disabled={isRestrictedMute}
+                aria-pressed={isMuted || isRestrictedMute}
+                aria-label={
+                  isChillingChannel
+                    ? 'Auto-Muted in 24/7 Music channel'
+                    : speakRestrictedReason
+                    ? `Listen-Only: ${speakRestrictedReason}`
+                    : isMuted
+                    ? 'Unmute microphone'
+                    : 'Mute microphone'
+                }
+                title={
+                  isChillingChannel
+                    ? 'Listeners are automatically muted in 24/7 Music channels'
+                    : speakRestrictedReason
+                    ? speakRestrictedReason
+                    : isMuted
+                    ? 'Unmute'
+                    : 'Mute'
+                }
+                className={`relative flex h-9 w-10 items-center justify-center rounded-xl transition-all active:translate-y-[1px] ${
+                  isMuted || isRestrictedMute
+                    ? 'border-[1.5px] border-[#11131C] bg-[#F43F5E] text-white shadow-[1.5px_1.5px_0px_#11131C] hover:bg-[#E11D48] dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]'
+                    : 'text-[#11131C] hover:bg-[#D8DCFF] dark:text-[#F1F4FF] dark:hover:bg-[#313958]'
+                } ${isRestrictedMute ? 'cursor-not-allowed opacity-90' : ''}`}
+              >
+                {isMuted || isRestrictedMute ? (
+                  <MicOff className="h-[19px] w-[19px]" />
+                ) : (
+                  <Mic className="h-[19px] w-[19px]" />
+                )}
+                {isRestrictedMute && (
+                  <Lock className="absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full bg-[#11131C] p-[1px] text-white" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenDockMenu((prev) => (prev === 'mic' ? null : 'mic'))
+                }
+                aria-label="Microphone options"
+                aria-expanded={openDockMenu === 'mic'}
+                title="Voice & Mic Options"
+                className={`flex h-9 w-6 items-center justify-center rounded-lg text-[#3B4260] transition-colors hover:bg-[#D8DCFF] hover:text-[#11131C] dark:text-[#AEB7DA] dark:hover:bg-[#313958] dark:hover:text-white ${
+                  openDockMenu === 'mic'
+                    ? 'bg-[#D8DCFF] text-[#11131C] dark:bg-[#313958] dark:text-white'
+                    : ''
+                }`}
+              >
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${
+                    openDockMenu === 'mic' ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="mx-0.5 h-6 w-[1.5px] rounded-full bg-[#11131C]/15 dark:bg-white/10" />
+
+            <button
+              type="button"
+              onClick={onToggleDeafen}
+              aria-pressed={isDeafened}
+              aria-label={isDeafened ? 'Undeafen audio' : 'Deafen audio'}
+              title={isDeafened ? 'Undeafen' : 'Deafen'}
+              className={`flex h-9 w-10 items-center justify-center rounded-xl transition-all active:translate-y-[1px] ${
+                isDeafened
+                  ? 'border-[1.5px] border-[#11131C] bg-[#F43F5E] text-white shadow-[1.5px_1.5px_0px_#11131C] hover:bg-[#E11D48] dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]'
+                  : 'text-[#11131C] hover:bg-[#D8DCFF] dark:text-[#F1F4FF] dark:hover:bg-[#313958]'
+              }`}
+            >
+              {isDeafened ? (
+                <HeadphoneOff className="h-[19px] w-[19px]" />
+              ) : (
+                <Headphones className="h-[19px] w-[19px]" />
+              )}
+            </button>
+
+            {openDockMenu === 'mic' && (
+              <div
+                role="menu"
+                className="ink-card absolute bottom-[calc(100%+10px)] left-0 z-40 w-60 rounded-2xl bg-[#ECEEFF] p-2 text-xs text-[#11131C] dark:bg-[#1E2336] dark:text-[#F1F4FF]"
+              >
+                <div className="mb-1.5 rounded-xl border-[1.5px] border-[#11131C]/15 bg-white/70 px-2.5 py-2 dark:border-[#353D5E] dark:bg-[#242A42]">
+                  <p className="font-mono text-[10px] font-extrabold uppercase tracking-wide text-[#4B5270] dark:text-[#8E98C2]">
+                    Input Mode
+                  </p>
+                  <p className="mt-0.5 font-display text-xs font-extrabold">
+                    {inputMode === 'push_to_talk'
+                      ? `Push to Talk ([${pttKeyLabel}])`
+                      : 'Voice Activity'}
+                  </p>
+                  {isRestrictedMute && (
+                    <p className="mt-1 text-[11px] font-semibold text-[#E11D48] dark:text-[#FDA4AF]">
+                      {isChillingChannel
+                        ? 'Auto-muted in 24/7 Music channels.'
+                        : speakRestrictedReason}
+                    </p>
+                  )}
+                </div>
+
+                {micError && !isRestrictedMute && onRetryMic && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onRetryMic();
+                      setOpenDockMenu(null);
+                    }}
+                    className="mb-1 flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left font-bold text-[#9F1239] transition-colors hover:bg-[#FFE4E8] dark:text-[#FDA4AF] dark:hover:bg-[#3A1924]"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    <span>Retry Microphone</span>
+                  </button>
+                )}
+
+                {onOpenKeybindSettings && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onOpenKeybindSettings();
+                      setOpenDockMenu(null);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left font-bold transition-colors hover:bg-[#D8DCFF] dark:hover:bg-[#2E3554]"
+                  >
+                    <Keyboard className="h-4 w-4 shrink-0 text-[#4B55F6] dark:text-[#8B95FF]" />
+                    <span>Voice &amp; Keybind Settings</span>
+                  </button>
+                )}
+              </div>
             )}
-            <span>
-              {isChillingChannel
-                ? 'Auto-Muted'
-                : speakRestrictedReason
-                ? 'Listen-Only'
-                : isMuted
-                ? 'Unmute'
-                : 'Mute'}
-            </span>
-            {isRestrictedMute && <Lock className="h-3.5 w-3.5 opacity-85" />}
-          </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={onToggleDeafen}
-            aria-pressed={isDeafened}
-            className={`ink-btn flex h-11 items-center gap-2 rounded-full px-4 text-xs font-extrabold ${
-              isDeafened
-                ? 'bg-[#F43F5E] text-white'
-                : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
-            }`}
-          >
-            {isDeafened ? (
-              <HeadphoneOff className="h-4 w-4" />
-            ) : (
-              <Headphones className="h-4 w-4" />
+          {/* Group 2: Stage & Tools Capsule (Share Screen, Chat, Members, More) */}
+          <div className="relative flex h-12 items-center gap-1 rounded-[18px] border-2 border-[#11131C] bg-[#ECEEFF] p-1 shadow-[3px_3px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]">
+            <button
+              type="button"
+              onClick={onToggleScreenShare}
+              disabled={isChillingChannel}
+              aria-pressed={isSharingScreen && !isChillingChannel}
+              aria-label={
+                isChillingChannel
+                  ? 'Screen sharing disabled'
+                  : isSharingScreen
+                  ? 'Stop sharing screen'
+                  : 'Share screen'
+              }
+              title={
+                isChillingChannel
+                  ? 'Screen sharing is disabled in 24/7 Music channels'
+                  : isSharingScreen
+                  ? 'Stop Share'
+                  : 'Share Screen'
+              }
+              className={`relative flex h-9 w-10 items-center justify-center rounded-xl transition-all active:translate-y-[1px] ${
+                isChillingChannel
+                  ? 'cursor-not-allowed text-[#4B5270]/60 dark:text-[#8E98C2]/50'
+                  : isSharingScreen
+                  ? 'border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] hover:bg-[#34D87B] dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]'
+                  : 'text-[#11131C] hover:bg-[#D8DCFF] dark:text-[#F1F4FF] dark:hover:bg-[#313958]'
+              }`}
+            >
+              <MonitorUp className="h-[19px] w-[19px]" />
+              {isChillingChannel && (
+                <Lock className="absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full bg-[#11131C] p-[1px] text-white" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleChat}
+              aria-pressed={isChatOpen}
+              aria-label={isChatOpen ? 'Hide voice chat' : 'Show voice chat'}
+              title={isChatOpen ? 'Hide Chat' : 'Show Chat'}
+              className={`flex h-9 w-10 items-center justify-center rounded-xl transition-all active:translate-y-[1px] ${
+                isChatOpen
+                  ? 'border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]'
+                  : 'text-[#11131C] hover:bg-[#D8DCFF] dark:text-[#F1F4FF] dark:hover:bg-[#313958]'
+              }`}
+            >
+              <MessageSquare className="h-[18px] w-[18px]" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleMembers}
+              aria-pressed={isMembersOpen}
+              aria-label={isMembersOpen ? 'Hide members list' : 'Show members list'}
+              title={isMembersOpen ? 'Hide Members' : 'Show Members'}
+              className={`flex h-9 w-10 items-center justify-center rounded-xl transition-all active:translate-y-[1px] ${
+                isMembersOpen
+                  ? 'border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]'
+                  : 'text-[#11131C] hover:bg-[#D8DCFF] dark:text-[#F1F4FF] dark:hover:bg-[#313958]'
+              }`}
+            >
+              <Users className="h-[18px] w-[18px]" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setOpenDockMenu((prev) => (prev === 'more' ? null : 'more'))
+              }
+              aria-label="More call options"
+              aria-expanded={openDockMenu === 'more'}
+              title="More Options"
+              className={`flex h-9 w-10 items-center justify-center rounded-xl transition-all active:translate-y-[1px] ${
+                openDockMenu === 'more'
+                  ? 'border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]'
+                  : 'text-[#11131C] hover:bg-[#D8DCFF] dark:text-[#F1F4FF] dark:hover:bg-[#313958]'
+              }`}
+            >
+              <MoreHorizontal className="h-[19px] w-[19px]" />
+            </button>
+
+            {openDockMenu === 'more' && (
+              <div
+                role="menu"
+                className="ink-card absolute bottom-[calc(100%+10px)] right-0 z-40 w-56 rounded-2xl bg-[#ECEEFF] p-2 text-xs text-[#11131C] dark:bg-[#1E2336] dark:text-[#F1F4FF]"
+              >
+                {hasVisibleScreenShare && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowMemberTilesWhileSharing((prev) => !prev);
+                      setOpenDockMenu(null);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left font-bold transition-colors hover:bg-[#D8DCFF] dark:hover:bg-[#2E3554]"
+                  >
+                    <Users className="h-4 w-4 shrink-0 text-[#4B55F6] dark:text-[#8B95FF]" />
+                    <span>
+                      {showMemberTilesWhileSharing
+                        ? 'Hide Member Tiles'
+                        : 'Show Member Tiles'}
+                    </span>
+                  </button>
+                )}
+
+                {audioPlaybackBlocked && onEnableAudio && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onEnableAudio();
+                      setOpenDockMenu(null);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left font-bold text-[#15803D] transition-colors hover:bg-[#DCFCE7] dark:text-[#48E58B] dark:hover:bg-[#163326]"
+                  >
+                    <Volume2 className="h-4 w-4 shrink-0" />
+                    <span>Enable Incoming Audio</span>
+                  </button>
+                )}
+
+                {micError && !isRestrictedMute && onRetryMic && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onRetryMic();
+                      setOpenDockMenu(null);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left font-bold text-[#9F1239] transition-colors hover:bg-[#FFE4E8] dark:text-[#FDA4AF] dark:hover:bg-[#3A1924]"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    <span>Retry Microphone</span>
+                  </button>
+                )}
+
+                {onOpenKeybindSettings && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onOpenKeybindSettings();
+                      setOpenDockMenu(null);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left font-bold transition-colors hover:bg-[#D8DCFF] dark:hover:bg-[#2E3554]"
+                  >
+                    <Settings className="h-4 w-4 shrink-0 text-[#4B55F6] dark:text-[#8B95FF]" />
+                    <span>Voice &amp; Keybind Settings</span>
+                  </button>
+                )}
+              </div>
             )}
-            <span className="hidden sm:inline">
-              {isDeafened ? 'Undeafen' : 'Deafen'}
-            </span>
-          </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={onToggleScreenShare}
-            disabled={isChillingChannel}
-            aria-pressed={isSharingScreen && !isChillingChannel}
-            title={
-              isChillingChannel
-                ? 'Screen sharing is disabled in 24/7 Music channels'
-                : isSharingScreen
-                ? 'Stop Share'
-                : 'Share Screen'
-            }
-            className={`ink-btn flex h-11 items-center gap-2 rounded-full px-4 text-xs font-extrabold ${
-              isChillingChannel
-                ? 'cursor-not-allowed bg-[#ECEEFF]/60 text-[#4B5270] opacity-75 dark:bg-[#242A42]/60 dark:text-[#8E98C2]'
-                : isSharingScreen
-                ? 'bg-[#48E58B] text-[#11131C]'
-                : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
-            }`}
-          >
-            <MonitorUp className="h-4 w-4" />
-            <span className="hidden sm:inline">
-              {isChillingChannel
-                ? 'Share Disabled'
-                : isSharingScreen
-                ? 'Stop Share'
-                : 'Share Screen'}
-            </span>
-            {isChillingChannel && <Lock className="h-3.5 w-3.5 opacity-85" />}
-          </button>
-
+          {/* Group 3: Standalone Red Disconnect Button */}
           <button
             type="button"
             onClick={onDisconnect}
             aria-label="Disconnect from voice"
-            className="ink-btn flex h-11 items-center gap-2 rounded-full bg-[#F43F5E] px-5 text-xs font-extrabold text-white"
+            title="Disconnect"
+            className="ink-btn flex h-12 w-[68px] items-center justify-center rounded-[18px] bg-[#F43F5E] text-white hover:bg-[#E11D48]"
           >
-            <PhoneOff className="h-4 w-4" />
-            <span>Disconnect</span>
+            <PhoneOff className="h-5 w-5" />
           </button>
         </div>
       </div>

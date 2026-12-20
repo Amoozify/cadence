@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Phone, PhoneOff, Video } from 'lucide-react';
+import { ArrowRightLeft, Phone, PhoneOff, Video } from 'lucide-react';
 import {
   SUPABASE_ANON_KEY,
   SUPABASE_URL,
@@ -96,6 +96,7 @@ import {
   playShopPurchaseCue,
   playVoiceJoinCue,
   playVoiceLeaveCue,
+  playVoiceMoveCue,
   setAudioThemeMode,
 } from './utils/audioSynth';
 import {
@@ -176,6 +177,7 @@ import { SendVcoinGiftModal } from './components/SendVcoinGiftModal';
 import { ShopView } from './components/ShopView';
 import { VoskPlusView } from './components/VoskPlusView';
 import { MusicPlayerView } from './components/MusicPlayerView';
+import { FloatingMusicWidget } from './components/FloatingMusicWidget';
 import { ExplorePulseView } from './components/ExplorePulseView';
 import {
   AppNotificationItem,
@@ -940,6 +942,7 @@ export default function App() {
   const [voiceDisconnectToast, setVoiceDisconnectToast] = useState<{
     id: string;
     message: string;
+    tone?: 'danger' | 'move';
   } | null>(null);
   const handleIncomingChatSignalRef = useRef<(signal: ChatRealtimeSignal) => void>(
     () => undefined
@@ -6308,7 +6311,76 @@ export default function App() {
           setVoiceDisconnectToast({
             id: `${Date.now()}`,
             message: 'You were disconnected from voice by a moderator',
+            tone: 'danger',
           });
+        }
+        return;
+      }
+
+      if (signal.action === 'move' && signal.targetChannelId) {
+        const targetChannelId = signal.targetChannelId;
+        const targetSrv = servers.find((s) => s.id === signal.serverId);
+        const targetVc = targetSrv?.voiceChannels.find(
+          (v) => v.id === targetChannelId
+        );
+        const movingIntoMusic =
+          signal.serverId === DEFAULT_COMMUNITY_SERVER.id &&
+          Boolean(getMusicChannelKind(targetVc ?? { id: targetChannelId }));
+
+        const prevTargetChannelId =
+          livePresenceMap[signal.targetUid]?.activeVoiceChannelId ||
+          members.find((m) => m.uid === signal.targetUid)?.activeVoiceChannelId ||
+          '';
+
+        setLivePresenceMap((prev) => {
+          const existing = prev[signal.targetUid];
+          if (!existing) return prev;
+          return {
+            ...prev,
+            [signal.targetUid]: {
+              ...existing,
+              activeVoiceServerId: signal.serverId,
+              activeVoiceChannelId: targetChannelId,
+              isSharingScreen: movingIntoMusic
+                ? false
+                : existing.isSharingScreen,
+            },
+          };
+        });
+        setMembers((prev) =>
+          prev.map((m) =>
+            m.uid === signal.targetUid
+              ? {
+                  ...m,
+                  activeVoiceServerId: signal.serverId,
+                  activeVoiceChannelId: targetChannelId,
+                  isSharingScreen: movingIntoMusic ? false : m.isSharingScreen,
+                }
+              : m
+          )
+        );
+
+        const isSelfTarget = signal.targetUid === selfUid;
+        const isViewerInvolved =
+          activeVoice?.serverId === signal.serverId &&
+          (activeVoice.channelId === targetChannelId ||
+            (Boolean(prevTargetChannelId) &&
+              activeVoice.channelId === prevTargetChannelId));
+
+        if (isSelfTarget) {
+          handleJoinVoice(signal.serverId, targetChannelId, {
+            skipJoinCue: true,
+          });
+          playVoiceMoveCue(userProfile?.soundEnabled === false);
+          const channelLabel = targetVc?.name ?? 'another voice channel';
+          const byLabel = signal.actorName ? ` by ${signal.actorName}` : '';
+          setVoiceDisconnectToast({
+            id: `${Date.now()}`,
+            message: `Moved to ${channelLabel}${byLabel}`,
+            tone: 'move',
+          });
+        } else if (isViewerInvolved) {
+          playVoiceMoveCue(userProfile?.soundEnabled === false);
         }
         return;
       }
@@ -7385,7 +7457,11 @@ export default function App() {
     presenceRef.current.updateTrack(payload);
   };
 
-  const handleJoinVoice = (serverId: string, channelId: string) => {
+  const handleJoinVoice = (
+    serverId: string,
+    channelId: string,
+    options?: { skipJoinCue?: boolean }
+  ) => {
     const isJoiningNewChannel =
       activeVoice?.serverId !== serverId || activeVoice?.channelId !== channelId;
     const targetSrv = servers.find((s) => s.id === serverId);
@@ -7438,7 +7514,7 @@ export default function App() {
     setActiveVoice({ serverId, channelId });
     setIsMobileSidebarOpen(false);
 
-    if (isJoiningNewChannel) {
+    if (isJoiningNewChannel && !options?.skipJoinCue) {
       playVoiceJoinCue(userProfile?.soundEnabled === false);
     }
 
@@ -8735,6 +8811,114 @@ export default function App() {
       serverId: srv.id,
       targetUid: target.uid,
       action: 'disconnect',
+    });
+  };
+
+  const canMoveVoiceMembersInServer = (
+    srv: DiscordServer | null | undefined
+  ): boolean => {
+    if (!srv) return false;
+    return isSelfOwner || srv.ownerId === selfUid;
+  };
+
+  const canCallerMoveTarget = (
+    srv: DiscordServer | null | undefined,
+    target: MemberPresence
+  ): boolean => {
+    if (!srv || !canMoveVoiceMembersInServer(srv)) return false;
+    if (target.isBot) return false;
+    if (
+      target.uid !== selfUid &&
+      (isOwnerEmail(target.email) || target.hubRole === 'owner') &&
+      !isOwnerEmail(authUser?.email)
+    ) {
+      return false;
+    }
+    return Boolean(
+      target.activeVoiceServerId === srv.id && target.activeVoiceChannelId
+    );
+  };
+
+  const handleMoveVoiceMember = (
+    target: MemberPresence,
+    serverId: string,
+    targetChannelId: string
+  ) => {
+    const srv = servers.find((s) => s.id === serverId);
+    if (!srv || !canMoveVoiceMembersInServer(srv)) return;
+    if (target.isBot) return;
+    if (
+      target.uid !== selfUid &&
+      (isOwnerEmail(target.email) || target.hubRole === 'owner') &&
+      !isOwnerEmail(authUser?.email)
+    ) {
+      return;
+    }
+    const targetVc = srv.voiceChannels.find((v) => v.id === targetChannelId);
+    if (!targetVc) return;
+    const currentChannelId =
+      target.uid === selfUid
+        ? activeVoice?.serverId === serverId
+          ? activeVoice.channelId
+          : ''
+        : livePresenceMap[target.uid]?.activeVoiceChannelId ||
+          target.activeVoiceChannelId ||
+          '';
+    if (currentChannelId === targetChannelId) return;
+
+    const movingIntoMusic =
+      serverId === DEFAULT_COMMUNITY_SERVER.id &&
+      Boolean(getMusicChannelKind(targetVc));
+
+    playVoiceMoveCue(userProfile?.soundEnabled === false);
+
+    if (target.uid === selfUid) {
+      handleJoinVoice(serverId, targetChannelId, { skipJoinCue: true });
+      setVoiceDisconnectToast({
+        id: `${Date.now()}`,
+        message: `Moved to ${targetVc.name}`,
+        tone: 'move',
+      });
+      return;
+    }
+
+    setLivePresenceMap((prev) => {
+      const existing = prev[target.uid];
+      if (!existing) return prev;
+      return {
+        ...prev,
+        [target.uid]: {
+          ...existing,
+          activeVoiceServerId: serverId,
+          activeVoiceChannelId: targetChannelId,
+          isSharingScreen: movingIntoMusic ? false : existing.isSharingScreen,
+        },
+      };
+    });
+    setMembers((prev) =>
+      prev.map((m) =>
+        m.uid === target.uid
+          ? {
+              ...m,
+              activeVoiceServerId: serverId,
+              activeVoiceChannelId: targetChannelId,
+              isSharingScreen: movingIntoMusic ? false : m.isSharingScreen,
+            }
+          : m
+      )
+    );
+    presenceRef.current?.sendChatSignal({
+      kind: 'voice_moderation',
+      serverId,
+      targetUid: target.uid,
+      action: 'move',
+      targetChannelId,
+      actorName: selfMember.displayName,
+    });
+    setVoiceDisconnectToast({
+      id: `${Date.now()}`,
+      message: `Moved ${target.displayName} to ${targetVc.name}`,
+      tone: 'move',
     });
   };
 
@@ -10149,8 +10333,14 @@ export default function App() {
           members={allMembersWithSelf}
           activeServerId={activeServer?.id ?? null}
           activeVoiceServerId={activeVoice?.serverId ?? null}
-          isHomeActive={navMode === 'home' && destination.kind !== 'explore'}
+          isHomeActive={
+            navMode === 'home' &&
+            destination.kind !== 'explore' &&
+            destination.kind !== 'music'
+          }
           isExploreActive={destination.kind === 'explore'}
+          isMusicActive={destination.kind === 'music'}
+          isMusicPlaying={isMusicDeckPlaying}
           unreadByServer={unreadByServer}
           mentionUnreadByServer={mentionUnreadByServer}
           unreadDmNotifications={unreadDmNotifications}
@@ -10163,6 +10353,10 @@ export default function App() {
             setFocusedPulseId(null);
             setNavMode('home');
             setDestination({ kind: 'explore' });
+          }}
+          onSelectMusic={() => {
+            setNavMode('home');
+            setDestination({ kind: 'music' });
           }}
           onSelectDm={(peerUid) => {
             setNavMode('home');
@@ -10232,6 +10426,8 @@ export default function App() {
             setDestination({ kind: 'text', serverId: srvId, channelId: chId });
           }}
           onJoinVoiceChannel={handleJoinVoice}
+          canMoveVoiceMembers={canMoveVoiceMembersInServer(activeServer)}
+          onMoveVoiceMember={handleMoveVoiceMember}
           onCreateChannel={(kind, categoryId) =>
             setChannelModalTarget({ kind, categoryId })
           }
@@ -10288,8 +10484,14 @@ export default function App() {
               members={allMembersWithSelf}
               activeServerId={activeServer?.id ?? null}
               activeVoiceServerId={activeVoice?.serverId ?? null}
-              isHomeActive={navMode === 'home' && destination.kind !== 'explore'}
+              isHomeActive={
+                navMode === 'home' &&
+                destination.kind !== 'explore' &&
+                destination.kind !== 'music'
+              }
               isExploreActive={destination.kind === 'explore'}
+              isMusicActive={destination.kind === 'music'}
+              isMusicPlaying={isMusicDeckPlaying}
               unreadByServer={unreadByServer}
               mentionUnreadByServer={mentionUnreadByServer}
               unreadDmNotifications={unreadDmNotifications}
@@ -10303,6 +10505,11 @@ export default function App() {
                 setFocusedPulseId(null);
                 setNavMode('home');
                 setDestination({ kind: 'explore' });
+                setIsMobileSidebarOpen(false);
+              }}
+              onSelectMusic={() => {
+                setNavMode('home');
+                setDestination({ kind: 'music' });
                 setIsMobileSidebarOpen(false);
               }}
               onSelectDm={(peerUid) => {
@@ -10387,6 +10594,8 @@ export default function App() {
                 setIsMobileSidebarOpen(false);
               }}
               onJoinVoiceChannel={handleJoinVoice}
+              canMoveVoiceMembers={canMoveVoiceMembersInServer(activeServer)}
+              onMoveVoiceMember={handleMoveVoiceMember}
               onCreateChannel={(kind, categoryId) => {
                 setIsMobileSidebarOpen(false);
                 setChannelModalTarget({ kind, categoryId });
@@ -10525,16 +10734,24 @@ export default function App() {
           <div
             role="status"
             aria-live="polite"
-            className="fixed top-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2.5 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-4 py-2.5 text-[#9F1239] shadow-[4px_4px_0px_#11131C] dark:border-[#FB7185] dark:bg-[#2F131D] dark:text-[#FFE4E8] dark:shadow-[4px_4px_0px_#06070C]"
+            className={`fixed top-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2.5 rounded-xl border-2 px-4 py-2.5 shadow-[4px_4px_0px_#11131C] dark:shadow-[4px_4px_0px_#06070C] ${
+              voiceDisconnectToast.tone === 'move'
+                ? 'border-[#11131C] bg-[#DCFCE7] text-[#14532D] dark:border-[#48E58B] dark:bg-[#132E22] dark:text-[#DCFCE7]'
+                : 'border-[#11131C] bg-[#FFE4E8] text-[#9F1239] dark:border-[#FB7185] dark:bg-[#2F131D] dark:text-[#FFE4E8]'
+            }`}
           >
-            <PhoneOff className="h-4 w-4 shrink-0 text-[#E11D48] dark:text-[#FB7185]" />
+            {voiceDisconnectToast.tone === 'move' ? (
+              <ArrowRightLeft className="h-4 w-4 shrink-0 text-[#16A34A] dark:text-[#48E58B]" />
+            ) : (
+              <PhoneOff className="h-4 w-4 shrink-0 text-[#E11D48] dark:text-[#FB7185]" />
+            )}
             <span className="text-xs font-extrabold whitespace-nowrap">
               {voiceDisconnectToast.message}
             </span>
             <button
               type="button"
               onClick={() => setVoiceDisconnectToast(null)}
-              aria-label="Dismiss voice disconnect notice"
+              aria-label="Dismiss voice notice"
               className="rounded-md px-1.5 py-0.5 text-xs font-extrabold hover:bg-black/10 dark:hover:bg-white/10"
             >
               ×
@@ -10950,12 +11167,37 @@ export default function App() {
               onToggleServerVoiceMute={handleToggleServerVoiceMute}
               onToggleServerVoiceMuteDeafen={handleToggleServerVoiceMuteDeafen}
               onDisconnectMember={handleDisconnectVoiceMember}
+              canMoveTarget={canCallerMoveTarget(
+                moderationContextServer,
+                liveMember
+              )}
+              voiceChannels={
+                moderationContextServer?.voiceChannels.map((vc) => ({
+                  id: vc.id,
+                  name: vc.name,
+                })) ?? []
+              }
+              onMoveMemberToChannel={(m, targetChannelId) => {
+                if (!moderationContextServer) return;
+                handleMoveVoiceMember(
+                  m,
+                  moderationContextServer.id,
+                  targetChannelId
+                );
+              }}
               onTimeoutMember={handleTimeoutMember}
               onKickMember={handleKickMember}
               onBanMember={handleBanMember}
             />
           );
         })()}
+      <FloatingMusicWidget
+        visible={destination.kind !== 'music'}
+        onOpenPlayer={() => {
+          setNavMode('home');
+          setDestination({ kind: 'music' });
+        }}
+      />
       <NotificationDrawer />
     </div>
     </NotificationsProvider>

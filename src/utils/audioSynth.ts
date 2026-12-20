@@ -261,6 +261,63 @@ export function playPeerLeaveCue(mutedOrDisabled: boolean): void {
   });
 }
 
+/**
+ * 4b. Voice move (owner drags/moves a user to another voice channel):
+ * distinctive cartoon magnetic whoosh-zip followed by a crisp landing pop chime.
+ */
+export function playVoiceMoveCue(mutedOrDisabled: boolean): void {
+  if (mutedOrDisabled) return;
+  withAudioContext((ctx) => {
+    // Magnetic warp-whoosh rising then snapping in
+    scheduleTone(ctx, {
+      startOffset: 0,
+      duration: 0.11,
+      freqStart: 220,
+      freqEnd: 680,
+      peakGain: 0.24,
+      type: 'triangle',
+      attack: 0.006,
+      filterHz: 2200,
+    });
+    scheduleTone(ctx, {
+      startOffset: 0.07,
+      duration: 0.09,
+      freqStart: 760,
+      freqEnd: 460,
+      peakGain: 0.18,
+      type: 'sine',
+      attack: 0.004,
+    });
+    // Crisp bouncy portal-landing double chime (D5 -> A5 -> D6 sparkle)
+    scheduleTone(ctx, {
+      startOffset: 0.12,
+      duration: 0.14,
+      freqStart: 587.33, // D5
+      peakGain: 0.26,
+      type: 'triangle',
+      attack: 0.003,
+      filterHz: 2800,
+    });
+    scheduleTone(ctx, {
+      startOffset: 0.185,
+      duration: 0.2,
+      freqStart: 880.0, // A5
+      peakGain: 0.28,
+      type: 'triangle',
+      attack: 0.003,
+      filterHz: 3200,
+    });
+    scheduleTone(ctx, {
+      startOffset: 0.195,
+      duration: 0.26,
+      freqStart: 1174.66, // D6 shimmer
+      peakGain: 0.16,
+      type: 'sine',
+      attack: 0.004,
+    });
+  });
+}
+
 let lastChatCueAtMs = 0;
 
 /**

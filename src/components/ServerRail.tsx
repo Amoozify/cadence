@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Globe, MonitorUp, Plus, Users, Volume2 } from 'lucide-react';
+import { Disc3, Globe, MonitorUp, Plus, Users, Volume2 } from 'lucide-react';
 import { ReelsIcon } from './ReelsIcon';
 import { DiscordServer, MemberPresence } from '../types/voice';
 import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
@@ -17,12 +17,15 @@ interface ServerRailProps {
   activeVoiceServerId?: string | null;
   isHomeActive: boolean;
   isExploreActive?: boolean;
+  isMusicActive?: boolean;
+  isMusicPlaying?: boolean;
   unreadByServer?: Record<string, number>;
   mentionUnreadByServer?: Record<string, number>;
   unreadDmNotifications?: UnreadDmNotification[];
   christmasMode?: boolean;
   onSelectHome: () => void;
   onSelectExplore?: () => void;
+  onSelectMusic?: () => void;
   onSelectDm?: (peerUid: string) => void;
   onSelectServer: (serverId: string) => void;
   onOpenCreateServer: () => void;
@@ -42,12 +45,15 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   activeVoiceServerId = null,
   isHomeActive,
   isExploreActive = false,
+  isMusicActive = false,
+  isMusicPlaying = false,
   unreadByServer = {},
   mentionUnreadByServer = {},
   unreadDmNotifications = [],
   christmasMode = true,
   onSelectHome,
   onSelectExplore,
+  onSelectMusic,
   onSelectDm,
   onSelectServer,
   onOpenCreateServer,
@@ -327,6 +333,54 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               </button>
             </div>
           </>
+        )}
+
+        {onSelectMusic && (
+          <div className="relative flex items-center">
+            {isMusicActive && (
+              <span
+                aria-hidden="true"
+                className="absolute -left-3 h-7 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#48E58B]"
+              />
+            )}
+            <button
+              type="button"
+              onClick={onSelectMusic}
+              aria-label="Music Player"
+              title="Music Player"
+              aria-current={isMusicActive ? 'page' : undefined}
+              className={`ink-btn relative flex h-11 w-11 items-center justify-center bg-gradient-to-br from-[#10B981] via-[#34D399] to-[#48E58B] text-[#11131C] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#48E58B] ${
+                isMusicActive
+                  ? 'rounded-xl ring-2 ring-[#48E58B] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#48E58B] dark:ring-offset-[#131622]'
+                  : 'rounded-full'
+              }`}
+            >
+              <Disc3
+                className={`h-[22px] w-[22px] stroke-[2.25] transition-transform duration-200 ${
+                  isMusicPlaying ? 'vosk-spin-vinyl' : ''
+                } ${isMusicActive ? 'scale-105' : ''}`}
+              />
+              {isMusicPlaying && (
+                <span
+                  aria-label="Playing"
+                  className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center gap-[1.5px] rounded-full border-[1.5px] border-[#11131C] bg-[#11131C] px-1 dark:border-[#07090E]"
+                >
+                  <span
+                    className="h-2 w-[2px] rounded-sm bg-[#48E58B] vosk-eq-bar"
+                    style={{ animationDuration: '0.62s' }}
+                  />
+                  <span
+                    className="h-2 w-[2px] rounded-sm bg-[#48E58B] vosk-eq-bar"
+                    style={{ animationDelay: '160ms', animationDuration: '0.52s' }}
+                  />
+                  <span
+                    className="h-2 w-[2px] rounded-sm bg-[#48E58B] vosk-eq-bar"
+                    style={{ animationDelay: '280ms', animationDuration: '0.72s' }}
+                  />
+                </span>
+              )}
+            </button>
+          </div>
         )}
       </nav>
 

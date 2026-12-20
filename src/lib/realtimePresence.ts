@@ -137,10 +137,12 @@ export type ChatRealtimeSignal =
       kind: 'voice_moderation';
       serverId: string;
       targetUid: string;
-      action: 'voice_state' | 'disconnect' | 'timeout' | 'kick' | 'ban';
+      action: 'voice_state' | 'disconnect' | 'move' | 'timeout' | 'kick' | 'ban';
       muted?: boolean;
       deafened?: boolean;
       timeoutUntil?: number;
+      targetChannelId?: string;
+      actorName?: string;
     }
   | {
       kind: 'friend_relation_update';

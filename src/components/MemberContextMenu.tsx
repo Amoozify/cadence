@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  ArrowRightLeft,
   Ban,
   Check,
   Clock,
@@ -49,6 +50,12 @@ export interface MemberContextMenuProps {
   onToggleServerVoiceMute?: (member: MemberPresence) => void;
   onToggleServerVoiceMuteDeafen?: (member: MemberPresence) => void;
   onDisconnectMember?: (member: MemberPresence) => void;
+  canMoveTarget?: boolean;
+  voiceChannels?: Array<{ id: string; name: string }>;
+  onMoveMemberToChannel?: (
+    member: MemberPresence,
+    targetChannelId: string
+  ) => void;
   onTimeoutMember?: (member: MemberPresence, minutes: number | null) => void;
   onKickMember?: (member: MemberPresence) => void;
   onBanMember?: (member: MemberPresence) => void;
@@ -90,6 +97,9 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
   onToggleServerVoiceMute,
   onToggleServerVoiceMuteDeafen,
   onDisconnectMember,
+  canMoveTarget = false,
+  voiceChannels = [],
+  onMoveMemberToChannel,
   onTimeoutMember,
   onKickMember,
   onBanMember,
@@ -100,6 +110,7 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
     top: y,
   });
   const [timeoutPickerOpen, setTimeoutPickerOpen] = useState(false);
+  const [movePickerOpen, setMovePickerOpen] = useState(false);
 
   useLayoutEffect(() => {
     const el = menuRef.current;
@@ -112,7 +123,7 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
       left: Math.min(Math.max(pad, x), maxLeft),
       top: Math.min(Math.max(pad, y), maxTop),
     });
-  }, [x, y, timeoutPickerOpen, canModerateTarget, isSelf]);
+  }, [x, y, timeoutPickerOpen, movePickerOpen, canModerateTarget, isSelf]);
 
   useEffect(() => {
     const handlePointerDown = (e: PointerEvent) => {
@@ -385,6 +396,51 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
                     </span>
                   </button>
                 )}
+
+                {canMoveTarget &&
+                  onMoveMemberToChannel &&
+                  member.activeVoiceChannelId &&
+                  voiceChannels.some(
+                    (vc) => vc.id !== member.activeVoiceChannelId
+                  ) && (
+                    <div>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => setMovePickerOpen((v) => !v)}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold text-[#4B55F6] transition-colors hover:bg-[#ECEEFF] dark:text-[#8B95FF] dark:hover:bg-[#242A42]"
+                      >
+                        <span className="flex items-center gap-2">
+                          <ArrowRightLeft className="h-3.5 w-3.5" />
+                          <span>Move to Voice</span>
+                        </span>
+                        <span className="font-mono text-[10px] opacity-75">
+                          {movePickerOpen ? 'Hide' : 'Select'}
+                        </span>
+                      </button>
+                      {movePickerOpen && (
+                        <div className="mt-1 space-y-0.5 rounded-lg border border-[#11131C]/15 bg-[#ECEEFF]/70 p-1 dark:border-[#353D5E] dark:bg-[#1E2336]">
+                          {voiceChannels
+                            .filter((vc) => vc.id !== member.activeVoiceChannelId)
+                            .map((vc) => (
+                              <button
+                                key={vc.id}
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  onMoveMemberToChannel(member, vc.id);
+                                  onClose();
+                                }}
+                                className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[11px] font-bold text-[#11131C] transition-colors hover:bg-[#48E58B] hover:text-[#11131C] dark:text-[#F1F4FF] dark:hover:bg-[#48E58B] dark:hover:text-[#11131C]"
+                              >
+                                <Volume2 className="h-3 w-3 shrink-0 opacity-75" />
+                                <span className="truncate">{vc.name}</span>
+                              </button>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                 {onDisconnectMember && (
                   <button

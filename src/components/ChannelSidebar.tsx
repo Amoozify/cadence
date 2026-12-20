@@ -3,7 +3,6 @@ import {
   Bot,
   ChevronDown,
   ChevronRight,
-  Disc3,
   Gift,
   GripVertical,
   Hash,
@@ -135,6 +134,12 @@ interface ChannelSidebarProps {
   selfSpeaking?: boolean;
   speakingUids?: Record<string, boolean>;
   getVoiceRttMs?: () => Promise<number | null>;
+  canMoveVoiceMembers?: boolean;
+  onMoveVoiceMember?: (
+    member: MemberPresence,
+    serverId: string,
+    targetChannelId: string
+  ) => void;
 }
 
 const STATUS_DOT: Record<MemberPresence['status'], string> = {
@@ -346,11 +351,18 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   selfSpeaking = false,
   speakingUids = {},
   getVoiceRttMs,
+  canMoveVoiceMembers = false,
+  onMoveVoiceMember,
 }) => {
   type SidebarDragItem =
     | { kind: 'section'; sectionId: string }
     | { kind: 'text'; channelId: string }
-    | { kind: 'voice'; channelId: string };
+    | { kind: 'voice'; channelId: string }
+    | {
+        kind: 'voice-member';
+        member: MemberPresence;
+        fromChannelId: string;
+      };
 
   type SidebarDropTarget =
     | { kind: 'section'; sectionId: string; position: 'before' | 'after' }
@@ -360,7 +372,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
         channelKind: 'text' | 'voice';
         channelId: string;
         position: 'before' | 'after';
-      };
+      }
+    | { kind: 'voice-member-into'; channelId: string };
 
   const [isProfilePopoverOpen, setIsProfilePopoverOpen] = useState(false);
   const [collapsedCategories, setCollapsedCategories] = useState<
@@ -640,63 +653,6 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                       {activeVoskPlusTier === 'plus' ? 'PLUS' : 'BASIC'}
                     </span>
                   ) : null}
-                </button>
-              )}
-
-              {onSelectMusic && (
-                <button
-                  type="button"
-                  onClick={onSelectMusic}
-                  aria-current={destination.kind === 'music' ? 'page' : undefined}
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-bold transition-all ${
-                    destination.kind === 'music'
-                      ? 'border-2 border-[#11131C] bg-gradient-to-r from-[#10B981] to-[#48E58B] text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]'
-                      : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'
-                  }`}
-                >
-                  <span className="flex min-w-0 items-center gap-2.5">
-                    <Disc3
-                      className={`h-4 w-4 shrink-0 ${
-                        isMusicPlaying ? 'vosk-spin-vinyl' : ''
-                      } ${
-                        destination.kind === 'music'
-                          ? 'text-[#11131C]'
-                          : 'text-[#16A34A] dark:text-[#48E58B]'
-                      }`}
-                    />
-                    <span className="truncate">Music Player</span>
-                  </span>
-                  {isMusicPlaying && (
-                    <span
-                      aria-label="Playing"
-                      className="flex h-3.5 shrink-0 items-end gap-0.5"
-                    >
-                      <span
-                        className={`h-full w-1 rounded-sm vosk-eq-bar ${
-                          destination.kind === 'music'
-                            ? 'bg-[#11131C]'
-                            : 'bg-[#16A34A] dark:bg-[#48E58B]'
-                        }`}
-                        style={{ animationDuration: '0.62s' }}
-                      />
-                      <span
-                        className={`h-full w-1 rounded-sm vosk-eq-bar ${
-                          destination.kind === 'music'
-                            ? 'bg-[#11131C]'
-                            : 'bg-[#16A34A] dark:bg-[#48E58B]'
-                        }`}
-                        style={{ animationDelay: '160ms', animationDuration: '0.52s' }}
-                      />
-                      <span
-                        className={`h-full w-1 rounded-sm vosk-eq-bar ${
-                          destination.kind === 'music'
-                            ? 'bg-[#11131C]'
-                            : 'bg-[#16A34A] dark:bg-[#48E58B]'
-                        }`}
-                        style={{ animationDelay: '280ms', animationDuration: '0.72s' }}
-                      />
-                    </span>
-                  )}
                 </button>
               )}
 
@@ -1068,6 +1024,9 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 : humanMembers;
               const isBeingDragged =
                 dragItem?.kind === 'voice' && dragItem.channelId === vc.id;
+              const isVoiceMemberDropHere =
+                dropTarget?.kind === 'voice-member-into' &&
+                dropTarget.channelId === vc.id;
               const dropPos =
                 dropTarget?.kind === 'channel' &&
                 dropTarget.channelKind === 'voice' &&
@@ -1081,6 +1040,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   draggable={canDragReorder}
                   onDragStart={(e) => {
                     if (!canDragReorder) return;
+                    if (dragItemRef.current?.kind === 'voice-member') return;
                     e.stopPropagation();
                     const item: SidebarDragItem = {
                       kind: 'voice',
@@ -1094,7 +1054,22 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   onDragEnd={clearDragState}
                   onDragOver={(e) => {
                     const activeDrag = dragItemRef.current;
-                    if (!activeDrag || activeDrag.kind !== 'voice') return;
+                    if (!activeDrag) return;
+                    if (activeDrag.kind === 'voice-member') {
+                      if (!canMoveVoiceMembers || !onMoveVoiceMember) return;
+                      if (activeDrag.fromChannelId === vc.id) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      e.dataTransfer.dropEffect = 'move';
+                      setDropTarget((prev) =>
+                        prev?.kind === 'voice-member-into' &&
+                        prev.channelId === vc.id
+                          ? prev
+                          : { kind: 'voice-member-into', channelId: vc.id }
+                      );
+                      return;
+                    }
+                    if (activeDrag.kind !== 'voice') return;
                     if (
                       !canDropChannelOnChannel(
                         server,
@@ -1126,9 +1101,30 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                           }
                     );
                   }}
+                  onDragLeave={(e) => {
+                    const related = e.relatedTarget as Node | null;
+                    if (related && e.currentTarget.contains(related)) return;
+                    setDropTarget((prev) =>
+                      prev?.kind === 'voice-member-into' &&
+                      prev.channelId === vc.id
+                        ? null
+                        : prev
+                    );
+                  }}
                   onDrop={(e) => {
                     const activeDrag = dragItemRef.current;
-                    if (!activeDrag || activeDrag.kind !== 'voice') return;
+                    if (!activeDrag) return;
+                    if (activeDrag.kind === 'voice-member') {
+                      if (!canMoveVoiceMembers || !onMoveVoiceMember) return;
+                      if (activeDrag.fromChannelId === vc.id) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const movedMember = activeDrag.member;
+                      clearDragState();
+                      onMoveVoiceMember(movedMember, server.id, vc.id);
+                      return;
+                    }
+                    if (activeDrag.kind !== 'voice') return;
                     if (
                       !canDropChannelOnChannel(
                         server,
@@ -1173,7 +1169,9 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   )}
                   <div
                     className={`group flex w-full items-center gap-1 rounded-lg font-semibold transition-all ${
-                      isActiveVoiceHighlight
+                      isVoiceMemberDropHere
+                        ? 'border-2 border-dashed border-[#11131C] bg-[#48E58B]/25 text-[#11131C] ring-2 ring-[#48E58B] shadow-[2px_2px_0px_#11131C] dark:border-[#48E58B] dark:bg-[#48E58B]/20 dark:text-[#F1F4FF]'
+                        : isActiveVoiceHighlight
                         ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
                         : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
                     }`}
@@ -1228,18 +1226,24 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                           </span>
                         )}
                       </span>
-                      {connectedMembers.length > 0 && (
-                        <span
-                          className={`shrink-0 font-mono text-[11px] font-bold tabular-nums ${
-                            isActiveVoiceHighlight
-                              ? isChill
-                                ? 'text-[#48E58B]'
-                                : 'text-white/90'
-                              : 'text-[#4B5270] dark:text-[#8E98C2]'
-                          }`}
-                        >
-                          {connectedMembers.length}
+                      {isVoiceMemberDropHere ? (
+                        <span className="shrink-0 rounded border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase tracking-wide text-[#11131C] shadow-[1px_1px_0px_#11131C]">
+                          Move here
                         </span>
+                      ) : (
+                        connectedMembers.length > 0 && (
+                          <span
+                            className={`shrink-0 font-mono text-[11px] font-bold tabular-nums ${
+                              isActiveVoiceHighlight
+                                ? isChill
+                                  ? 'text-[#48E58B]'
+                                  : 'text-white/90'
+                                : 'text-[#4B5270] dark:text-[#8E98C2]'
+                            }`}
+                          >
+                            {connectedMembers.length}
+                          </span>
+                        )
                       )}
                     </div>
                     {canManageServer && onEditChannel && (
@@ -1294,11 +1298,37 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                         const hasVoiceIcons =
                           !member.isBot &&
                           (member.isMuted || isChill || member.isDeafened);
+                        const canDragThisMember = Boolean(
+                          canMoveVoiceMembers &&
+                            onMoveVoiceMember &&
+                            !member.isBot
+                        );
+                        const isMemberBeingDragged =
+                          dragItem?.kind === 'voice-member' &&
+                          dragItem.member.uid === member.uid;
                         return (
                         <li
                           key={member.uid}
                           role="button"
                           tabIndex={0}
+                          draggable={canDragThisMember}
+                          onDragStart={(e) => {
+                            if (!canDragThisMember) return;
+                            e.stopPropagation();
+                            const item: SidebarDragItem = {
+                              kind: 'voice-member',
+                              member,
+                              fromChannelId: vc.id,
+                            };
+                            dragItemRef.current = item;
+                            setDragItem(item);
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData(
+                              'text/plain',
+                              `voice-member:${member.uid}`
+                            );
+                          }}
+                          onDragEnd={clearDragState}
                           onClick={(e) => {
                             e.stopPropagation();
                             onInspectMember?.(member);
@@ -1316,9 +1346,19 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             e.stopPropagation();
                             onContextMenuMember(member, e);
                           }}
-                          title={`Click to view ${member.displayName}'s profile`}
-                          className={`group/member flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs transition-all duration-150 ${
-                            isSpeaking
+                          title={
+                            canDragThisMember
+                              ? `Drag to move ${member.displayName} to another voice channel · Click for profile`
+                              : `Click to view ${member.displayName}'s profile`
+                          }
+                          className={`group/member flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs transition-all duration-150 ${
+                            canDragThisMember
+                              ? 'cursor-grab select-none active:cursor-grabbing'
+                              : 'cursor-pointer'
+                          } ${
+                            isMemberBeingDragged
+                              ? 'scale-[0.98] opacity-45 ring-2 ring-dashed ring-[#4B55F6]'
+                              : isSpeaking
                               ? 'bg-[#22C55E]/15 ring-2 ring-[#22C55E] shadow-[0_0_12px_rgba(34,197,94,0.45)] hover:bg-[#22C55E]/22 dark:bg-[#22C55E]/18 dark:ring-[#48E58B]'
                               : 'hover:bg-white/80 hover:ring-1 hover:ring-[#11131C]/15 active:bg-white dark:hover:bg-[#242A42] dark:hover:ring-[#8B95FF]/35 dark:active:bg-[#2C3352]'
                           }`}
@@ -1472,7 +1512,12 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
 
               const handleChannelDropIntoSection = (e: React.DragEvent) => {
                 const activeDrag = dragItemRef.current;
-                if (!activeDrag || activeDrag.kind === 'section') return;
+                if (
+                  !activeDrag ||
+                  (activeDrag.kind !== 'text' && activeDrag.kind !== 'voice')
+                ) {
+                  return;
+                }
                 if (
                   !canDropChannelOnSection(
                     server,
@@ -1503,7 +1548,12 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
 
               const handleChannelDragOverSection = (e: React.DragEvent) => {
                 const activeDrag = dragItemRef.current;
-                if (!activeDrag || activeDrag.kind === 'section') return;
+                if (
+                  !activeDrag ||
+                  (activeDrag.kind !== 'text' && activeDrag.kind !== 'voice')
+                ) {
+                  return;
+                }
                 if (
                   !canDropChannelOnSection(
                     server,
