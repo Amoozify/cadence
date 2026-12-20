@@ -1134,10 +1134,10 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
       );
       setDraft((d) => ({ ...d, avatar: uploadedUrl }));
     } catch (err) {
-      // Fall back to the cropped data URL directly if upload service is unreachable
-      setDraft((d) => ({ ...d, avatar: croppedDataUrl }));
       setError(
-        err instanceof Error ? err.message : 'Unable to upload cropped avatar.'
+        err instanceof Error
+          ? err.message
+          : 'Unable to upload cropped avatar to Cloudflare R2.'
       );
     } finally {
       setUploadingAvatar(false);

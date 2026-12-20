@@ -1,0 +1,15 @@
+name = "voskchat-realtime"
+main = "src/index.ts"
+compatibility_date = "2025-02-01"
+
+[durable_objects]
+bindings = [
+  { name = "REALTIME_HUB", class_name = "RealtimeHubDO" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RealtimeHubDO"]
+
+[vars]
+ALLOWED_ORIGINS = "*"

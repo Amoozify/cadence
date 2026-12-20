@@ -9,8 +9,18 @@ const MAX_CHAT_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
 const MAX_PROFILE_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
 const PRESIGN_EXPIRES_SECONDS = 300; // 5 minutes
 
-const ALLOWED_CATEGORIES = new Set(['chat', 'avatar', 'banner'] as const);
-type UploadCategory = 'chat' | 'avatar' | 'banner';
+type UploadCategory = 'chat' | 'avatar' | 'banner' | 'pulse' | 'story' | 'server';
+const ALLOWED_CATEGORIES = new Set<UploadCategory>([
+  'chat',
+  'avatar',
+  'banner',
+  'pulse',
+  'story',
+  'server',
+]);
+
+const JWT_CACHE_TTL_MS = 3 * 60 * 1000;
+const jwtVerifyCache = new Map<string, { userId: string; expiresAt: number }>();
 
 const UNSAFE_INLINE_MIMES = new Set([
   'text/html',
@@ -189,11 +199,22 @@ function sanitizeContentType(
       : '';
   const validMimePattern = /^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/;
 
-  if (category === 'avatar' || category === 'banner') {
+  if (category === 'avatar' || category === 'banner' || category === 'server') {
     if (!validMimePattern.test(raw) || !raw.startsWith('image/')) {
       return null;
     }
     if (UNSAFE_INLINE_MIMES.has(raw)) {
+      return null;
+    }
+    return raw;
+  }
+
+  if (category === 'pulse' || category === 'story') {
+    if (
+      !validMimePattern.test(raw) ||
+      (!raw.startsWith('image/') && !raw.startsWith('video/')) ||
+      UNSAFE_INLINE_MIMES.has(raw)
+    ) {
       return null;
     }
     return raw;
@@ -216,6 +237,12 @@ async function verifySupabaseBearerToken(
     return null;
   }
 
+  const cacheKey = crypto.createHash('sha256').update(token).digest('hex');
+  const cached = jwtVerifyCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { userId: cached.userId };
+  }
+
   const supabaseUrl = (
     process.env.SUPABASE_URL?.trim() || DEFAULT_SUPABASE_URL
   ).replace(/\/+$/, '');
@@ -236,7 +263,16 @@ async function verifySupabaseBearerToken(
     if (typeof data.id !== 'string' || !data.id.trim()) {
       return null;
     }
-    return { userId: data.id.trim() };
+    const userId = data.id.trim();
+    if (jwtVerifyCache.size >= 500) {
+      const oldest = jwtVerifyCache.keys().next().value;
+      if (typeof oldest === 'string') jwtVerifyCache.delete(oldest);
+    }
+    jwtVerifyCache.set(cacheKey, {
+      userId,
+      expiresAt: Date.now() + JWT_CACHE_TTL_MS,
+    });
+    return { userId };
   } catch {
     return null;
   }
@@ -275,7 +311,9 @@ export function registerR2Routes(app: Express): void {
 
     const size = Number(body.size);
     const maxBytes =
-      category === 'chat' ? MAX_CHAT_UPLOAD_BYTES : MAX_PROFILE_UPLOAD_BYTES;
+      category === 'chat' || category === 'pulse' || category === 'story'
+        ? MAX_CHAT_UPLOAD_BYTES
+        : MAX_PROFILE_UPLOAD_BYTES;
     if (!Number.isFinite(size) || size <= 0 || size > maxBytes) {
       res.status(400).json({
         error: `File size must be between 1 byte and ${Math.round(
@@ -288,7 +326,10 @@ export function registerR2Routes(app: Express): void {
     const contentType = sanitizeContentType(body.contentType, category);
     if (!contentType) {
       res.status(400).json({
-        error: 'Unsupported image content type for profile media.',
+        error:
+          category === 'pulse' || category === 'story'
+            ? 'Unsupported media type. Use an image, GIF, or video.'
+            : 'Unsupported image content type for profile or server media.',
       });
       return;
     }

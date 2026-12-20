@@ -8,13 +8,18 @@ const MAX_CHAT_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
 const MAX_PROFILE_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
 const PRESIGN_EXPIRES_SECONDS = 300; // 5 minutes
 
-type UploadCategory = 'chat' | 'avatar' | 'banner' | 'pulse';
+type UploadCategory = 'chat' | 'avatar' | 'banner' | 'pulse' | 'story' | 'server';
 const ALLOWED_CATEGORIES = new Set<UploadCategory>([
   'chat',
   'avatar',
   'banner',
   'pulse',
+  'story',
+  'server',
 ]);
+
+const JWT_CACHE_TTL_MS = 3 * 60 * 1000;
+const jwtVerifyCache = new Map<string, { userId: string; expiresAt: number }>();
 
 const UNSAFE_INLINE_MIMES = new Set([
   'text/html',
@@ -192,7 +197,7 @@ function sanitizeContentType(
       : '';
   const validMimePattern = /^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/;
 
-  if (category === 'avatar' || category === 'banner') {
+  if (category === 'avatar' || category === 'banner' || category === 'server') {
     if (!validMimePattern.test(raw) || !raw.startsWith('image/')) {
       return null;
     }
@@ -202,7 +207,7 @@ function sanitizeContentType(
     return raw;
   }
 
-  if (category === 'pulse') {
+  if (category === 'pulse' || category === 'story') {
     if (
       !validMimePattern.test(raw) ||
       (!raw.startsWith('image/') && !raw.startsWith('video/')) ||
@@ -230,6 +235,12 @@ async function verifySupabaseBearerToken(
     return null;
   }
 
+  const cacheKey = crypto.createHash('sha256').update(token).digest('hex');
+  const cached = jwtVerifyCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { userId: cached.userId };
+  }
+
   const supabaseUrl = (
     process.env.SUPABASE_URL?.trim() || DEFAULT_SUPABASE_URL
   ).replace(/\/+$/, '');
@@ -250,7 +261,16 @@ async function verifySupabaseBearerToken(
     if (typeof data.id !== 'string' || !data.id.trim()) {
       return null;
     }
-    return { userId: data.id.trim() };
+    const userId = data.id.trim();
+    if (jwtVerifyCache.size >= 500) {
+      const oldest = jwtVerifyCache.keys().next().value;
+      if (typeof oldest === 'string') jwtVerifyCache.delete(oldest);
+    }
+    jwtVerifyCache.set(cacheKey, {
+      userId,
+      expiresAt: Date.now() + JWT_CACHE_TTL_MS,
+    });
+    return { userId };
   } catch {
     return null;
   }
@@ -293,7 +313,7 @@ export async function POST(request: Request): Promise<Response> {
 
   const size = Number(body.size);
   const maxBytes =
-    category === 'chat' || category === 'pulse'
+    category === 'chat' || category === 'pulse' || category === 'story'
       ? MAX_CHAT_UPLOAD_BYTES
       : MAX_PROFILE_UPLOAD_BYTES;
   if (!Number.isFinite(size) || size <= 0 || size > maxBytes) {
@@ -312,9 +332,9 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json(
       {
         error:
-          category === 'pulse'
-            ? 'Unsupported media type for Pulse posts. Use an image, GIF, or video.'
-            : 'Unsupported image content type for profile media.',
+          category === 'pulse' || category === 'story'
+            ? 'Unsupported media type. Use an image, GIF, or video.'
+            : 'Unsupported image content type for profile or server media.',
       },
       { status: 400 }
     );

@@ -30,7 +30,7 @@ import {
   pulseStore,
   slugHandle,
 } from '../lib/pulseEngine';
-import { uploadChatFile } from '../lib/supabaseStorage';
+import { uploadPulseMediaToR2 } from '../lib/supabaseStorage';
 import { parseCustomEmojiToken } from '../utils/chatPayloads';
 import { EmojiGifPicker } from './EmojiGifPicker';
 import { VerifiedBadge } from './OwnerBadge';
@@ -420,21 +420,7 @@ export const PulseStoriesBar: React.FC<PulseStoriesBarProps> = ({
         mediaUrl = pickedGifUrl;
       } else if (mode === 'media' && storyFile) {
         mediaKind = storyFile.type.startsWith('video/') ? 'video' : 'image';
-        try {
-          const uploaded = await uploadChatFile(storyFile, selfMember.uid);
-          mediaUrl = uploaded.url;
-        } catch {
-          if (storyFile.size <= 1.8 * 1024 * 1024) {
-            mediaUrl = await new Promise<string>((resolve, reject) => {
-              const reader = new FileReader();
-              reader.onload = () => resolve(String(reader.result || ''));
-              reader.onerror = () => reject(new Error('Failed to read file'));
-              reader.readAsDataURL(storyFile);
-            });
-          } else {
-            throw new Error('Upload failed. Try a smaller file.');
-          }
-        }
+        mediaUrl = await uploadPulseMediaToR2(storyFile, 'story');
       }
 
       const elapsed = Date.now() - startedAt;

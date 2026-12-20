@@ -38,6 +38,7 @@ import {
 } from '../utils/onboardingValidation';
 import { HubRoleBadge } from './OwnerBadge';
 import { ImageCropModal } from './ImageCropModal';
+import { dataUrlToFile, uploadProfileMedia } from '../lib/supabaseStorage';
 
 interface ServerSettingsModalProps {
   server: DiscordServer;
@@ -1487,14 +1488,29 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
           outputSize={256}
           maxDataUrlBytes={44_000}
           onCancel={() => setCropSourceUrl(null)}
-          onApply={(croppedDataUrl) => {
-            const nextDraft: DiscordServer = {
-              ...draft,
-              iconUrl: croppedDataUrl,
-            };
-            setDraft(nextDraft);
+          onApply={async (croppedDataUrl) => {
             setCropSourceUrl(null);
-            void persistServerDraft(nextDraft, 'Server logo cropped & saved!');
+            setErrorMsg(null);
+            try {
+              const iconFile = dataUrlToFile(croppedDataUrl, `server-${draft.id}`);
+              const uploadedUrl = await uploadProfileMedia(
+                iconFile,
+                selfUid,
+                'server'
+              );
+              const nextDraft: DiscordServer = {
+                ...draft,
+                iconUrl: uploadedUrl,
+              };
+              setDraft(nextDraft);
+              void persistServerDraft(nextDraft, 'Server logo uploaded & saved!');
+            } catch (err) {
+              setErrorMsg(
+                err instanceof Error
+                  ? err.message
+                  : 'Unable to upload server logo to Cloudflare R2.'
+              );
+            }
           }}
         />
       )}

@@ -1018,6 +1018,8 @@ export default function App() {
   const liveLeftAtRef = useRef<Record<string, number>>({});
   const prevLiveUidsRef = useRef<Set<string>>(new Set());
   const lastDbHeartbeatAtRef = useRef<number>(0);
+  const lastDbHeartbeatSigRef = useRef<string>('');
+  const lastWakeUpSyncAtRef = useRef<number>(0);
   const pushDbHeartbeatRef = useRef<(() => void) | null>(null);
   const tabInstanceIdRef = useRef<string>(
     `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -1592,10 +1594,13 @@ export default function App() {
         window.clearTimeout(pollTimer);
         pollTimer = null;
       }
+      const wsConnected = Boolean(presenceRef.current?.isConnected());
       const delayMs =
         transientFailureStreak > 0
-          ? Math.min(35_000, 5_000 * 2 ** Math.min(3, transientFailureStreak - 1))
-          : 20_000;
+          ? Math.min(45_000, 5_000 * 2 ** Math.min(3, transientFailureStreak - 1))
+          : wsConnected
+          ? 90_000
+          : 30_000;
       pollTimer = window.setTimeout(() => {
         if (cancelled) return;
         if (document.visibilityState === 'visible') {
@@ -1619,11 +1624,12 @@ export default function App() {
       inFlight = true;
       const startEpoch = serverMutationEpochRef.current;
       const nowMs = Date.now();
+      const wsConnected = Boolean(presenceRef.current?.isConnected());
       const shouldFetchServers =
         full ||
         lastServersSyncAt === 0 ||
         forceServersRefreshRef.current ||
-        nowMs - lastServersSyncAt > 40_000;
+        nowMs - lastServersSyncAt > 180_000;
       if (shouldFetchServers) {
         forceServersRefreshRef.current = false;
       }
@@ -1631,33 +1637,34 @@ export default function App() {
         full ||
         lastMembersSyncAt === 0 ||
         forceMembersRefreshRef.current ||
-        nowMs - lastMembersSyncAt > 180_000;
+        nowMs - lastMembersSyncAt > 600_000;
       if (shouldFetchMembersFull) {
         forceMembersRefreshRef.current = false;
       }
       const shouldFetchLightPresence =
         !shouldFetchMembersFull &&
+        !wsConnected &&
         (lastLightPresenceSyncAt === 0 ||
-          nowMs - lastLightPresenceSyncAt > 18_000);
+          nowMs - lastLightPresenceSyncAt > 90_000);
       const shouldFetchFriends =
         full ||
         lastFriendsSyncAt === 0 ||
         forceFriendsRefreshRef.current ||
-        nowMs - lastFriendsSyncAt > 40_000;
+        nowMs - lastFriendsSyncAt > 180_000;
       if (shouldFetchFriends) {
         forceFriendsRefreshRef.current = false;
       }
       const shouldFetchHeavyMeta =
         lastHeavyMetaAt === 0 ||
         forceMetaRefreshRef.current ||
-        nowMs - lastHeavyMetaAt > 300_000;
+        nowMs - lastHeavyMetaAt > 900_000;
       if (shouldFetchHeavyMeta) {
         forceMetaRefreshRef.current = false;
       }
       const shouldFetchDmRx =
-        lastDmRxAt === 0 || nowMs - lastDmRxAt > 60_000;
+        lastDmRxAt === 0 || nowMs - lastDmRxAt > 180_000;
       const shouldFetchDmIds =
-        lastDmIdsAt === 0 || full || nowMs - lastDmIdsAt > 60_000;
+        lastDmIdsAt === 0 || full || nowMs - lastDmIdsAt > 180_000;
       const needsInitialDms =
         dmHydratedUidRef.current !== uid || dmServerMaxMsRef.current === 0;
 
@@ -2082,69 +2089,109 @@ export default function App() {
     const dmKey = makeDmKey(uid, destination.peerUid);
     let cancelled = false;
     let inFlight = false;
+    let hydratedKey = false;
+    let keyMaxCreatedAtMs = 0;
+    let dmTimer: number | null = null;
+
+    const scheduleNextDmSync = () => {
+      if (cancelled) return;
+      if (dmTimer !== null) {
+        window.clearTimeout(dmTimer);
+      }
+      const delayMs = presenceRef.current?.isConnected() ? 30_000 : 15_000;
+      dmTimer = window.setTimeout(() => {
+        if (cancelled) return;
+        if (document.visibilityState === 'visible') {
+          void syncActiveDm();
+        } else {
+          scheduleNextDmSync();
+        }
+      }, delayMs);
+    };
 
     const syncActiveDm = async () => {
       if (cancelled || inFlight) return;
       inFlight = true;
       try {
-        const fetched = await supabaseDb.listDmMessagesForKey(dmKey, 100);
+        const useIncremental = hydratedKey && keyMaxCreatedAtMs > 0;
+        const fetched = useIncremental
+          ? await supabaseDb.listDmMessagesForKeySince(dmKey, keyMaxCreatedAtMs, 60)
+          : await supabaseDb.listDmMessagesForKey(dmKey, 100);
         if (cancelled) return;
         const curMs = getServerNowMs();
         const prevReactions = new Map<string, MessageReaction[]>();
-        const recentOrPending: DirectMessage[] = [];
+        const existingForKey: DirectMessage[] = [];
         dmMessagesRef.current.forEach((m) => {
           if (m.dmKey !== dmKey) return;
           if (m.reactions?.length) {
             prevReactions.set(m.id, m.reactions);
           }
+          if (m.createdAtMs > keyMaxCreatedAtMs) {
+            keyMaxCreatedAtMs = m.createdAtMs;
+          }
           if (
+            useIncremental ||
             pendingLocalDmIdsRef.current.has(m.id) ||
             curMs - m.createdAtMs < 20_000
           ) {
-            recentOrPending.push(m);
+            existingForKey.push(m);
           }
         });
 
         const byIdForKey = new Map<string, DirectMessage>();
-        recentOrPending.forEach((m) => byIdForKey.set(m.id, m));
+        existingForKey.forEach((m) => byIdForKey.set(m.id, m));
+        let changed = !useIncremental || fetched.length > 0;
         fetched.forEach((m) => {
-          byIdForKey.set(m.id, {
+          const prevMsg = byIdForKey.get(m.id);
+          const mergedMsg: DirectMessage = {
             ...m,
             reactions: m.reactions?.length
               ? m.reactions
               : prevReactions.get(m.id) ?? [],
-          });
+          };
+          if (
+            !prevMsg ||
+            prevMsg.content !== mergedMsg.content ||
+            prevMsg.createdAtMs !== mergedMsg.createdAtMs
+          ) {
+            changed = true;
+          }
+          byIdForKey.set(m.id, mergedMsg);
+          if (m.createdAtMs > keyMaxCreatedAtMs) {
+            keyMaxCreatedAtMs = m.createdAtMs;
+          }
           if (m.createdAtMs > dmServerMaxMsRef.current) {
             dmServerMaxMsRef.current = m.createdAtMs;
           }
         });
+        hydratedKey = true;
 
-        setDmMessages((prev) => {
-          const others = prev.filter((m) => m.dmKey !== dmKey);
-          const merged = sortDmsChronologically([
-            ...others,
-            ...Array.from(byIdForKey.values()),
-          ]);
-          saveCachedDmMessages(uid, merged);
-          return merged;
-        });
+        if (changed) {
+          setDmMessages((prev) => {
+            const others = prev.filter((m) => m.dmKey !== dmKey);
+            const merged = sortDmsChronologically([
+              ...others,
+              ...Array.from(byIdForKey.values()),
+            ]);
+            saveCachedDmMessages(uid, merged);
+            return merged;
+          });
+        }
       } catch {
         // Handled by global refresh backoff
       } finally {
         inFlight = false;
+        scheduleNextDmSync();
       }
     };
 
     void syncActiveDm();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void syncActiveDm();
-      }
-    }, 6_000);
 
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      if (dmTimer !== null) {
+        window.clearTimeout(dmTimer);
+      }
     };
   }, [authReady, authUser?.uid, destination.kind, destination.kind === 'dm' ? destination.peerUid : '']);
 
@@ -2515,10 +2562,12 @@ export default function App() {
         }
       },
       onWakeUp: () => {
-        refreshGlobalFnRef.current?.(true);
-        refreshMessagesFnRef.current?.(true);
-        refreshGiftsFnRef.current?.();
-        if (Date.now() - lastDbHeartbeatAtRef.current > 20_000) {
+        const now = Date.now();
+        if (now - lastWakeUpSyncAtRef.current < 45_000) return;
+        lastWakeUpSyncAtRef.current = now;
+        refreshGlobalFnRef.current?.(false);
+        refreshMessagesFnRef.current?.(false);
+        if (now - lastDbHeartbeatAtRef.current > 120_000) {
           pushDbHeartbeatRef.current?.();
         }
       },
@@ -2711,12 +2760,25 @@ export default function App() {
 
     updateVoiceTabLock();
 
-    const pushDbHeartbeat = () => {
+    const pushDbHeartbeat = (forceWrite = false) => {
       updateVoiceTabLock();
       if (document.visibilityState !== 'visible' && !activeVoice) return;
-      void supabaseAuth.ensureFreshSession();
       if (isOtherTabHoldingVoice()) return;
+      const sig = `${userProfile.status}|${activeVoice?.serverId ?? ''}|${
+        activeVoice?.channelId ?? ''
+      }|${isMuted ? 1 : 0}|${isDeafened ? 1 : 0}|${isSharingScreen ? 1 : 0}`;
+      // Skip redundant DB PATCH heartbeats when live WS presence is healthy and state is unchanged
+      if (
+        !forceWrite &&
+        presenceRef.current?.isConnected() &&
+        sig === lastDbHeartbeatSigRef.current &&
+        Date.now() - lastDbHeartbeatAtRef.current < 300_000
+      ) {
+        return;
+      }
+      void supabaseAuth.ensureFreshSession();
       lastDbHeartbeatAtRef.current = Date.now();
+      lastDbHeartbeatSigRef.current = sig;
       void supabaseDb
         .updateMemberPresence(uid, {
           status: userProfile.status,
@@ -2728,9 +2790,9 @@ export default function App() {
         })
         .catch(() => undefined);
     };
-    pushDbHeartbeatRef.current = pushDbHeartbeat;
+    pushDbHeartbeatRef.current = () => pushDbHeartbeat(false);
     const lockKeepAliveTimer = window.setInterval(updateVoiceTabLock, 15_000);
-    const timer = window.setInterval(pushDbHeartbeat, 25_000);
+    const timer = window.setInterval(() => pushDbHeartbeat(false), 120_000);
     return () => {
       pushDbHeartbeatRef.current = null;
       window.clearInterval(lockKeepAliveTimer);
@@ -2814,7 +2876,9 @@ export default function App() {
       }
       const delayMs =
         msgTransientFailures > 0
-          ? Math.min(35_000, 4_500 * 2 ** Math.min(3, msgTransientFailures - 1))
+          ? Math.min(45_000, 4_500 * 2 ** Math.min(3, msgTransientFailures - 1))
+          : presenceRef.current?.isConnected()
+          ? 90_000
           : 30_000;
       msgTimer = window.setTimeout(() => {
         if (cancelled) return;
@@ -2883,7 +2947,7 @@ export default function App() {
         const shouldFetchMeta =
           forceMeta ||
           lastServerMetaAt === 0 ||
-          nowLocal - lastServerMetaAt > 45_000;
+          nowLocal - lastServerMetaAt > 180_000;
         const [added, meta] = await Promise.all([
           supabaseDb.listServerMessagesSince(
             activeMsgServerId,
@@ -4976,7 +5040,7 @@ export default function App() {
       if (document.visibilityState === 'visible') {
         refreshPendingGifts();
       }
-    }, 60_000);
+    }, 300_000);
 
     return () => {
       cancelled = true;

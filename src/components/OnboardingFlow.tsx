@@ -70,8 +70,14 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       const croppedFile = dataUrlToFile(croppedDataUrl, 'onboarding-avatar');
       const uploadedUrl = await uploadProfileMedia(croppedFile, selfUid, 'avatar');
       setDraft((d) => ({ ...d, avatar: uploadedUrl }));
-    } catch {
-      setDraft((d) => ({ ...d, avatar: croppedDataUrl }));
+    } catch (err) {
+      setErrors((e) => ({
+        ...e,
+        avatar:
+          err instanceof Error
+            ? err.message
+            : 'Unable to upload avatar to Cloudflare R2.',
+      }));
     } finally {
       setUploadingAvatar(false);
     }

@@ -1,8 +1,12 @@
+import crypto from 'crypto';
+
 const DEFAULT_SUPABASE_URL = 'https://xbspfygsljovbiwbabac.supabase.co';
 const DEFAULT_SUPABASE_ANON_KEY =
   'sb_publishable_Nn3l5t56ASoPHPZp0e3jNg_DcCYYBXN';
 
 const TURN_TTL_SECONDS = 43200; // 12 hours
+const JWT_CACHE_TTL_MS = 3 * 60 * 1000;
+const jwtVerifyCache = new Map<string, { userId: string; expiresAt: number }>();
 
 async function verifySupabaseBearerToken(
   authHeader: string | null
@@ -13,6 +17,12 @@ async function verifySupabaseBearerToken(
   const token = authHeader.slice('Bearer '.length).trim();
   if (!token || token.length < 20) {
     return null;
+  }
+
+  const cacheKey = crypto.createHash('sha256').update(token).digest('hex');
+  const cached = jwtVerifyCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { userId: cached.userId };
   }
 
   const supabaseUrl = (
@@ -35,7 +45,16 @@ async function verifySupabaseBearerToken(
     if (typeof data.id !== 'string' || !data.id.trim()) {
       return null;
     }
-    return { userId: data.id.trim() };
+    const userId = data.id.trim();
+    if (jwtVerifyCache.size >= 500) {
+      const oldest = jwtVerifyCache.keys().next().value;
+      if (typeof oldest === 'string') jwtVerifyCache.delete(oldest);
+    }
+    jwtVerifyCache.set(cacheKey, {
+      userId,
+      expiresAt: Date.now() + JWT_CACHE_TTL_MS,
+    });
+    return { userId };
   } catch {
     return null;
   }

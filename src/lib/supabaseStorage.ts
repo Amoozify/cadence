@@ -3,22 +3,31 @@ import {
   detectAttachmentKind,
   isTextPreviewable,
 } from '../utils/chatPayloads';
-import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseAuth } from './supabase';
+import { supabaseAuth } from './supabase';
 
-const BUCKET_NAME = 'cadence-uploads';
-const INLINE_FALLBACK_MAX_BYTES = 1.5 * 1024 * 1024; // 1.5 MB safety limit when Storage bucket is not created yet
-const STORAGE_MAX_BYTES = 50 * 1024 * 1024; // 50 MB when R2 or Supabase Storage is active
-let storageBucketWarningLogged = false;
+const STORAGE_MAX_BYTES = 50 * 1024 * 1024; // 50 MB on Cloudflare R2 (zero egress)
 let r2UnavailableWarningLogged = false;
 let r2PutErrorWarningLogged = false;
 
-function readFileAsDataUrl(file: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ''));
-    reader.onerror = () => reject(new Error('Failed to read file.'));
-    reader.readAsDataURL(file);
-  });
+export type R2UploadCategory =
+  | 'chat'
+  | 'avatar'
+  | 'banner'
+  | 'pulse'
+  | 'story'
+  | 'server';
+
+export function dataUrlToFile(dataUrl: string, baseName: string): File {
+  const [header = '', b64 = ''] = dataUrl.split(',');
+  const mimeMatch = header.match(/data:([^;]+)/);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/webp';
+  const ext = mime.split('/')[1]?.replace('jpeg', 'jpg') || 'webp';
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new File([bytes], `${baseName}.${ext}`, { type: mime });
 }
 
 async function compressStaticImageIfNeeded(file: File): Promise<Blob> {
@@ -26,7 +35,7 @@ async function compressStaticImageIfNeeded(file: File): Promise<Blob> {
   if (
     mime === 'image/gif' ||
     mime === 'image/svg+xml' ||
-    file.size <= 550 * 1024
+    file.size <= 450 * 1024
   ) {
     return file;
   }
@@ -61,7 +70,7 @@ async function compressStaticImageIfNeeded(file: File): Promise<Blob> {
           }
         },
         'image/webp',
-        0.84
+        0.82
       );
     };
     img.onerror = () => {
@@ -72,24 +81,20 @@ async function compressStaticImageIfNeeded(file: File): Promise<Blob> {
   });
 }
 
-function sanitizeFilename(name: string): string {
-  const clean = name.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/_+/g, '_');
-  return clean.slice(-80) || 'file';
-}
-
-async function tryUploadToCloudflareR2Detailed(
+async function uploadToCloudflareR2Strict(
   body: Blob,
   filename: string,
   contentType: string,
-  category: 'chat' | 'avatar' | 'banner' | 'pulse'
-): Promise<{ url: string | null; error?: string }> {
+  category: R2UploadCategory
+): Promise<string> {
   const session = await supabaseAuth.ensureFreshSession();
   if (!session?.access_token) {
-    return { url: null, error: 'Please sign in again before uploading.' };
+    throw new Error('Please sign in again before uploading.');
   }
 
+  let presignRes: Response;
   try {
-    const presignRes = await fetch('/api/r2/presign', {
+    presignRes = await fetch('/api/r2/presign', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -102,33 +107,43 @@ async function tryUploadToCloudflareR2Detailed(
         category,
       }),
     });
+  } catch {
+    throw new Error(
+      'Unable to reach Cloudflare R2 upload service. Check your connection and try again.'
+    );
+  }
 
-    if (!presignRes.ok) {
-      if (presignRes.status === 503 && !r2UnavailableWarningLogged) {
-        r2UnavailableWarningLogged = true;
-        console.warn(
-          'Cloudflare R2 is not configured on the server; falling back to Supabase Storage.'
-        );
-      }
-      return {
-        url: null,
-        error:
-          presignRes.status === 503
-            ? 'Cloudflare R2 storage is not configured on the server yet.'
-            : `Cloudflare R2 upload could not start (${presignRes.status}).`,
-      };
+  if (!presignRes.ok) {
+    if (presignRes.status === 503 && !r2UnavailableWarningLogged) {
+      r2UnavailableWarningLogged = true;
+      console.warn(
+        'Cloudflare R2 is not configured on the server. Supabase Storage and inline DB fallbacks are disabled to prevent Supabase egress.'
+      );
     }
+    const errText = await presignRes
+      .json()
+      .then((d: { error?: string }) => d?.error || '')
+      .catch(() => '');
+    throw new Error(
+      errText ||
+        (presignRes.status === 503
+          ? 'Cloudflare R2 storage is not configured on the server yet.'
+          : `Cloudflare R2 upload could not start (${presignRes.status}).`)
+    );
+  }
 
-    const presign = (await presignRes.json()) as {
-      uploadUrl?: string;
-      publicUrl?: string;
-      contentType?: string;
-    };
-    if (!presign.uploadUrl || !presign.publicUrl) {
-      return { url: null, error: 'Cloudflare R2 returned an invalid upload URL.' };
-    }
+  const presign = (await presignRes.json()) as {
+    uploadUrl?: string;
+    publicUrl?: string;
+    contentType?: string;
+  };
+  if (!presign.uploadUrl || !presign.publicUrl) {
+    throw new Error('Cloudflare R2 returned an invalid upload URL.');
+  }
 
-    const putRes = await fetch(presign.uploadUrl, {
+  let putRes: Response;
+  try {
+    putRes = await fetch(presign.uploadUrl, {
       method: 'PUT',
       headers: {
         'Content-Type':
@@ -136,97 +151,40 @@ async function tryUploadToCloudflareR2Detailed(
       },
       body,
     });
-
-    if (!putRes.ok) {
-      if (!r2PutErrorWarningLogged) {
-        r2PutErrorWarningLogged = true;
-        console.warn(
-          `Cloudflare R2 upload failed (${putRes.status}). Check your R2 CORS policy for PUT requests.`
-        );
-      }
-      return {
-        url: null,
-        error: `Cloudflare R2 upload failed (${putRes.status}). Check R2 CORS settings for PUT requests.`,
-      };
-    }
-
-    return { url: presign.publicUrl };
   } catch {
     if (!r2PutErrorWarningLogged) {
       r2PutErrorWarningLogged = true;
       console.warn(
-        'Cloudflare R2 direct upload could not complete. Check your R2 CORS policy and R2_PUBLIC_URL.'
+        'Cloudflare R2 direct upload failed. Check your R2 CORS policy and R2_PUBLIC_URL.'
       );
     }
-    return {
-      url: null,
-      error:
-        'Cloudflare R2 upload could not complete. Check your R2 CORS policy and public URL.',
-    };
-  }
-}
-
-async function tryUploadToCloudflareR2(
-  body: Blob,
-  filename: string,
-  contentType: string,
-  category: 'chat' | 'avatar' | 'banner' | 'pulse'
-): Promise<string | null> {
-  const result = await tryUploadToCloudflareR2Detailed(
-    body,
-    filename,
-    contentType,
-    category
-  );
-  return result.url;
-}
-
-async function tryUploadToSupabaseStorage(
-  file: File,
-  selfUid: string
-): Promise<string | null> {
-  const session = await supabaseAuth.ensureFreshSession();
-  if (!session?.access_token) return null;
-
-  const safeName = sanitizeFilename(file.name);
-  const objectPath = `${encodeURIComponent(selfUid)}/${Date.now()}_${Math.random()
-    .toString(36)
-    .slice(2, 7)}_${safeName}`;
-
-  try {
-    const res = await fetch(
-      `${SUPABASE_URL}/storage/v1/object/${BUCKET_NAME}/${objectPath}`,
-      {
-        method: 'POST',
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${session.access_token}`,
-          'Content-Type': file.type || 'application/octet-stream',
-          'x-upsert': 'true',
-        },
-        body: file,
-      }
+    throw new Error(
+      'Cloudflare R2 upload could not complete. Check your R2 CORS policy and public URL.'
     );
-
-    if (!res.ok) {
-      if (!storageBucketWarningLogged) {
-        storageBucketWarningLogged = true;
-        console.warn(
-          `Supabase Storage upload to "${BUCKET_NAME}" failed (${res.status}). Run supabase/schema.sql in Supabase SQL Editor to avoid inline DB egress.`
-        );
-      }
-      return null;
-    }
-
-    return `${SUPABASE_URL}/storage/v1/object/public/${BUCKET_NAME}/${objectPath}`;
-  } catch {
-    return null;
   }
+
+  if (!putRes.ok) {
+    if (!r2PutErrorWarningLogged) {
+      r2PutErrorWarningLogged = true;
+      console.warn(
+        `Cloudflare R2 upload failed (${putRes.status}). Check your R2 CORS policy for PUT requests.`
+      );
+    }
+    throw new Error(
+      `Cloudflare R2 upload failed (${putRes.status}). Check R2 CORS settings for PUT requests.`
+    );
+  }
+
+  return presign.publicUrl;
 }
 
+/**
+ * Upload chat attachments strictly to Cloudflare R2 (zero Supabase egress).
+ * Never falls back to Supabase Storage or inline Base64 database rows.
+ */
 export async function uploadChatFile(
   file: File,
-  selfUid: string
+  _selfUid: string
 ): Promise<ChatAttachment> {
   if (file.size > STORAGE_MAX_BYTES) {
     throw new Error(`"${file.name}" exceeds the 50 MB upload limit.`);
@@ -246,7 +204,7 @@ export async function uploadChatFile(
     }
   }
 
-  // Compress large static images first to save storage and bandwidth across all tiers
+  // Always compress large static images before uploading to save storage and bandwidth
   let preparedBlob: Blob = file;
   let preparedName = file.name;
   let preparedMime = file.type || 'application/octet-stream';
@@ -259,65 +217,32 @@ export async function uploadChatFile(
     }
   }
 
-  // Tier 1: Try Cloudflare R2 (zero egress, up to 50 MB)
-  const r2Url = await tryUploadToCloudflareR2(
+  const r2Url = await uploadToCloudflareR2Strict(
     preparedBlob,
     preparedName,
     preparedMime,
     'chat'
   );
-  if (r2Url) {
-    return {
-      id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      name: file.name,
-      mime: preparedMime,
-      size: preparedBlob.size,
-      kind,
-      url: r2Url,
-      previewText,
-    };
-  }
 
-  // Tier 2: Try Supabase Storage bucket (supports up to 50 MB for videos/files)
-  const storageUrl = await tryUploadToSupabaseStorage(file, selfUid);
-  if (storageUrl) {
-    return {
-      id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      name: file.name,
-      mime: file.type || 'application/octet-stream',
-      size: file.size,
-      kind,
-      url: storageUrl,
-      previewText,
-    };
-  }
-
-  // Tier 3: Zero-setup fallback (preserve GIF/video/audio/any file up to 1.5 MB)
-  const blobToEncode: Blob = preparedBlob;
-
-  if (blobToEncode.size > INLINE_FALLBACK_MAX_BYTES) {
-    throw new Error(
-      `"${file.name}" is over 1.5 MB. Re-run supabase/schema.sql in Supabase SQL Editor to enable 50 MB Storage uploads.`
-    );
-  }
-
-  const dataUrl = await readFileAsDataUrl(blobToEncode);
   return {
     id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     name: file.name,
-    mime: blobToEncode.type || file.type || 'application/octet-stream',
-    size: file.size,
+    mime: preparedMime,
+    size: preparedBlob.size,
     kind,
-    url: dataUrl,
+    url: r2Url,
     previewText,
   };
 }
 
 /**
- * Upload Pulse Reels/post media strictly to Cloudflare R2 (zero egress).
+ * Upload Pulse Reels/post/story media strictly to Cloudflare R2 (zero egress).
  * Never falls back to Supabase Storage or inline Base64 database rows.
  */
-export async function uploadPulseMediaToR2(file: File): Promise<string> {
+export async function uploadPulseMediaToR2(
+  file: File,
+  category: 'pulse' | 'story' = 'pulse'
+): Promise<string> {
   const mime = file.type.toLowerCase();
   const isMedia =
     mime.startsWith('image/') ||
@@ -343,24 +268,17 @@ export async function uploadPulseMediaToR2(file: File): Promise<string> {
     }
   }
 
-  const result = await tryUploadToCloudflareR2Detailed(
+  return uploadToCloudflareR2Strict(
     preparedBlob,
     preparedName,
     preparedMime,
-    'pulse'
+    category
   );
-  if (!result.url) {
-    throw new Error(
-      result.error ||
-        'Pulse media must be uploaded to Cloudflare R2. Please verify your R2 settings.'
-    );
-  }
-  return result.url;
 }
 
 async function compressProfileImage(
   file: File,
-  kind: 'avatar' | 'banner'
+  kind: 'avatar' | 'banner' | 'server'
 ): Promise<Blob> {
   const mime = file.type.toLowerCase();
   if (mime === 'image/gif' || mime === 'image/svg+xml') {
@@ -372,7 +290,7 @@ async function compressProfileImage(
     const objectUrl = URL.createObjectURL(file);
     img.onload = () => {
       URL.revokeObjectURL(objectUrl);
-      const maxDim = kind === 'avatar' ? 256 : 960;
+      const maxDim = kind === 'banner' ? 960 : 256;
       let { width, height } = img;
       if (width > maxDim || height > maxDim) {
         const scale = maxDim / Math.max(width, height);
@@ -397,7 +315,7 @@ async function compressProfileImage(
           }
         },
         'image/webp',
-        kind === 'avatar' ? 0.8 : 0.78
+        kind === 'banner' ? 0.78 : 0.8
       );
     };
     img.onerror = () => {
@@ -408,19 +326,23 @@ async function compressProfileImage(
   });
 }
 
+/**
+ * Upload avatar, profile banner, or server icon strictly to Cloudflare R2.
+ * Never falls back to Supabase Storage or inline Base64 database rows.
+ */
 export async function uploadProfileMedia(
   file: File,
-  selfUid: string,
-  kind: 'avatar' | 'banner'
+  _selfUid: string,
+  kind: 'avatar' | 'banner' | 'server'
 ): Promise<string> {
   const isImage =
     file.type.toLowerCase().startsWith('image/') ||
-    /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(file.name);
+    /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(file.name);
   if (!isImage) {
     throw new Error('Please choose an image or GIF file (PNG, JPG, WebP, or GIF).');
   }
   if (file.size > 25 * 1024 * 1024) {
-    throw new Error(`"${file.name}" exceeds the 25 MB profile image limit.`);
+    throw new Error(`"${file.name}" exceeds the 25 MB image limit.`);
   }
 
   const preparedProfileBlob = await compressProfileImage(file, kind);
@@ -431,34 +353,12 @@ export async function uploadProfileMedia(
       ? file.name.replace(/\.[^.]+$/, '') + '.webp'
       : file.name;
 
-  // Tier 1: Try Cloudflare R2 (zero egress)
-  const r2Url = await tryUploadToCloudflareR2(
+  return uploadToCloudflareR2Strict(
     preparedProfileBlob,
     preparedProfileName,
     preparedProfileMime,
     kind
   );
-  if (r2Url) {
-    return r2Url;
-  }
-
-  // Tier 2: Fallback to Supabase Storage
-  const storageUrl = await tryUploadToSupabaseStorage(file, selfUid);
-  if (storageUrl) {
-    return storageUrl;
-  }
-
-  // Tier 3: Inline fallback
-  const blobToEncode = preparedProfileBlob;
-  if (blobToEncode.size > INLINE_FALLBACK_MAX_BYTES) {
-    throw new Error(
-      `"${file.name}" is too large (${Math.round(
-        blobToEncode.size / 1024 / 1024
-      )} MB). Choose a smaller file or enable the cadence-uploads Storage bucket.`
-    );
-  }
-
-  return readFileAsDataUrl(blobToEncode);
 }
 
 export async function downloadAttachmentFile(att: ChatAttachment): Promise<void> {

@@ -1759,6 +1759,32 @@ export const supabaseDb = {
       .sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id));
   },
 
+  async listDmMessagesForKeySince(
+    dmKey: string,
+    afterCreatedAtMs: number,
+    limit = 60
+  ): Promise<DirectMessage[]> {
+    if (!dmKey) return [];
+    const safeLimit = Math.max(10, Math.min(200, limit));
+    const sinceIso = new Date(Math.max(0, afterCreatedAtMs - 15_000)).toISOString();
+    const rows = await restRequest<Record<string, unknown>[]>(
+      `dm_messages?dm_key=eq.${encodeURIComponent(
+        dmKey
+      )}&created_at=gte.${encodeURIComponent(
+        sinceIso
+      )}&order=created_at.asc&limit=${safeLimit}`
+    );
+    return rows
+      .filter(
+        (r) =>
+          String(r.dm_key ?? '') !== READ_CURSOR_DM_KEY &&
+          String(r.dm_key ?? '') !== DM_REACTION_DM_KEY &&
+          !String(r.id ?? '').startsWith('__')
+      )
+      .map(mapDmMessageRow)
+      .sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id));
+  },
+
   async listDmMessageIds(uid: string): Promise<string[]> {
     const rows = await restRequest<Record<string, unknown>[]>(
       `dm_messages?or=(from_uid.eq.${encodeURIComponent(
@@ -1850,12 +1876,13 @@ export const supabaseDb = {
     emojis: string[]
   ): Promise<void> {
     const rowId = getDmReactionRowId(dmKey, messageId, fromUid);
-    await restRequest<unknown>(
-      `dm_messages?id=eq.${encodeURIComponent(rowId)}`,
-      { method: 'DELETE', prefer: 'return=minimal' }
-    ).catch(() => undefined);
-
-    if (emojis.length === 0) return;
+    if (emojis.length === 0) {
+      await restRequest<unknown>(
+        `dm_messages?id=eq.${encodeURIComponent(rowId)}`,
+        { method: 'DELETE', prefer: 'return=minimal' }
+      ).catch(() => undefined);
+      return;
+    }
 
     await restRequest<unknown>('dm_messages?on_conflict=id', {
       method: 'POST',
@@ -1915,10 +1942,6 @@ export const supabaseDb = {
     const payload = { channels: cleanChannels, dms: cleanDms };
 
     const rowId = getReadCursorRowId(uid);
-    await restRequest<unknown>(
-      `dm_messages?id=eq.${encodeURIComponent(rowId)}`,
-      { method: 'DELETE', prefer: 'return=minimal' }
-    ).catch(() => undefined);
 
     await restRequest<unknown>('dm_messages?on_conflict=id', {
       method: 'POST',
@@ -2097,10 +2120,6 @@ export const supabaseDb = {
     };
 
     const rowId = getQuestRowId(uid);
-    await restRequest<unknown>(
-      `dm_messages?id=eq.${encodeURIComponent(rowId)}`,
-      { method: 'DELETE', prefer: 'return=minimal' }
-    ).catch(() => undefined);
 
     await restRequest<unknown>('dm_messages?on_conflict=id', {
       method: 'POST',

@@ -6,6 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { registerR2Routes } from './server/r2.ts';
 import { registerTurnRoutes } from './server/turn.ts';
+import { attachRealtimeWebSocketHub } from './server/realtime.ts';
 import {
   resolveMusicDaily,
   resolveMusicHome,
@@ -877,9 +878,10 @@ async function startServer() {
   }
 
   const port = Number(process.env.PORT) || 3000;
-  app.listen(port, '0.0.0.0', () => {
+  const httpServer = app.listen(port, '0.0.0.0', () => {
     console.log(`Voskchat server listening on http://0.0.0.0:${port}`);
   });
+  attachRealtimeWebSocketHub(httpServer);
 }
 
 startServer().catch((err) => {

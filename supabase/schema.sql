@@ -469,35 +469,38 @@ $$;
 
 grant execute on function public.set_hub_role(text, text) to authenticated;
 
--- Enable Supabase Realtime postgres_changes on core synced tables
-alter table public.members replica identity full;
-alter table public.servers replica identity full;
-alter table public.server_messages replica identity full;
-alter table public.dm_messages replica identity full;
-alter table public.friend_relations replica identity full;
+-- Egress reduction: disable REPLICA IDENTITY FULL and remove tables from
+-- Supabase Realtime publication. Live presence, chat signals, and WebRTC signaling
+-- now run over Cloudflare Durable Objects (VITE_REALTIME_WS_URL) or /api/realtime.
+-- Run this block once in the Supabase SQL Editor to stop N x N WAL egress.
+alter table public.members replica identity default;
+alter table public.servers replica identity default;
+alter table public.server_messages replica identity default;
+alter table public.dm_messages replica identity default;
+alter table public.friend_relations replica identity default;
 
 do $$
 begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
     begin
-      alter publication supabase_realtime add table public.members;
-    exception when duplicate_object then null;
+      alter publication supabase_realtime drop table public.members;
+    exception when undefined_object then null;
     end;
     begin
-      alter publication supabase_realtime add table public.servers;
-    exception when duplicate_object then null;
+      alter publication supabase_realtime drop table public.servers;
+    exception when undefined_object then null;
     end;
     begin
-      alter publication supabase_realtime add table public.server_messages;
-    exception when duplicate_object then null;
+      alter publication supabase_realtime drop table public.server_messages;
+    exception when undefined_object then null;
     end;
     begin
-      alter publication supabase_realtime add table public.dm_messages;
-    exception when duplicate_object then null;
+      alter publication supabase_realtime drop table public.dm_messages;
+    exception when undefined_object then null;
     end;
     begin
-      alter publication supabase_realtime add table public.friend_relations;
-    exception when duplicate_object then null;
+      alter publication supabase_realtime drop table public.friend_relations;
+    exception when undefined_object then null;
     end;
   end if;
 end

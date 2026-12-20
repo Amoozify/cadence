@@ -8,7 +8,12 @@ import {
   UserVcoinGift,
   VoskPlusTier,
 } from '../types/voice';
-import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseAuth } from './supabase';
+import { supabaseAuth } from './supabase';
+import {
+  isSupabasePostgresChangesEnabled,
+  resolveRealtimeEndpoint,
+  type RealtimeTransport,
+} from './realtimeConfig';
 
 export interface LiveSummonedBotState {
   serverId: string;
@@ -245,16 +250,6 @@ type PresenceBroadcastPayload =
       signal: ChatRealtimeSignal;
     };
 
-function getRealtimeWsUrl(): string {
-  const base = SUPABASE_URL.replace(/^https:\/\//i, 'wss://').replace(
-    /^http:\/\//i,
-    'ws://'
-  );
-  return `${base}/realtime/v1/websocket?apikey=${encodeURIComponent(
-    SUPABASE_ANON_KEY
-  )}&vsn=1.0.0`;
-}
-
 function decodeTokenExp(token?: string): number | null {
   if (!token) return null;
   try {
@@ -302,6 +297,9 @@ export class RealtimePresenceClient {
   private destroyed = false;
   private authJoinFailed = false;
   private lastSentAccessToken: string | null = null;
+  private transport: RealtimeTransport = 'cloudflare';
+  private useSupabaseFallback = false;
+  private nonSupabaseFailures = 0;
   private reconnectAttempts = 0;
   private presenceRejoinAttempts = 0;
   private lastTrackSentAt = 0;
@@ -497,6 +495,8 @@ export class RealtimePresenceClient {
 
   private sendDbJoinFrame(ws: WebSocket, accessToken?: string): void {
     if (
+      this.transport !== 'supabase' ||
+      !isSupabasePostgresChangesEnabled() ||
       this.destroyed ||
       this.ws !== ws ||
       ws.readyState !== WebSocket.OPEN ||
@@ -530,6 +530,7 @@ export class RealtimePresenceClient {
 
   private pushUpdatedAccessToken(accessToken?: string): void {
     if (
+      this.transport !== 'supabase' ||
       !accessToken ||
       this.destroyed ||
       !this.ws ||
@@ -548,6 +549,9 @@ export class RealtimePresenceClient {
           ref: this.nextRef(),
         })
       );
+    }
+    if (!isSupabasePostgresChangesEnabled()) {
+      return;
     }
     if (!this.dbJoined && this.dbJoinRef === null) {
       this.sendDbJoinFrame(this.ws, accessToken);
@@ -612,6 +616,8 @@ export class RealtimePresenceClient {
 
   private scheduleDbTopicRejoin(ws: WebSocket, delayMs = 2000): void {
     if (
+      this.transport !== 'supabase' ||
+      !isSupabasePostgresChangesEnabled() ||
       this.destroyed ||
       this.ws !== ws ||
       ws.readyState !== WebSocket.OPEN ||
@@ -649,9 +655,12 @@ export class RealtimePresenceClient {
     const ref = this.nextRef();
     this.joinRef = ref;
     this.joined = false;
-    const presenceToken = this.authJoinFailed ? undefined : accessToken;
-    if (accessToken) {
-      this.lastSentAccessToken = accessToken;
+    const presenceToken =
+      this.transport === 'supabase' && !this.authJoinFailed
+        ? accessToken
+        : undefined;
+    if (presenceToken) {
+      this.lastSentAccessToken = presenceToken;
     }
 
     ws.send(
@@ -669,7 +678,14 @@ export class RealtimePresenceClient {
       })
     );
 
-    if (joinDb && accessToken && !this.dbJoined && this.dbJoinRef === null) {
+    if (
+      joinDb &&
+      this.transport === 'supabase' &&
+      isSupabasePostgresChangesEnabled() &&
+      accessToken &&
+      !this.dbJoined &&
+      this.dbJoinRef === null
+    ) {
       this.sendDbJoinFrame(ws, accessToken);
     }
   }
@@ -687,7 +703,9 @@ export class RealtimePresenceClient {
       }
     }
 
-    const ws = new WebSocket(getRealtimeWsUrl());
+    const endpoint = resolveRealtimeEndpoint('global', this.useSupabaseFallback);
+    this.transport = endpoint.transport;
+    const ws = new WebSocket(endpoint.url);
     this.ws = ws;
     this.joined = false;
     this.dbJoined = false;
@@ -702,7 +720,9 @@ export class RealtimePresenceClient {
       this.lastServerMessageAt = now;
       this.lastHeartbeatCheckAt = now;
 
-      if (this.authJoinFailed) {
+      if (this.transport !== 'supabase') {
+        this.sendJoinFrame(ws, undefined, false);
+      } else if (this.authJoinFailed) {
         // Previous join rejected the JWT; join presence anonymously so live voice/online sync never stalls
         this.sendJoinFrame(ws, undefined);
       } else {
@@ -751,7 +771,7 @@ export class RealtimePresenceClient {
         const tickDelta = tickNow - this.lastHeartbeatCheckAt;
         this.lastHeartbeatCheckAt = tickNow;
         // Only pre-close if timers were running normally (not throttled in a background tab)
-        if (tickDelta <= 18000 && tickNow - this.lastServerMessageAt > 32000) {
+        if (tickDelta <= 36000 && tickNow - this.lastServerMessageAt > 58000) {
           try {
             ws.close();
           } catch {
@@ -782,7 +802,7 @@ export class RealtimePresenceClient {
                 // Force reconnect on half-open silent socket
               }
             }
-          }, 5000);
+          }, 8000);
         } catch {
           try {
             ws.close();
@@ -790,7 +810,7 @@ export class RealtimePresenceClient {
             // Ignore close error
           }
         }
-      }, 12000);
+      }, 25000);
 
       this.keepaliveSyncTimer = window.setInterval(() => {
         if (
@@ -801,12 +821,14 @@ export class RealtimePresenceClient {
         ) {
           return;
         }
-        void supabaseAuth.ensureFreshSession().then((fresh) => {
-          this.pushUpdatedAccessToken(fresh?.access_token);
-        });
+        if (this.transport === 'supabase') {
+          void supabaseAuth.ensureFreshSession().then((fresh) => {
+            this.pushUpdatedAccessToken(fresh?.access_token);
+          });
+        }
         this.sendKeepalivePresence();
         this.pruneStaleBroadcasts();
-      }, 12000);
+      }, 30000);
     };
 
     ws.onmessage = (evt) => {
@@ -909,6 +931,7 @@ export class RealtimePresenceClient {
         if (msg.event === 'phx_reply' && msg.ref === this.joinRef) {
           if (msg.payload?.status === 'ok') {
             this.authJoinFailed = false;
+            this.nonSupabaseFailures = 0;
             this.reconnectAttempts = 0;
             this.presenceRejoinAttempts = 0;
             if (this.disconnectCleanupTimer !== null) {
@@ -1067,7 +1090,21 @@ export class RealtimePresenceClient {
               }
             }, 20000);
           }
-          const delay = Math.min(8000, 350 * 2 ** Math.min(4, this.reconnectAttempts));
+          const shouldSwitchToFallback =
+            !this.joined &&
+            this.transport !== 'supabase' &&
+            !this.useSupabaseFallback;
+          if (shouldSwitchToFallback) {
+            this.nonSupabaseFailures += 1;
+            if (this.nonSupabaseFailures >= 2) {
+              this.useSupabaseFallback = true;
+              this.reconnectAttempts = 0;
+            }
+          }
+          const delay =
+            this.useSupabaseFallback && shouldSwitchToFallback
+              ? 250
+              : Math.min(8000, 350 * 2 ** Math.min(4, this.reconnectAttempts));
           this.reconnectAttempts += 1;
           this.reconnectTimer = window.setTimeout(() => {
             this.connect();
@@ -1817,6 +1854,19 @@ export class RealtimePresenceClient {
     if (changed) {
       this.emitSnapshot();
     }
+  }
+
+  public isConnected(): boolean {
+    return (
+      !this.destroyed &&
+      this.joined &&
+      this.ws !== null &&
+      this.ws.readyState === WebSocket.OPEN
+    );
+  }
+
+  public getTransport(): RealtimeTransport {
+    return this.transport;
   }
 
   public destroy(): void {

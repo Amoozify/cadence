@@ -1,4 +1,5 @@
-import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseAuth } from './supabase';
+import { supabaseAuth } from './supabase';
+import { resolveRealtimeEndpoint, type RealtimeTransport } from './realtimeConfig';
 
 export type PeerConnectionMode = 'connecting' | 'p2p' | 'relay';
 
@@ -446,16 +447,6 @@ export interface VoiceWebRtcOptions {
   onPeerModeChange?: (peerUid: string, mode: PeerConnectionMode) => void;
 }
 
-function getRealtimeWsUrl(): string {
-  const base = SUPABASE_URL.replace(/^https:\/\//i, 'wss://').replace(
-    /^http:\/\//i,
-    'ws://'
-  );
-  return `${base}/realtime/v1/websocket?apikey=${encodeURIComponent(
-    SUPABASE_ANON_KEY
-  )}&vsn=1.0.0`;
-}
-
 function getAudioHostElement(): HTMLElement | null {
   if (typeof document === 'undefined') return null;
   let host = document.getElementById('cadence-webrtc-audio-host');
@@ -683,20 +674,27 @@ export class VoiceWebRtcManager {
 
   private authJoinFailed = false;
   private reconnectAttempts = 0;
+  private transport: RealtimeTransport = 'cloudflare';
+  private useSupabaseFallback = false;
+  private nonSupabaseFailures = 0;
 
   private connectSocket(): void {
     if (this.destroyed || typeof WebSocket === 'undefined') return;
     this.clearSocketTimers();
 
-    const ws = new WebSocket(getRealtimeWsUrl());
+    const roomKey = `voice:${this.topic.replace(/[^a-zA-Z0-9:_-]/g, '_')}`;
+    const endpoint = resolveRealtimeEndpoint(roomKey, this.useSupabaseFallback);
+    this.transport = endpoint.transport;
+    const ws = new WebSocket(endpoint.url);
     this.ws = ws;
     this.joined = false;
 
     ws.onopen = async () => {
       if (this.destroyed || this.ws !== ws) return;
-      const session = this.authJoinFailed
-        ? null
-        : await supabaseAuth.ensureFreshSession().catch(() => null);
+      const session =
+        this.transport === 'supabase' && !this.authJoinFailed
+          ? await supabaseAuth.ensureFreshSession().catch(() => null)
+          : null;
       if (this.destroyed || this.ws !== ws || ws.readyState !== WebSocket.OPEN) {
         return;
       }
@@ -710,7 +708,7 @@ export class VoiceWebRtcManager {
               broadcast: { ack: false, self: false },
               presence: { enabled: false, key: this.selfUid },
             },
-            ...(session?.access_token
+            ...(this.transport === 'supabase' && session?.access_token
               ? { access_token: session.access_token }
               : {}),
           },
@@ -769,6 +767,7 @@ export class VoiceWebRtcManager {
         if (msg.topic === this.topic && msg.event === 'phx_reply') {
           if (msg.payload?.status === 'ok') {
             this.authJoinFailed = false;
+            this.nonSupabaseFailures = 0;
             this.reconnectAttempts = 0;
             this.joined = true;
             this.flushPendingBroadcasts();
@@ -779,7 +778,7 @@ export class VoiceWebRtcManager {
                 if (!this.destroyed && this.joined) {
                   this.sendSignal({ kind: 'hello', fromUid: this.selfUid });
                 }
-              }, 4000);
+              }, 12000);
             }
           } else if (!this.joined && msg.payload?.status === 'error') {
             this.authJoinFailed = true;
@@ -814,7 +813,21 @@ export class VoiceWebRtcManager {
       }
       this.clearSocketTimers();
       if (!this.destroyed) {
-        const delay = Math.min(8000, 600 * 2 ** Math.min(3, this.reconnectAttempts));
+        const shouldSwitchToFallback =
+          !this.joined &&
+          this.transport !== 'supabase' &&
+          !this.useSupabaseFallback;
+        if (shouldSwitchToFallback) {
+          this.nonSupabaseFailures += 1;
+          if (this.nonSupabaseFailures >= 2) {
+            this.useSupabaseFallback = true;
+            this.reconnectAttempts = 0;
+          }
+        }
+        const delay =
+          this.useSupabaseFallback && shouldSwitchToFallback
+            ? 250
+            : Math.min(8000, 600 * 2 ** Math.min(3, this.reconnectAttempts));
         this.reconnectAttempts += 1;
         this.reconnectTimer = window.setTimeout(() => {
           this.connectSocket();
@@ -852,6 +865,13 @@ export class VoiceWebRtcManager {
 
   private sendSignal(payload: VoiceSignalPayload): void {
     if (this.destroyed) return;
+    // Never relay raw audio/video frames over Supabase Realtime (massive egress bomb).
+    if (
+      this.transport === 'supabase' &&
+      (payload.kind === 'audio-pcm' || payload.kind === 'screen-frame')
+    ) {
+      return;
+    }
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.joined) {
       if (
         payload.kind !== 'hello' &&
@@ -1344,6 +1364,7 @@ export class VoiceWebRtcManager {
   }
 
   private anyPeerNeedsRelay(): boolean {
+    if (this.transport === 'supabase') return false;
     for (const entry of this.peers.values()) {
       if (!entry.p2pConnected && entry.relayFallbackActive) {
         return true;
@@ -1353,6 +1374,7 @@ export class VoiceWebRtcManager {
   }
 
   private anyPeerNeedsScreenRelay(): boolean {
+    if (this.transport === 'supabase') return false;
     for (const entry of this.peers.values()) {
       if (
         !entry.p2pConnected &&
@@ -1404,7 +1426,7 @@ export class VoiceWebRtcManager {
       void this.captureAndSendScreenFrame(true);
       this.screenRelayTimer = window.setInterval(() => {
         void this.captureAndSendScreenFrame(false);
-      }, 160);
+      }, 250);
     }
   }
 
@@ -1423,6 +1445,7 @@ export class VoiceWebRtcManager {
     if (
       this.destroyed ||
       !this.joined ||
+      this.transport === 'supabase' ||
       !this.localScreenStream ||
       !this.anyPeerNeedsScreenRelay()
     ) {
@@ -1436,11 +1459,11 @@ export class VoiceWebRtcManager {
     const prioritizeVoice = this.anyPeerNeedsRelay();
     const minInterval = prioritizeVoice
       ? buffered < 4_000
-        ? 220
-        : 360
+        ? 260
+        : 380
       : buffered < 4_000
-      ? 160
-      : 280;
+      ? 250
+      : 340;
     const now = Date.now();
     if (!force && now - this.screenRelayLastSentAt < minInterval) {
       return;
@@ -1537,8 +1560,8 @@ export class VoiceWebRtcManager {
           ? encodeAt(520, 0.4)
           : encodeAt(640, mime === 'image/webp' ? 0.56 : 0.5)
         : encodeAt(800, mime === 'image/webp' ? 0.66 : 0.6);
-      const softLimit = prioritizeVoice ? 46_000 : 78_000;
-      const hardLimit = prioritizeVoice ? 62_000 : 120_000;
+      const softLimit = prioritizeVoice ? 38_000 : 45_000;
+      const hardLimit = prioritizeVoice ? 54_000 : 70_000;
       if (encoded && encoded.data.length > softLimit) {
         encoded = encodeAt(prioritizeVoice ? 512 : 640, 0.38);
       }
