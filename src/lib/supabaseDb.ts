@@ -1861,18 +1861,12 @@ export const supabaseDb = {
     let channels: Record<string, number> = {};
     let dms: Record<string, number> = {};
 
-    const [dmSyncRows, userRows] = await Promise.all([
+    const [dmSyncRows] = await Promise.all([
       restRequest<Record<string, unknown>[]>(
         `dm_messages?id=eq.${encodeURIComponent(
           getReadCursorRowId(uid)
         )}&select=content&limit=1`
       ),
-      restRequest<Record<string, unknown>[]>(
-        `users?uid=eq.${encodeURIComponent(uid)}&select=read_cursors&limit=1`
-      ).catch((err) => {
-        if (isMissingColumnError(err)) return [] as Record<string, unknown>[];
-        throw err;
-      }),
     ]);
 
     if (dmSyncRows.length > 0 && typeof dmSyncRows[0].content === 'string') {
@@ -1888,19 +1882,6 @@ export const supabaseDb = {
       }
     }
 
-    if (
-      userRows.length > 0 &&
-      userRows[0].read_cursors &&
-      typeof userRows[0].read_cursors === 'object'
-    ) {
-      const rc = userRows[0].read_cursors as {
-        channels?: unknown;
-        dms?: unknown;
-      };
-      channels = mergeCursorMaps(channels, sanitizeCursorMap(rc.channels));
-      dms = mergeCursorMaps(dms, sanitizeCursorMap(rc.dms));
-    }
-
     return { channels, dms };
   },
 
@@ -1912,16 +1893,6 @@ export const supabaseDb = {
     const cleanChannels = sanitizeCursorMap(channels);
     const cleanDms = sanitizeCursorMap(dms);
     const payload = { channels: cleanChannels, dms: cleanDms };
-
-    // Best-effort users.read_cursors column if schema was updated
-    void restRequest<unknown>(`users?uid=eq.${encodeURIComponent(uid)}`, {
-      method: 'PATCH',
-      prefer: 'return=minimal',
-      body: {
-        read_cursors: payload,
-        updated_at: new Date().toISOString(),
-      },
-    }).catch(() => undefined);
 
     const rowId = getReadCursorRowId(uid);
     await restRequest<unknown>(
