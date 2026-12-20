@@ -24,7 +24,13 @@ export type AnimationMotionKind =
   | 'skid_slide'
   | 'hover_bob'
   | 'patrol_box'
-  | 'boomerang';
+  | 'boomerang'
+  | 'moon_bounce'
+  | 'hyper_zip'
+  | 'waltz_circle'
+  | 'tiptoe_hop'
+  | 'rocket_dash'
+  | 'cha_cha';
 
 export type AnimationRotateKind =
   | 'none'
@@ -35,7 +41,11 @@ export type AnimationRotateKind =
   | 'headbang'
   | 'barrel_roll'
   | 'squish_bounce'
-  | 'pendulum';
+  | 'pendulum'
+  | 'spin_step'
+  | 'lean_back'
+  | 'jelly_shake'
+  | 'heartbeat_pop';
 
 export type CompanionPropKind =
   | 'none'
@@ -1143,14 +1153,345 @@ const THEME_BLUEPRINTS: ThemeBlueprint[] = [
     ],
     speedRange: [35, 120],
   },
+  // --- 10 MORE CURATED THEMES (+120,000 new animations -> 240,000 total!) ---
+  {
+    category: 'Dino & Prehistoric',
+    poses: [
+      ['march', 'hop'],
+      ['hero', 'walkA'],
+      ['eat', 'cheer'],
+      ['danceA', 'hop'],
+    ],
+    eyes: ['wide', 'happy', 'cool', 'concentrate'],
+    hats: ['horns', 'frog_hood', 'sprout', 'none'],
+    items: ['drum', 'watermelon', 'flag', 'none'],
+    props: ['food', 'campfire', 'none'],
+    motions: ['pogo_bounce', 'pace', 'moon_bounce', 'patrol_box', 'cha_cha'],
+    rotates: ['squish_bounce', 'jelly_shake', 'wobble', 'tilt_forward'],
+    colors: [
+      ['#4ADE80', '#F97316', '#FDE047'],
+      ['#22C55E', '#EF4444', '#BAE6FD'],
+    ],
+    symbols: ['🦖', '🦕', '🌋', '🥚', '🌴', '🦴'],
+    adjectives: ['Dino', 'Raptor', 'Rexy', 'Jurassic', 'Volcano', 'Fossil', 'Prehistoric', 'Stompy', 'Emerald-Scale', 'Meteor', 'Swamp', 'Jungle', 'Amber', 'Cretaceous', 'Roar', 'Tiny-Arms'],
+    verbs: ['Tail Stomp', 'Roar Hop', 'Egg Guard', 'Fern Munch', 'Lava Dodge', 'Rex Dance', 'Jungle March', 'Fossil Dig', 'Pogo Stomp', 'Tribal Groove'],
+    lines: [
+      'RAWR!! Tiny pixel dino coming thru! 🦖',
+      'Stomping around Jurassic Park~ 🦕',
+      'Tiny arms, giant pixel energy!!',
+      'Searching for prehistoric snacks 🥚',
+      'Watch out! Mini volcano eruption 🌋',
+      '65 million years of pure cuteness!',
+      'Tail wiggle at 100% power!!',
+      'Dino stomp dance unlocked!!',
+    ],
+    speedRange: [45, 145],
+  },
+  {
+    category: 'Detective & Mystery',
+    poses: [
+      ['read', 'walkA'],
+      ['box', 'stand'],
+      ['stand', 'camera'],
+      ['walkB', 'read'],
+    ],
+    eyes: ['concentrate', 'left', 'right', 'wide'],
+    hats: ['beret', 'top_hat', 'cap', 'none'],
+    items: ['lantern', 'book', 'none'],
+    props: ['chest', 'tea_table', 'none'],
+    motions: ['stealth_creep', 'tiptoe_hop', 'patrol_box', 'pace'],
+    rotates: ['tilt_forward', 'lean_back', 'sway', 'none'],
+    colors: [
+      ['#FDE047', '#94A3B8', '#38BDF8'],
+      ['#CBD5E1', '#F59E0B', '#1E293B'],
+    ],
+    symbols: ['🔍', '🕵️', '🗝️', '📜', '❓', '💡'],
+    adjectives: ['Sherlock', 'Noir', 'Mystery', 'Clue', 'Undercover', 'Sleuth', 'Secret', 'Cipher', 'Trenchcoat', 'Case-File', 'Midnight', 'Whodunit', 'Magnifier', 'Riddle', 'Inspector', 'Shadow'],
+    verbs: ['Clue Hunt', 'Tiptoe Scan', 'Case Solve', 'Lantern Peek', 'Suspect Gaze', 'Secret Note', 'Box Stakeout', 'Twist Reveal', 'Footprint Track', 'Aha Point'],
+    lines: [
+      'Hmm... something seems sus here 🔍',
+      'Case #240,000 almost solved!! 🕵️',
+      'Inspecting every pixel for clues~',
+      'Elementary, my dear friend!! 💡',
+      'Stakeout inside this cardboard box 📦',
+      'Plot twist!! Wait until chapter 2!',
+      'Secret file unlocked!! 🗝️',
+      'Reading invisible ink messages~ 📜',
+    ],
+    speedRange: [35, 115],
+  },
+  {
+    category: 'Samurai & Dojo',
+    poses: [
+      ['ninja', 'hero'],
+      ['meditate', 'ninja'],
+      ['march', 'hero'],
+      ['hop', 'ninja'],
+    ],
+    eyes: ['concentrate', 'cool', 'blink', 'sparkle'],
+    hats: ['headband', 'none', 'crown'],
+    items: ['katana', 'sword', 'lantern', 'flag'],
+    props: ['butterfly', 'campfire', 'none'],
+    motions: ['hyper_zip', 'dash', 'moon_bounce', 'skid_slide', 'pace'],
+    rotates: ['tilt_forward', 'spin_step', 'none', 'barrel_roll'],
+    colors: [
+      ['#FDA4AF', '#FFFFFF', '#F43F5E'],
+      ['#FACC15', '#EF4444', '#CBD5E1'],
+    ],
+    symbols: ['⚔️', '🌸', '🎋', '🏯', '💨', '✨'],
+    adjectives: ['Sakura', 'Shogun', 'Ronin', 'Dojo', 'Katana', 'Honor', 'Zen-Blade', 'Bamboo', 'Dragon', 'Crimson', 'Swift-Wind', 'Master', 'Lotus', 'Tempest', 'Spirit', 'Iron'],
+    verbs: ['Blade Kata', 'Bamboo Dash', 'Dojo Bow', 'Petal Slash', 'Zen Focus', 'Dragon Leap', 'Flash Step', 'Honor Stance', 'Wind Strike', 'Spirit Spin'],
+    lines: [
+      'Training 10,000 swings at dawn ⚔️',
+      'Sakura petals drifting past the dojo 🌸',
+      'Calm heart, lightning pixel speed!',
+      'Dojo master approves this form~ 🏯',
+      'Bamboo forest meditation complete 🎋',
+      'Too fast for the eye to track!! 💨',
+      'For honor and extra rice balls!!',
+      'Silent blade, kindest pixel soul ✨',
+    ],
+    speedRange: [75, 240],
+  },
+  {
+    category: 'K-Pop & Lightstick',
+    poses: [
+      ['danceA', 'danceB'],
+      ['cheer', 'music'],
+      ['wave', 'danceA'],
+      ['hop', 'danceB'],
+    ],
+    eyes: ['sparkle', 'love', 'happy', 'cool'],
+    hats: ['bow', 'bunny_ears', 'cat_beanie', 'crown', 'flower'],
+    items: ['sparkler', 'mic', 'rose', 'lollipop'],
+    props: ['boombox', 'gift', 'balloon'],
+    motions: ['cha_cha', 'waltz_circle', 'bounce_hop', 'spin_hop', 'moonwalk'],
+    rotates: ['heartbeat_pop', 'spin_step', 'headbang', 'sway'],
+    colors: [
+      ['#F472B6', '#C084FC', '#38BDF8'],
+      ['#FB7185', '#FDE047', '#FFFFFF'],
+    ],
+    symbols: ['💖', '🪄', '✨', '🫰', '🎤', '💫'],
+    adjectives: ['Idol', 'Bias', 'Lightstick', 'Fancam', 'Encore', 'Comeback', 'Debut', 'Center', 'Main-Dancer', 'Chart-Top', 'Glitter', 'Heart-Sign', 'Stage', 'All-Kill', 'Bubblegum', 'Starry'],
+    verbs: ['Fancam Pose', 'Lightstick Wave', 'Ending Fairy', 'Center Dance', 'Point Move', 'Encore Spin', 'Heart Pop', 'Chorus Sync', 'Stage Wink', 'Debut Hop'],
+    lines: [
+      'Ending fairy pose!! *wink* 💖',
+      'Wave your lightsticks high!! 🪄✨',
+      'Comeback stage hitting #1 today!',
+      'Sending finger hearts to chat 🫰',
+      'Wait for the dance break chorus!!',
+      '10 million views on this fancam 💫',
+      'Sold out stadium right here!! 🎤',
+      'Synchronized pixel idol debut!!',
+    ],
+    speedRange: [55, 145],
+  },
+  {
+    category: 'Candy & Wonderland',
+    poses: [
+      ['hop', 'eat'],
+      ['danceA', 'cheer'],
+      ['shy', 'hop'],
+      ['butterfly', 'eat'],
+    ],
+    eyes: ['love', 'sparkle', 'happy', 'wide'],
+    hats: ['bunny_ears', 'halo', 'bow', 'flower', 'party_hat'],
+    items: ['lollipop', 'icecream', 'donut', 'rose'],
+    props: ['balloon', 'gift', 'food', 'tea_table'],
+    motions: ['moon_bounce', 'pogo_bounce', 'waltz_circle', 'float_wave', 'tiptoe_hop'],
+    rotates: ['jelly_shake', 'squish_bounce', 'heartbeat_pop', 'pendulum'],
+    colors: [
+      ['#F9A8D4', '#A5F3FC', '#FDE68A'],
+      ['#FDE047', '#F472B6', '#86EFAC'],
+    ],
+    symbols: ['🍭', '🍬', '🧁', '🦄', '🌈', '✨'],
+    adjectives: ['Cotton-Candy', 'Gummy', 'Sprinkle', 'Marshmallow', 'Sugar-Plum', 'Lollipop', 'Unicorn', 'Fizz', 'Sherbet', 'Bonbon', 'Caramel', 'Bubblegum', 'Frosting', 'Wonderland', 'Jellybean', 'Sweet'],
+    verbs: ['Sugar Bounce', 'Candy Float', 'Jelly Wobble', 'Sprinkle Twirl', 'Sweet Spin', 'Swirl Hop', 'Frosting Dance', 'Gum Pop', 'Cloud Jump', 'Treat Parade'],
+    lines: [
+      'Cotton candy clouds everywhere!! 🍭',
+      'Bouncing on giant jellybeans 🍬',
+      '100% pure rainbow sugar rush!! 🌈',
+      'Unicorn pixel sparkles activated 🦄',
+      'Welcome to candy wonderland!! ✨',
+      'Everything tastes like strawberries!',
+      'Floating on a marshmallow pillow~',
+      'Sweetest dance move in history 🧁',
+    ],
+    speedRange: [40, 130],
+  },
+  {
+    category: 'Viking & Frost Raid',
+    poses: [
+      ['hero', 'march'],
+      ['cheer', 'workout'],
+      ['march', 'walkA'],
+      ['hop', 'hero'],
+    ],
+    eyes: ['cool', 'concentrate', 'wide', 'happy'],
+    hats: ['viking', 'horns', 'none'],
+    items: ['sword', 'shield', 'drum', 'flag', 'trophy'],
+    props: ['campfire', 'snowman', 'chest'],
+    motions: ['rocket_dash', 'patrol_box', 'pace', 'pogo_bounce'],
+    rotates: ['headbang', 'tilt_forward', 'wobble', 'lean_back'],
+    colors: [
+      ['#38BDF8', '#FFFFFF', '#F59E0B'],
+      ['#EF4444', '#FACC15', '#CBD5E1'],
+    ],
+    symbols: ['🛡️', '🪓', '❄️', '🔥', '⛵', '⚡'],
+    adjectives: ['Nordic', 'Fjord', 'Thunder', 'Viking', 'Glacier', 'Valhalla', 'Frost', 'Iron-Helm', 'Longship', 'Storm', 'Shieldwall', 'Rune', 'Blizzard', 'Berserk', 'Snow-Peak', 'Mighty'],
+    verbs: ['Shield Bash', 'War Drum', 'Fjord March', 'Snow Charge', 'Horn Blow', 'Longship Row', 'Frost Leap', 'Victory Roar', 'Raid Dash', 'Axe Twirl'],
+    lines: [
+      'Onward to pixel Valhalla!! 🛡️',
+      'Banging the tiny war drums!! 🥁',
+      'Braving the blizzard for snacks ❄️',
+      'Longship sailing across the screen ⛵',
+      'Viking horn sounding the hype!! ⚡',
+      'Warming up by the raid campfire 🔥',
+      'Mighty warrior, adorable size!!',
+      'Shields up!! Cozy mode engaged!!',
+    ],
+    speedRange: [55, 175],
+  },
+  {
+    category: 'Gamer Streamer & RGB',
+    poses: [
+      ['game', 'cheer'],
+      ['phone', 'game'],
+      ['music', 'danceA'],
+      ['hop', 'game'],
+    ],
+    eyes: ['sparkle', 'cool', 'concentrate', 'wide'],
+    hats: ['cat_beanie', 'antenna', 'cap', 'headband'],
+    items: ['megaphone', 'laser', 'mic', 'trophy'],
+    props: ['boombox', 'tea_table', 'none'],
+    motions: ['vibrating', 'cha_cha', 'hyper_zip', 'bounce_hop', 'skid_slide'],
+    rotates: ['headbang', 'jelly_shake', 'heartbeat_pop', 'squish_bounce'],
+    colors: [
+      ['#EF4444', '#22C55E', '#3B82F6'],
+      ['#A855F7', '#22D3EE', '#F472B6'],
+    ],
+    symbols: ['💻', '🎙️', '🌈', '🔥', 'GG', '⚡'],
+    adjectives: ['RGB', 'Streamer', 'Clutch', '240FPS', 'Pog', 'Live-Cam', 'Overlay', 'Chroma', 'Sub-Hype', 'Raid', 'AFK', 'Ranked', 'Carry', 'Zero-Ping', 'Setup', 'Hyper-Chat'],
+    verbs: ['Clutch Cheer', 'RGB Glow', 'Hype Train', 'Sub Dance', 'Chair Spin', 'GG Wave', 'Chat Read', 'Speedrun Flex', 'Victory Pop', 'Stream Vibe'],
+    lines: [
+      'GG EZ!! Clip that right now!! 💻',
+      '240Hz RGB rainbow power ON 🌈',
+      'Thank u for the sub!! *happy hop*',
+      'Chat is going wild right now!! 🔥',
+      'Zero ping, 100% clutch plays ⚡',
+      'Spinning in my gaming chair!! 🎙️',
+      'Hype train arriving at station!!',
+      'Wait don’t clip that fail lol 😅',
+    ],
+    speedRange: [30, 160],
+  },
+  {
+    category: 'Royal Tea & Ball',
+    poses: [
+      ['danceA', 'danceB'],
+      ['coffee', 'sit'],
+      ['shy', 'wave'],
+      ['stand', 'cheer'],
+    ],
+    eyes: ['love', 'happy', 'sparkle', 'blink'],
+    hats: ['crown', 'top_hat', 'halo', 'bow', 'beret'],
+    items: ['tea', 'rose', 'diamond', 'none'],
+    props: ['tea_table', 'gift', 'butterfly'],
+    motions: ['waltz_circle', 'tiptoe_hop', 'still', 'pace'],
+    rotates: ['pendulum', 'sway', 'spin_step', 'lean_back'],
+    colors: [
+      ['#FDE68A', '#F9A8D4', '#FFFFFF'],
+      ['#C084FC', '#FACC15', '#FFF1F2'],
+    ],
+    symbols: ['🫖', '👑', '🌹', '💎', '🥂', '🎻'],
+    adjectives: ['Ballroom', 'Duchess', 'Aristocrat', 'Velvet', 'Porcelain', 'Chandelier', 'Gala', 'Royal-Tea', 'Waltz', 'Champagne', 'Diamond', 'Palace', 'Imperial', 'Elegance', 'Golden', 'Swan'],
+    verbs: ['Grand Waltz', 'Tea Sip', 'Court Bow', 'Fan Flutter', 'Ribbon Spin', 'Crystal Toast', 'Gala Glide', 'Crown Curtsy', 'Rose Offer', 'Palace Stroll'],
+    lines: [
+      'Care for a spot of pixel tea? 🫖',
+      'Waltzing under crystal chandeliers 💎',
+      'May I have this next dance? 🌹',
+      'Pinkies up during tea hour!! 👑',
+      'Most refined pixel in the room~',
+      'Royal gala orchestra playing 🎻',
+      'Curtsy of utmost elegance ✨',
+      'Sparkling cider cheers!! 🥂',
+    ],
+    speedRange: [25, 105],
+  },
+  {
+    category: 'Skatepark & Street',
+    poses: [
+      ['skateboard', 'hop'],
+      ['car', undefined],
+      ['danceB', 'skateboard'],
+      ['cheer', 'skateboard'],
+    ],
+    eyes: ['cool', 'wide', 'sparkle', 'happy'],
+    hats: ['cap', 'headband', 'cat_beanie', 'none'],
+    items: ['megaphone', 'flag', 'none', 'sparkler'],
+    props: ['skateboard', 'boombox', 'car'],
+    motions: ['skid_slide', 'rocket_dash', 'hyper_zip', 'moonwalk', 'zigzag'],
+    rotates: ['barrel_roll', 'flip_spin', 'lean_back', 'tilt_forward'],
+    colors: [
+      ['#FB923C', '#38BDF8', '#FDE047'],
+      ['#4ADE80', '#1E293B', '#F43F5E'],
+    ],
+    symbols: ['🛹', '🔥', '💨', '⚡', '🎧', '🤘'],
+    adjectives: ['Ollie', 'Kickflip', 'Halfpipe', 'Street', 'Grind', 'Graffiti', 'Concrete', 'Skater', 'Rad', 'Air-Time', 'Heelflip', 'Rail-Slide', 'Urban', 'Freestyle', 'Shred', 'Turbo'],
+    verbs: ['360 Flip', 'Rail Grind', 'Halfpipe Launch', 'Manual Glide', 'Board Pop', 'Drop In', 'Street Cruise', 'Air Grab', 'Park Trick', 'Slide Stop'],
+    lines: [
+      'Cleanest tre-flip in the app!! 🛹',
+      'Dropping into the giant halfpipe~',
+      'Sparks flying off the rail grind ⚡',
+      'Watch this no-footer air grab!!',
+      'Street skate crew rolling out 🤘',
+      'Beatbox blasting at the skatepark 🎧',
+      '10/10 landing!! Zero wipes!!',
+      'Shredding across your browser!! 💨',
+    ],
+    speedRange: [110, 255],
+  },
+  {
+    category: 'Deep Sea & Coral Reef',
+    poses: [
+      ['surf', 'meditate'],
+      ['butterfly', 'hop'],
+      ['danceA', 'meditate'],
+      ['wave', 'danceA'],
+    ],
+    eyes: ['sparkle', 'happy', 'love', 'blink'],
+    hats: ['flower', 'halo', 'frog_hood', 'none'],
+    items: ['diamond', 'watermelon', 'lantern', 'none'],
+    props: ['surfboard', 'balloon', 'butterfly'],
+    motions: ['float_wave', 'hover_bob', 'waltz_circle', 'moon_bounce', 'figure8'],
+    rotates: ['sway', 'pendulum', 'jelly_shake', 'barrel_roll'],
+    colors: [
+      ['#22D3EE', '#38BDF8', '#A5F3FC'],
+      ['#2DD4BF', '#F472B6', '#FFFFFF'],
+    ],
+    symbols: ['🐠', '🫧', '🐚', '🧜', '🌊', '🐳'],
+    adjectives: ['Coral', 'Mermaid', 'Atlantis', 'Bubble', 'Abyssal', 'Pearl', 'Lagoon', 'Jellyfish', 'Tidepool', 'Sunken', 'Azure', 'Dolphin', 'Reef', 'Seafoam', 'Nautilus', 'Oceanic'],
+    verbs: ['Bubble Float', 'Coral Glide', 'Pearl Spin', 'Wave Waltz', 'Fin Flip', 'Tide Drift', 'Shell Hunt', 'Reef Boogie', 'Current Ride', 'Splash Twirl'],
+    lines: [
+      'Blowing shiny pixel bubbles~ 🫧',
+      'Swimming past the neon coral reef 🐠',
+      'Found a giant glowing pearl!! 🐚',
+      'Floating weightless underwater 🌊',
+      'Making friends with tiny whales 🐳',
+      'Secret mermaid kingdom vibes 🧜',
+      'Ocean current zoomies!! ✨',
+      'Seafoam sparkle dance~ 🩵',
+    ],
+    speedRange: [35, 130],
+  },
 ];
 
-// 30 themes * 4,000 curated procedural combinations each = 120,000 distinct animations!
-export const TOTAL_ANIMATIONS_COUNT = 120_000;
-const PER_THEME_COUNT = TOTAL_ANIMATIONS_COUNT / THEME_BLUEPRINTS.length; // 4000
+// 40 themes * 6,000 curated procedural combinations each = 240,000 distinct animations!
+export const TOTAL_ANIMATIONS_COUNT = 240_000;
+const PER_THEME_COUNT = TOTAL_ANIMATIONS_COUNT / THEME_BLUEPRINTS.length; // 6000
 
 const HALF_BITS = 9;
-const HALF_MASK = (1 << HALF_BITS) - 1; // 511 (18-bit domain = 262,144 >= 120,000)
+const HALF_MASK = (1 << HALF_BITS) - 1; // 511 (18-bit domain = 262,144 >= 240,000)
 
 function feistel18(val: number, seed: number): number {
   let left = (val >>> HALF_BITS) & HALF_MASK;
