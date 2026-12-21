@@ -34,7 +34,9 @@ import { GameCoverArt } from './GameCoverArt';
 import { GamePlayModal } from './GamePlayModal';
 import { GameTrailerCanvas } from './GameTrailerCanvas';
 import { StrikeZoneModal } from './StrikeZoneModal';
+import { DustdownModal } from './DustdownModal';
 import { normalizeRoomCode } from '../lib/strikeZoneConfig';
+import { normalizeDustdownRoomCode } from '../lib/dustdownConfig';
 import {
   ARCADE_GAMES,
   ArcadeGameItem,
@@ -452,7 +454,10 @@ export const GamesView: React.FC<GamesViewProps> = ({
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
-                      const code = normalizeRoomCode(joinRoomCode);
+                      const code =
+                        selectedGame.id === 'dustdown'
+                          ? normalizeDustdownRoomCode(joinRoomCode)
+                          : normalizeRoomCode(joinRoomCode);
                       if (!code) return;
                       setInitialLobbyCode(code);
                       setJoinRoomCode('');
@@ -464,9 +469,11 @@ export const GamesView: React.FC<GamesViewProps> = ({
                       type="text"
                       value={joinRoomCode}
                       onChange={(e) => setJoinRoomCode(e.target.value)}
-                      placeholder="Room SZ-..."
+                      placeholder={
+                        selectedGame.id === 'dustdown' ? 'Room DD-...' : 'Room SZ-...'
+                      }
                       aria-label="Join by room code"
-                      maxLength={7}
+                      maxLength={8}
                       className="h-11 w-28 rounded-full border-2 border-white/25 bg-[#111524]/85 px-3.5 font-mono text-xs font-black uppercase text-white placeholder:text-white/55 backdrop-blur-md focus:border-[#FDE047] focus:outline-none"
                     />
                     <button
@@ -516,13 +523,19 @@ export const GamesView: React.FC<GamesViewProps> = ({
                     <div className="flex items-center justify-between gap-4 py-2 first:pt-0">
                       <dt className="font-semibold text-white/60">Mode</dt>
                       <dd className="text-right font-extrabold text-white">
-                        Online Squad Arena
+                        {selectedGame.id === 'dustdown'
+                          ? '3D Saloon Showdown'
+                          : 'Online Squad Arena'}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-4 py-2">
-                      <dt className="font-semibold text-white/60">Operatives</dt>
+                      <dt className="font-semibold text-white/60">
+                        {selectedGame.id === 'dustdown' ? 'Outlaws' : 'Operatives'}
+                      </dt>
                       <dd className="text-right font-extrabold text-white">
-                        4 Tactical Classes
+                        {selectedGame.id === 'dustdown'
+                          ? '4 Gunslingers'
+                          : '4 Tactical Classes'}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-4 py-2">
@@ -534,7 +547,9 @@ export const GamesView: React.FC<GamesViewProps> = ({
                     <div className="flex items-center justify-between gap-4 py-2">
                       <dt className="font-semibold text-white/60">Controls</dt>
                       <dd className="text-right font-extrabold text-white">
-                        WASD · Mouse · Space
+                        {selectedGame.id === 'dustdown'
+                          ? 'WASD · Aim · Space'
+                          : 'WASD · Mouse · Space'}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-4 py-2">
@@ -548,7 +563,9 @@ export const GamesView: React.FC<GamesViewProps> = ({
                     <div className="flex items-center justify-between gap-4 py-2 last:pb-0">
                       <dt className="font-semibold text-white/60">Status</dt>
                       <dd className="text-right font-extrabold text-[#48E58B]">
-                        Multiplayer Live
+                        {selectedGame.id === 'dustdown'
+                          ? '3D Multiplayer Live'
+                          : 'Multiplayer Live'}
                       </dd>
                     </div>
                   </dl>
@@ -1286,6 +1303,40 @@ export const GamesView: React.FC<GamesViewProps> = ({
       {/* Playable Game Stage Modal */}
       {activeGame && activeGame.id === 'astro' ? (
         <StrikeZoneModal
+          game={activeGame}
+          selfPresence={selfMember}
+          friends={friendsList}
+          initialRoomCode={initialLobbyCode}
+          soundEnabled={progress.soundEnabled}
+          onInviteFriend={onInviteFriendToGame}
+          onToggleSound={() =>
+            updateProgress((prev) => ({
+              ...prev,
+              soundEnabled: !prev.soundEnabled,
+            }))
+          }
+          onMatchFinished={(outcome) => {
+            updateProgress((prev) => ({
+              ...prev,
+              rating: Math.max(400, prev.rating + outcome.ratingDelta),
+              xp: prev.xp + outcome.xpEarned,
+              gamesPlayed: prev.gamesPlayed + 1,
+              wins: outcome.won ? prev.wins + 1 : prev.wins,
+              winStreak: outcome.won
+                ? prev.winStreak + 1
+                : outcome.draw
+                ? prev.winStreak
+                : 0,
+              bestScore: Math.max(prev.bestScore, outcome.score),
+            }));
+          }}
+          onClose={() => {
+            setActiveGame(null);
+            setInitialLobbyCode(undefined);
+          }}
+        />
+      ) : activeGame && activeGame.id === 'dustdown' ? (
+        <DustdownModal
           game={activeGame}
           selfPresence={selfMember}
           friends={friendsList}

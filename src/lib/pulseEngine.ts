@@ -997,6 +997,43 @@ class PulseStore {
     this.emit();
   }
 
+  syncModerationState(payload: {
+    verifiedHandles?: string[];
+    suspendedHandles?: string[];
+  }): void {
+    const nextVerified = Array.isArray(payload.verifiedHandles)
+      ? Array.from(
+          new Set(
+            payload.verifiedHandles
+              .map((h) => slugHandle((h || '').replace(/^@/, '')))
+              .filter(Boolean)
+          )
+        )
+      : this.state.verifiedHandles;
+    const nextSuspended = Array.isArray(payload.suspendedHandles)
+      ? Array.from(
+          new Set(
+            payload.suspendedHandles
+              .map((h) => slugHandle((h || '').replace(/^@/, '')))
+              .filter((h) => h && !ROOT_OWNER_HANDLES.has(h))
+          )
+        )
+      : this.state.suspendedHandles;
+    const vSame =
+      nextVerified.length === this.state.verifiedHandles.length &&
+      nextVerified.every((h) => this.state.verifiedHandles.includes(h));
+    const sSame =
+      nextSuspended.length === this.state.suspendedHandles.length &&
+      nextSuspended.every((h) => this.state.suspendedHandles.includes(h));
+    if (vSame && sSame) return;
+    this.state = {
+      ...this.state,
+      verifiedHandles: nextVerified,
+      suspendedHandles: nextSuspended,
+    };
+    this.emit();
+  }
+
   isBlocked(handle: string): boolean {
     const key = slugHandle((handle || '').replace(/^@/, ''));
     return this.state.blockedHandles.includes(key);

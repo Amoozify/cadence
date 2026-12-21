@@ -779,6 +779,7 @@ export default function App() {
     return cached && cached.length > 0 ? cached : [DEFAULT_COMMUNITY_SERVER];
   });
   const [isLoadingAdminData, setIsLoadingAdminData] = useState(false);
+  const [adminError, setAdminError] = useState<string | null>(null);
   const [adminLastSyncedAt, setAdminLastSyncedAt] = useState<number>(() =>
     Date.now()
   );
@@ -1107,6 +1108,19 @@ export default function App() {
     Record<string, { padName: string; padEmoji: string }>
   >({});
   const soundboardActiveTimersRef = useRef<Record<string, number>>({});
+  const recentSoundboardKeysRef = useRef<Map<string, number>>(new Map());
+  const handleRemoteSoundboardPlayRef = useRef<
+    | ((payload: {
+        serverId: string;
+        channelId: string;
+        fromUid: string;
+        padId: string;
+        padName: string;
+        padEmoji: string;
+        sentAtMs: number;
+      }) => void)
+    | null
+  >(null);
   const [memberMenuState, setMemberMenuState] = useState<{
     member: MemberPresence;
     x: number;
@@ -1157,6 +1171,22 @@ export default function App() {
   useEffect(() => {
     soundboardEngine.setVolume(soundboardVolume);
   }, [soundboardVolume]);
+
+  useEffect(() => {
+    const communitySrv =
+      servers.find((s) => s.id === DEFAULT_COMMUNITY_SERVER.id) ??
+      adminServers.find((s) => s.id === DEFAULT_COMMUNITY_SERVER.id);
+    if (!communitySrv) return;
+    if (
+      Array.isArray(communitySrv.pulseVerifiedHandles) ||
+      Array.isArray(communitySrv.pulseSuspendedHandles)
+    ) {
+      pulseStore.syncModerationState({
+        verifiedHandles: communitySrv.pulseVerifiedHandles,
+        suspendedHandles: communitySrv.pulseSuspendedHandles,
+      });
+    }
+  }, [servers, adminServers]);
 
   useEffect(() => () => lofiPlayer.stop(), []);
 
@@ -3204,11 +3234,24 @@ export default function App() {
     if (!authUser || !isSelfPrivileged) return;
     const startEpoch = serverMutationEpochRef.current;
     setIsLoadingAdminData(true);
+    setAdminError(null);
     try {
       if (!full) {
-        const usersRows = await supabaseDb.listAllUsersForAdmin();
-        if (usersRows.length > 0) {
-          setAdminUsers(usersRows);
+        try {
+          const usersRows = await supabaseDb.listAllUsersForAdmin();
+          if (usersRows.length > 0) {
+            setAdminUsers(usersRows);
+          }
+        } catch (err) {
+          if (err instanceof MissingSchemaError) {
+            setSchemaMissing(true);
+          } else if (!isTransientNetworkError(err)) {
+            setAdminError(
+              err instanceof Error
+                ? err.message
+                : 'Failed to load full admin user roster from Supabase.'
+            );
+          }
         }
         return;
       }
@@ -3284,6 +3327,11 @@ export default function App() {
           setSchemaMissing(true);
         } else if (!isTransientNetworkError(rejected.reason)) {
           console.error('Failed to refresh admin data:', rejected.reason);
+          setAdminError(
+            rejected.reason instanceof Error
+              ? rejected.reason.message
+              : 'Failed to sync some admin data from Supabase.'
+          );
         }
       }
     } catch (error) {
@@ -3291,6 +3339,11 @@ export default function App() {
         setSchemaMissing(true);
       } else if (!isTransientNetworkError(error)) {
         console.error('Failed to refresh admin data:', error);
+        setAdminError(
+          error instanceof Error
+            ? error.message
+            : 'Failed to refresh admin data.'
+        );
       }
     } finally {
       setIsLoadingAdminData(false);
@@ -3355,6 +3408,46 @@ export default function App() {
       serverId: DEFAULT_COMMUNITY_SERVER.id,
       action: 'hub_roles',
       server: { ...communitySrv, hubRoles: updatedRoles },
+    });
+  };
+
+  const handlePulseModerationSync = async (
+    verifiedHandles: string[],
+    suspendedHandles: string[]
+  ) => {
+    const communitySrv =
+      adminServers.find((s) => s.id === DEFAULT_COMMUNITY_SERVER.id) ??
+      servers.find((s) => s.id === DEFAULT_COMMUNITY_SERVER.id) ??
+      DEFAULT_COMMUNITY_SERVER;
+    const updatedSrv = await supabaseDb.setPulseModeration(
+      communitySrv,
+      verifiedHandles,
+      suspendedHandles
+    );
+    const applySrv = (list: DiscordServer[]) =>
+      list.map((s) => (s.id === DEFAULT_COMMUNITY_SERVER.id ? updatedSrv : s));
+    setServers(applySrv);
+    setAdminServers(applySrv);
+    presenceRef.current?.sendChatSignal({
+      kind: 'pulse_moderation_update',
+      verifiedHandles: updatedSrv.pulseVerifiedHandles ?? [],
+      suspendedHandles: updatedSrv.pulseSuspendedHandles ?? [],
+    });
+  };
+
+  const handlePulseClearHandleDrops = (handle: string, dropIds: string[]) => {
+    dropIds.forEach((dropId) => {
+      presenceRef.current?.sendChatSignal({
+        kind: 'pulse_drop_delete',
+        dropId,
+      });
+    });
+    const latest = pulseStore.getSnapshot();
+    presenceRef.current?.sendChatSignal({
+      kind: 'pulse_moderation_update',
+      verifiedHandles: latest.verifiedHandles,
+      suspendedHandles: latest.suspendedHandles,
+      clearedHandle: handle,
     });
   };
 
@@ -3726,6 +3819,17 @@ export default function App() {
           return { ...prev, [sharerUid]: viewerUids };
         });
       },
+      onRemoteSoundboardPlay: (payload) => {
+        handleRemoteSoundboardPlayRef.current?.({
+          serverId: activeVoice.serverId,
+          channelId: activeVoice.channelId,
+          fromUid: payload.fromUid,
+          padId: payload.padId,
+          padName: payload.padName,
+          padEmoji: payload.padEmoji,
+          sentAtMs: payload.sentAtMs,
+        });
+      },
     });
 
     voiceRtcRef.current = manager;
@@ -3733,6 +3837,7 @@ export default function App() {
     manager.setSelfMuted(isMutedOrDeafenedRef.current);
     manager.setAllPeerAudioPrefs(peerAudioPrefs);
     manager.prewarmAudio();
+    soundboardEngine.unlock();
     if (micStreamRef.current) {
       manager.setLocalAudioStream(micStreamRef.current);
     }
@@ -3742,6 +3847,7 @@ export default function App() {
 
     const unlockPlayback = () => {
       manager.resumeAudioPlayback();
+      soundboardEngine.unlock();
     };
     window.addEventListener('pointerdown', unlockPlayback, { passive: true });
     window.addEventListener('keydown', unlockPlayback, { passive: true });
@@ -6653,6 +6759,26 @@ export default function App() {
       pulseStore.upsertUserDrop(signal.drop);
     } else if (signal.kind === 'pulse_drop_delete') {
       pulseStore.deleteUserDrop(signal.dropId);
+    } else if (signal.kind === 'pulse_moderation_update') {
+      pulseStore.syncModerationState({
+        verifiedHandles: signal.verifiedHandles,
+        suspendedHandles: signal.suspendedHandles,
+      });
+      if (signal.clearedHandle) {
+        pulseStore.deleteAllDropsByHandle(signal.clearedHandle);
+      }
+      const applyPulseMeta = (list: DiscordServer[]) =>
+        list.map((s) =>
+          s.id === DEFAULT_COMMUNITY_SERVER.id
+            ? {
+                ...s,
+                pulseVerifiedHandles: signal.verifiedHandles,
+                pulseSuspendedHandles: signal.suspendedHandles,
+              }
+            : s
+        );
+      setServers(applyPulseMeta);
+      setAdminServers(applyPulseMeta);
     } else if (signal.kind === 'vosk_plus_update') {
       setMemberVoskPlusMap((prev) => {
         const next = { ...prev };
@@ -6670,45 +6796,15 @@ export default function App() {
         return next;
       });
     } else if (signal.kind === 'voice_soundboard_play') {
-      if (
-        !activeVoice ||
-        activeVoice.serverId !== signal.serverId ||
-        activeVoice.channelId !== signal.channelId ||
-        signal.fromUid === selfUid
-      ) {
-        return;
-      }
-      const srv = servers.find((s) => s.id === signal.serverId);
-      const senderServerMod = srv?.voiceModerations?.[signal.fromUid];
-      if (
-        senderServerMod?.soundboardMuted ||
-        senderServerMod?.muted ||
-        senderServerMod?.deafened
-      ) {
-        return;
-      }
-      const padDurationMs = getSoundboardPadById(signal.padId)?.durationMs;
-      if (
-        isDeafened ||
-        soundboardMutedAll ||
-        soundboardMutedUids[signal.fromUid] ||
-        blockedUidSet.has(signal.fromUid)
-      ) {
-        triggerSoundboardTileBadge(
-          signal.fromUid,
-          signal.padName,
-          signal.padEmoji,
-          padDurationMs
-        );
-        return;
-      }
-      soundboardEngine.playPadById(signal.padId, soundboardVolume);
-      triggerSoundboardTileBadge(
-        signal.fromUid,
-        signal.padName,
-        signal.padEmoji,
-        padDurationMs
-      );
+      handleRemoteSoundboardPlayRef.current?.({
+        serverId: signal.serverId,
+        channelId: signal.channelId,
+        fromUid: signal.fromUid,
+        padId: signal.padId,
+        padName: signal.padName,
+        padEmoji: signal.padEmoji,
+        sentAtMs: signal.sentAtMs,
+      });
     } else if (signal.kind === 'voice_moderation') {
       if (signal.action === 'disconnect') {
         setLivePresenceMap((prev) => {
@@ -8599,6 +8695,7 @@ export default function App() {
     if (serverId === DEFAULT_COMMUNITY_SERVER.id) return;
     serverMutationEpochRef.current += 1;
     const prevServers = servers;
+    const prevAdminServers = adminServers;
     if (activeVoice?.serverId === serverId) {
       handleDisconnectVoice({ skipNavigate: true });
     }
@@ -8616,6 +8713,7 @@ export default function App() {
           setSchemaMissing(true);
         } else {
           setServers(prevServers);
+          setAdminServers(prevAdminServers);
           throw err;
         }
       }
@@ -9132,6 +9230,63 @@ export default function App() {
     }, clampedMs);
   };
 
+  handleRemoteSoundboardPlayRef.current = (payload) => {
+    if (
+      !activeVoice ||
+      activeVoice.serverId !== payload.serverId ||
+      activeVoice.channelId !== payload.channelId ||
+      payload.fromUid === selfUid
+    ) {
+      return;
+    }
+    const now = Date.now();
+    const dedupKey = `${payload.fromUid}:${payload.padId}:${payload.sentAtMs}`;
+    const lastSeen = recentSoundboardKeysRef.current.get(dedupKey);
+    if (lastSeen && now - lastSeen < 5000) {
+      return;
+    }
+    recentSoundboardKeysRef.current.set(dedupKey, now);
+    if (recentSoundboardKeysRef.current.size > 120) {
+      recentSoundboardKeysRef.current.forEach((ts, key) => {
+        if (now - ts > 10000) {
+          recentSoundboardKeysRef.current.delete(key);
+        }
+      });
+    }
+
+    const srv = servers.find((s) => s.id === payload.serverId);
+    const senderServerMod = srv?.voiceModerations?.[payload.fromUid];
+    if (
+      senderServerMod?.soundboardMuted ||
+      senderServerMod?.muted ||
+      senderServerMod?.deafened
+    ) {
+      return;
+    }
+    const padDurationMs = getSoundboardPadById(payload.padId)?.durationMs;
+    if (
+      isDeafened ||
+      soundboardMutedAll ||
+      soundboardMutedUids[payload.fromUid] ||
+      blockedUidSet.has(payload.fromUid)
+    ) {
+      triggerSoundboardTileBadge(
+        payload.fromUid,
+        payload.padName,
+        payload.padEmoji,
+        padDurationMs
+      );
+      return;
+    }
+    soundboardEngine.playPadById(payload.padId, soundboardVolume);
+    triggerSoundboardTileBadge(
+      payload.fromUid,
+      payload.padName,
+      payload.padEmoji,
+      padDurationMs
+    );
+  };
+
   const handlePlaySoundboardPad = (pad: SoundboardPad) => {
     const localVol = soundboardVolume > 0 ? soundboardVolume : 80;
     if (!activeVoice) {
@@ -9146,8 +9301,16 @@ export default function App() {
       });
       return;
     }
+    const sentAtMs = Date.now();
     soundboardEngine.playPad(pad, soundboardVolume);
     triggerSoundboardTileBadge(selfUid, pad.name, pad.emoji, pad.durationMs);
+    voiceRtcRef.current?.sendSoundboardPlay({
+      fromName: selfMember.displayName,
+      padId: pad.id,
+      padName: pad.name,
+      padEmoji: pad.emoji,
+      sentAtMs,
+    });
     presenceRef.current?.sendChatSignal({
       kind: 'voice_soundboard_play',
       serverId: activeVoice.serverId,
@@ -9157,7 +9320,7 @@ export default function App() {
       padId: pad.id,
       padName: pad.name,
       padEmoji: pad.emoji,
-      sentAtMs: Date.now(),
+      sentAtMs,
     });
   };
 
@@ -10225,6 +10388,7 @@ export default function App() {
           channelMessageStubs={channelMessageStubs}
           channelMessages={channelMessages}
           isLoadingAdminData={isLoadingAdminData}
+          adminError={adminError}
           lastRefreshedAt={adminLastSyncedAt}
           onRefresh={() => void refreshAdminData()}
           onInspectMember={(member) => openMemberProfile(member.uid)}
@@ -10264,6 +10428,8 @@ export default function App() {
           }
           onCreateServer={() => setIsCreateServerOpen(true)}
           onDeleteServer={handleDeleteServer}
+          onPulseModerationSync={handlePulseModerationSync}
+          onPulseClearHandleDrops={handlePulseClearHandleDrops}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
         />
       );

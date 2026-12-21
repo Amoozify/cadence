@@ -191,6 +191,8 @@ export interface DiscordServer {
   >;
   memberRoles?: Record<string, ServerRole>;
   hubRoles?: Record<string, HubRole>;
+  pulseVerifiedHandles?: string[];
+  pulseSuspendedHandles?: string[];
   slowmodeSeconds?: number;
   welcomeMessage?: string;
 }

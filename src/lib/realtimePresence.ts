@@ -223,6 +223,12 @@ export type ChatRealtimeSignal =
   | {
       kind: 'pulse_drop_delete';
       dropId: string;
+    }
+  | {
+      kind: 'pulse_moderation_update';
+      verifiedHandles: string[];
+      suspendedHandles: string[];
+      clearedHandle?: string;
     };
 
 type PresenceBroadcastPayload =

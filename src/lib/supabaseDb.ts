@@ -492,6 +492,8 @@ interface PackedServerMeta {
   >;
   memberRoles?: Record<string, ServerRole>;
   hubRoles?: Record<string, HubRole>;
+  pulseVerifiedHandles?: string[];
+  pulseSuspendedHandles?: string[];
   slowmodeSeconds?: number;
   welcomeMessage?: string;
 }
@@ -510,6 +512,8 @@ function packTextChannelsWithMeta(srv: DiscordServer): Array<TextChannel | Packe
     Boolean(srv.voiceModerations && Object.keys(srv.voiceModerations).length > 0) ||
     Boolean(srv.memberRoles && Object.keys(srv.memberRoles).length > 0) ||
     Boolean(srv.hubRoles && Object.keys(srv.hubRoles).length > 0) ||
+    Boolean(srv.pulseVerifiedHandles && srv.pulseVerifiedHandles.length > 0) ||
+    Boolean(srv.pulseSuspendedHandles && srv.pulseSuspendedHandles.length > 0) ||
     Boolean(srv.slowmodeSeconds && srv.slowmodeSeconds > 0) ||
     Boolean(srv.welcomeMessage?.trim());
 
@@ -532,6 +536,14 @@ function packTextChannelsWithMeta(srv: DiscordServer): Array<TextChannel | Packe
     hubRoles:
       srv.hubRoles && Object.keys(srv.hubRoles).length > 0
         ? srv.hubRoles
+        : undefined,
+    pulseVerifiedHandles:
+      srv.pulseVerifiedHandles && srv.pulseVerifiedHandles.length > 0
+        ? Array.from(new Set(srv.pulseVerifiedHandles)).slice(0, 500)
+        : undefined,
+    pulseSuspendedHandles:
+      srv.pulseSuspendedHandles && srv.pulseSuspendedHandles.length > 0
+        ? Array.from(new Set(srv.pulseSuspendedHandles)).slice(0, 500)
         : undefined,
     slowmodeSeconds: srv.slowmodeSeconds || undefined,
     welcomeMessage: srv.welcomeMessage?.trim() || undefined,
@@ -696,6 +708,16 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
       hubRoles = parsed;
     }
   }
+  const pulseVerifiedHandles = Array.isArray(metaRaw?.pulseVerifiedHandles)
+    ? (metaRaw.pulseVerifiedHandles as unknown[])
+        .map((x) => String(x).trim().toLowerCase())
+        .filter(Boolean)
+    : undefined;
+  const pulseSuspendedHandles = Array.isArray(metaRaw?.pulseSuspendedHandles)
+    ? (metaRaw.pulseSuspendedHandles as unknown[])
+        .map((x) => String(x).trim().toLowerCase())
+        .filter(Boolean)
+    : undefined;
   const slowmodeSeconds =
     typeof metaRaw?.slowmodeSeconds === 'number'
       ? metaRaw.slowmodeSeconds
@@ -725,6 +747,8 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
     voiceModerations,
     memberRoles,
     hubRoles,
+    pulseVerifiedHandles,
+    pulseSuspendedHandles,
     slowmodeSeconds,
     welcomeMessage,
   };
@@ -995,13 +1019,9 @@ export const supabaseDb = {
         'users?select=uid,email,display_name,username,avatar,status,custom_status,theme,hub_role,created_at,updated_at&order=created_at.desc&limit=500'
       );
     } catch {
-      try {
-        rows = await restRequest<Record<string, unknown>[]>(
-          'users?select=uid,email,display_name,username,avatar,status,custom_status,theme,created_at,updated_at&order=created_at.desc&limit=500'
-        );
-      } catch {
-        return [];
-      }
+      rows = await restRequest<Record<string, unknown>[]>(
+        'users?select=uid,email,display_name,username,avatar,status,custom_status,theme,created_at,updated_at&order=created_at.desc&limit=500'
+      );
     }
     return rows.map((raw) => ({
       uid: String(raw.uid ?? ''),
@@ -1040,29 +1060,49 @@ export const supabaseDb = {
       delete baseRoles[targetUid];
     }
 
+    let persisted = false;
+    let lastError: unknown = null;
+
     // Best-effort RPC if installed in SQL
-    await restRequest<unknown>('rpc/set_hub_role', {
-      method: 'POST',
-      body: { p_target_uid: targetUid, p_role: role },
-    }).catch(() => undefined);
+    try {
+      await restRequest<unknown>('rpc/set_hub_role', {
+        method: 'POST',
+        body: { p_target_uid: targetUid, p_role: role },
+      });
+      persisted = true;
+    } catch (err) {
+      lastError = err;
+    }
 
     // Best-effort column update on users table if column exists
-    await restRequest<unknown>(
-      `users?uid=eq.${encodeURIComponent(targetUid)}`,
-      {
-        method: 'PATCH',
-        prefer: 'return=minimal',
-        body: {
-          hub_role: role,
-          updated_at: new Date().toISOString(),
-        },
+    try {
+      const updatedUsers = await restRequest<Record<string, unknown>[]>(
+        `users?uid=eq.${encodeURIComponent(targetUid)}`,
+        {
+          method: 'PATCH',
+          prefer: 'return=representation',
+          body: {
+            hub_role: role,
+            updated_at: new Date().toISOString(),
+          },
+        }
+      );
+      if (Array.isArray(updatedUsers) && updatedUsers.length > 0) {
+        persisted = true;
       }
-    ).catch(() => undefined);
+    } catch (err) {
+      if (!lastError) lastError = err;
+    }
 
     // Persist in universal public community server metadata so every user sees the role & badge immediately
-    const latestRows = await restRequest<Record<string, unknown>[]>(
-      `servers?id=eq.${encodeURIComponent(DEFAULT_COMMUNITY_SERVER.id)}&select=*&limit=1`
-    ).catch(() => [] as Record<string, unknown>[]);
+    let latestRows: Record<string, unknown>[] = [];
+    try {
+      latestRows = await restRequest<Record<string, unknown>[]>(
+        `servers?id=eq.${encodeURIComponent(DEFAULT_COMMUNITY_SERVER.id)}&select=*&limit=1`
+      );
+    } catch (err) {
+      if (!lastError) lastError = err;
+    }
 
     const latestCommunity =
       latestRows.length > 0 ? mapServerRow(latestRows[0]) : communityServer;
@@ -1082,20 +1122,71 @@ export const supabaseDb = {
     };
 
     if (latestRows.length > 0) {
-      await restRequest<unknown>(
-        `servers?id=eq.${encodeURIComponent(DEFAULT_COMMUNITY_SERVER.id)}`,
-        {
-          method: 'PATCH',
-          prefer: 'return=minimal',
-          body: {
-            text_channels: packTextChannelsWithMeta(updatedCommunity),
-            updated_at: new Date().toISOString(),
-          },
-        }
-      );
+      try {
+        await restRequest<unknown>(
+          `servers?id=eq.${encodeURIComponent(DEFAULT_COMMUNITY_SERVER.id)}`,
+          {
+            method: 'PATCH',
+            prefer: 'return=minimal',
+            body: {
+              text_channels: packTextChannelsWithMeta(updatedCommunity),
+              updated_at: new Date().toISOString(),
+            },
+          }
+        );
+        persisted = true;
+      } catch (err) {
+        lastError = err;
+      }
+    } else if (!persisted) {
+      throw lastError instanceof Error
+        ? lastError
+        : new Error('Community server record not found in Supabase.');
+    }
+
+    if (!persisted) {
+      throw lastError instanceof Error
+        ? lastError
+        : new Error('Could not persist role change in Supabase (permission denied).');
     }
 
     return nextRoles;
+  },
+
+  async setPulseModeration(
+    communityServer: DiscordServer,
+    verifiedHandles: string[],
+    suspendedHandles: string[]
+  ): Promise<DiscordServer> {
+    const latestRows = await restRequest<Record<string, unknown>[]>(
+      `servers?id=eq.${encodeURIComponent(DEFAULT_COMMUNITY_SERVER.id)}&select=*&limit=1`
+    );
+    const base =
+      latestRows.length > 0 ? mapServerRow(latestRows[0]) : communityServer;
+    const updated: DiscordServer = {
+      ...base,
+      pulseVerifiedHandles: Array.from(
+        new Set(verifiedHandles.map((h) => h.trim().toLowerCase()).filter(Boolean))
+      ),
+      pulseSuspendedHandles: Array.from(
+        new Set(suspendedHandles.map((h) => h.trim().toLowerCase()).filter(Boolean))
+      ),
+    };
+    if (latestRows.length === 0) {
+      throw new Error('Community server record not found in Supabase.');
+    }
+    await restRequest<unknown>(
+      `servers?id=eq.${encodeURIComponent(DEFAULT_COMMUNITY_SERVER.id)}`,
+      {
+        method: 'PATCH',
+        prefer: 'return=minimal',
+        body: {
+          text_channels: packTextChannelsWithMeta(updated),
+          updated_at: new Date().toISOString(),
+        },
+      }
+    );
+    return updated;
   },
 
   async ensureDefaultCommunityServer(uid: string): Promise<void> {
@@ -1251,13 +1342,17 @@ export const supabaseDb = {
       { method: 'DELETE', prefer: 'return=minimal' }
     ).catch(() => undefined);
 
-    const deleted = await restRequest<Record<string, unknown>[]>(
-      `servers?id=eq.${encodeURIComponent(serverId)}`,
-      { method: 'DELETE', prefer: 'return=representation' }
-    ).catch(() => [] as Record<string, unknown>[]);
-
-    if (Array.isArray(deleted) && deleted.length > 0) {
-      return;
+    let lastDeleteErr: unknown = null;
+    try {
+      const deleted = await restRequest<Record<string, unknown>[]>(
+        `servers?id=eq.${encodeURIComponent(serverId)}`,
+        { method: 'DELETE', prefer: 'return=representation' }
+      );
+      if (Array.isArray(deleted) && deleted.length > 0) {
+        return;
+      }
+    } catch (err) {
+      lastDeleteErr = err;
     }
 
     // Fallback to SECURITY DEFINER RPC if RLS prevented direct REST delete
@@ -1266,8 +1361,8 @@ export const supabaseDb = {
         method: 'POST',
         body: { p_server_id: serverId },
       });
-    } catch {
-      // Ignore if RPC is not installed yet
+    } catch (err) {
+      if (!lastDeleteErr) lastDeleteErr = err;
     }
 
     const remaining = await restRequest<Record<string, unknown>[]>(
@@ -1275,8 +1370,10 @@ export const supabaseDb = {
     ).catch(() => [] as Record<string, unknown>[]);
 
     if (remaining.length > 0) {
+      const detail =
+        lastDeleteErr instanceof Error ? ` (${lastDeleteErr.message})` : '';
       throw new Error(
-        'Could not delete this server in Supabase (permission denied by RLS policy).'
+        `Could not delete this server in Supabase${detail}.`
       );
     }
   },

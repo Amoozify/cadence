@@ -67,6 +67,7 @@ interface AdminDashboardViewProps {
   channelMessageStubs: ChannelMessageStub[];
   channelMessages: ChannelMessage[];
   isLoadingAdminData?: boolean;
+  adminError?: string | null;
   lastRefreshedAt?: number;
   onRefresh: () => void;
   onInspectMember: (member: MemberPresence) => void;
@@ -82,6 +83,11 @@ interface AdminDashboardViewProps {
   onRootOwnerAddVcoin?: (amount: number) => Promise<void> | void;
   onCreateServer?: () => void;
   onDeleteServer?: (serverId: string) => Promise<void>;
+  onPulseModerationSync?: (
+    verifiedHandles: string[],
+    suspendedHandles: string[]
+  ) => Promise<void>;
+  onPulseClearHandleDrops?: (handle: string, dropIds: string[]) => Promise<void> | void;
   onOpenMobileSidebar: () => void;
 }
 
@@ -154,6 +160,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   channelMessageStubs,
   channelMessages,
   isLoadingAdminData = false,
+  adminError = null,
   lastRefreshedAt,
   onRefresh,
   onInspectMember,
@@ -165,6 +172,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onRootOwnerAddVcoin,
   onCreateServer,
   onDeleteServer,
+  onPulseModerationSync,
+  onPulseClearHandleDrops,
   onOpenMobileSidebar,
 }) => {
   const [rosterFilter, setRosterFilter] = useState<RosterFilter>('all');
@@ -178,6 +187,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [roleError, setRoleError] = useState<string | null>(null);
   const [confirmDeleteServerId, setConfirmDeleteServerId] = useState<string | null>(null);
   const [deletingServerId, setDeletingServerId] = useState<string | null>(null);
+  const [serverActionError, setServerActionError] = useState<string | null>(null);
+  const [serverActionFeedback, setServerActionFeedback] = useState<string | null>(null);
 
   const giftSectionRef = useRef<HTMLElement | null>(null);
   const [giftTargetUid, setGiftTargetUid] = useState<string>('');
@@ -906,6 +917,23 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </div>
               </div>
 
+              {adminError && (
+                <div className="mt-3 rounded-xl border-2 border-[#11131C] bg-[#FFE4E6] px-3 py-2 text-xs font-bold text-[#BE123C] dark:bg-[#3A1622] dark:text-[#FDA4AF]">
+                  {adminError}
+                </div>
+              )}
+              {serverActionError && (
+                <div className="mt-3 rounded-xl border-2 border-[#11131C] bg-[#FFE4E6] px-3 py-2 text-xs font-bold text-[#BE123C] dark:bg-[#3A1622] dark:text-[#FDA4AF]">
+                  {serverActionError}
+                </div>
+              )}
+              {serverActionFeedback && (
+                <div className="mt-3 inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-3 py-1.5 text-xs font-extrabold text-[#11131C]">
+                  <Check className="h-3.5 w-3.5" />
+                  <span>{serverActionFeedback}</span>
+                </div>
+              )}
+
               <div className="mt-4 space-y-3">
                 {metrics.serverActivity.map((row) => {
                   const pct = Math.max(
@@ -948,8 +976,19 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                   disabled={deletingServerId === row.server.id}
                                   onClick={async () => {
                                     setDeletingServerId(row.server.id);
+                                    setServerActionError(null);
+                                    setServerActionFeedback(null);
                                     try {
                                       await onDeleteServer(row.server.id);
+                                      setServerActionFeedback(
+                                        `Deleted server "${row.server.name}".`
+                                      );
+                                    } catch (err) {
+                                      setServerActionError(
+                                        err instanceof Error
+                                          ? err.message
+                                          : `Failed to delete "${row.server.name}".`
+                                      );
                                     } finally {
                                       setDeletingServerId(null);
                                       setConfirmDeleteServerId(null);
@@ -1683,7 +1722,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           )}
         </section>
 
-        <AdminPulseSection members={members} />
+        <AdminPulseSection
+          members={members}
+          onModerationSync={onPulseModerationSync}
+          onClearHandleDrops={onPulseClearHandleDrops}
+        />
       </div>
     </div>
   );

@@ -9,11 +9,16 @@ class SoundboardAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private limiter: DynamicsCompressorNode | null = null;
+  private localMonitorGain: GainNode | null = null;
+  private broadcastDest: MediaStreamAudioDestinationNode | null = null;
+  private broadcastGain: GainNode | null = null;
   private reverbNode: ConvolverNode | null = null;
   private bufferCache = new Map<string, AudioBuffer>();
   private reversedBufferCache = new Map<string, AudioBuffer>();
   private loadingUrls = new Map<string, Promise<AudioBuffer | null>>();
   private activeStoppers = new Set<() => void>();
+  private activeSoundCount = 0;
+  private broadcastActiveListeners = new Set<(active: boolean) => void>();
   private noiseBuffer: AudioBuffer | null = null;
   private volumePct = 80;
 
@@ -28,6 +33,9 @@ class SoundboardAudioEngine {
       this.ctx = new AudioCtx();
       this.masterGain = null;
       this.limiter = null;
+      this.localMonitorGain = null;
+      this.broadcastDest = null;
+      this.broadcastGain = null;
       this.reverbNode = null;
       this.noiseBuffer = null;
     }
@@ -35,6 +43,64 @@ class SoundboardAudioEngine {
       void this.ctx.resume().catch(() => undefined);
     }
     return this.ctx;
+  }
+
+  private notifyBroadcastActive(active: boolean): void {
+    this.broadcastActiveListeners.forEach((cb) => {
+      try {
+        cb(active);
+      } catch {
+        // Ignore listener errors
+      }
+    });
+  }
+
+  public onBroadcastActiveChange(cb: (active: boolean) => void): () => void {
+    this.broadcastActiveListeners.add(cb);
+    return () => {
+      this.broadcastActiveListeners.delete(cb);
+    };
+  }
+
+  public isPlaying(): boolean {
+    return this.activeSoundCount > 0;
+  }
+
+  private markSoundStarted(): () => void {
+    this.activeSoundCount += 1;
+    if (this.activeSoundCount === 1) {
+      this.notifyBroadcastActive(true);
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.activeSoundCount = Math.max(0, this.activeSoundCount - 1);
+      if (this.activeSoundCount === 0) {
+        this.notifyBroadcastActive(false);
+      }
+    };
+  }
+
+  public getBroadcastStream(): MediaStream | null {
+    const ctx = this.ensureContext();
+    if (!ctx) return null;
+    this.getBus(ctx, this.volumePct);
+    if (!this.broadcastDest && typeof ctx.createMediaStreamDestination === 'function') {
+      try {
+        this.broadcastDest = ctx.createMediaStreamDestination();
+        this.broadcastGain = ctx.createGain();
+        this.broadcastGain.gain.setValueAtTime(0.92, ctx.currentTime);
+        if (this.limiter) {
+          this.limiter.connect(this.broadcastGain);
+          this.broadcastGain.connect(this.broadcastDest);
+        }
+      } catch {
+        this.broadcastDest = null;
+        this.broadcastGain = null;
+      }
+    }
+    return this.broadcastDest?.stream ?? null;
   }
 
   public unlock(): void {
@@ -91,19 +157,29 @@ class SoundboardAudioEngine {
   }
 
   private getBus(ctx: AudioContext, localVolPct: number): AudioNode {
-    if (!this.masterGain || !this.limiter) {
+    if (!this.masterGain || !this.limiter || !this.localMonitorGain) {
       this.masterGain = ctx.createGain();
+      this.masterGain.gain.setValueAtTime(0.94, ctx.currentTime);
       this.limiter = ctx.createDynamicsCompressor();
       this.limiter.threshold.setValueAtTime(-3, ctx.currentTime);
       this.limiter.knee.setValueAtTime(8, ctx.currentTime);
       this.limiter.ratio.setValueAtTime(16, ctx.currentTime);
       this.limiter.attack.setValueAtTime(0.002, ctx.currentTime);
       this.limiter.release.setValueAtTime(0.12, ctx.currentTime);
+      this.localMonitorGain = ctx.createGain();
       this.masterGain.connect(this.limiter);
-      this.limiter.connect(ctx.destination);
+      this.limiter.connect(this.localMonitorGain);
+      this.localMonitorGain.connect(ctx.destination);
+      if (this.broadcastGain) {
+        try {
+          this.limiter.connect(this.broadcastGain);
+        } catch {
+          // Already connected or disconnected
+        }
+      }
     }
     const clamped = Math.max(0, Math.min(100, localVolPct));
-    this.masterGain.gain.setValueAtTime((clamped / 100) * 0.94, ctx.currentTime);
+    this.localMonitorGain.gain.setValueAtTime(clamped / 100, ctx.currentTime);
     return this.masterGain;
   }
 
@@ -174,9 +250,9 @@ class SoundboardAudioEngine {
 
   public setVolume(volumePct: number): void {
     this.volumePct = Math.max(0, Math.min(100, Math.round(volumePct)));
-    if (this.ctx && this.masterGain) {
-      this.masterGain.gain.setTargetAtTime(
-        (this.volumePct / 100) * 0.94,
+    if (this.ctx && this.localMonitorGain) {
+      this.localMonitorGain.gain.setTargetAtTime(
+        this.volumePct / 100,
         this.ctx.currentTime,
         0.015
       );
@@ -202,11 +278,11 @@ class SoundboardAudioEngine {
   }
 
   public playPad(pad: SoundboardPad, volumePct = this.volumePct): void {
-    if (volumePct <= 0) return;
+    if (volumePct <= 0 && !this.broadcastDest) return;
     this.unlock();
 
     if (pad.mp3Url) {
-      this.playMp3(pad.mp3Url, volumePct);
+      void this.playMp3(pad.mp3Url, volumePct);
       return;
     }
     if (pad.mp3Remix) {
@@ -218,21 +294,34 @@ class SoundboardAudioEngine {
     }
   }
 
-  private playMp3(url: string, volumePct: number): void {
+  private async playMp3(url: string, volumePct: number): Promise<void> {
     const ctx = this.ensureContext();
-    const cachedBuffer = this.bufferCache.get(url);
+    if (ctx && ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        // Proceed
+      }
+    }
 
-    if (ctx && cachedBuffer && ctx.state === 'running') {
+    let buffer = this.bufferCache.get(url) ?? null;
+    if (!buffer && ctx) {
+      buffer = await this.fetchAndDecode(url);
+    }
+
+    if (ctx && buffer && ctx.state === 'running') {
       try {
         const bus = this.getBus(ctx, volumePct);
         const src = ctx.createBufferSource();
-        src.buffer = cachedBuffer;
+        src.buffer = buffer;
         const gain = ctx.createGain();
         gain.gain.setValueAtTime(0.95, ctx.currentTime);
         src.connect(gain);
         gain.connect(bus);
 
+        const releaseSound = this.markSoundStarted();
         const stopFn = () => {
+          releaseSound();
           try {
             src.stop();
           } catch {
@@ -256,7 +345,6 @@ class SoundboardAudioEngine {
     }
 
     this.playHtmlAudioFallback(url, volumePct);
-    void this.fetchAndDecode(url);
   }
 
   private async playMp3Remix(spec: Mp3RemixSpec, volumePct: number): Promise<void> {
@@ -343,7 +431,9 @@ class SoundboardAudioEngine {
     }
 
     const totalWallSec = (count - 1) * gap + clipDur / rate + (revMix > 0.2 ? 1.1 : 0.25);
+    const releaseSound = this.markSoundStarted();
     const stopFn = () => {
+      releaseSound();
       stopSources.forEach((s) => {
         try {
           s.stop();
@@ -466,7 +556,9 @@ class SoundboardAudioEngine {
 
     const stopList: AudioScheduledSourceNode[] = [];
     const registerCleanup = () => {
+      const releaseSound = this.markSoundStarted();
       const stopFn = () => {
+        releaseSound();
         stopList.forEach((node) => {
           try {
             node.stop();

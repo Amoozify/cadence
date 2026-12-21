@@ -21,6 +21,11 @@ import { HubRoleBadge, VerifiedBadge, VoskPlusBadge } from './OwnerBadge';
 
 interface AdminPulseSectionProps {
   members: MemberPresence[];
+  onModerationSync?: (
+    verifiedHandles: string[],
+    suspendedHandles: string[]
+  ) => Promise<void>;
+  onClearHandleDrops?: (handle: string, dropIds: string[]) => Promise<void> | void;
 }
 
 interface PulseControlRow {
@@ -36,6 +41,8 @@ interface PulseControlRow {
 
 export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
   members,
+  onModerationSync,
+  onClearHandleDrops,
 }) => {
   const snap = useSyncExternalStore(
     pulseStore.subscribe,
@@ -47,12 +54,53 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
   const [manualHandle, setManualHandle] = useState('');
   const [confirmClearHandle, setConfirmClearHandle] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [savingHandle, setSavingHandle] = useState<string | null>(null);
 
   const showNotice = (msg: string) => {
+    setErrorMsg('');
     setNotice(msg);
     window.setTimeout(() => {
       setNotice((prev) => (prev === msg ? '' : prev));
-    }, 2400);
+    }, 2800);
+  };
+
+  const showError = (msg: string) => {
+    setNotice('');
+    setErrorMsg(msg);
+    window.setTimeout(() => {
+      setErrorMsg((prev) => (prev === msg ? '' : prev));
+    }, 4500);
+  };
+
+  const syncPulseState = async (
+    handle: string,
+    prevVerified: string[],
+    prevSuspended: string[],
+    successMsg: string
+  ) => {
+    const latest = pulseStore.getSnapshot();
+    if (!onModerationSync) {
+      showNotice(successMsg);
+      return;
+    }
+    setSavingHandle(handle);
+    try {
+      await onModerationSync(latest.verifiedHandles, latest.suspendedHandles);
+      showNotice(successMsg);
+    } catch (err) {
+      pulseStore.syncModerationState({
+        verifiedHandles: prevVerified,
+        suspendedHandles: prevSuspended,
+      });
+      showError(
+        err instanceof Error
+          ? err.message
+          : 'Could not save Pulse moderation change to Supabase.'
+      );
+    } finally {
+      setSavingHandle(null);
+    }
   };
 
   const rows = useMemo<PulseControlRow[]>(() => {
@@ -168,9 +216,15 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
     e.preventDefault();
     const cleaned = slugHandle(manualHandle.replace(/^@/, ''));
     if (!cleaned || cleaned === 'creator') return;
+    const prevSnap = pulseStore.getSnapshot();
     pulseStore.setVerified(cleaned, true);
     setManualHandle('');
-    showNotice(`Blue tick granted to @${cleaned}`);
+    void syncPulseState(
+      cleaned,
+      prevSnap.verifiedHandles,
+      prevSnap.suspendedHandles,
+      `Blue tick granted to @${cleaned}`
+    );
   };
 
   return (
@@ -242,6 +296,11 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
         <div className="mt-3 inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-3 py-1.5 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C]">
           <Check className="h-3.5 w-3.5 stroke-[2.75]" />
           <span>{notice}</span>
+        </div>
+      )}
+      {errorMsg && (
+        <div className="mt-3 rounded-xl border-2 border-[#11131C] bg-[#FFE4E6] px-3 py-1.5 text-xs font-extrabold text-[#BE123C] shadow-[2px_2px_0px_#11131C] dark:bg-[#3A1622] dark:text-[#FDA4AF]">
+          {errorMsg}
         </div>
       )}
 
@@ -354,15 +413,20 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
                       <div className="inline-flex items-center justify-end gap-1.5">
                         <button
                           type="button"
+                          disabled={savingHandle === row.handle}
                           onClick={() => {
+                            const prevSnap = pulseStore.getSnapshot();
                             pulseStore.setVerified(row.handle, !row.isVerified);
-                            showNotice(
+                            void syncPulseState(
+                              row.handle,
+                              prevSnap.verifiedHandles,
+                              prevSnap.suspendedHandles,
                               row.isVerified
                                 ? `Removed Blue Tick from @${row.handle}`
                                 : `Blue Tick granted to @${row.handle}`
                             );
                           }}
-                          className={`inline-flex h-8 items-center gap-1 rounded-lg border-2 border-[#11131C] px-2.5 text-[11px] font-extrabold shadow-[2px_2px_0px_#11131C] transition-all hover:brightness-105 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none dark:shadow-[2px_2px_0px_#06070C] ${
+                          className={`inline-flex h-8 items-center gap-1 rounded-lg border-2 border-[#11131C] px-2.5 text-[11px] font-extrabold shadow-[2px_2px_0px_#11131C] transition-all hover:brightness-105 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none disabled:opacity-50 dark:shadow-[2px_2px_0px_#06070C] ${
                             row.isVerified
                               ? 'bg-[#FFE4E6] text-[#BE123C] dark:bg-[#3A1622] dark:text-[#FDA4AF]'
                               : 'bg-[#1D9BF0] text-white'
@@ -374,15 +438,20 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
 
                         <button
                           type="button"
+                          disabled={savingHandle === row.handle}
                           onClick={() => {
+                            const prevSnap = pulseStore.getSnapshot();
                             pulseStore.setSuspended(row.handle, !row.isSuspended);
-                            showNotice(
+                            void syncPulseState(
+                              row.handle,
+                              prevSnap.verifiedHandles,
+                              prevSnap.suspendedHandles,
                               row.isSuspended
                                 ? `Restored @${row.handle} on Pulse`
                                 : `Suspended @${row.handle} on Pulse`
                             );
                           }}
-                          className={`inline-flex h-8 items-center gap-1 rounded-lg border-2 border-[#11131C] px-2.5 text-[11px] font-extrabold shadow-[2px_2px_0px_#11131C] transition-all active:translate-x-[1px] active:translate-y-[1px] active:shadow-none dark:shadow-[2px_2px_0px_#06070C] ${
+                          className={`inline-flex h-8 items-center gap-1 rounded-lg border-2 border-[#11131C] px-2.5 text-[11px] font-extrabold shadow-[2px_2px_0px_#11131C] transition-all active:translate-x-[1px] active:translate-y-[1px] active:shadow-none disabled:opacity-50 dark:shadow-[2px_2px_0px_#06070C] ${
                             row.isSuspended
                               ? 'bg-[#48E58B] text-[#11131C]'
                               : 'bg-[#FEF3C7] text-[#92400E] dark:bg-[#312510] dark:text-[#FDE047]'
@@ -397,8 +466,15 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
                             <button
                               type="button"
                               onClick={() => {
+                                const ids = pulseStore
+                                  .getSnapshot()
+                                  .userDrops.filter(
+                                    (d) => slugHandle(d.creatorHandle) === row.handle
+                                  )
+                                  .map((d) => d.id);
                                 const removed = pulseStore.deleteAllDropsByHandle(row.handle);
                                 setConfirmClearHandle(null);
+                                void onClearHandleDrops?.(row.handle, ids);
                                 showNotice(`Removed ${removed} drops from @${row.handle}`);
                               }}
                               className="inline-flex h-8 items-center gap-1 rounded-lg border-2 border-[#11131C] bg-[#F43F5E] px-2.5 text-[11px] font-extrabold text-white shadow-[2px_2px_0px_#11131C]"

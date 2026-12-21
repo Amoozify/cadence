@@ -5,6 +5,7 @@ export type GameSectionId = 'shooters' | 'board';
 export interface ArcadeGameItem {
   id:
     | 'astro'
+    | 'dustdown'
     | 'tanks'
     | 'blitz'
     | 'snake'
@@ -59,6 +60,25 @@ export const ARCADE_GAMES: ArcadeGameItem[] = [
     promoBannerHeadline: 'Strike Zone: Squad Tactical Arena',
     promoBannerCopy:
       'Create a live multiplayer room, choose your operative, see your Voskchat squadmates on the hangar pads, and battle to 15 eliminations.',
+  },
+  {
+    id: 'dustdown',
+    title: 'Dustdown 3D',
+    displayLabel: 'DUSTDOWN 3D',
+    modeTag: '3D Western Shooter',
+    section: 'shooters',
+    category: 'shooters',
+    playersOnline: 247,
+    tagline:
+      'Step onto the sunlit dusty street outside the Saloon, pick your outlaw, and duel in full 3D.',
+    rules:
+      'Gather your squad in the live 3D Saloon lobby with floating Voskchat avatars above every cowboy hat. Choose El Lobo, Marshal Red, Rattler, or Mesa Kid. Click the arena to lock aim (or drag / Q & E to turn), move with WASD, Space to jump, Left Click to fire, R to reload, and hold Tab for the scoreboard!',
+    gradientClass: 'from-[#7C2D12] via-[#451A03] to-[#1E3A5F]',
+    accentHex: '#F5C76E',
+    featured: true,
+    promoBannerHeadline: 'Dustdown 3D: High Noon at the Saloon',
+    promoBannerCopy:
+      'Low-poly 3D Wild West multiplayer showdown with an interactive Saloon lobby, custom poncho outlaws, floating Voskchat avatars, and hitscan duels.',
   },
 ];
 

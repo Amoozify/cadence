@@ -38,6 +38,21 @@ export type VoiceSignalPayload =
       data: string;
     }
   | {
+      kind: 'relay-needed';
+      fromUid: string;
+      toUid: string;
+      needed: boolean;
+    }
+  | {
+      kind: 'soundboard-play';
+      fromUid: string;
+      fromName: string;
+      padId: string;
+      padName: string;
+      padEmoji: string;
+      sentAtMs: number;
+    }
+  | {
       kind: 'sdp';
       fromUid: string;
       toUid: string;
@@ -498,10 +513,13 @@ interface PeerEntry {
   p2pSpeaking: boolean;
   p2pConnected: boolean;
   p2pMediaStalled: boolean;
+  peerRequestedRelay: boolean;
   p2pConnectedAt: number;
   lastAudioBytesReceived: number;
   lastAudioStatsAt: number;
+  audioStallStrikes: number;
   p2pHealthCheckInFlight: boolean;
+  p2pHealthTimer: number | null;
   loggedOntrackAudio: boolean;
   loggedPlayBlocked: boolean;
   relayFallbackActive: boolean;
@@ -512,6 +530,15 @@ interface PeerEntry {
   relaySpeakTimeout: number | null;
   relayWorkletNode: AudioWorkletNode | null;
   relayGainNode: GainNode | null;
+}
+
+export interface RemoteSoundboardPlayPayload {
+  fromUid: string;
+  fromName: string;
+  padId: string;
+  padName: string;
+  padEmoji: string;
+  sentAtMs: number;
 }
 
 export interface VoiceWebRtcOptions {
@@ -525,6 +552,7 @@ export interface VoiceWebRtcOptions {
   onPlaybackBlockedChange?: (blocked: boolean) => void;
   onPeerModeChange?: (peerUid: string, mode: PeerConnectionMode) => void;
   onStreamViewersChange?: (sharerUid: string, viewerUids: string[]) => void;
+  onRemoteSoundboardPlay?: (payload: RemoteSoundboardPlayPayload) => void;
 }
 
 function getAudioHostElement(): HTMLElement | null {
@@ -665,6 +693,9 @@ export class VoiceWebRtcManager {
     sharerUid: string,
     viewerUids: string[]
   ) => void;
+  private readonly onRemoteSoundboardPlay?: (
+    payload: RemoteSoundboardPlayPayload
+  ) => void;
 
   private ws: WebSocket | null = null;
   private joined = false;
@@ -673,6 +704,7 @@ export class VoiceWebRtcManager {
   private heartbeatTimer: number | null = null;
   private reconnectTimer: number | null = null;
   private helloTimer: number | null = null;
+  private lastHelloSentAt = 0;
   private lastHelloReplyAt = 0;
   private pendingBroadcasts: VoiceSignalPayload[] = [];
 
@@ -751,6 +783,7 @@ export class VoiceWebRtcManager {
     this.onPlaybackBlockedChange = options.onPlaybackBlockedChange;
     this.onPeerModeChange = options.onPeerModeChange;
     this.onStreamViewersChange = options.onStreamViewersChange;
+    this.onRemoteSoundboardPlay = options.onRemoteSoundboardPlay;
 
     this.connectSocket();
     void this.refreshIceServers();
@@ -902,15 +935,29 @@ export class VoiceWebRtcManager {
             }
             this.flushPendingBroadcasts();
             this.sendSignal({ kind: 'hello', fromUid: this.selfUid });
+            this.lastHelloSentAt = Date.now();
             this.refreshRelayCaptureState();
             this.refreshScreenRelayState();
 
             if (this.helloTimer === null) {
               this.helloTimer = window.setInterval(() => {
-                if (!this.destroyed && this.joined) {
+                if (this.destroyed || !this.joined) return;
+                const now = Date.now();
+                let needsFastRetry = this.peers.size === 0;
+                if (!needsFastRetry) {
+                  for (const entry of this.peers.values()) {
+                    if (!entry.p2pConnected && !entry.relayFallbackActive) {
+                      needsFastRetry = true;
+                      break;
+                    }
+                  }
+                }
+                const intervalMs = needsFastRetry ? 3000 : 12000;
+                if (now - this.lastHelloSentAt >= intervalMs) {
+                  this.lastHelloSentAt = now;
                   this.sendSignal({ kind: 'hello', fromUid: this.selfUid });
                 }
-              }, 12000);
+              }, 3000);
             }
           } else if (!this.joined && msg.payload?.status === 'error') {
             this.authJoinFailed = true;
@@ -1040,6 +1087,27 @@ export class VoiceWebRtcManager {
     );
   }
 
+  public sendSoundboardPlay(payload: Omit<RemoteSoundboardPlayPayload, 'fromUid'>): void {
+    this.sendSignal({
+      kind: 'soundboard-play',
+      fromUid: this.selfUid,
+      fromName: payload.fromName,
+      padId: payload.padId,
+      padName: payload.padName,
+      padEmoji: payload.padEmoji,
+      sentAtMs: payload.sentAtMs,
+    });
+  }
+
+  private notifyRelayNeeded(entry: PeerEntry, needed: boolean): void {
+    this.sendSignal({
+      kind: 'relay-needed',
+      fromUid: this.selfUid,
+      toUid: entry.uid,
+      needed,
+    });
+  }
+
   public syncPeers(activePeerUids: string[]): void {
     const allowed = new Set(
       activePeerUids.filter((uid) => uid && uid !== this.selfUid)
@@ -1089,8 +1157,8 @@ export class VoiceWebRtcManager {
         if (
           track &&
           prevDir !== 'sendrecv' &&
-          this.selfUid > entry.uid &&
-          entry.pc.signalingState === 'stable'
+          entry.pc.signalingState === 'stable' &&
+          !entry.makingOffer
         ) {
           void this.negotiatePeer(entry);
         }
@@ -1523,11 +1591,9 @@ export class VoiceWebRtcManager {
 
   public setDeafened(deafened: boolean): void {
     this.isDeafened = deafened;
-    if (deafened) {
-      this.localAudioStream?.getAudioTracks().forEach((track) => {
-        track.enabled = false;
-      });
-    }
+    this.localAudioStream?.getAudioTracks().forEach((track) => {
+      track.enabled = !deafened && !this.isSelfMuted;
+    });
     this.peers.forEach((entry) => {
       this.applyPeerAudioSettings(entry);
       if (deafened && entry.p2pSpeaking) {
@@ -1701,7 +1767,10 @@ export class VoiceWebRtcManager {
   private anyPeerNeedsRelay(): boolean {
     if (this.transport === 'supabase') return false;
     for (const entry of this.peers.values()) {
-      if ((!entry.p2pConnected || entry.p2pMediaStalled) && entry.relayFallbackActive) {
+      if (
+        entry.peerRequestedRelay ||
+        ((!entry.p2pConnected || entry.p2pMediaStalled) && entry.relayFallbackActive)
+      ) {
         return true;
       }
     }
@@ -2896,10 +2965,13 @@ export class VoiceWebRtcManager {
       p2pSpeaking: false,
       p2pConnected: false,
       p2pMediaStalled: false,
+      peerRequestedRelay: false,
       p2pConnectedAt: 0,
       lastAudioBytesReceived: 0,
       lastAudioStatsAt: 0,
+      audioStallStrikes: 0,
       p2pHealthCheckInFlight: false,
+      p2pHealthTimer: null,
       loggedOntrackAudio: false,
       loggedPlayBlocked: false,
       relayFallbackActive: false,
@@ -2914,8 +2986,8 @@ export class VoiceWebRtcManager {
     this.peers.set(peerUid, entry);
     this.onPeerModeChange?.(peerUid, 'connecting');
 
-    // If direct WebRTC P2P / TURN cannot traverse NAT/ISP without VPN in time, enable WebSocket audio & screen relay
-    const fallbackDelayMs = this.hasTurnServer ? 5000 : 1500;
+    // If direct WebRTC P2P / TURN cannot traverse NAT/ISP without VPN in time, enable bidirectional WebSocket audio & screen relay
+    const fallbackDelayMs = this.hasTurnServer ? 5000 : 1800;
     entry.relayTimer = window.setTimeout(() => {
       if (
         !this.destroyed &&
@@ -2928,6 +3000,7 @@ export class VoiceWebRtcManager {
           );
         }
         entry.relayFallbackActive = true;
+        this.notifyRelayNeeded(entry, true);
         this.onPeerModeChange?.(peerUid, 'relay');
         this.refreshRelayCaptureState();
         this.refreshScreenRelayState();
@@ -2948,12 +3021,11 @@ export class VoiceWebRtcManager {
     };
 
     pc.onsignalingstatechange = () => {
-      if (
-        pc.signalingState === 'stable' &&
-        entry.needsNegotiation &&
-        !entry.makingOffer
-      ) {
-        void this.negotiatePeer(entry);
+      if (pc.signalingState === 'stable') {
+        entry.ignoreOffer = false;
+        if (entry.needsNegotiation && !entry.makingOffer) {
+          void this.negotiatePeer(entry);
+        }
       }
     };
 
@@ -3088,9 +3160,11 @@ export class VoiceWebRtcManager {
           entry.p2pConnectedAt = Date.now();
           entry.lastAudioBytesReceived = 0;
           entry.lastAudioStatsAt = 0;
+          entry.audioStallStrikes = 0;
           entry.relayFallbackActive = false;
           entry.lastRelaySeq = 0;
           console.info(`[Voice] Peer ${peerUid.slice(0, 8)} connected via P2P/TURN`);
+          this.notifyRelayNeeded(entry, false);
           if (entry.relayWorkletNode) {
             try {
               entry.relayWorkletNode.port.postMessage({ type: 'flush' });
@@ -3098,7 +3172,19 @@ export class VoiceWebRtcManager {
               // Ignore flush errors
             }
           }
-          this.onPeerModeChange?.(peerUid, 'p2p');
+          if (entry.audioEl && entry.audioEl.paused) {
+            void entry.audioEl.play().catch(() => {
+              this.onPlaybackBlockedChange?.(true);
+            });
+          }
+          if (entry.p2pHealthTimer === null) {
+            entry.p2pHealthTimer = window.setInterval(() => {
+              if (!this.destroyed && this.peers.has(peerUid) && entry.p2pConnected) {
+                this.checkPeerP2pHealthOnRelayAudio(entry, false);
+              }
+            }, 2500);
+          }
+          this.onPeerModeChange?.(peerUid, entry.peerRequestedRelay ? 'relay' : 'p2p');
           if (entry.videoSender) {
             this.applyVideoSenderQoS(pc, entry.videoSender);
           }
@@ -3116,12 +3202,17 @@ export class VoiceWebRtcManager {
           window.clearTimeout(entry.disconnectTimer);
           entry.disconnectTimer = null;
         }
+        if (entry.p2pHealthTimer !== null) {
+          window.clearInterval(entry.p2pHealthTimer);
+          entry.p2pHealthTimer = null;
+        }
         entry.p2pConnected = false;
         entry.p2pMediaStalled = false;
         entry.relayFallbackActive = true;
         console.warn(
-          `[Voice] Peer ${peerUid.slice(0, 8)} P2P failed — falling back to WebSocket relay`
+          `[Voice] Peer ${peerUid.slice(0, 8)} P2P failed — falling back to bidirectional WebSocket relay`
         );
+        this.notifyRelayNeeded(entry, true);
         this.onPeerModeChange?.(peerUid, 'relay');
         this.refreshRelayCaptureState();
         this.refreshScreenRelayState();
@@ -3150,12 +3241,17 @@ export class VoiceWebRtcManager {
             if (this.destroyed || !this.peers.has(peerUid) || stillConnected) {
               return;
             }
+            if (entry.p2pHealthTimer !== null) {
+              window.clearInterval(entry.p2pHealthTimer);
+              entry.p2pHealthTimer = null;
+            }
             entry.p2pConnected = false;
             entry.p2pMediaStalled = false;
             entry.relayFallbackActive = true;
             console.warn(
-              `[Voice] Peer ${peerUid.slice(0, 8)} P2P disconnected — falling back to WebSocket relay`
+              `[Voice] Peer ${peerUid.slice(0, 8)} P2P disconnected — falling back to bidirectional WebSocket relay`
             );
+            this.notifyRelayNeeded(entry, true);
             this.onPeerModeChange?.(peerUid, 'relay');
             this.refreshRelayCaptureState();
             this.refreshScreenRelayState();
@@ -3323,13 +3419,13 @@ export class VoiceWebRtcManager {
     }
   }
 
-  private checkPeerP2pHealthOnRelayAudio(entry: PeerEntry): void {
+  private checkPeerP2pHealthOnRelayAudio(entry: PeerEntry, fromRelayPacket = true): void {
     const now = Date.now();
     if (
       this.destroyed ||
       !entry.p2pConnected ||
       entry.p2pHealthCheckInFlight ||
-      now - entry.p2pConnectedAt < 800 ||
+      now - entry.p2pConnectedAt < 1200 ||
       now - entry.lastAudioStatsAt < 1000
     ) {
       return;
@@ -3343,17 +3439,22 @@ export class VoiceWebRtcManager {
           return;
         }
         let totalAudioBytes = 0;
+        let hasAudioInbound = false;
         stats.forEach((report) => {
           if (report.type !== 'inbound-rtp') return;
           const r = report as { kind?: string; mediaType?: string; bytesReceived?: number };
-          if ((r.kind === 'audio' || r.mediaType === 'audio') && typeof r.bytesReceived === 'number') {
-            totalAudioBytes += r.bytesReceived;
+          if (r.kind === 'audio' || r.mediaType === 'audio') {
+            hasAudioInbound = true;
+            if (typeof r.bytesReceived === 'number') {
+              totalAudioBytes += r.bytesReceived;
+            }
           }
         });
         const prevBytes = entry.lastAudioBytesReceived;
         entry.lastAudioBytesReceived = totalAudioBytes;
 
         if (totalAudioBytes > prevBytes && totalAudioBytes > 0) {
+          entry.audioStallStrikes = 0;
           if (entry.p2pMediaStalled) {
             entry.p2pMediaStalled = false;
             entry.relayFallbackActive = false;
@@ -3367,20 +3468,47 @@ export class VoiceWebRtcManager {
             console.info(
               `[Voice] Peer ${entry.uid.slice(0, 8)} P2P audio recovered (${totalAudioBytes} bytes)`
             );
-            this.onPeerModeChange?.(entry.uid, 'p2p');
+            this.notifyRelayNeeded(entry, false);
+            this.onPeerModeChange?.(entry.uid, entry.peerRequestedRelay ? 'relay' : 'p2p');
             this.refreshRelayCaptureState();
             this.refreshScreenRelayState();
           }
-        } else if (!entry.p2pMediaStalled) {
+        } else if (fromRelayPacket) {
           // Peer is actively sending WebSocket relay audio and P2P is delivering zero new RTP audio bytes
-          entry.p2pMediaStalled = true;
-          entry.relayFallbackActive = true;
-          console.warn(
-            `[Voice] Peer ${entry.uid.slice(0, 8)} P2P connected with 0 new audio bytes while receiving relay — enabling bidirectional relay fallback`
-          );
-          this.onPeerModeChange?.(entry.uid, 'relay');
-          this.refreshRelayCaptureState();
-          this.refreshScreenRelayState();
+          entry.audioStallStrikes += 1;
+          if (!entry.p2pMediaStalled) {
+            entry.p2pMediaStalled = true;
+            entry.relayFallbackActive = true;
+            console.warn(
+              `[Voice] Peer ${entry.uid.slice(0, 8)} P2P connected with 0 new audio bytes while receiving relay — enabling bidirectional relay fallback`
+            );
+            this.notifyRelayNeeded(entry, true);
+            this.onPeerModeChange?.(entry.uid, 'relay');
+            this.refreshRelayCaptureState();
+            this.refreshScreenRelayState();
+          }
+        } else if (hasAudioInbound && totalAudioBytes === 0 && now - entry.p2pConnectedAt > 3500) {
+          // Periodic watchdog: P2P stayed connected >3.5s with literally 0 inbound audio bytes
+          entry.audioStallStrikes += 1;
+          if (!entry.p2pMediaStalled && entry.audioStallStrikes >= 2) {
+            entry.p2pMediaStalled = true;
+            entry.relayFallbackActive = true;
+            console.warn(
+              `[Voice] Peer ${entry.uid.slice(0, 8)} P2P watchdog detected 0 inbound audio bytes — requesting bidirectional relay`
+            );
+            this.notifyRelayNeeded(entry, true);
+            this.onPeerModeChange?.(entry.uid, 'relay');
+            this.refreshRelayCaptureState();
+            this.refreshScreenRelayState();
+            try {
+              entry.pc.restartIce();
+              if (this.selfUid > entry.uid && entry.pc.signalingState === 'stable') {
+                void this.negotiatePeer(entry);
+              }
+            } catch {
+              // Ignore restartIce errors
+            }
+          }
         }
       })
       .catch(() => undefined)
@@ -3392,14 +3520,46 @@ export class VoiceWebRtcManager {
   private async handleIncomingSignal(signal: VoiceSignalPayload): Promise<void> {
     if (this.destroyed) return;
 
+    if (signal.kind === 'soundboard-play') {
+      this.onRemoteSoundboardPlay?.({
+        fromUid: signal.fromUid,
+        fromName: signal.fromName,
+        padId: signal.padId,
+        padName: signal.padName,
+        padEmoji: signal.padEmoji,
+        sentAtMs: signal.sentAtMs,
+      });
+      return;
+    }
+
+    if (signal.kind === 'relay-needed') {
+      if (signal.toUid !== this.selfUid) return;
+      const entry = this.ensurePeer(signal.fromUid, this.selfUid > signal.fromUid);
+      const changed = entry.peerRequestedRelay !== signal.needed;
+      entry.peerRequestedRelay = signal.needed;
+      if (signal.needed) {
+        entry.relayFallbackActive = true;
+        this.onPeerModeChange?.(signal.fromUid, 'relay');
+      } else if (changed && entry.p2pConnected && !entry.p2pMediaStalled) {
+        entry.relayFallbackActive = false;
+        this.onPeerModeChange?.(signal.fromUid, 'p2p');
+      }
+      if (changed) {
+        this.refreshRelayCaptureState();
+        this.refreshScreenRelayState();
+      }
+      return;
+    }
+
     if (signal.kind === 'audio-pcm') {
       const entry = this.ensurePeer(signal.fromUid, this.selfUid > signal.fromUid);
       if (entry.p2pConnected) {
-        this.checkPeerP2pHealthOnRelayAudio(entry);
+        this.checkPeerP2pHealthOnRelayAudio(entry, true);
       }
       if (!entry.p2pConnected || entry.p2pMediaStalled) {
         if (!entry.relayFallbackActive) {
           entry.relayFallbackActive = true;
+          this.notifyRelayNeeded(entry, true);
           this.onPeerModeChange?.(signal.fromUid, 'relay');
           this.refreshRelayCaptureState();
           this.refreshScreenRelayState();
@@ -3664,8 +3824,11 @@ export class VoiceWebRtcManager {
         const offerCollision =
           desc.type === 'offer' &&
           (entry.makingOffer || pc.signalingState !== 'stable');
-        entry.ignoreOffer = !polite && offerCollision;
-        if (entry.ignoreOffer) return;
+        if (!polite && offerCollision) {
+          entry.ignoreOffer = true;
+          return;
+        }
+        entry.ignoreOffer = false;
 
         if (offerCollision && polite) {
           await pc
@@ -3815,6 +3978,9 @@ export class VoiceWebRtcManager {
     }
     if (entry.disconnectTimer !== null) {
       window.clearTimeout(entry.disconnectTimer);
+    }
+    if (entry.p2pHealthTimer !== null) {
+      window.clearInterval(entry.p2pHealthTimer);
     }
     if (entry.relaySpeakTimeout !== null) {
       window.clearTimeout(entry.relaySpeakTimeout);

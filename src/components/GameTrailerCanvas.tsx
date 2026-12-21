@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArcadeGameItem } from '../lib/gamesCatalog';
 import { STRIKE_ZONE_ASSETS } from '../lib/strikeZoneConfig';
+import { DUSTDOWN_COVER_IMAGE } from '../lib/dustdownConfig';
 
 interface GameTrailerCanvasProps {
   gameId: ArcadeGameItem['id'];
@@ -27,12 +28,17 @@ interface Spark {
 }
 
 export const GameTrailerCanvas: React.FC<GameTrailerCanvasProps> = ({
-  gameId: _gameId,
+  gameId,
   paused,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pausedRef = useRef(paused);
+  const isDustdown = gameId === 'dustdown';
   const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [gameId]);
 
   useEffect(() => {
     pausedRef.current = paused;
@@ -67,11 +73,17 @@ export const GameTrailerCanvas: React.FC<GameTrailerCanvasProps> = ({
     const sparks: Spark[] = Array.from({ length: 42 }, () => ({
       x: Math.random() * width,
       y: Math.random() * height,
-      vx: -18 - Math.random() * 35,
-      vy: -25 - Math.random() * 45,
-      size: 1.5 + Math.random() * 2.8,
-      alpha: 0.3 + Math.random() * 0.55,
-      color: Math.random() > 0.35 ? '#FDE047' : '#FB923C',
+      vx: isDustdown ? 28 + Math.random() * 44 : -18 - Math.random() * 35,
+      vy: isDustdown ? -6 + Math.random() * 14 : -25 - Math.random() * 45,
+      size: isDustdown ? 2 + Math.random() * 3.2 : 1.5 + Math.random() * 2.8,
+      alpha: 0.25 + Math.random() * 0.5,
+      color: isDustdown
+        ? Math.random() > 0.45
+          ? '#F5C76E'
+          : '#E5CFA3'
+        : Math.random() > 0.35
+        ? '#FDE047'
+        : '#FB923C',
     }));
 
     const tick = (ts: number) => {
@@ -81,7 +93,7 @@ export const GameTrailerCanvas: React.FC<GameTrailerCanvasProps> = ({
       if (!pausedRef.current) {
         tracerTimer -= dt;
         if (tracerTimer <= 0) {
-          tracerTimer = 0.28 + Math.random() * 0.45;
+          tracerTimer = isDustdown ? 0.55 + Math.random() * 0.75 : 0.28 + Math.random() * 0.45;
           const fromRight = Math.random() > 0.45;
           const y = height * (0.28 + Math.random() * 0.46);
           const ang = fromRight
@@ -94,7 +106,7 @@ export const GameTrailerCanvas: React.FC<GameTrailerCanvasProps> = ({
             vx: Math.cos(ang) * speed,
             vy: Math.sin(ang) * speed,
             len: 95 + Math.random() * 85,
-            color: Math.random() > 0.25 ? '#FDE047' : '#7DD3FC',
+            color: isDustdown ? '#FFE066' : Math.random() > 0.25 ? '#FDE047' : '#7DD3FC',
           });
         }
 
@@ -110,7 +122,12 @@ export const GameTrailerCanvas: React.FC<GameTrailerCanvasProps> = ({
         for (const s of sparks) {
           s.x += s.vx * dt;
           s.y += s.vy * dt;
-          if (s.y < -10 || s.x < -10) {
+          if (isDustdown) {
+            if (s.x > width + 12) {
+              s.x = -12;
+              s.y = Math.random() * height;
+            }
+          } else if (s.y < -10 || s.x < -10) {
             s.x = width * (0.35 + Math.random() * 0.7);
             s.y = height + 10;
           }
@@ -119,7 +136,7 @@ export const GameTrailerCanvas: React.FC<GameTrailerCanvasProps> = ({
 
       ctx.clearRect(0, 0, width, height);
 
-      // Ambient drifting ember sparks
+      // Ambient drifting ember sparks / desert dust motes
       for (const s of sparks) {
         ctx.globalAlpha = s.alpha;
         ctx.fillStyle = s.color;
@@ -154,17 +171,24 @@ export const GameTrailerCanvas: React.FC<GameTrailerCanvasProps> = ({
       window.cancelAnimationFrame(rafId);
       ro.disconnect();
     };
-  }, []);
+  }, [isDustdown]);
 
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden bg-[#090B12]">
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none absolute inset-0 overflow-hidden ${
+        isDustdown ? 'bg-[#2e5f76]' : 'bg-[#090B12]'
+      }`}
+    >
       {!imgFailed && (
         <img
-          src={STRIKE_ZONE_ASSETS.heroBanner}
+          src={isDustdown ? DUSTDOWN_COVER_IMAGE : STRIKE_ZONE_ASSETS.heroBanner}
           alt=""
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
-          className={`h-full w-full object-cover object-center transition-transform duration-[16000ms] ease-linear ${
+          className={`h-full w-full object-cover ${
+            isDustdown ? 'object-[70%_28%]' : 'object-center'
+          } transition-transform duration-[16000ms] ease-linear ${
             paused ? 'scale-100' : 'scale-105'
           }`}
         />
