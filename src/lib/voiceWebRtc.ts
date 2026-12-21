@@ -28,6 +28,9 @@ export interface VoicePeerDiagnostic {
   rxBytes: number;
   txBytes: number;
   wsRx: number;
+  sdpRx: number;
+  sdpTx: number;
+  sdpErr: string | null;
   rttMs: number | null;
 }
 
@@ -474,7 +477,6 @@ function tuneOpusSdp(sdp: string): string {
     kv.set('stereo', '0');
     kv.set('sprop-stereo', '0');
     kv.set('minptime', '10');
-    kv.set('ptime', '20');
     kv.set('useinbandfec', '1');
     kv.set('usedtx', '0');
     kv.set('maxaveragebitrate', '48000');
@@ -492,7 +494,7 @@ function tuneOpusSdp(sdp: string): string {
       updated.splice(
         rtpmapIdx + 1,
         0,
-        `${fmtpPrefix}minptime=10;ptime=20;stereo=0;sprop-stereo=0;useinbandfec=1;usedtx=0;maxaveragebitrate=48000`
+        `${fmtpPrefix}minptime=10;stereo=0;sprop-stereo=0;useinbandfec=1;usedtx=0;maxaveragebitrate=48000`
       );
     }
   }
@@ -854,6 +856,9 @@ export class VoiceWebRtcManager {
   >();
   private relayRxCountMap = new Map<string, number>();
   private remoteCandCountMap = new Map<string, number>();
+  private sdpRxCountMap = new Map<string, number>();
+  private sdpTxCountMap = new Map<string, number>();
+  private lastSdpErrMap = new Map<string, string>();
   private relayTxCount = 0;
 
   constructor(options: VoiceWebRtcOptions) {
@@ -1208,6 +1213,12 @@ export class VoiceWebRtcManager {
       return;
     }
     try {
+      if (payload.kind === 'sdp' && payload.toUid) {
+        this.sdpTxCountMap.set(
+          payload.toUid,
+          (this.sdpTxCountMap.get(payload.toUid) ?? 0) + 1
+        );
+      }
       this.ws.send(
         JSON.stringify({
           topic: this.topic,
@@ -3079,8 +3090,11 @@ export class VoiceWebRtcManager {
           description: pc.localDescription.toJSON(),
         });
       }
-    } catch {
-      // Ignore transient negotiation race; handled by polite peer
+    } catch (err) {
+      const msg =
+        err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+      this.lastSdpErrMap.set(entry.uid, `offer:${msg}`.slice(0, 90));
+      console.warn(`[Voice] negotiatePeer failed for ${entry.uid.slice(0, 8)}:`, msg);
     } finally {
       entry.makingOffer = false;
       if (entry.needsNegotiation && pc.signalingState === 'stable') {
@@ -3199,12 +3213,24 @@ export class VoiceWebRtcManager {
             if (this.selfUid > peerUid) {
               if (!entry.makingOffer && pc.signalingState === 'stable') {
                 void this.negotiatePeer(entry);
+              } else if (!pc.remoteDescription && pc.localDescription) {
+                this.sendSignal({
+                  kind: 'sdp',
+                  fromUid: this.selfUid,
+                  toUid: peerUid,
+                  description: pc.localDescription.toJSON(),
+                });
               } else {
                 entry.needsNegotiation = true;
               }
+            } else if (!pc.remoteDescription) {
+              this.sendSignal({ kind: 'hello', fromUid: this.selfUid });
             }
-          } catch {
-            // Ignore restartIce errors
+          } catch (err) {
+            const msg =
+              err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+            this.lastSdpErrMap.set(peerUid, `retry:${msg}`.slice(0, 90));
+            console.warn(`[Voice] ICE retry failed for ${peerUid.slice(0, 8)}:`, msg);
           }
         }, 5000);
       }, delayMs);
@@ -3898,8 +3924,11 @@ export class VoiceWebRtcManager {
                   description: existing.pc.localDescription.toJSON(),
                 });
               }
-            } catch {
-              // Ignore transient negotiation race
+            } catch (err) {
+              const msg =
+                err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+              this.lastSdpErrMap.set(signal.fromUid, `helloOffer:${msg}`.slice(0, 90));
+              console.warn(`[Voice] hello offer failed for ${signal.fromUid.slice(0, 8)}:`, msg);
             } finally {
               existing.makingOffer = false;
             }
@@ -4072,6 +4101,10 @@ export class VoiceWebRtcManager {
     const polite = this.selfUid < signal.fromUid;
 
     if (signal.kind === 'sdp') {
+      this.sdpRxCountMap.set(
+        signal.fromUid,
+        (this.sdpRxCountMap.get(signal.fromUid) ?? 0) + 1
+      );
       try {
         const desc = signal.description;
         const offerCollision =
@@ -4207,8 +4240,13 @@ export class VoiceWebRtcManager {
         } else if (entry.needsNegotiation && pc.signalingState === 'stable') {
           void this.negotiatePeer(entry);
         }
-      } catch {
-        // Ignore transient SDP negotiation error
+        this.lastSdpErrMap.delete(signal.fromUid);
+      } catch (err) {
+        const msg =
+          err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+        this.lastSdpErrMap.set(signal.fromUid, `sdp:${msg}`.slice(0, 90));
+        console.warn(`[Voice] SDP error with ${signal.fromUid.slice(0, 8)}:`, msg);
+        this.emitDiagnostics();
       }
       return;
     }
@@ -4234,6 +4272,9 @@ export class VoiceWebRtcManager {
     this.peerDiagnosticsMap.delete(peerUid);
     this.relayRxCountMap.delete(peerUid);
     this.remoteCandCountMap.delete(peerUid);
+    this.sdpRxCountMap.delete(peerUid);
+    this.sdpTxCountMap.delete(peerUid);
+    this.lastSdpErrMap.delete(peerUid);
 
     if (entry.relayTimer !== null) {
       window.clearTimeout(entry.relayTimer);
@@ -4378,6 +4419,9 @@ export class VoiceWebRtcManager {
           rxBytes: stats?.rxBytes ?? 0,
           txBytes: stats?.txBytes ?? 0,
           wsRx: this.relayRxCountMap.get(entry.uid) ?? 0,
+          sdpRx: this.sdpRxCountMap.get(entry.uid) ?? 0,
+          sdpTx: this.sdpTxCountMap.get(entry.uid) ?? 0,
+          sdpErr: this.lastSdpErrMap.get(entry.uid) ?? null,
           rttMs: stats?.rttMs ?? null,
         };
       })
@@ -4517,6 +4561,9 @@ export class VoiceWebRtcManager {
     this.peerDiagnosticsMap.clear();
     this.relayRxCountMap.clear();
     this.remoteCandCountMap.clear();
+    this.sdpRxCountMap.clear();
+    this.sdpTxCountMap.clear();
+    this.lastSdpErrMap.clear();
     this.onPlaybackBlockedChange?.(false);
 
     for (const uid of Array.from(this.peers.keys())) {

@@ -674,7 +674,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                     `Peers: ${voiceDiagnostics.peerCount} active / ${voiceDiagnostics.discoveredPeers} discovered`,
                     ...voiceDiagnostics.peers.map(
                       (p) =>
-                        `  ${p.uid.slice(0, 8)} mode=${p.mode} pc=${p.pcState} ice=${p.iceState} sig=${p.sigState} cand=${p.candidateType} lCand=${p.localCands} rCand=${p.remoteCands} rx=${p.rxBytes}B tx=${p.txBytes}B wsRx=${p.wsRx}${p.rttMs !== null ? ` rtt=${p.rttMs}ms` : ''}`
+                        `  ${p.uid.slice(0, 8)} mode=${p.mode} pc=${p.pcState} ice=${p.iceState} sig=${p.sigState} cand=${p.candidateType} lCand=${p.localCands} rCand=${p.remoteCands} sdp=${p.sdpRx}/${p.sdpTx} rx=${p.rxBytes}B tx=${p.txBytes}B wsRx=${p.wsRx}${p.rttMs !== null ? ` rtt=${p.rttMs}ms` : ''}${p.sdpErr ? ` err="${p.sdpErr}"` : ''}`
                     ),
                   ];
                   const report = lines.join('\n');
@@ -774,10 +774,16 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                       <span>cand:{p.candidateType}</span>
                       <span>lCand:{p.localCands}</span>
                       <span>rCand:{p.remoteCands}</span>
+                      <span>sdp:{p.sdpRx}/{p.sdpTx}</span>
                       <span>rx:{p.rxBytes}B</span>
                       <span>tx:{p.txBytes}B</span>
                       <span>wsRx:{p.wsRx}</span>
                       {p.rttMs !== null && <span>rtt:{p.rttMs}ms</span>}
+                      {p.sdpErr && (
+                        <span className="w-full break-all text-[#DC2626] dark:text-[#FCA5A5]">
+                          err:{p.sdpErr}
+                        </span>
+                      )}
                     </div>
                   ))}
                 </div>
