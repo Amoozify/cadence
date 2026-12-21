@@ -34,6 +34,8 @@ interface FloatingStreamPipProps {
     peerUid: string,
     cb: (stats: StreamQualityStats) => void
   ) => () => void;
+  getVideoStats?: (peerUid: string) => Promise<StreamQualityStats | null>;
+  onP2pVideoLive?: (peerUid: string) => void;
   onReturnToVoice: () => void;
   onDismiss: () => void;
   onInspectMember?: (member: MemberPresence) => void;
@@ -88,6 +90,8 @@ export const FloatingStreamPip: React.FC<FloatingStreamPipProps> = ({
   streams,
   subscribeRelayFrame,
   subscribeRelayStats,
+  getVideoStats,
+  onP2pVideoLive,
   onReturnToVoice,
   onDismiss,
   onInspectMember,
@@ -117,7 +121,8 @@ export const FloatingStreamPip: React.FC<FloatingStreamPipProps> = ({
     active?.stream ?? null,
     hasFrames,
     peerUid,
-    subscribeRelayStats
+    subscribeRelayStats,
+    getVideoStats
   );
 
   // Keep within viewport on window resize
@@ -142,6 +147,9 @@ export const FloatingStreamPip: React.FC<FloatingStreamPipProps> = ({
     const check = () => {
       if (el.videoWidth > 0 && el.videoHeight > 0) {
         setHasFrames(true);
+        if (peerUid) {
+          onP2pVideoLive?.(peerUid);
+        }
       }
     };
     const tryPlay = () => {

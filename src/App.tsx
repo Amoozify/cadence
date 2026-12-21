@@ -3773,6 +3773,17 @@ export default function App() {
     []
   );
 
+  const getVideoStats = useCallback(
+    (peerUid: string) =>
+      voiceRtcRef.current?.getVideoInboundStats(peerUid) ??
+      Promise.resolve(null),
+    []
+  );
+
+  const handleP2pVideoLive = useCallback((peerUid: string) => {
+    voiceRtcRef.current?.confirmP2pVideoLive(peerUid);
+  }, []);
+
   // Restore floating stream PiP automatically when user returns to the voice room
   useEffect(() => {
     if (
@@ -10755,6 +10766,8 @@ export default function App() {
             }
             subscribeRelayFrame={subscribeRelayFrame}
             subscribeRelayStats={subscribeRelayStats}
+            getVideoStats={getVideoStats}
+            onP2pVideoLive={handleP2pVideoLive}
             selfStreamViewers={
               streamViewersBySharerUid[selfUid]
                 ?.map((vid) => allMembersWithSelf.find((m) => m.uid === vid))
@@ -12001,6 +12014,8 @@ export default function App() {
             streams={pipStreams}
             subscribeRelayFrame={subscribeRelayFrame}
             subscribeRelayStats={subscribeRelayStats}
+            getVideoStats={getVideoStats}
+            onP2pVideoLive={handleP2pVideoLive}
             onReturnToVoice={() => {
               setNavMode('server');
               setActiveServerId(activeVoice.serverId);

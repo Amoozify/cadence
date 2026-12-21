@@ -28,7 +28,8 @@ export function useStreamQualityStats(
   subscribeRelayStats?: (
     peerUid: string,
     cb: (stats: StreamQualityStats) => void
-  ) => () => void
+  ) => () => void,
+  getVideoStats?: (peerUid: string) => Promise<StreamQualityStats | null>
 ): StreamQualityStats | null {
   const [videoStats, setVideoStats] = useState<StreamQualityStats | null>(null);
   const [relayStats, setRelayStats] = useState<StreamQualityStats | null>(null);
@@ -76,7 +77,22 @@ export function useStreamQualityStats(
       return { width, height, fps: rawFps };
     };
 
-    const computeAndSet = () => {
+    const computeAndSet = async () => {
+      if (cancelled) return;
+      if (peerUid && hasVideoFrames && getVideoStats) {
+        const rtcStats = await getVideoStats(peerUid);
+        if (!cancelled && rtcStats && (rtcStats.height > 0 || rtcStats.fps > 0)) {
+          setVideoStats((prev) =>
+            prev &&
+            prev.width === rtcStats.width &&
+            prev.height === rtcStats.height &&
+            prev.fps === rtcStats.fps
+              ? prev
+              : rtcStats
+          );
+          if (rtcStats.fps > 0) return;
+        }
+      }
       if (cancelled) return;
       const now = performance.now();
       const cutoff = now - 1500;
@@ -121,8 +137,10 @@ export function useStreamQualityStats(
       rvfcId = rvfcEl.requestVideoFrameCallback(onFrame);
     }
 
-    computeAndSet();
-    const timer = window.setInterval(computeAndSet, 1000);
+    void computeAndSet();
+    const timer = window.setInterval(() => {
+      void computeAndSet();
+    }, 1000);
 
     return () => {
       cancelled = true;
@@ -135,7 +153,7 @@ export function useStreamQualityStats(
         }
       }
     };
-  }, [videoRef, stream, hasVideoFrames]);
+  }, [videoRef, stream, hasVideoFrames, peerUid, getVideoStats]);
 
   if (hasVideoFrames && videoStats && videoStats.height > 0) {
     return videoStats;

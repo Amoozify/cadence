@@ -72,6 +72,8 @@ interface VoiceRoomViewProps {
     peerUid: string,
     cb: (stats: StreamQualityStats) => void
   ) => () => void;
+  getVideoStats?: (peerUid: string) => Promise<StreamQualityStats | null>;
+  onP2pVideoLive?: (peerUid: string) => void;
   selfStreamViewers?: MemberPresence[];
   micError?: string | null;
   onRetryMic?: () => void;
@@ -129,6 +131,8 @@ const ScreenShareVideoCard: React.FC<{
     peerUid: string,
     cb: (stats: StreamQualityStats) => void
   ) => () => void;
+  getVideoStats?: (peerUid: string) => Promise<StreamQualityStats | null>;
+  onP2pVideoLive?: (peerUid: string) => void;
   viewers?: MemberPresence[];
   onInspectMember?: (member: MemberPresence) => void;
   onStopWatching?: () => void;
@@ -140,6 +144,8 @@ const ScreenShareVideoCard: React.FC<{
     relayFrameUrl,
     subscribeRelayFrame,
     subscribeRelayStats,
+    getVideoStats,
+    onP2pVideoLive,
     viewers = [],
     onInspectMember,
     onStopWatching,
@@ -155,7 +161,8 @@ const ScreenShareVideoCard: React.FC<{
       stream,
       hasFrames,
       peerUid,
-      subscribeRelayStats
+      subscribeRelayStats,
+      getVideoStats
     );
 
     useEffect(() => {
@@ -215,6 +222,9 @@ const ScreenShareVideoCard: React.FC<{
     const checkFrames = () => {
       if (el.videoWidth > 0 && el.videoHeight > 0) {
         setHasFrames(true);
+        if (peerUid) {
+          onP2pVideoLive?.(peerUid);
+        }
         stopFrameCheck();
       }
     };
@@ -396,6 +406,8 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   onRequestWatchStream,
   subscribeRelayFrame,
   subscribeRelayStats,
+  getVideoStats,
+  onP2pVideoLive,
   selfStreamViewers = [],
   micError,
   onRetryMic,
@@ -761,6 +773,8 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
             relayFrameUrl={share.relayFrameUrl}
             subscribeRelayFrame={subscribeRelayFrame}
             subscribeRelayStats={subscribeRelayStats}
+            getVideoStats={getVideoStats}
+            onP2pVideoLive={onP2pVideoLive}
             viewers={share.viewers ?? []}
             onInspectMember={onInspectMember}
             onStopWatching={() => handleHideStream(share.uid)}
