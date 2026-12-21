@@ -94,6 +94,11 @@ export function useStreamQualityStats(
       } else {
         fps = fallback?.fps ?? 0;
       }
+      // On local screen preview, OS capture uses VFR and drops duplicate frames when idle;
+      // show the real configured capture rate (e.g. 30FPS) so an idle desktop doesn't read as 6FPS.
+      if (!peerUid && fallback && fallback.fps > fps) {
+        fps = fallback.fps;
+      }
       if (height <= 0 && fps <= 0) return;
       setVideoStats((prev) =>
         prev && prev.width === width && prev.height === height && prev.fps === fps

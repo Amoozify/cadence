@@ -442,7 +442,7 @@ function tuneVideoSdp(sdp: string): string {
     }
 
     const bitrateHint =
-      'x-google-min-bitrate=1000;x-google-start-bitrate=2500;x-google-max-bitrate=6000';
+      'x-google-min-bitrate=1800;x-google-start-bitrate=3500;x-google-max-bitrate=6500';
     const seenFmtpPts = new Set<string>();
     const updatedLines = lines.map((line) => {
       const fmtp = line.match(/^a=fmtp:(\d+)\s+(.*)$/);
@@ -711,8 +711,7 @@ export class VoiceWebRtcManager {
   private screenRelayCtx: CanvasRenderingContext2D | null = null;
   private screenRelayLastSentAt = 0;
   private screenRelaySeq = 0;
-  private screenRelayInFlightSeq: number | null = null;
-  private screenRelayInFlightSentAt = 0;
+  private screenRelayInFlight = new Map<number, number>();
   private screenRelayRttMs = 0;
   private screenRelayLastMotionAt = 0;
   private screenRelayStillRefined = false;
@@ -1219,15 +1218,15 @@ export class VoiceWebRtcManager {
         typeof settings?.frameRate === 'number' && settings.frameRate > 35
           ? 60
           : 30;
-      enc.maxBitrate = 6_000_000;
+      enc.maxBitrate = 6_500_000;
       enc.maxFramerate = targetFps;
       enc.scaleResolutionDownBy = 1.0;
       // Keep voice prioritized over video so streaming never causes voice lag
       enc.priority = 'medium';
       enc.networkPriority = 'medium';
       if ('degradationPreference' in params) {
-        // Keep both crisp text and smooth low-latency frame pacing under load
-        params.degradationPreference = 'balanced';
+        // Keep stable 30 FPS instead of dropping down to 6 FPS under load
+        params.degradationPreference = 'maintain-framerate';
       }
       void sender.setParameters(params).catch(() => undefined);
     } catch {
@@ -1291,7 +1290,8 @@ export class VoiceWebRtcManager {
 
     if (track && 'contentHint' in track) {
       try {
-        track.contentHint = 'detail';
+        // 'motion' prevents Chromium from throttling screen-share FPS down to 5-15 FPS
+        track.contentHint = 'motion';
       } catch {
         // Ignore unsupported contentHint
       }
@@ -1703,11 +1703,11 @@ export class VoiceWebRtcManager {
     if (this.screenRelayTimer === null) {
       this.screenRelayStillRefined = false;
       this.screenPrevLuma = null;
-      this.screenRelayInFlightSeq = null;
+      this.screenRelayInFlight.clear();
       void this.captureAndSendScreenFrame(true);
       this.screenRelayTimer = window.setInterval(() => {
         void this.captureAndSendScreenFrame(false);
-      }, 80);
+      }, 33);
     }
   }
 
@@ -1762,25 +1762,28 @@ export class VoiceWebRtcManager {
     }
 
     const now = Date.now();
-    // In-flight ACK gate: never stack stale frames inside the TCP send buffer
-    if (
-      !force &&
-      this.screenRelayInFlightSeq !== null &&
-      now - this.screenRelayInFlightSentAt < 800
-    ) {
+    // Prune timed-out ACKs so dropped packets never stall the pipeline
+    this.screenRelayInFlight.forEach((sentAt, seq) => {
+      if (now - sentAt > 650) {
+        this.screenRelayInFlight.delete(seq);
+      }
+    });
+    // Small sliding window (up to 3 frames) unlocks ~20-30 FPS even on 120-180ms RTT links without bufferbloat
+    const maxInFlight = 3;
+    if (!force && this.screenRelayInFlight.size >= maxInFlight) {
       return;
     }
 
     const buffered = this.ws ? this.ws.bufferedAmount : 0;
     const prioritizeVoice = this.anyPeerNeedsRelay();
-    if (buffered > (prioritizeVoice ? 16_000 : 32_000)) {
+    if (buffered > (prioritizeVoice ? 48_000 : 80_000)) {
       return;
     }
 
-    const baseMinInterval = prioritizeVoice ? 105 : 70;
+    const baseMinInterval = prioritizeVoice ? 45 : 33;
     const rttPaced =
-      this.screenRelayRttMs > 0
-        ? Math.min(220, Math.round(this.screenRelayRttMs * 0.45))
+      this.screenRelayRttMs > 260
+        ? Math.min(110, Math.round(this.screenRelayRttMs / maxInFlight))
         : baseMinInterval;
     const minInterval = Math.max(baseMinInterval, rttPaced);
     if (!force && now - this.screenRelayLastSentAt < minInterval) {
@@ -1958,30 +1961,30 @@ export class VoiceWebRtcManager {
           encoded = encodeAt(1280, 0.7);
         }
       } else if (isBigMotion) {
-        // Gear 1 (Fast motion: scrolling, window drag, video)
+        // Gear 1 (Fast motion: nimble WebP frames targeting 20-30 FPS)
         encoded = prioritizeVoice
-          ? encodeAt(1152, mime === 'image/webp' ? 0.62 : 0.56)
-          : encodeAt(1280, mime === 'image/webp' ? 0.66 : 0.6);
-        softLimit = 90_000;
-        hardLimit = 135_000;
+          ? encodeAt(1152, mime === 'image/webp' ? 0.56 : 0.52)
+          : encodeAt(1280, mime === 'image/webp' ? 0.58 : 0.54);
+        softLimit = 75_000;
+        hardLimit = 115_000;
         if (encoded && encoded.data.length > softLimit) {
-          encoded = encodeAt(1024, 0.58);
+          encoded = encodeAt(1024, 0.52);
         }
         if (encoded && encoded.data.length > hardLimit) {
-          encoded = encodeAt(960, 0.54);
+          encoded = encodeAt(960, 0.48);
         }
       } else {
         // Gear 1 (Subtle motion: mouse move, cursor blink, typing)
         encoded = prioritizeVoice
-          ? encodeAt(1152, mime === 'image/webp' ? 0.68 : 0.62)
-          : encodeAt(1280, mime === 'image/webp' ? 0.72 : 0.66);
-        softLimit = 125_000;
-        hardLimit = 175_000;
+          ? encodeAt(1152, mime === 'image/webp' ? 0.62 : 0.56)
+          : encodeAt(1280, mime === 'image/webp' ? 0.68 : 0.62);
+        softLimit = 100_000;
+        hardLimit = 145_000;
         if (encoded && encoded.data.length > softLimit) {
-          encoded = encodeAt(1080, 0.62);
+          encoded = encodeAt(1080, 0.58);
         }
         if (encoded && encoded.data.length > hardLimit) {
-          encoded = encodeAt(960, 0.56);
+          encoded = encodeAt(960, 0.52);
         }
       }
 
@@ -1992,8 +1995,7 @@ export class VoiceWebRtcManager {
       const seq = ++this.screenRelaySeq;
       const sentAt = Date.now();
       this.screenRelayLastSentAt = sentAt;
-      this.screenRelayInFlightSeq = seq;
-      this.screenRelayInFlightSentAt = sentAt;
+      this.screenRelayInFlight.set(seq, sentAt);
       if (nextLuma) {
         this.screenPrevLuma = nextLuma;
       }
@@ -2044,8 +2046,7 @@ export class VoiceWebRtcManager {
     this.screenDiffCanvas = null;
     this.screenDiffCtx = null;
     this.screenPrevLuma = null;
-    this.screenRelayInFlightSeq = null;
-    this.screenRelayInFlightSentAt = 0;
+    this.screenRelayInFlight.clear();
     this.screenRelayRttMs = 0;
     this.screenRelayLastMotionAt = 0;
     this.screenRelayStillRefined = false;
@@ -3284,19 +3285,24 @@ export class VoiceWebRtcManager {
 
     if (signal.kind === 'screen-frame-ack') {
       if (signal.toUid !== this.selfUid) return;
-      if (
-        this.screenRelayInFlightSeq !== null &&
-        signal.seq >= this.screenRelayInFlightSeq
-      ) {
-        const rtt = Math.max(1, Date.now() - this.screenRelayInFlightSentAt);
+      const ackSentAt = this.screenRelayInFlight.get(signal.seq);
+      if (typeof ackSentAt === 'number') {
+        const rtt = Math.max(1, Date.now() - ackSentAt);
         this.screenRelayRttMs =
           this.screenRelayRttMs === 0
             ? rtt
             : this.screenRelayRttMs * 0.6 + rtt * 0.4;
-        this.screenRelayInFlightSeq = null;
-        if (this.screenRelayTimer !== null) {
-          void this.captureAndSendScreenFrame(false);
+      }
+      // Cumulative ACK: clear this seq and any older in-flight frames
+      let cleared = false;
+      this.screenRelayInFlight.forEach((_ts, seq) => {
+        if (seq <= signal.seq) {
+          this.screenRelayInFlight.delete(seq);
+          cleared = true;
         }
+      });
+      if (cleared && this.screenRelayTimer !== null) {
+        void this.captureAndSendScreenFrame(false);
       }
       return;
     }
@@ -3478,7 +3484,7 @@ export class VoiceWebRtcManager {
       }
       this.screenRelayStillRefined = false;
       this.screenPrevLuma = null;
-      this.screenRelayInFlightSeq = null;
+      this.screenRelayInFlight.clear();
       this.refreshScreenRelayState();
       void this.captureAndSendScreenFrame(true);
       return;

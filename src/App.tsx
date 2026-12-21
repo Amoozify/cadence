@@ -8240,7 +8240,7 @@ export default function App() {
         try {
           stream = await navigator.mediaDevices.getDisplayMedia({
             video: {
-              frameRate: { ideal: 30, max: 60 },
+              frameRate: { ideal: 30, min: 30, max: 60 },
               width: { ideal: 1920, max: 2560 },
               height: { ideal: 1080, max: 1440 },
             },
@@ -8253,21 +8253,37 @@ export default function App() {
         } catch {
           try {
             stream = await navigator.mediaDevices.getDisplayMedia({
-              video: true,
-              audio: true,
+              video: {
+                frameRate: { ideal: 30, max: 60 },
+                width: { ideal: 1920, max: 2560 },
+                height: { ideal: 1080, max: 1440 },
+              },
+              audio: {
+                echoCancellation: false,
+                noiseSuppression: false,
+                autoGainControl: false,
+              },
             });
           } catch {
-            stream = await navigator.mediaDevices.getDisplayMedia({
-              video: true,
-              audio: false,
-            });
+            try {
+              stream = await navigator.mediaDevices.getDisplayMedia({
+                video: true,
+                audio: true,
+              });
+            } catch {
+              stream = await navigator.mediaDevices.getDisplayMedia({
+                video: true,
+                audio: false,
+              });
+            }
           }
         }
 
         const vTrack = stream.getVideoTracks()[0];
         if (vTrack && 'contentHint' in vTrack) {
           try {
-            vTrack.contentHint = 'detail';
+            // 'motion' keeps stable 30 FPS instead of Chromium throttling to ~6-15 FPS
+            vTrack.contentHint = 'motion';
           } catch {
             // Ignore unsupported contentHint
           }
