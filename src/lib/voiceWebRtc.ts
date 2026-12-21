@@ -13,6 +13,34 @@ export interface StreamQualityStats {
   fps: number;
 }
 
+export type VoiceTurnStatus = 'idle' | 'loading' | 'ready' | 'unconfigured' | 'error';
+export type VoiceSignalingStatus = 'connecting' | 'connected' | 'reconnecting' | 'error';
+
+export interface VoicePeerDiagnostic {
+  uid: string;
+  mode: PeerConnectionMode;
+  pcState: string;
+  iceState: string;
+  candidateType: string;
+  rxBytes: number;
+  txBytes: number;
+  rttMs: number | null;
+}
+
+export interface VoiceDiagnosticSnapshot {
+  transport: RealtimeTransport;
+  signaling: VoiceSignalingStatus;
+  signalingError: string | null;
+  turn: VoiceTurnStatus;
+  turnDetail: string;
+  audioCtx: AudioContextState | 'none';
+  micAttached: boolean;
+  micEnabled: boolean;
+  peerCount: number;
+  discoveredPeers: number;
+  peers: VoicePeerDiagnostic[];
+}
+
 export type VoiceSignalPayload =
   | { kind: 'hello'; fromUid: string }
   | { kind: 'bye'; fromUid: string }
@@ -78,6 +106,8 @@ const ICE_CACHE_TTL_MS = 10 * 60 * 1000;
 let cachedTurnIceServers: RTCIceServer[] | null = null;
 let cachedTurnExpiresAt = 0;
 let turnFetchInFlight: Promise<RTCIceServer[]> | null = null;
+let cachedTurnStatus: VoiceTurnStatus = 'idle';
+let cachedTurnDetail = '';
 
 function hasTurnUrls(servers: RTCIceServer[]): boolean {
   return servers.some((s) => {
@@ -97,6 +127,8 @@ async function fetchDynamicIceServers(): Promise<RTCIceServer[]> {
   if (turnFetchInFlight) {
     return turnFetchInFlight;
   }
+  cachedTurnStatus = 'loading';
+  cachedTurnDetail = '';
   turnFetchInFlight = (async () => {
     try {
       const session = await supabaseAuth.ensureFreshSession().catch(() => null);
@@ -111,20 +143,41 @@ async function fetchDynamicIceServers(): Promise<RTCIceServer[]> {
         cache: 'no-store',
         signal: AbortSignal.timeout(6000),
       });
-      if (!res.ok) return ICE_SERVERS;
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
+        try {
+          const errBody = (await res.json()) as { error?: string; message?: string };
+          const msg = errBody?.error || errBody?.message;
+          if (typeof msg === 'string' && msg.trim()) {
+            detail = `HTTP ${res.status}: ${msg.trim().slice(0, 80)}`;
+          }
+        } catch {
+          // Ignore non-JSON error body
+        }
+        cachedTurnStatus = 'error';
+        cachedTurnDetail = detail;
+        console.warn(`[Voice] TURN credentials request failed (${detail}) — falling back to STUN only.`);
+        return ICE_SERVERS;
+      }
       const data = (await res.json()) as {
         iceServers?: RTCIceServer[];
         configured?: boolean;
+        provider?: string;
       };
       const turnServers = Array.isArray(data?.iceServers)
         ? data.iceServers
         : [];
       if (turnServers.length === 0) {
-        if (data?.configured === false) {
-          console.warn(
-            '[Voice] Cloudflare TURN is not configured on /api/turn/credentials (using STUN only). Set CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_API_TOKEN in Vercel so users behind NAT/VPN use smooth UDP Opus instead of TCP WebSocket relay.'
-          );
-        }
+        cachedTurnStatus = data?.configured === false ? 'unconfigured' : 'error';
+        cachedTurnDetail =
+          data?.configured === false
+            ? 'Not configured (STUN only)'
+            : 'Empty ICE list';
+        console.warn(
+          data?.configured === false
+            ? '[Voice] Cloudflare TURN is not configured on /api/turn/credentials (using STUN only). Set CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_API_TOKEN in Vercel so users behind NAT/VPN use smooth UDP Opus instead of TCP WebSocket relay.'
+            : '[Voice] /api/turn/credentials returned 0 TURN servers — falling back to STUN only.'
+        );
         cachedTurnIceServers = ICE_SERVERS;
         cachedTurnExpiresAt = Date.now() + 2 * 60 * 1000;
         return ICE_SERVERS;
@@ -132,8 +185,17 @@ async function fetchDynamicIceServers(): Promise<RTCIceServer[]> {
       const merged: RTCIceServer[] = [...turnServers, ...ICE_SERVERS];
       cachedTurnIceServers = merged;
       cachedTurnExpiresAt = Date.now() + ICE_CACHE_TTL_MS;
+      cachedTurnStatus = hasTurnUrls(merged) ? 'ready' : 'unconfigured';
+      cachedTurnDetail = hasTurnUrls(merged)
+        ? `${turnServers.length} TURN server${turnServers.length === 1 ? '' : 's'}`
+        : 'STUN only';
       return merged;
-    } catch {
+    } catch (err) {
+      const msg =
+        err instanceof Error ? `${err.name}: ${err.message}` : 'Network error';
+      cachedTurnStatus = 'error';
+      cachedTurnDetail = msg.slice(0, 80);
+      console.warn(`[Voice] TURN credentials fetch error (${cachedTurnDetail}) — falling back to STUN only.`);
       return ICE_SERVERS;
     } finally {
       turnFetchInFlight = null;
@@ -555,6 +617,7 @@ export interface VoiceWebRtcOptions {
   onStreamViewersChange?: (sharerUid: string, viewerUids: string[]) => void;
   onRemoteSoundboardPlay?: (payload: RemoteSoundboardPlayPayload) => void;
   onRoomPeersChange?: (peerUids: string[]) => void;
+  onDiagnosticsChange?: (snapshot: VoiceDiagnosticSnapshot) => void;
 }
 
 function getAudioHostElement(): HTMLElement | null {
@@ -699,6 +762,7 @@ export class VoiceWebRtcManager {
     payload: RemoteSoundboardPlayPayload
   ) => void;
   private readonly onRoomPeersChange?: (peerUids: string[]) => void;
+  private readonly onDiagnosticsChange?: (snapshot: VoiceDiagnosticSnapshot) => void;
   private discoveredRoomPeers = new Map<string, number>();
 
   private ws: WebSocket | null = null;
@@ -775,6 +839,14 @@ export class VoiceWebRtcManager {
   private remoteStreamViewers = new Map<string, string[]>();
   private iceServers: RTCIceServer[] = cachedTurnIceServers ?? ICE_SERVERS;
   private hasTurnServer = hasTurnUrls(this.iceServers);
+  private signalingStatus: VoiceSignalingStatus = 'connecting';
+  private signalingError: string | null = null;
+  private diagnosticsTimer: number | null = null;
+  private diagnosticsPollInFlight = false;
+  private peerDiagnosticsMap = new Map<
+    string,
+    { rxBytes: number; txBytes: number; candidateType: string; rttMs: number | null }
+  >();
 
   constructor(options: VoiceWebRtcOptions) {
     this.roomId = options.roomId;
@@ -790,9 +862,14 @@ export class VoiceWebRtcManager {
     this.onStreamViewersChange = options.onStreamViewersChange;
     this.onRemoteSoundboardPlay = options.onRemoteSoundboardPlay;
     this.onRoomPeersChange = options.onRoomPeersChange;
+    this.onDiagnosticsChange = options.onDiagnosticsChange;
 
     this.connectSocket();
     void this.refreshIceServers();
+    this.emitDiagnostics();
+    this.diagnosticsTimer = window.setInterval(() => {
+      void this.pollAndEmitDiagnostics();
+    }, 2000);
   }
 
   private async refreshIceServers(): Promise<void> {
@@ -801,6 +878,7 @@ export class VoiceWebRtcManager {
     const upgradedToTurn = !this.hasTurnServer && hasTurnUrls(servers);
     this.iceServers = servers;
     this.hasTurnServer = hasTurnUrls(servers);
+    this.emitDiagnostics();
     if (!upgradedToTurn) return;
     console.info('[Voice] TURN servers loaded — upgrading ICE configuration for peers.');
 
@@ -848,6 +926,8 @@ export class VoiceWebRtcManager {
       : this.transportIndex % Math.max(1, endpoints.length);
     const endpoint = endpoints[safeIdx] ?? endpoints[0];
     this.transport = endpoint.transport;
+    this.signalingStatus = this.reconnectAttempts > 0 ? 'reconnecting' : 'connecting';
+    this.emitDiagnostics();
     const ws = new WebSocket(endpoint.url);
     this.ws = ws;
     this.joined = false;
@@ -916,6 +996,13 @@ export class VoiceWebRtcManager {
             (msg.event === 'system' && msg.payload?.status === 'error'))
         ) {
           this.joined = false;
+          this.signalingStatus = 'error';
+          this.signalingError = msg.event || 'channel_error';
+          console.warn(
+            `[Voice] Signaling channel ${msg.event} via ${this.transport}`,
+            msg.payload ?? ''
+          );
+          this.emitDiagnostics();
           if (this.helloTimer !== null) {
             window.clearInterval(this.helloTimer);
             this.helloTimer = null;
@@ -933,6 +1020,9 @@ export class VoiceWebRtcManager {
             this.nonSupabaseFailures = 0;
             this.reconnectAttempts = 0;
             this.joined = true;
+            this.signalingStatus = 'connected';
+            this.signalingError = null;
+            this.emitDiagnostics();
             if (!this.hasLoggedWsOpen) {
               this.hasLoggedWsOpen = true;
               console.info(
@@ -966,6 +1056,19 @@ export class VoiceWebRtcManager {
               }, 3000);
             }
           } else if (!this.joined && msg.payload?.status === 'error') {
+            const resp = msg.payload?.response;
+            const errMsg =
+              typeof resp === 'string'
+                ? resp
+                : resp && typeof resp === 'object' && 'reason' in resp
+                ? String((resp as { reason?: unknown }).reason)
+                : 'join_rejected';
+            this.signalingStatus = 'error';
+            this.signalingError = errMsg.slice(0, 80);
+            console.warn(
+              `[Voice] Signaling join rejected via ${this.transport}: ${this.signalingError}`
+            );
+            this.emitDiagnostics();
             this.authJoinFailed = true;
             void supabaseAuth.refreshSession(true).finally(() => {
               if (!this.destroyed && this.ws === ws) {
@@ -991,7 +1094,7 @@ export class VoiceWebRtcManager {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (evt) => {
       const wasJoined = this.joined;
       if (this.ws === ws) {
         this.ws = null;
@@ -999,6 +1102,16 @@ export class VoiceWebRtcManager {
       }
       this.clearSocketTimers();
       if (!this.destroyed) {
+        const closeDetail = `code=${evt.code}${evt.reason ? ` (${evt.reason})` : ''}`;
+        if (!wasJoined || (evt.code !== 1000 && evt.code !== 1001)) {
+          this.signalingError = closeDetail.slice(0, 80);
+          console.warn(
+            `[Voice] Signaling closed via ${this.transport} (joined=${wasJoined}, ${closeDetail})`
+          );
+        }
+        this.signalingStatus = 'reconnecting';
+        this.emitDiagnostics();
+
         const roomKey = `voice:${this.topic.replace(/[^a-zA-Z0-9:_-]/g, '_')}`;
         const endpoints = resolveRealtimeEndpointOrder(roomKey);
         const nonSupabaseCount = endpoints.filter(
@@ -1034,7 +1147,11 @@ export class VoiceWebRtcManager {
     };
 
     ws.onerror = () => {
-      // onclose handles reconnect
+      if (!this.destroyed) {
+        this.signalingError = 'ws_error';
+        console.warn(`[Voice] Signaling WebSocket error via ${this.transport}`);
+        this.emitDiagnostics();
+      }
     };
   }
 
@@ -1138,6 +1255,7 @@ export class VoiceWebRtcManager {
 
     this.refreshRelayCaptureState();
     this.refreshScreenRelayState();
+    this.emitDiagnostics();
   }
 
   public setLocalAudioStream(stream: MediaStream | null): void {
@@ -1191,6 +1309,7 @@ export class VoiceWebRtcManager {
       this.stopRelayCapture();
     }
     this.refreshRelayCaptureState();
+    this.emitDiagnostics();
   }
 
   private applyAudioSenderQoS(sender: RTCRtpSender | null | undefined): void {
@@ -1762,6 +1881,7 @@ export class VoiceWebRtcManager {
     if (!anyBlocked) {
       this.onPlaybackBlockedChange?.(false);
     }
+    this.emitDiagnostics();
   }
 
   public prewarmAudio(): void {
@@ -3532,10 +3652,9 @@ export class VoiceWebRtcManager {
         } else if (
           hasAudioInbound &&
           totalAudioBytes === 0 &&
-          entry.peerRequestedRelay &&
           now - entry.p2pConnectedAt > 6000
         ) {
-          // Periodic watchdog: only intervene when peer also fell back to relay and P2P delivered literally 0 bytes
+          // Periodic watchdog: recover even if peer has not requested relay yet when P2P delivers literally 0 bytes (usedtx=0 keeps Opus flowing in silence)
           entry.audioStallStrikes += 1;
           if (!entry.p2pMediaStalled && entry.audioStallStrikes >= 3) {
             entry.p2pMediaStalled = true;
@@ -4059,6 +4178,7 @@ export class VoiceWebRtcManager {
     const entry = this.peers.get(peerUid);
     if (!entry) return;
     this.peers.delete(peerUid);
+    this.peerDiagnosticsMap.delete(peerUid);
 
     if (entry.relayTimer !== null) {
       window.clearTimeout(entry.relayTimer);
@@ -4171,10 +4291,147 @@ export class VoiceWebRtcManager {
     return Math.max(1, Math.round(avg));
   }
 
+  public getDiagnosticsSnapshot(): VoiceDiagnosticSnapshot {
+    const micTrack = this.localAudioStream?.getAudioTracks()[0] ?? null;
+    const peers: VoicePeerDiagnostic[] = Array.from(this.peers.values())
+      .map((entry) => {
+        const stats = this.peerDiagnosticsMap.get(entry.uid);
+        const mode: PeerConnectionMode =
+          entry.relayFallbackActive || entry.peerRequestedRelay
+            ? 'relay'
+            : entry.p2pConnected
+            ? 'p2p'
+            : 'connecting';
+        return {
+          uid: entry.uid,
+          mode,
+          pcState: entry.pc.connectionState || 'new',
+          iceState: entry.pc.iceConnectionState || 'new',
+          candidateType: stats?.candidateType ?? '-',
+          rxBytes: stats?.rxBytes ?? 0,
+          txBytes: stats?.txBytes ?? 0,
+          rttMs: stats?.rttMs ?? null,
+        };
+      })
+      .sort((a, b) => a.uid.localeCompare(b.uid));
+
+    return {
+      transport: this.transport,
+      signaling: this.signalingStatus,
+      signalingError: this.signalingError,
+      turn: cachedTurnStatus,
+      turnDetail: cachedTurnDetail,
+      audioCtx: this.relayPlaybackCtx ? this.relayPlaybackCtx.state : 'none',
+      micAttached: Boolean(micTrack && micTrack.readyState === 'live'),
+      micEnabled: Boolean(micTrack && micTrack.enabled && !this.isSelfMuted && !this.isDeafened),
+      peerCount: this.peers.size,
+      discoveredPeers: this.discoveredRoomPeers.size,
+      peers,
+    };
+  }
+
+  private emitDiagnostics(): void {
+    if (!this.onDiagnosticsChange || this.destroyed) return;
+    this.onDiagnosticsChange(this.getDiagnosticsSnapshot());
+  }
+
+  private async pollAndEmitDiagnostics(): Promise<void> {
+    if (this.destroyed || this.diagnosticsPollInFlight) return;
+    this.diagnosticsPollInFlight = true;
+    try {
+      await Promise.all(
+        Array.from(this.peers.values()).map(async (entry) => {
+          if (entry.pc.signalingState === 'closed') return;
+          try {
+            const stats = await entry.pc.getStats();
+            let rxBytes = 0;
+            let txBytes = 0;
+            let rttMs: number | null = null;
+            let nominatedLocalCandId: string | null = null;
+            let fallbackLocalCandId: string | null = null;
+            const localCandTypes = new Map<string, string>();
+
+            stats.forEach((report) => {
+              if (report.type === 'inbound-rtp') {
+                const r = report as { kind?: string; mediaType?: string; bytesReceived?: number };
+                if (
+                  (r.kind === 'audio' || r.mediaType === 'audio') &&
+                  typeof r.bytesReceived === 'number'
+                ) {
+                  rxBytes += r.bytesReceived;
+                }
+              } else if (report.type === 'outbound-rtp') {
+                const r = report as { kind?: string; mediaType?: string; bytesSent?: number };
+                if (
+                  (r.kind === 'audio' || r.mediaType === 'audio') &&
+                  typeof r.bytesSent === 'number'
+                ) {
+                  txBytes += r.bytesSent;
+                }
+              } else if (report.type === 'local-candidate') {
+                const c = report as { id?: string; candidateType?: string };
+                if (c.id && c.candidateType) {
+                  localCandTypes.set(c.id, c.candidateType);
+                }
+              } else if (report.type === 'candidate-pair') {
+                const p = report as {
+                  state?: string;
+                  nominated?: boolean;
+                  localCandidateId?: string;
+                  currentRoundTripTime?: number;
+                };
+                if (p.state === 'succeeded') {
+                  if (p.nominated) {
+                    nominatedLocalCandId = p.localCandidateId ?? null;
+                    if (
+                      typeof p.currentRoundTripTime === 'number' &&
+                      Number.isFinite(p.currentRoundTripTime) &&
+                      p.currentRoundTripTime > 0
+                    ) {
+                      rttMs = Math.max(1, Math.round(p.currentRoundTripTime * 1000));
+                    }
+                  } else if (!fallbackLocalCandId && p.localCandidateId) {
+                    fallbackLocalCandId = p.localCandidateId;
+                    if (
+                      rttMs === null &&
+                      typeof p.currentRoundTripTime === 'number' &&
+                      Number.isFinite(p.currentRoundTripTime) &&
+                      p.currentRoundTripTime > 0
+                    ) {
+                      rttMs = Math.max(1, Math.round(p.currentRoundTripTime * 1000));
+                    }
+                  }
+                }
+              }
+            });
+
+            const candId = nominatedLocalCandId ?? fallbackLocalCandId;
+            const candidateType = (candId && localCandTypes.get(candId)) || '-';
+            this.peerDiagnosticsMap.set(entry.uid, {
+              rxBytes,
+              txBytes,
+              candidateType,
+              rttMs,
+            });
+          } catch {
+            // Ignore closed or unsupported stats
+          }
+        })
+      );
+      this.emitDiagnostics();
+    } finally {
+      this.diagnosticsPollInFlight = false;
+    }
+  }
+
   public destroy(): void {
     if (this.destroyed) return;
     this.sendSignal({ kind: 'bye', fromUid: this.selfUid });
     this.destroyed = true;
+    if (this.diagnosticsTimer !== null) {
+      window.clearInterval(this.diagnosticsTimer);
+      this.diagnosticsTimer = null;
+    }
     this.clearSocketTimers();
     this.stopRelayCapture();
     this.stopScreenRelayCapture();
@@ -4188,6 +4445,7 @@ export class VoiceWebRtcManager {
     this.localStreamViewers.clear();
     this.remoteStreamViewers.clear();
     this.discoveredRoomPeers.clear();
+    this.peerDiagnosticsMap.clear();
     this.onPlaybackBlockedChange?.(false);
 
     for (const uid of Array.from(this.peers.keys())) {

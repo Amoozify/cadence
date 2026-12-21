@@ -24,7 +24,10 @@ import {
   LivePresenceState,
   RealtimePresenceClient,
 } from './lib/realtimePresence';
-import { VoiceWebRtcManager } from './lib/voiceWebRtc';
+import {
+  VoiceDiagnosticSnapshot,
+  VoiceWebRtcManager,
+} from './lib/voiceWebRtc';
 import {
   AppView,
   CenterDestination,
@@ -805,6 +808,8 @@ export default function App() {
   const [micError, setMicError] = useState<string | null>(null);
   const [micRetryTick, setMicRetryTick] = useState(0);
   const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false);
+  const [voiceDiagnostics, setVoiceDiagnostics] =
+    useState<VoiceDiagnosticSnapshot | null>(null);
   const [remoteSpeakingMap, setRemoteSpeakingMap] = useState<
     Record<string, boolean>
   >({});
@@ -3757,6 +3762,7 @@ export default function App() {
       setRemoteRelayFrames({});
       setVoiceRoomLivePeers([]);
       setAudioPlaybackBlocked(false);
+      setVoiceDiagnostics(null);
       return;
     }
 
@@ -3843,6 +3849,9 @@ export default function App() {
           return peerUids;
         });
       },
+      onDiagnosticsChange: (snapshot) => {
+        setVoiceDiagnostics(snapshot);
+      },
     });
 
     voiceRtcRef.current = manager;
@@ -3863,10 +3872,14 @@ export default function App() {
       soundboardEngine.unlock();
     };
     window.addEventListener('pointerdown', unlockPlayback, { passive: true });
+    window.addEventListener('touchstart', unlockPlayback, { passive: true });
+    window.addEventListener('click', unlockPlayback, { passive: true });
     window.addEventListener('keydown', unlockPlayback, { passive: true });
 
     return () => {
       window.removeEventListener('pointerdown', unlockPlayback);
+      window.removeEventListener('touchstart', unlockPlayback);
+      window.removeEventListener('click', unlockPlayback);
       window.removeEventListener('keydown', unlockPlayback);
       manager.destroy();
       if (voiceRtcRef.current === manager) {
@@ -3879,6 +3892,7 @@ export default function App() {
       setVoiceRoomLivePeers([]);
       setIsStreamPipDismissed(false);
       setAudioPlaybackBlocked(false);
+      setVoiceDiagnostics(null);
     };
   }, [activeVoice?.serverId, activeVoice?.channelId, authUser?.uid]);
 
@@ -11045,6 +11059,7 @@ export default function App() {
             onRetryMic={() => setMicRetryTick((n) => n + 1)}
             audioPlaybackBlocked={audioPlaybackBlocked}
             onEnableAudio={() => voiceRtcRef.current?.resumeAudioPlayback()}
+            voiceDiagnostics={voiceDiagnostics}
             onToggleMute={handleToggleMute}
             onToggleDeafen={handleToggleDeafen}
             onToggleScreenShare={() => void handleToggleScreenShare()}

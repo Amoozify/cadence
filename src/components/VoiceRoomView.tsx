@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   AlertCircle,
   AudioLines,
   BellOff,
   Bot,
+  Check,
   ChevronDown,
+  Copy,
   Eye,
   EyeOff,
   Headphones,
@@ -36,7 +39,7 @@ import { LofiChillScene } from './LofiChillScene';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
 import { HeaderNotificationBell } from './NotificationCenter';
 import { SoundboardPopover } from './SoundboardPopover';
-import { StreamQualityStats } from '../lib/voiceWebRtc';
+import { StreamQualityStats, VoiceDiagnosticSnapshot } from '../lib/voiceWebRtc';
 import {
   StreamQualityBadge,
   StreamViewersBadge,
@@ -79,6 +82,7 @@ interface VoiceRoomViewProps {
   onRetryMic?: () => void;
   audioPlaybackBlocked?: boolean;
   onEnableAudio?: () => void;
+  voiceDiagnostics?: VoiceDiagnosticSnapshot | null;
   onToggleMute: () => void;
   onToggleDeafen: () => void;
   onToggleScreenShare: () => void;
@@ -429,6 +433,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   onRetryMic,
   audioPlaybackBlocked = false,
   onEnableAudio,
+  voiceDiagnostics = null,
   onToggleMute,
   onToggleDeafen,
   onToggleScreenShare,
@@ -467,6 +472,8 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
 }) => {
   const [showMemberTilesWhileSharing, setShowMemberTilesWhileSharing] =
     useState(false);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [copiedDiagnostics, setCopiedDiagnostics] = useState(false);
   const [hiddenStreamUids, setHiddenStreamUids] = useState<string[]>([]);
   const [openDockMenu, setOpenDockMenu] = useState<
     'mic' | 'more' | 'soundboard' | null
@@ -592,6 +599,28 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
             </button>
           )}
 
+          {voiceDiagnostics && (
+            <button
+              type="button"
+              onClick={() => setShowDiagnostics((prev) => !prev)}
+              aria-label="Toggle voice diagnostics"
+              aria-pressed={showDiagnostics}
+              title="Voice connection diagnostics"
+              className={`ink-btn flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-bold ${
+                showDiagnostics
+                  ? 'bg-[#4B55F6] text-white'
+                  : voiceDiagnostics.signaling === 'error' ||
+                    voiceDiagnostics.turn === 'error' ||
+                    voiceDiagnostics.turn === 'unconfigured'
+                  ? 'bg-[#FEF3C7] text-[#78350F] dark:bg-[#362912] dark:text-[#FCD34D]'
+                  : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
+              }`}
+            >
+              <Activity className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Net</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onToggleChat}
@@ -626,6 +655,132 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
 
       {/* Voice Call Grid + Live Screen Share */}
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 sm:p-5">
+        {showDiagnostics && voiceDiagnostics && (
+          <div className="ink-card rounded-xl bg-white p-3 font-mono text-[11px] text-[#11131C] dark:bg-[#191E30] dark:text-[#E5EAFF]">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-extrabold uppercase tracking-wide">
+                <Activity className="h-3.5 w-3.5 text-[#4B55F6]" />
+                <span>Voice Diagnostics</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const lines = [
+                    `Room: ${serverName} / ${channelName}`,
+                    `Signaling: ${voiceDiagnostics.signaling} (${voiceDiagnostics.transport})${voiceDiagnostics.signalingError ? ` err=${voiceDiagnostics.signalingError}` : ''}`,
+                    `TURN: ${voiceDiagnostics.turn}${voiceDiagnostics.turnDetail ? ` (${voiceDiagnostics.turnDetail})` : ''}`,
+                    `AudioCtx: ${voiceDiagnostics.audioCtx}`,
+                    `Mic: ${micError ? `error (${micError})` : voiceDiagnostics.micAttached ? (voiceDiagnostics.micEnabled ? 'live' : 'muted') : 'missing'}`,
+                    `Peers: ${voiceDiagnostics.peerCount} active / ${voiceDiagnostics.discoveredPeers} discovered`,
+                    ...voiceDiagnostics.peers.map(
+                      (p) =>
+                        `  ${p.uid.slice(0, 8)} mode=${p.mode} pc=${p.pcState} ice=${p.iceState} cand=${p.candidateType} rx=${p.rxBytes}B tx=${p.txBytes}B${p.rttMs !== null ? ` rtt=${p.rttMs}ms` : ''}`
+                    ),
+                  ];
+                  const report = lines.join('\n');
+                  if (navigator.clipboard?.writeText) {
+                    void navigator.clipboard
+                      .writeText(report)
+                      .then(() => {
+                        setCopiedDiagnostics(true);
+                        window.setTimeout(() => setCopiedDiagnostics(false), 1800);
+                      })
+                      .catch(() => undefined);
+                  }
+                }}
+                className="ink-btn inline-flex items-center gap-1 rounded-md bg-[#ECEEFF] px-2 py-1 text-[10px] font-extrabold text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]"
+              >
+                {copiedDiagnostics ? (
+                  <>
+                    <Check className="h-3 w-3 text-[#16A34A]" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              <div className="rounded-lg border border-[#11131C]/20 bg-[#F4F5FF] px-2 py-1 dark:border-[#323958] dark:bg-[#111524]">
+                <span className="font-bold opacity-70">Signaling: </span>
+                <span className="font-extrabold">{voiceDiagnostics.signaling}</span>
+                <span className="opacity-70"> ({voiceDiagnostics.transport})</span>
+                {voiceDiagnostics.signalingError && (
+                  <div className="break-all text-[10px] text-[#DC2626] dark:text-[#FCA5A5]">
+                    {voiceDiagnostics.signalingError}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-lg border border-[#11131C]/20 bg-[#F4F5FF] px-2 py-1 dark:border-[#323958] dark:bg-[#111524]">
+                <span className="font-bold opacity-70">TURN: </span>
+                <span className="font-extrabold">{voiceDiagnostics.turn}</span>
+                {voiceDiagnostics.turnDetail && (
+                  <div className="break-all text-[10px] opacity-80">
+                    {voiceDiagnostics.turnDetail}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-lg border border-[#11131C]/20 bg-[#F4F5FF] px-2 py-1 dark:border-[#323958] dark:bg-[#111524]">
+                <span className="font-bold opacity-70">AudioCtx: </span>
+                <span className="font-extrabold">{voiceDiagnostics.audioCtx}</span>
+              </div>
+
+              <div className="rounded-lg border border-[#11131C]/20 bg-[#F4F5FF] px-2 py-1 dark:border-[#323958] dark:bg-[#111524]">
+                <span className="font-bold opacity-70">Mic: </span>
+                <span className="font-extrabold">
+                  {micError
+                    ? 'error'
+                    : voiceDiagnostics.micAttached
+                    ? voiceDiagnostics.micEnabled
+                      ? 'live'
+                      : 'muted'
+                    : 'missing'}
+                </span>
+                {micError && (
+                  <div className="break-all text-[10px] text-[#DC2626] dark:text-[#FCA5A5]">
+                    {micError}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-2 border-t border-[#11131C]/15 pt-2 dark:border-[#323958]">
+              <div className="mb-1 font-bold opacity-70">
+                Peers ({voiceDiagnostics.peerCount} active / {voiceDiagnostics.discoveredPeers} seen)
+              </div>
+              {voiceDiagnostics.peers.length === 0 ? (
+                <div className="opacity-60">No peer connections yet.</div>
+              ) : (
+                <div className="space-y-1">
+                  {voiceDiagnostics.peers.map((p) => (
+                    <div
+                      key={p.uid}
+                      className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border border-[#11131C]/15 bg-[#F4F5FF] px-2 py-1 text-[10px] dark:border-[#323958] dark:bg-[#111524]"
+                    >
+                      <span className="font-extrabold">{p.uid.slice(0, 8)}</span>
+                      <span className="rounded bg-[#4B55F6]/15 px-1 font-bold text-[#4B55F6] dark:text-[#A5B4FC]">
+                        {p.mode}
+                      </span>
+                      <span>pc:{p.pcState}</span>
+                      <span>ice:{p.iceState}</span>
+                      <span>cand:{p.candidateType}</span>
+                      <span>rx:{p.rxBytes}B</span>
+                      <span>tx:{p.txBytes}B</span>
+                      {p.rttMs !== null && <span>rtt:{p.rttMs}ms</span>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {audioPlaybackBlocked && onEnableAudio && (
           <div
             role="status"
