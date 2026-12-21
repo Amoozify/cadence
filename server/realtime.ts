@@ -17,9 +17,9 @@ interface IncomingFrame {
   payload?: Record<string, unknown>;
 }
 
-const MAX_PAYLOAD_BYTES = 256 * 1024; // 256 KB guard
+const MAX_PAYLOAD_BYTES = 768 * 1024; // 768 KB guard (fits crisp 1080p WebP screen frames)
 const MAX_PENDING_CLIENT_FRAMES = 64;
-const MAX_FORWARD_BUFFERED_BYTES = 256 * 1024;
+const MAX_FORWARD_BUFFERED_BYTES = 768 * 1024;
 const UPSTREAM_CONNECT_TIMEOUT_MS = 4500;
 const KEEPALIVE_INTERVAL_MS = 20000;
 

@@ -8167,9 +8167,9 @@ export default function App() {
         try {
           stream = await navigator.mediaDevices.getDisplayMedia({
             video: {
-              frameRate: { ideal: 60, max: 60 },
-              width: { ideal: 1920, max: 1920 },
-              height: { ideal: 1080, max: 1080 },
+              frameRate: { ideal: 30, max: 60 },
+              width: { ideal: 1920, max: 2560 },
+              height: { ideal: 1080, max: 1440 },
             },
             audio: {
               echoCancellation: false,
@@ -8194,7 +8194,7 @@ export default function App() {
         const vTrack = stream.getVideoTracks()[0];
         if (vTrack && 'contentHint' in vTrack) {
           try {
-            vTrack.contentHint = 'motion';
+            vTrack.contentHint = 'detail';
           } catch {
             // Ignore unsupported contentHint
           }

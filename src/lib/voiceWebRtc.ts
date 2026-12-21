@@ -404,7 +404,58 @@ function tuneOpusSdp(sdp: string): string {
       );
     }
   }
-  return updated.join('\r\n');
+  return tuneVideoSdp(updated.join('\r\n'));
+}
+
+function tuneVideoSdp(sdp: string): string {
+  if (!sdp || !sdp.includes('m=video ')) return sdp;
+  const sections = sdp.split(/(?=m=)/);
+  const tunedSections = sections.map((section) => {
+    if (!section.startsWith('m=video ')) return section;
+    const lines = section.split('\r\n');
+    const hasTrailingEmpty = lines[lines.length - 1] === '';
+    if (hasTrailingEmpty) lines.pop();
+
+    // Boost initial/max video bitrate so screen shares start crisp immediately instead of blurry 300 kbps
+    const hasBand = lines.some((l) => l.startsWith('b=AS:') || l.startsWith('b=TIAS:'));
+    if (!hasBand) {
+      const cIdx = lines.findIndex((l) => l.startsWith('c='));
+      if (cIdx >= 0) {
+        lines.splice(cIdx + 1, 0, 'b=AS:8000');
+      }
+    }
+
+    const videoPts = new Set<string>();
+    for (const line of lines) {
+      const m = line.match(/^a=rtpmap:(\d+)\s+(VP9|VP8|H264|AV1)\//i);
+      if (m) videoPts.add(m[1]);
+    }
+
+    const bitrateHint =
+      'x-google-min-bitrate=1500;x-google-start-bitrate=3500;x-google-max-bitrate=8000';
+    const seenFmtpPts = new Set<string>();
+    const updatedLines = lines.map((line) => {
+      const fmtp = line.match(/^a=fmtp:(\d+)\s+(.*)$/);
+      if (!fmtp || !videoPts.has(fmtp[1])) return line;
+      const pt = fmtp[1];
+      seenFmtpPts.add(pt);
+      const rest = fmtp[2].trim();
+      if (rest.includes('x-google-start-bitrate=')) return line;
+      return `a=fmtp:${pt} ${rest ? `${rest};` : ''}${bitrateHint}`;
+    });
+
+    for (const pt of videoPts) {
+      if (seenFmtpPts.has(pt)) continue;
+      const rtpIdx = updatedLines.findIndex((l) => l.startsWith(`a=rtpmap:${pt} `));
+      if (rtpIdx >= 0) {
+        updatedLines.splice(rtpIdx + 1, 0, `a=fmtp:${pt} ${bitrateHint}`);
+      }
+    }
+
+    if (hasTrailingEmpty) updatedLines.push('');
+    return updatedLines.join('\r\n');
+  });
+  return tunedSections.join('');
 }
 
 interface PeerEntry {
@@ -1080,17 +1131,22 @@ export class VoiceWebRtcManager {
       if (!caps || !caps.codecs || caps.codecs.length === 0) return;
       const rank = (mime: string, sdpFmtp = ''): number => {
         const lower = mime.toLowerCase();
+        const fmtp = sdpFmtp.toLowerCase();
+        if (lower === 'video/vp9') {
+          // VP9 preserves sharp text/UI edges far better than H.264 Baseline on screen shares
+          return fmtp.includes('profile-id=0') || !fmtp ? 0 : 1;
+        }
         if (lower === 'video/h264') {
-          // Prefer baseline/constrained-baseline for ultra-low-latency HW encode/decode
-          return sdpFmtp.includes('42e01f') ? 0 : 1;
+          // Prefer High (6400) / Main (4d00) over Constrained Baseline Level 3.1 (42e01f)
+          if (fmtp.includes('6400') || fmtp.includes('4d00')) return 2;
+          return 4;
         }
-        if (lower === 'video/vp8') return 2;
-        if (lower === 'video/vp9') return 3;
-        if (lower === 'video/av1') return 4;
+        if (lower === 'video/vp8') return 3;
+        if (lower === 'video/av1') return 5;
         if (lower === 'video/rtx' || lower === 'video/red' || lower === 'video/ulpfec') {
-          return 5;
+          return 6;
         }
-        return 6;
+        return 7;
       };
       const sorted = [...caps.codecs].sort(
         (a, b) => rank(a.mimeType, a.sdpFmtpLine) - rank(b.mimeType, b.sdpFmtpLine)
@@ -1126,13 +1182,15 @@ export class VoiceWebRtcManager {
         typeof settings?.frameRate === 'number' && settings.frameRate > 35
           ? 60
           : 30;
-      enc.maxBitrate = 3_500_000;
+      enc.maxBitrate = 8_000_000;
       enc.maxFramerate = targetFps;
+      enc.scaleResolutionDownBy = 1.0;
       // Keep voice prioritized over video so streaming never causes voice lag
       enc.priority = 'medium';
       enc.networkPriority = 'medium';
       if ('degradationPreference' in params) {
-        params.degradationPreference = 'maintain-framerate';
+        // Preserve sharp text/UI detail on screen shares instead of blurring to 360p
+        params.degradationPreference = 'maintain-resolution';
       }
       void sender.setParameters(params).catch(() => undefined);
     } catch {
@@ -1196,7 +1254,7 @@ export class VoiceWebRtcManager {
 
     if (track && 'contentHint' in track) {
       try {
-        track.contentHint = 'motion';
+        track.contentHint = 'detail';
       } catch {
         // Ignore unsupported contentHint
       }
@@ -1582,17 +1640,17 @@ export class VoiceWebRtcManager {
     }
     const buffered = this.ws ? this.ws.bufferedAmount : 0;
     const prioritizeVoice = this.anyPeerNeedsRelay();
-    // Avoid saturating slow links while still delivering screen frames alongside live voice
-    if (buffered > (prioritizeVoice ? 28_000 : 64_000)) {
+    // Keep crisp 1080p frames flowing while respecting slow links
+    if (buffered > (prioritizeVoice ? 160_000 : 320_000)) {
       return;
     }
     const minInterval = prioritizeVoice
-      ? buffered < 6_000
-        ? 380
-        : 620
-      : buffered < 12_000
-      ? 220
-      : 320;
+      ? buffered < 64_000
+        ? 550
+        : 1000
+      : buffered < 64_000
+      ? 350
+      : 600;
     const now = Date.now();
     if (!force && now - this.screenRelayLastSentAt < minInterval) {
       return;
@@ -1677,25 +1735,27 @@ export class VoiceWebRtcManager {
         canvas.width = w;
         canvas.height = h;
       }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(frameSource!, 0, 0, w, h);
       const data = canvas.toDataURL(mime, quality);
       return { w, h, data };
     };
 
     try {
-      const congested = buffered >= 4_000;
+      const congested = buffered >= 64_000;
       let encoded = prioritizeVoice
         ? congested
-          ? encodeAt(520, 0.4)
-          : encodeAt(640, mime === 'image/webp' ? 0.56 : 0.5)
-        : encodeAt(800, mime === 'image/webp' ? 0.66 : 0.6);
-      const softLimit = prioritizeVoice ? 24_000 : 45_000;
-      const hardLimit = prioritizeVoice ? 34_000 : 70_000;
+          ? encodeAt(1280, mime === 'image/webp' ? 0.78 : 0.72)
+          : encodeAt(1600, mime === 'image/webp' ? 0.85 : 0.8)
+        : encodeAt(1920, mime === 'image/webp' ? 0.9 : 0.84);
+      const softLimit = prioritizeVoice ? 320_000 : 420_000;
+      const hardLimit = prioritizeVoice ? 480_000 : 540_000;
       if (encoded && encoded.data.length > softLimit) {
-        encoded = encodeAt(prioritizeVoice ? 460 : 640, 0.36);
+        encoded = encodeAt(prioritizeVoice ? 1440 : 1600, 0.78);
       }
       if (encoded && encoded.data.length > hardLimit) {
-        encoded = encodeAt(380, 0.28);
+        encoded = encodeAt(1280, 0.7);
       }
       if (!encoded || encoded.data.length > hardLimit) {
         return;
@@ -1763,8 +1823,8 @@ export class VoiceWebRtcManager {
 
   private renderRelayScreenFrame(
     entry: PeerEntry,
-    w: number,
-    h: number,
+    _w: number,
+    _h: number,
     dataUrl: string
   ): void {
     if (this.destroyed || (entry.p2pConnected && entry.hasLiveP2pVideo)) {
@@ -1774,81 +1834,8 @@ export class VoiceWebRtcManager {
       return;
     }
 
-    // Only emit dataUrl fallback to React while canvas captureStream isn't active,
-    // avoiding full-app re-renders on every relay frame.
-    if (!entry.relayVideoStream) {
-      this.onRemoteRelayFrame?.(entry.uid, dataUrl);
-    }
-
-    if (!entry.relayCanvas) {
-      entry.relayCanvas = document.createElement('canvas');
-      entry.relayCanvas.width = Math.max(160, Math.min(1280, w || 720));
-      entry.relayCanvas.height = Math.max(90, Math.min(720, h || 405));
-      entry.relayCtx = entry.relayCanvas.getContext('2d', { alpha: false });
-      const host = getScreenCaptureHostElement();
-      host?.appendChild(entry.relayCanvas);
-    }
-
-    if (entry.relayFrameDecoding) {
-      // Keep only the newest waiting frame so decoding never builds a stale backlog
-      entry.relayPendingFrame = { w, h, dataUrl };
-      return;
-    }
-
-    if (!entry.relayFrameImg) {
-      entry.relayFrameImg = new Image();
-    }
-    const img = entry.relayFrameImg;
-
-    const finishDecode = () => {
-      entry.relayFrameDecoding = false;
-      const pending = entry.relayPendingFrame;
-      entry.relayPendingFrame = null;
-      if (
-        pending &&
-        !this.destroyed &&
-        this.peers.has(entry.uid) &&
-        !(entry.p2pConnected && entry.hasLiveP2pVideo)
-      ) {
-        this.renderRelayScreenFrame(entry, pending.w, pending.h, pending.dataUrl);
-      }
-    };
-
-    entry.relayFrameDecoding = true;
-    img.onload = () => {
-      if (
-        !this.destroyed &&
-        this.peers.has(entry.uid) &&
-        entry.relayCanvas &&
-        entry.relayCtx &&
-        !(entry.p2pConnected && entry.hasLiveP2pVideo)
-      ) {
-        const targetW = img.naturalWidth || w || 720;
-        const targetH = img.naturalHeight || h || 405;
-        if (entry.relayCanvas.width !== targetW || entry.relayCanvas.height !== targetH) {
-          entry.relayCanvas.width = targetW;
-          entry.relayCanvas.height = targetH;
-        }
-        entry.relayCtx.drawImage(img, 0, 0, targetW, targetH);
-        entry.relayFrameCount += 1;
-
-        if (
-          !entry.relayVideoStream &&
-          typeof entry.relayCanvas.captureStream === 'function'
-        ) {
-          const relayStream = entry.relayCanvas.captureStream(15);
-          entry.relayVideoStream = relayStream;
-          this.onRemoteVideoStream(entry.uid, relayStream);
-        } else if (entry.relayFrameCount >= 2) {
-          this.onRemoteRelayFrameCleared?.(entry.uid);
-        }
-      }
-      finishDecode();
-    };
-    img.onerror = () => {
-      finishDecode();
-    };
-    img.src = dataUrl;
+    // Display the crisp native WebP/JPEG frame directly via <img> (zero canvas captureStream blur or re-encoding)
+    this.onRemoteRelayFrame?.(entry.uid, dataUrl);
   }
 
   private ensureRelayPlaybackContext(): AudioContext | null {
