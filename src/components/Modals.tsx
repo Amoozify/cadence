@@ -1105,8 +1105,158 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
   const [phoneRevealed, setPhoneRevealed] = useState(false);
   const [twoFaEnabled, setTwoFaEnabled] = useState(true);
   const [micTesting, setMicTesting] = useState(false);
+  const [micTestLevel, setMicTestLevel] = useState(0);
+  const [micTestDetected, setMicTestDetected] = useState(false);
+  const [micTestError, setMicTestError] = useState<string | null>(null);
+  const [inputDevices, setInputDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedInputDeviceId, setSelectedInputDeviceId] = useState('default');
   const [micVolume, setMicVolume] = useState(85);
   const [outputVolume, setOutputVolume] = useState(90);
+  const micTestStreamRef = useRef<MediaStream | null>(null);
+  const micTestAudioCtxRef = useRef<AudioContext | null>(null);
+  const micTestRafRef = useRef<number | null>(null);
+  const micTestPeakAtRef = useRef(0);
+  const micTestSmoothLevelRef = useRef(0);
+  const micVolumeRef = useRef(micVolume);
+  micVolumeRef.current = micVolume;
+
+  const stopMicTest = () => {
+    if (micTestRafRef.current !== null) {
+      window.cancelAnimationFrame(micTestRafRef.current);
+      micTestRafRef.current = null;
+    }
+    if (micTestStreamRef.current) {
+      micTestStreamRef.current.getTracks().forEach((track) => track.stop());
+      micTestStreamRef.current = null;
+    }
+    if (micTestAudioCtxRef.current) {
+      void micTestAudioCtxRef.current.close().catch(() => undefined);
+      micTestAudioCtxRef.current = null;
+    }
+    micTestSmoothLevelRef.current = 0;
+    micTestPeakAtRef.current = 0;
+    setMicTestLevel(0);
+    setMicTestDetected(false);
+    setMicTesting(false);
+  };
+
+  const refreshInputDevices = async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const audioInputs = devices.filter((d) => d.kind === 'audioinput');
+      setInputDevices(audioInputs);
+    } catch {
+      // Ignore enumerateDevices errors
+    }
+  };
+
+  const startMicTest = async (deviceIdOverride?: string) => {
+    stopMicTest();
+    setMicTestError(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setMicTestError('Your browser does not support microphone testing.');
+      return;
+    }
+    const targetDeviceId = deviceIdOverride ?? selectedInputDeviceId;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          ...(targetDeviceId && targetDeviceId !== 'default'
+            ? { deviceId: { exact: targetDeviceId } }
+            : {}),
+        },
+      });
+      micTestStreamRef.current = stream;
+      void refreshInputDevices();
+
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
+      const ctx = new AudioCtx({ latencyHint: 'interactive' });
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => undefined);
+      }
+      const source = ctx.createMediaStreamSource(stream);
+      const gain = ctx.createGain();
+      gain.gain.value = Math.max(0, micVolumeRef.current / 100);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.25;
+      source.connect(gain);
+      gain.connect(analyser);
+
+      micTestAudioCtxRef.current = ctx;
+      setMicTesting(true);
+      const buf = new Uint8Array(analyser.fftSize);
+
+      const tick = () => {
+        if (!micTestStreamRef.current || !micTestAudioCtxRef.current) return;
+        gain.gain.value = Math.max(0, micVolumeRef.current / 100);
+        analyser.getByteTimeDomainData(buf);
+        let sumSq = 0;
+        let peak = 0;
+        for (let i = 0; i < buf.length; i += 1) {
+          const sample = (buf[i] - 128) / 128;
+          const abs = Math.abs(sample);
+          if (abs > peak) peak = abs;
+          sumSq += sample * sample;
+        }
+        const rms = Math.sqrt(sumSq / buf.length);
+        // Scale speech RMS naturally across the full bar meter (like Discord)
+        const rawLevel = Math.min(1, Math.max(rms * 5.2, peak * 1.15));
+        const prev = micTestSmoothLevelRef.current;
+        const smoothed =
+          rawLevel > prev ? prev * 0.35 + rawLevel * 0.65 : prev * 0.82 + rawLevel * 0.18;
+        micTestSmoothLevelRef.current = smoothed < 0.008 ? 0 : smoothed;
+        setMicTestLevel(micTestSmoothLevelRef.current);
+
+        if (rms > 0.012 || peak > 0.05) {
+          micTestPeakAtRef.current = Date.now();
+          setMicTestDetected(true);
+        } else if (Date.now() - micTestPeakAtRef.current > 1800) {
+          setMicTestDetected(false);
+        }
+        micTestRafRef.current = window.requestAnimationFrame(tick);
+      };
+      micTestRafRef.current = window.requestAnimationFrame(tick);
+    } catch (err) {
+      stopMicTest();
+      const name = err instanceof Error ? err.name : '';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+        setMicTestError('Microphone permission denied. Allow mic access in your browser settings.');
+      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        setMicTestError('No microphone detected on this device.');
+      } else {
+        setMicTestError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to access microphone.'
+        );
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (tab === 'voice') {
+      void refreshInputDevices();
+    } else if (micTesting) {
+      stopMicTest();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  useEffect(() => {
+    return () => {
+      stopMicTest();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [connectedServices, setConnectedServices] = useState({
     github: true,
     discord: false,
@@ -2468,9 +2618,25 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                       <label className="mb-1.5 block text-xs font-bold text-[#C5CDFA]">
                         Input Device (Microphone)
                       </label>
-                      <select className="h-11 w-full rounded-xl border-2 border-[#11131C] bg-[#1E2235] px-3 text-sm font-semibold text-white shadow-[2px_2px_0px_#11131C]">
-                        <option>Default Microphone (Built-in Audio Array)</option>
-                        <option>USB Condenser Studio Mic</option>
+                      <select
+                        value={selectedInputDeviceId}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          setSelectedInputDeviceId(nextId);
+                          if (micTesting) {
+                            void startMicTest(nextId);
+                          }
+                        }}
+                        className="h-11 w-full rounded-xl border-2 border-[#11131C] bg-[#1E2235] px-3 text-sm font-semibold text-white shadow-[2px_2px_0px_#11131C]"
+                      >
+                        <option value="default">Default Microphone (System Default)</option>
+                        {inputDevices
+                          .filter((d) => d.deviceId && d.deviceId !== 'default')
+                          .map((d, idx) => (
+                            <option key={d.deviceId} value={d.deviceId}>
+                              {d.label || `Microphone ${idx + 1}`}
+                            </option>
+                          ))}
                       </select>
                     </div>
 
@@ -2515,20 +2681,71 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                     </div>
 
                     <div className="pt-2">
-                      <button
-                        type="button"
-                        onClick={() => setMicTesting(!micTesting)}
-                        className={`rounded-xl border-2 border-[#11131C] px-4 py-2.5 text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
-                          micTesting ? 'bg-[#F43F5E] text-white animate-pulse' : 'bg-[#48E58B] text-[#11131C]'
-                        }`}
-                      >
-                        {micTesting ? 'Stop Mic Test 🔴' : 'Let’s Check (Mic Test)'}
-                      </button>
-                      {micTesting && (
-                        <div className="mt-3 flex items-center gap-2 rounded-xl bg-[#1E2235] p-3 border border-white/10">
-                          <span className="h-3 w-3 rounded-full bg-[#48E58B] animate-ping" />
-                          <span className="font-mono text-xs text-[#48E58B]">Audio input active & processing... Speak into your mic!</span>
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (micTesting) {
+                              stopMicTest();
+                            } else {
+                              void startMicTest();
+                            }
+                          }}
+                          className={`shrink-0 rounded-xl border-2 border-[#11131C] px-4 py-2.5 text-xs font-extrabold shadow-[2px_2px_0px_#11131C] transition-colors ${
+                            micTesting
+                              ? 'bg-[#F43F5E] text-white'
+                              : 'bg-[#48E58B] text-[#11131C] hover:bg-[#5EF09D]'
+                          }`}
+                        >
+                          {micTesting ? 'Stop Testing' : 'Let’s Check (Mic Test)'}
+                        </button>
+
+                        <div
+                          className="flex h-9 flex-1 items-center gap-[3px] overflow-hidden rounded-xl border border-white/10 bg-[#111420] px-2.5"
+                          role="meter"
+                          aria-label="Microphone input level"
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={Math.round(micTestLevel * 100)}
+                        >
+                          {Array.from({ length: 42 }).map((_, idx) => {
+                            const threshold = (idx + 1) / 42;
+                            const active = micTesting && micTestLevel >= threshold * 0.92;
+                            const hot = active && threshold > 0.85;
+                            return (
+                              <span
+                                key={idx}
+                                className={`h-5 flex-1 rounded-full transition-colors duration-75 ${
+                                  active
+                                    ? hot
+                                      ? 'bg-[#FACC15] shadow-[0_0_6px_rgba(250,204,21,0.55)]'
+                                      : 'bg-[#48E58B] shadow-[0_0_6px_rgba(72,229,139,0.5)]'
+                                    : 'bg-[#2C3148]'
+                                }`}
+                              />
+                            );
+                          })}
                         </div>
+                      </div>
+
+                      {micTestError ? (
+                        <p className="mt-2.5 text-xs font-semibold text-[#F87171]">
+                          {micTestError}
+                        </p>
+                      ) : micTesting ? (
+                        <p
+                          className={`mt-2.5 text-xs font-semibold ${
+                            micTestDetected ? 'text-[#48E58B]' : 'text-[#8A95C5]'
+                          }`}
+                        >
+                          {micTestDetected
+                            ? 'Microphone is working! Input audio detected.'
+                            : 'Speak into your microphone to see the green bar move.'}
+                        </p>
+                      ) : (
+                        <p className="mt-2 text-[11px] font-medium text-[#7C86B2]">
+                          Click Let’s Check and speak to verify your microphone input works.
+                        </p>
                       )}
                     </div>
                   </div>
