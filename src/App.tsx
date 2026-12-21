@@ -189,6 +189,7 @@ import { VoskPlusView } from './components/VoskPlusView';
 import { MusicPlayerView } from './components/MusicPlayerView';
 import { MoviesView } from './components/MoviesView';
 import { GamesView } from './components/GamesView';
+import { YouTubeView } from './components/YouTubeView';
 import { FloatingMusicWidget } from './components/FloatingMusicWidget';
 import {
   FloatingStreamItem,
@@ -10486,6 +10487,19 @@ export default function App() {
       );
     }
 
+    if (destination.kind === 'youtube') {
+      return (
+        <YouTubeView
+          selfMember={selfMember}
+          onOpenProfileSettings={() => {
+            setSettingsInitialTab('profile');
+            setIsSettingsOpen(true);
+          }}
+          onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+        />
+      );
+    }
+
     if (destination.kind === 'explore') {
       return (
         <ExplorePulseView
@@ -11064,13 +11078,15 @@ export default function App() {
             destination.kind !== 'explore' &&
             destination.kind !== 'music' &&
             destination.kind !== 'movies' &&
-            destination.kind !== 'games'
+            destination.kind !== 'games' &&
+            destination.kind !== 'youtube'
           }
           isExploreActive={destination.kind === 'explore'}
           isMusicActive={destination.kind === 'music'}
           isMusicPlaying={isMusicDeckPlaying}
           isMoviesActive={destination.kind === 'movies'}
           isGamesActive={destination.kind === 'games'}
+          isYouTubeActive={destination.kind === 'youtube'}
           unreadByServer={unreadByServer}
           mentionUnreadByServer={mentionUnreadByServer}
           unreadDmNotifications={unreadDmNotifications}
@@ -11096,6 +11112,10 @@ export default function App() {
             setNavMode('home');
             setDestination({ kind: 'games' });
           }}
+          onSelectYouTube={() => {
+            setNavMode('home');
+            setDestination({ kind: 'youtube' });
+          }}
           onSelectDm={(peerUid) => {
             setNavMode('home');
             setDestination({ kind: 'dm', peerUid });
@@ -11116,7 +11136,8 @@ export default function App() {
         />
         {destination.kind !== 'explore' &&
           destination.kind !== 'movies' &&
-          destination.kind !== 'games' && (
+          destination.kind !== 'games' &&
+          destination.kind !== 'youtube' && (
         <ChannelSidebar
           mode={navMode}
           server={activeServer}
@@ -11230,13 +11251,15 @@ export default function App() {
                 destination.kind !== 'explore' &&
                 destination.kind !== 'music' &&
                 destination.kind !== 'movies' &&
-                destination.kind !== 'games'
+                destination.kind !== 'games' &&
+                destination.kind !== 'youtube'
               }
               isExploreActive={destination.kind === 'explore'}
               isMusicActive={destination.kind === 'music'}
               isMusicPlaying={isMusicDeckPlaying}
               isMoviesActive={destination.kind === 'movies'}
               isGamesActive={destination.kind === 'games'}
+              isYouTubeActive={destination.kind === 'youtube'}
               unreadByServer={unreadByServer}
               mentionUnreadByServer={mentionUnreadByServer}
               unreadDmNotifications={unreadDmNotifications}
@@ -11265,6 +11288,11 @@ export default function App() {
               onSelectGames={() => {
                 setNavMode('home');
                 setDestination({ kind: 'games' });
+                setIsMobileSidebarOpen(false);
+              }}
+              onSelectYouTube={() => {
+                setNavMode('home');
+                setDestination({ kind: 'youtube' });
                 setIsMobileSidebarOpen(false);
               }}
               onSelectDm={(peerUid) => {
@@ -11563,6 +11591,7 @@ export default function App() {
         destination.kind !== 'music' &&
         destination.kind !== 'movies' &&
         destination.kind !== 'games' &&
+        destination.kind !== 'youtube' &&
         destination.kind !== 'explore' && (
         <div className="fixed inset-y-0 right-0 z-30 flex lg:static lg:z-auto">
           <RightPanel

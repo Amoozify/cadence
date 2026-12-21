@@ -22,6 +22,14 @@ import {
   resolveSeasonEpisodes,
   resolveTrailerHls,
 } from './api/movies.ts';
+import {
+  getConfiguredPipedInstances,
+  resolveYouTubeSearch,
+  resolveYouTubeStreams,
+  resolveYouTubeSuggestions,
+  resolveYouTubeThumbProxy,
+  resolveYouTubeTrending,
+} from './api/youtube.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -849,6 +857,73 @@ async function startServer() {
         error: err instanceof Error ? err.message : 'TMDB lookup failed.',
         code,
         items: [],
+      });
+    }
+  });
+
+  app.get('/api/youtube', async (req: Request, res: Response) => {
+    try {
+      const mode = String(req.query.mode ?? 'trending').trim().toLowerCase();
+      const instance = String(req.query.instance ?? '').trim() || undefined;
+
+      if (mode === 'instances') {
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.json({ instances: getConfiguredPipedInstances() });
+        return;
+      }
+
+      if (mode === 'thumb') {
+        const targetUrl = String(req.query.url ?? '').trim();
+        const proxied = await resolveYouTubeThumbProxy(targetUrl);
+        if (!proxied) {
+          res.status(400).json({ error: 'Invalid or disallowed thumbnail URL.' });
+          return;
+        }
+        res.setHeader('Content-Type', proxied.contentType);
+        res.setHeader('Content-Security-Policy', "default-src 'none'");
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.status(proxied.status).send(proxied.data);
+        return;
+      }
+
+      if (mode === 'suggestions') {
+        const q = String(req.query.q ?? '');
+        const result = await resolveYouTubeSuggestions({ q, instance });
+        res.setHeader('Cache-Control', 'public, max-age=120');
+        res.json(result);
+        return;
+      }
+
+      if (mode === 'search') {
+        const q = String(req.query.q ?? '');
+        const filter = String(req.query.filter ?? 'videos');
+        const nextpage = String(req.query.nextpage ?? '').trim() || undefined;
+        const result = await resolveYouTubeSearch({ q, filter, nextpage, instance });
+        res.setHeader('Cache-Control', 'public, max-age=120');
+        res.json(result);
+        return;
+      }
+
+      if (mode === 'streams') {
+        const id = String(req.query.id ?? '');
+        const result = await resolveYouTubeStreams({ id, instance });
+        res.setHeader('Cache-Control', 'public, max-age=60');
+        res.json(result);
+        return;
+      }
+
+      const region = String(req.query.region ?? 'US');
+      const result = await resolveYouTubeTrending({ region, instance });
+      res.setHeader('Cache-Control', 'public, max-age=180');
+      res.json(result);
+    } catch (err) {
+      const status = (err as Error & { statusCode?: number }).statusCode || 502;
+      const code = (err as Error & { code?: string }).code;
+      res.status(status).json({
+        error: err instanceof Error ? err.message : 'Piped lookup failed.',
+        code,
+        instances: getConfiguredPipedInstances(),
       });
     }
   });

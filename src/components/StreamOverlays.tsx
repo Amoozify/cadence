@@ -169,8 +169,7 @@ export const StreamQualityBadge: React.FC<{
   compact?: boolean;
 }> = ({ stats, compact = false }) => {
   const resTag = stats ? formatResolutionTag(stats.height) : '';
-  const fpsTag = stats && stats.fps > 0 ? `${stats.fps}FPS` : '';
-  const metaText = [resTag, fpsTag].filter(Boolean).join(' ');
+  const metaText = resTag;
 
   return (
     <span

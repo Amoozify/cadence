@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Disc3, Globe, MonitorUp, Plus, Tv, Users, Volume2 } from 'lucide-react';
 import { ReelsIcon } from './ReelsIcon';
 import { GamesIcon } from './GamesIcon';
+import { YouTubeIcon } from './YouTubeIcon';
 import { DiscordServer, MemberPresence } from '../types/voice';
 import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
 import { SantaHatSvg } from './ChristmasThemeOverlay';
@@ -22,6 +23,7 @@ interface ServerRailProps {
   isMusicPlaying?: boolean;
   isMoviesActive?: boolean;
   isGamesActive?: boolean;
+  isYouTubeActive?: boolean;
   unreadByServer?: Record<string, number>;
   mentionUnreadByServer?: Record<string, number>;
   unreadDmNotifications?: UnreadDmNotification[];
@@ -31,6 +33,7 @@ interface ServerRailProps {
   onSelectMusic?: () => void;
   onSelectMovies?: () => void;
   onSelectGames?: () => void;
+  onSelectYouTube?: () => void;
   onSelectDm?: (peerUid: string) => void;
   onSelectServer: (serverId: string) => void;
   onOpenCreateServer: () => void;
@@ -54,6 +57,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   isMusicPlaying = false,
   isMoviesActive = false,
   isGamesActive = false,
+  isYouTubeActive = false,
   unreadByServer = {},
   mentionUnreadByServer = {},
   unreadDmNotifications = [],
@@ -63,6 +67,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   onSelectMusic,
   onSelectMovies,
   onSelectGames,
+  onSelectYouTube,
   onSelectDm,
   onSelectServer,
   onOpenCreateServer,
@@ -444,6 +449,35 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               <GamesIcon
                 className={`h-[22px] w-[22px] drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)] transition-transform duration-200 ${
                   isGamesActive ? 'scale-105' : ''
+                }`}
+              />
+            </button>
+          </div>
+        )}
+
+        {onSelectYouTube && (
+          <div className="relative flex items-center">
+            {isYouTubeActive && (
+              <span
+                aria-hidden="true"
+                className="absolute -left-3 h-7 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#EF4444]"
+              />
+            )}
+            <button
+              type="button"
+              onClick={onSelectYouTube}
+              aria-label="YouTube"
+              title="YouTube (via Piped)"
+              aria-current={isYouTubeActive ? 'page' : undefined}
+              className={`ink-btn relative flex h-11 w-11 items-center justify-center bg-gradient-to-br from-[#FF2A2A] via-[#EF4444] to-[#B91C1C] text-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#EF4444] ${
+                isYouTubeActive
+                  ? 'rounded-xl ring-2 ring-[#EF4444] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#EF4444] dark:ring-offset-[#131622]'
+                  : 'rounded-full'
+              }`}
+            >
+              <YouTubeIcon
+                className={`h-[22px] w-[22px] drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)] transition-transform duration-200 ${
+                  isYouTubeActive ? 'scale-105' : ''
                 }`}
               />
             </button>
