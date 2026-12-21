@@ -1,7 +1,7 @@
 import { supabaseAuth } from './supabase';
 import {
   isSupabaseRealtimeFallbackEnabled,
-  resolveRealtimeEndpoint,
+  resolveRealtimeEndpointOrder,
   type RealtimeTransport,
 } from './realtimeConfig';
 
@@ -12,6 +12,7 @@ export type VoiceSignalPayload =
   | { kind: 'bye'; fromUid: string }
   | { kind: 'screen-stop'; fromUid: string }
   | { kind: 'request-screen'; fromUid: string; toUid: string }
+  | { kind: 'screen-ack-p2p'; fromUid: string; toUid: string }
   | {
       kind: 'screen-frame';
       fromUid: string;
@@ -118,7 +119,7 @@ async function fetchDynamicIceServers(): Promise<RTCIceServer[]> {
 
 const RELAY_TARGET_SAMPLE_RATE = 16000;
 const RELAY_FRAME_SAMPLES = 640; // 40ms @ 16kHz (lower latency & smaller glitch if a frame drops)
-const RELAY_MAX_WS_BUFFERED_BYTES = 40_000; // Drop stale audio frames instead of queuing multi-second lag
+const RELAY_MAX_WS_BUFFERED_BYTES = 96_000; // Tolerate non-VPN jitter while dropping truly stale audio frames
 
 const RELAY_CAPTURE_WORKLET_CODE = `
 class CadenceRelayCaptureProcessor extends AudioWorkletProcessor {
@@ -429,6 +430,7 @@ interface PeerEntry {
   relayVideoStream: MediaStream | null;
   relayFrameImg: HTMLImageElement | null;
   relayFrameDecoding: boolean;
+  relayFrameCount: number;
   relayPendingFrame: { w: number; h: number; dataUrl: string } | null;
   analyserTimer: number | null;
   analyserSource: MediaStreamAudioSourceNode | null;
@@ -701,7 +703,8 @@ export class VoiceWebRtcManager {
 
   private authJoinFailed = false;
   private reconnectAttempts = 0;
-  private transport: RealtimeTransport = 'cloudflare';
+  private transport: RealtimeTransport = 'app-ws';
+  private transportIndex = 0;
   private useSupabaseFallback = false;
   private nonSupabaseFailures = 0;
 
@@ -710,7 +713,11 @@ export class VoiceWebRtcManager {
     this.clearSocketTimers();
 
     const roomKey = `voice:${this.topic.replace(/[^a-zA-Z0-9:_-]/g, '_')}`;
-    const endpoint = resolveRealtimeEndpoint(roomKey, this.useSupabaseFallback);
+    const endpoints = resolveRealtimeEndpointOrder(roomKey);
+    const safeIdx = this.useSupabaseFallback
+      ? endpoints.length - 1
+      : this.transportIndex % Math.max(1, endpoints.length);
+    const endpoint = endpoints[safeIdx] ?? endpoints[0];
     this.transport = endpoint.transport;
     const ws = new WebSocket(endpoint.url);
     this.ws = ws;
@@ -848,21 +855,32 @@ export class VoiceWebRtcManager {
       }
       this.clearSocketTimers();
       if (!this.destroyed) {
+        const roomKey = `voice:${this.topic.replace(/[^a-zA-Z0-9:_-]/g, '_')}`;
+        const endpoints = resolveRealtimeEndpointOrder(roomKey);
+        const nonSupabaseCount = endpoints.filter(
+          (e) => e.transport !== 'supabase'
+        ).length;
+        if (!this.joined && this.transport !== 'supabase' && !this.useSupabaseFallback) {
+          this.nonSupabaseFailures += 1;
+          if (nonSupabaseCount > 1) {
+            this.transportIndex = (this.transportIndex + 1) % nonSupabaseCount;
+          }
+        }
         const shouldSwitchToFallback =
           isSupabaseRealtimeFallbackEnabled() &&
           !this.joined &&
           this.transport !== 'supabase' &&
-          !this.useSupabaseFallback;
+          !this.useSupabaseFallback &&
+          this.nonSupabaseFailures >= Math.max(2, nonSupabaseCount);
         if (shouldSwitchToFallback) {
-          this.nonSupabaseFailures += 1;
-          if (this.nonSupabaseFailures >= 2) {
-            this.useSupabaseFallback = true;
-            this.reconnectAttempts = 0;
-          }
+          this.useSupabaseFallback = true;
+          this.reconnectAttempts = 0;
         }
         const delay =
           this.useSupabaseFallback && shouldSwitchToFallback
             ? 250
+            : nonSupabaseCount > 1 && this.nonSupabaseFailures < nonSupabaseCount
+            ? 300
             : Math.min(8000, 600 * 2 ** Math.min(3, this.reconnectAttempts));
         this.reconnectAttempts += 1;
         this.reconnectTimer = window.setTimeout(() => {
@@ -1193,6 +1211,7 @@ export class VoiceWebRtcManager {
 
     this.peers.forEach((entry) => {
       if (entry.pc.signalingState === 'closed') return;
+      let shouldNegotiate = false;
       if (track && stream) {
         if (entry.videoSender) {
           void entry.videoSender
@@ -1204,19 +1223,18 @@ export class VoiceWebRtcManager {
             .find((t) => t.sender === entry.videoSender);
           if (transceiver && transceiver.direction === 'inactive') {
             transceiver.direction = 'sendonly';
-            entry.needsNegotiation = true;
+            shouldNegotiate = true;
           }
           if (entry.pc.signalingState !== 'stable') {
             entry.needsNegotiation = true;
-          } else if (entry.needsNegotiation && !entry.makingOffer) {
-            void this.negotiatePeer(entry);
+          } else if (entry.needsNegotiation || shouldNegotiate) {
+            entry.needsNegotiation = true;
           }
         } else {
           entry.videoSender = entry.pc.addTrack(track, stream);
           this.applyVideoSenderQoS(entry.pc, entry.videoSender);
-          if (entry.pc.signalingState !== 'stable') {
-            entry.needsNegotiation = true;
-          }
+          shouldNegotiate = true;
+          entry.needsNegotiation = true;
         }
       } else if (entry.videoSender) {
         try {
@@ -1225,9 +1243,8 @@ export class VoiceWebRtcManager {
           // Ignore removeTrack error
         }
         entry.videoSender = null;
-        if (entry.pc.signalingState !== 'stable') {
-          entry.needsNegotiation = true;
-        }
+        shouldNegotiate = true;
+        entry.needsNegotiation = true;
       }
 
       if (screenAudioTrack && stream) {
@@ -1241,7 +1258,7 @@ export class VoiceWebRtcManager {
             .find((t) => t.sender === entry.screenAudioSender);
           if (transceiver && transceiver.direction === 'inactive') {
             transceiver.direction = 'sendonly';
-            entry.needsNegotiation = true;
+            shouldNegotiate = true;
           }
           if (entry.pc.signalingState !== 'stable') {
             entry.needsNegotiation = true;
@@ -1249,9 +1266,8 @@ export class VoiceWebRtcManager {
         } else {
           entry.screenAudioSender = entry.pc.addTrack(screenAudioTrack, stream);
           this.applyScreenAudioSenderQoS(entry.screenAudioSender);
-          if (entry.pc.signalingState !== 'stable') {
-            entry.needsNegotiation = true;
-          }
+          shouldNegotiate = true;
+          entry.needsNegotiation = true;
         }
       } else if (entry.screenAudioSender) {
         try {
@@ -1260,9 +1276,16 @@ export class VoiceWebRtcManager {
           // Ignore removeTrack error
         }
         entry.screenAudioSender = null;
-        if (entry.pc.signalingState !== 'stable') {
-          entry.needsNegotiation = true;
-        }
+        shouldNegotiate = true;
+        entry.needsNegotiation = true;
+      }
+
+      if (
+        (shouldNegotiate || entry.needsNegotiation) &&
+        entry.pc.signalingState === 'stable' &&
+        !entry.makingOffer
+      ) {
+        void this.negotiatePeer(entry);
       }
     });
 
@@ -1450,6 +1473,25 @@ export class VoiceWebRtcManager {
     }
   }
 
+  public prewarmAudio(): void {
+    try {
+      const ctx = this.ensureRelayPlaybackContext();
+      if (ctx && ctx.state === 'suspended') {
+        void ctx
+          .resume()
+          .then(() => {
+            if (ctx.state === 'running') {
+              this.onPlaybackBlockedChange?.(false);
+            }
+          })
+          .catch(() => undefined);
+      }
+    } catch {
+      // Ignore AudioContext init errors
+    }
+    this.resumeAudioPlayback();
+  }
+
   private anyPeerNeedsRelay(): boolean {
     if (this.transport === 'supabase') return false;
     for (const entry of this.peers.values()) {
@@ -1464,8 +1506,8 @@ export class VoiceWebRtcManager {
     if (this.transport === 'supabase') return false;
     for (const entry of this.peers.values()) {
       if (
-        !entry.p2pConnected &&
-        (entry.relayFallbackActive || entry.relayVideoRequested)
+        entry.relayVideoRequested ||
+        ((!entry.p2pConnected || entry.p2pMediaStalled) && entry.relayFallbackActive)
       ) {
         return true;
       }
@@ -1540,17 +1582,17 @@ export class VoiceWebRtcManager {
     }
     const buffered = this.ws ? this.ws.bufferedAmount : 0;
     const prioritizeVoice = this.anyPeerNeedsRelay();
-    // Never let screen-share frames saturate the WebSocket and starve live voice packets
-    if (buffered > (prioritizeVoice ? 4_000 : 18_000)) {
+    // Avoid saturating slow links while still delivering screen frames alongside live voice
+    if (buffered > (prioritizeVoice ? 28_000 : 64_000)) {
       return;
     }
     const minInterval = prioritizeVoice
-      ? buffered < 1_500
-        ? 480
-        : 720
-      : buffered < 4_000
-      ? 250
-      : 340;
+      ? buffered < 6_000
+        ? 380
+        : 620
+      : buffered < 12_000
+      ? 220
+      : 320;
     const now = Date.now();
     if (!force && now - this.screenRelayLastSentAt < minInterval) {
       return;
@@ -1714,6 +1756,7 @@ export class VoiceWebRtcManager {
     entry.relayCtx = null;
     entry.relayFrameImg = null;
     entry.relayFrameDecoding = false;
+    entry.relayFrameCount = 0;
     entry.relayPendingFrame = null;
     this.onRemoteRelayFrameCleared?.(entry.uid);
   }
@@ -1787,6 +1830,7 @@ export class VoiceWebRtcManager {
           entry.relayCanvas.height = targetH;
         }
         entry.relayCtx.drawImage(img, 0, 0, targetW, targetH);
+        entry.relayFrameCount += 1;
 
         if (
           !entry.relayVideoStream &&
@@ -1795,6 +1839,7 @@ export class VoiceWebRtcManager {
           const relayStream = entry.relayCanvas.captureStream(15);
           entry.relayVideoStream = relayStream;
           this.onRemoteVideoStream(entry.uid, relayStream);
+        } else if (entry.relayFrameCount >= 2) {
           this.onRemoteRelayFrameCleared?.(entry.uid);
         }
       }
@@ -2213,12 +2258,14 @@ export class VoiceWebRtcManager {
       return;
     }
 
-    // Drop duplicate / out-of-order stale frames (still allow resets if peer reconnected)
+    // Drop duplicate / out-of-order stale frames, but immediately accept sender restarts/reconnects
     if (typeof seq === 'number' && Number.isFinite(seq)) {
+      const isSenderRestart =
+        entry.lastRelaySeq > 0 && (seq <= 3 || seq < entry.lastRelaySeq - 5);
       if (
+        !isSenderRestart &&
         entry.lastRelaySeq > 0 &&
-        seq <= entry.lastRelaySeq &&
-        seq > entry.lastRelaySeq - 200
+        seq <= entry.lastRelaySeq
       ) {
         return;
       }
@@ -2437,6 +2484,7 @@ export class VoiceWebRtcManager {
       relayVideoStream: null,
       relayFrameImg: null,
       relayFrameDecoding: false,
+      relayFrameCount: 0,
       relayPendingFrame: null,
       analyserTimer: null,
       analyserSource: null,
@@ -2461,8 +2509,8 @@ export class VoiceWebRtcManager {
     this.peers.set(peerUid, entry);
     this.onPeerModeChange?.(peerUid, 'connecting');
 
-    // If direct WebRTC P2P / TURN cannot traverse NAT/VPN in time, enable WebSocket audio & screen relay
-    const fallbackDelayMs = this.hasTurnServer ? 6000 : 3500;
+    // If direct WebRTC P2P / TURN cannot traverse NAT/ISP without VPN in time, enable WebSocket audio & screen relay
+    const fallbackDelayMs = this.hasTurnServer ? 5000 : 1500;
     entry.relayTimer = window.setTimeout(() => {
       if (
         !this.destroyed &&
@@ -2551,6 +2599,11 @@ export class VoiceWebRtcManager {
           if (this.destroyed || !this.peers.has(peerUid)) return;
           entry.hasLiveP2pVideo = true;
           this.clearPeerRelayVideo(entry);
+          this.sendSignal({
+            kind: 'screen-ack-p2p',
+            fromUid: this.selfUid,
+            toUid: peerUid,
+          });
           const freshStream = new MediaStream([track]);
           entry.videoStream = freshStream;
           this.onRemoteVideoStream(peerUid, freshStream);
@@ -2832,8 +2885,8 @@ export class VoiceWebRtcManager {
       this.destroyed ||
       !entry.p2pConnected ||
       entry.p2pHealthCheckInFlight ||
-      now - entry.p2pConnectedAt < 1200 ||
-      now - entry.lastAudioStatsAt < 1500
+      now - entry.p2pConnectedAt < 800 ||
+      now - entry.lastAudioStatsAt < 1000
     ) {
       return;
     }
@@ -2998,14 +3051,23 @@ export class VoiceWebRtcManager {
       return;
     }
 
+    if (signal.kind === 'screen-ack-p2p') {
+      if (signal.toUid !== this.selfUid) return;
+      const entry = this.peers.get(signal.fromUid);
+      if (entry && entry.relayVideoRequested) {
+        entry.relayVideoRequested = false;
+        this.refreshScreenRelayState();
+      }
+      return;
+    }
+
     if (signal.kind === 'request-screen') {
       if (signal.toUid !== this.selfUid) return;
       const videoTrack = this.localScreenStream?.getVideoTracks()[0];
       if (!videoTrack || !this.localScreenStream) return;
       const entry = this.ensurePeer(signal.fromUid, this.selfUid > signal.fromUid);
-      if (!entry.p2pConnected) {
-        entry.relayVideoRequested = true;
-      }
+      // Immediately enable relay frames for this requester until they confirm live P2P video
+      entry.relayVideoRequested = true;
       const screenAudioTrack =
         this.localScreenStream.getAudioTracks()[0] ?? null;
       if (screenAudioTrack) {

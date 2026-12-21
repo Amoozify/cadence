@@ -505,8 +505,8 @@ async function startServer() {
     return customEmojiLoadPromise;
   }
 
-  // Warm the 100,000+ Super Emoji catalog in background
-  void loadCustomEmojiCatalog().catch(() => undefined);
+  // Lazy-load the Super Emoji catalog on first /api/custom-emojis request
+  // to avoid firing 21 concurrent external fetches during server startup.
 
   app.get('/api/custom-emojis', async (req: Request, res: Response) => {
     try {

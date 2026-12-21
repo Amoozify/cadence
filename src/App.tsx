@@ -3704,6 +3704,7 @@ export default function App() {
     manager.setDeafened(effectiveIsDeafened);
     manager.setSelfMuted(isMutedOrDeafenedRef.current);
     manager.setAllPeerAudioPrefs(peerAudioPrefs);
+    manager.prewarmAudio();
     if (micStreamRef.current) {
       manager.setLocalAudioStream(micStreamRef.current);
     }
@@ -4201,23 +4202,22 @@ export default function App() {
 
     if (missingStreamPeerUids.length === 0) return;
 
-    const timer1 = window.setTimeout(() => {
+    const requestMissing = () => {
       missingStreamPeerUids.forEach((uid) => {
         voiceRtcRef.current?.requestScreenShare(uid);
       });
-    }, 900);
+    };
 
-    const timer2 = window.setTimeout(() => {
-      missingStreamPeerUids.forEach((uid) => {
-        voiceRtcRef.current?.requestScreenShare(uid);
-      });
-    }, 3200);
+    const timer1 = window.setTimeout(requestMissing, 600);
+    const timer2 = window.setTimeout(requestMissing, 2200);
+    const retryInterval = window.setInterval(requestMissing, 4500);
 
     return () => {
       window.clearTimeout(timer1);
       window.clearTimeout(timer2);
+      window.clearInterval(retryInterval);
     };
-  }, [activeVoice, effectiveMembers, remoteScreenStreams, remoteRelayFrames, selfUid]);
+  }, [activeVoice, effectiveMembers, disabledStreamUids, remoteScreenStreams, remoteRelayFrames, selfUid]);
 
   // WebRTC Peer connection for 1-on-1 DM calls (starts once call is accepted / connected)
   useEffect(() => {

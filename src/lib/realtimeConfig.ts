@@ -14,53 +14,36 @@ export interface RealtimeEndpoint {
 const DEFAULT_CLOUDFLARE_REALTIME_WS_URL =
   'wss://voskchat-realtime.forverlaster.workers.dev/ws';
 
-/**
- * Resolves the active realtime WebSocket endpoint in priority order:
- * 1. Dedicated Cloudflare Workers + Durable Objects relay (`VITE_REALTIME_WS_URL` or default deployed hub)
- * 2. Built-in Express WebSocket hub (`/api/realtime`) when running full-stack Node
- * 3. Supabase Realtime (fallback only, with postgres_changes & media relay disabled)
- */
-export function resolveRealtimeEndpoint(
-  room = 'global',
-  preferFallback = false
-): RealtimeEndpoint {
-  const disableDefaultCf =
-    typeof import.meta !== 'undefined' &&
-    String(import.meta.env?.VITE_DISABLE_DEFAULT_CLOUDFLARE_REALTIME || '').toLowerCase() ===
-      'true';
-  const envCfUrl =
-    typeof import.meta !== 'undefined' && import.meta.env?.VITE_REALTIME_WS_URL
-      ? String(import.meta.env.VITE_REALTIME_WS_URL).trim()
-      : '';
-  const cfUrl = envCfUrl || (disableDefaultCf ? '' : DEFAULT_CLOUDFLARE_REALTIME_WS_URL);
-
-  if (cfUrl && !preferFallback) {
-    try {
-      const parsed = new URL(cfUrl);
-      if (parsed.protocol === 'wss:' || parsed.protocol === 'ws:') {
-        if (!parsed.searchParams.has('room')) {
-          parsed.searchParams.set('room', room);
-        }
-        return { url: parsed.toString(), transport: 'cloudflare' };
+function buildCloudflareEndpoint(
+  cfUrl: string,
+  room: string
+): RealtimeEndpoint | null {
+  try {
+    const parsed = new URL(cfUrl);
+    if (parsed.protocol === 'wss:' || parsed.protocol === 'ws:') {
+      if (!parsed.searchParams.has('room')) {
+        parsed.searchParams.set('room', room);
       }
-    } catch {
-      // Fall through if env URL is malformed
+      return { url: parsed.toString(), transport: 'cloudflare' };
     }
+  } catch {
+    // Ignore malformed URL
   }
+  return null;
+}
 
-  // In full-stack Express mode (dev/prod), connect to /api/realtime to avoid Supabase Realtime egress
-  const disableAppWs =
-    typeof import.meta !== 'undefined' &&
-    String(import.meta.env?.VITE_DISABLE_APP_REALTIME || '').toLowerCase() === 'true';
-
-  if (!preferFallback && !disableAppWs && typeof window !== 'undefined' && window.location?.host) {
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return {
-      url: `${proto}//${window.location.host}/api/realtime?room=${encodeURIComponent(room)}`,
-      transport: 'app-ws',
-    };
+function buildAppWsEndpoint(room: string): RealtimeEndpoint | null {
+  if (typeof window === 'undefined' || !window.location?.host) {
+    return null;
   }
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return {
+    url: `${proto}//${window.location.host}/api/realtime?room=${encodeURIComponent(room)}`,
+    transport: 'app-ws',
+  };
+}
 
+function buildSupabaseEndpoint(): RealtimeEndpoint {
   const base = SUPABASE_URL.replace(/^https:\/\//i, 'wss://').replace(
     /^http:\/\//i,
     'ws://'
@@ -74,6 +57,65 @@ export function resolveRealtimeEndpoint(
 }
 
 /**
+ * Returns the ordered list of realtime WebSocket transports to try:
+ * 1. Explicit `VITE_REALTIME_WS_URL` (if set) -> `app-ws` same-origin bridge
+ * 2. Otherwise: `app-ws` same-origin bridge FIRST (works WITHOUT VPN even when
+ *    ISPs block `*.workers.dev`; the server bridges straight into the shared
+ *    Cloudflare Durable Object room) -> direct `cloudflare` Worker fallback
+ * 3. Optional Supabase Realtime (only when explicitly enabled)
+ */
+export function resolveRealtimeEndpointOrder(
+  room = 'global'
+): RealtimeEndpoint[] {
+  const disableDefaultCf =
+    typeof import.meta !== 'undefined' &&
+    String(
+      import.meta.env?.VITE_DISABLE_DEFAULT_CLOUDFLARE_REALTIME || ''
+    ).toLowerCase() === 'true';
+  const envCfUrl =
+    typeof import.meta !== 'undefined' && import.meta.env?.VITE_REALTIME_WS_URL
+      ? String(import.meta.env.VITE_REALTIME_WS_URL).trim()
+      : '';
+  const disableAppWs =
+    typeof import.meta !== 'undefined' &&
+    String(import.meta.env?.VITE_DISABLE_APP_REALTIME || '').toLowerCase() ===
+      'true';
+
+  const cfUrl =
+    envCfUrl || (disableDefaultCf ? '' : DEFAULT_CLOUDFLARE_REALTIME_WS_URL);
+  const cfEndpoint = cfUrl ? buildCloudflareEndpoint(cfUrl, room) : null;
+  const appWsEndpoint = !disableAppWs ? buildAppWsEndpoint(room) : null;
+
+  const order: RealtimeEndpoint[] = [];
+  if (envCfUrl) {
+    if (cfEndpoint) order.push(cfEndpoint);
+    if (appWsEndpoint) order.push(appWsEndpoint);
+  } else {
+    if (appWsEndpoint) order.push(appWsEndpoint);
+    if (cfEndpoint) order.push(cfEndpoint);
+  }
+
+  if (order.length === 0 || isSupabaseRealtimeFallbackEnabled()) {
+    order.push(buildSupabaseEndpoint());
+  }
+  return order;
+}
+
+/**
+ * Resolves the active realtime WebSocket endpoint in priority order.
+ */
+export function resolveRealtimeEndpoint(
+  room = 'global',
+  preferFallback = false
+): RealtimeEndpoint {
+  const order = resolveRealtimeEndpointOrder(room);
+  if (preferFallback && order.length > 1) {
+    return order[order.length - 1];
+  }
+  return order[0] ?? buildSupabaseEndpoint();
+}
+
+/**
  * Dedicated flag controlling whether Realtime clients may fall back to Supabase Realtime
  * if Cloudflare Workers (`VITE_REALTIME_WS_URL`) and `/api/realtime` are unavailable.
  * Disabled by default to guarantee ZERO unexpected Supabase Realtime egress.
@@ -81,8 +123,9 @@ export function resolveRealtimeEndpoint(
 export function isSupabaseRealtimeFallbackEnabled(): boolean {
   return (
     typeof import.meta !== 'undefined' &&
-    String(import.meta.env?.VITE_ENABLE_SUPABASE_REALTIME_FALLBACK || '').toLowerCase() ===
-      'true'
+    String(
+      import.meta.env?.VITE_ENABLE_SUPABASE_REALTIME_FALLBACK || ''
+    ).toLowerCase() === 'true'
   );
 }
 
@@ -93,7 +136,8 @@ export function isSupabaseRealtimeFallbackEnabled(): boolean {
 export function isSupabasePostgresChangesEnabled(): boolean {
   return (
     typeof import.meta !== 'undefined' &&
-    String(import.meta.env?.VITE_ENABLE_SUPABASE_POSTGRES_CHANGES || '').toLowerCase() ===
-      'true'
+    String(
+      import.meta.env?.VITE_ENABLE_SUPABASE_POSTGRES_CHANGES || ''
+    ).toLowerCase() === 'true'
   );
 }

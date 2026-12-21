@@ -12,7 +12,7 @@ import { supabaseAuth } from './supabase';
 import {
   isSupabasePostgresChangesEnabled,
   isSupabaseRealtimeFallbackEnabled,
-  resolveRealtimeEndpoint,
+  resolveRealtimeEndpointOrder,
   type RealtimeTransport,
 } from './realtimeConfig';
 
@@ -298,7 +298,8 @@ export class RealtimePresenceClient {
   private destroyed = false;
   private authJoinFailed = false;
   private lastSentAccessToken: string | null = null;
-  private transport: RealtimeTransport = 'cloudflare';
+  private transport: RealtimeTransport = 'app-ws';
+  private transportIndex = 0;
   private useSupabaseFallback = false;
   private nonSupabaseFailures = 0;
   private hasLoggedWsWarning = false;
@@ -705,7 +706,11 @@ export class RealtimePresenceClient {
       }
     }
 
-    const endpoint = resolveRealtimeEndpoint('global', this.useSupabaseFallback);
+    const endpoints = resolveRealtimeEndpointOrder('global');
+    const safeIdx = this.useSupabaseFallback
+      ? endpoints.length - 1
+      : this.transportIndex % Math.max(1, endpoints.length);
+    const endpoint = endpoints[safeIdx] ?? endpoints[0];
     this.transport = endpoint.transport;
     const ws = new WebSocket(endpoint.url);
     this.ws = ws;
@@ -1092,15 +1097,19 @@ export class RealtimePresenceClient {
               }
             }, 20000);
           }
+          const endpoints = resolveRealtimeEndpointOrder('global');
+          const nonSupabaseCount = endpoints.filter(
+            (e) => e.transport !== 'supabase'
+          ).length;
           if (!this.joined && this.transport !== 'supabase' && !this.useSupabaseFallback) {
             this.nonSupabaseFailures += 1;
+            if (nonSupabaseCount > 1) {
+              this.transportIndex = (this.transportIndex + 1) % nonSupabaseCount;
+            }
             if (this.nonSupabaseFailures === 2 && !this.hasLoggedWsWarning) {
               this.hasLoggedWsWarning = true;
               console.warn(
-                `[Realtime] Failed to connect via "${this.transport}" WebSocket. ` +
-                  (this.transport === 'app-ws'
-                    ? 'Set VITE_REALTIME_WS_URL to your deployed Cloudflare Worker (cloudflare/realtime-worker) so all hosts/users share one live hub without Supabase Realtime egress.'
-                    : 'Check that your VITE_REALTIME_WS_URL Cloudflare Worker is deployed and reachable.')
+                `[Realtime] Failed to connect via "${this.transport}" WebSocket — cycling fallback transports.`
               );
             }
           }
@@ -1109,7 +1118,7 @@ export class RealtimePresenceClient {
             !this.joined &&
             this.transport !== 'supabase' &&
             !this.useSupabaseFallback &&
-            this.nonSupabaseFailures >= 2;
+            this.nonSupabaseFailures >= Math.max(2, nonSupabaseCount);
           if (shouldSwitchToFallback) {
             this.useSupabaseFallback = true;
             this.reconnectAttempts = 0;
@@ -1117,6 +1126,8 @@ export class RealtimePresenceClient {
           const delay =
             this.useSupabaseFallback && shouldSwitchToFallback
               ? 250
+              : nonSupabaseCount > 1 && this.nonSupabaseFailures < nonSupabaseCount
+              ? 300
               : Math.min(8000, 350 * 2 ** Math.min(4, this.reconnectAttempts));
           this.reconnectAttempts += 1;
           this.reconnectTimer = window.setTimeout(() => {
