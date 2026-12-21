@@ -190,6 +190,11 @@ import { MusicPlayerView } from './components/MusicPlayerView';
 import { MoviesView } from './components/MoviesView';
 import { GamesView } from './components/GamesView';
 import { FloatingMusicWidget } from './components/FloatingMusicWidget';
+import {
+  FloatingStreamItem,
+  FloatingStreamPip,
+} from './components/FloatingStreamPip';
+import { StreamQualityStats } from './lib/voiceWebRtc';
 import { ExplorePulseView } from './components/ExplorePulseView';
 import {
   AppNotificationItem,
@@ -806,6 +811,10 @@ export default function App() {
   const [remoteRelayFrames, setRemoteRelayFrames] = useState<
     Record<string, string>
   >({});
+  const [streamViewersBySharerUid, setStreamViewersBySharerUid] = useState<
+    Record<string, string[]>
+  >({});
+  const [isStreamPipDismissed, setIsStreamPipDismissed] = useState(false);
   const [isSharingScreen, setIsSharingScreen] = useState(false);
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
 
@@ -3698,6 +3707,24 @@ export default function App() {
       onPlaybackBlockedChange: (blocked) => {
         setAudioPlaybackBlocked(blocked);
       },
+      onStreamViewersChange: (sharerUid, viewerUids) => {
+        setStreamViewersBySharerUid((prev) => {
+          const cur = prev[sharerUid] ?? [];
+          if (
+            cur.length === viewerUids.length &&
+            cur.every((id, i) => id === viewerUids[i])
+          ) {
+            return prev;
+          }
+          if (viewerUids.length === 0) {
+            if (!(sharerUid in prev)) return prev;
+            const next = { ...prev };
+            delete next[sharerUid];
+            return next;
+          }
+          return { ...prev, [sharerUid]: viewerUids };
+        });
+      },
     });
 
     voiceRtcRef.current = manager;
@@ -3728,9 +3755,36 @@ export default function App() {
       setRemoteSpeakingMap({});
       setRemoteScreenStreams({});
       setRemoteRelayFrames({});
+      setStreamViewersBySharerUid({});
+      setIsStreamPipDismissed(false);
       setAudioPlaybackBlocked(false);
     };
   }, [activeVoice?.serverId, activeVoice?.channelId, authUser?.uid]);
+
+  const subscribeRelayFrame = useCallback(
+    (peerUid: string, cb: (dataUrl: string) => void) =>
+      voiceRtcRef.current?.subscribeRelayFrame(peerUid, cb) ?? (() => undefined),
+    []
+  );
+
+  const subscribeRelayStats = useCallback(
+    (peerUid: string, cb: (stats: StreamQualityStats) => void) =>
+      voiceRtcRef.current?.subscribeRelayStats(peerUid, cb) ?? (() => undefined),
+    []
+  );
+
+  // Restore floating stream PiP automatically when user returns to the voice room
+  useEffect(() => {
+    if (
+      activeVoice &&
+      destination.kind === 'voice' &&
+      destination.serverId === activeVoice.serverId &&
+      destination.channelId === activeVoice.channelId &&
+      isStreamPipDismissed
+    ) {
+      setIsStreamPipDismissed(false);
+    }
+  }, [activeVoice, destination, isStreamPipDismissed]);
 
   const adminUserByUid = useMemo(
     () => new Map(adminUsers.map((u) => [u.uid, u])),
@@ -4218,6 +4272,25 @@ export default function App() {
       window.clearInterval(retryInterval);
     };
   }, [activeVoice, effectiveMembers, disabledStreamUids, remoteScreenStreams, remoteRelayFrames, selfUid]);
+
+  // Keep streamers informed whether we are actively watching their stream (including via floating PiP)
+  useEffect(() => {
+    if (!activeVoice || !voiceRtcRef.current) return;
+    const shareUids = new Set([
+      ...Object.keys(remoteScreenStreams),
+      ...Object.keys(remoteRelayFrames),
+    ]);
+    shareUids.forEach((uid) => {
+      const watching = !disabledStreamUids[uid] && !isActiveVoiceChilling;
+      voiceRtcRef.current?.setWatchingStream(uid, watching);
+    });
+  }, [
+    activeVoice,
+    remoteScreenStreams,
+    remoteRelayFrames,
+    disabledStreamUids,
+    isActiveVoiceChilling,
+  ]);
 
   // WebRTC Peer connection for 1-on-1 DM calls (starts once call is accepted / connected)
   useEffect(() => {
@@ -8993,7 +9066,10 @@ export default function App() {
       return next;
     });
     if (!disabled && activeVoice) {
+      voiceRtcRef.current?.setWatchingStream(peerUid, true);
       voiceRtcRef.current?.requestScreenShare(peerUid);
+    } else if (disabled && activeVoice) {
+      voiceRtcRef.current?.setWatchingStream(peerUid, false);
     }
   };
 
@@ -10608,12 +10684,19 @@ export default function App() {
           ...Object.keys(remoteRelayFrames),
         ])
       );
+      const resolveViewerMembers = (sharerUid: string): MemberPresence[] => {
+        const uids = streamViewersBySharerUid[sharerUid] ?? [];
+        return uids
+          .map((vid) => allMembersWithSelf.find((m) => m.uid === vid))
+          .filter((m): m is MemberPresence => Boolean(m));
+      };
       const remoteScreenShares = remoteShareUids.map((uid) => ({
         uid,
         displayName:
           allMembersWithSelf.find((m) => m.uid === uid)?.displayName ?? 'Member',
         stream: remoteScreenStreams[uid] ?? null,
         relayFrameUrl: remoteRelayFrames[uid] ?? null,
+        viewers: resolveViewerMembers(uid),
       }));
       const voiceChatMsgs: DisplayMessage[] = channelMessages
         .filter((m) => m.channelId === destination.channelId)
@@ -10653,6 +10736,13 @@ export default function App() {
             remoteScreenShares={remoteScreenShares}
             onRequestWatchStream={(peerUid) =>
               voiceRtcRef.current?.requestScreenShare(peerUid)
+            }
+            subscribeRelayFrame={subscribeRelayFrame}
+            subscribeRelayStats={subscribeRelayStats}
+            selfStreamViewers={
+              streamViewersBySharerUid[selfUid]
+                ?.map((vid) => allMembersWithSelf.find((m) => m.uid === vid))
+                .filter((m): m is MemberPresence => Boolean(m)) ?? []
             }
             micError={micError}
             onRetryMic={() => setMicRetryTick((n) => n + 1)}
@@ -11842,6 +11932,73 @@ export default function App() {
         }}
         onDismiss={() => setFloatingMusicEnabled(false)}
       />
+      {(() => {
+        if (!activeVoice || isActiveVoiceChilling || isStreamPipDismissed) {
+          return null;
+        }
+        const isViewingActiveVoice =
+          destination.kind === 'voice' &&
+          destination.serverId === activeVoice.serverId &&
+          destination.channelId === activeVoice.channelId;
+        if (isViewingActiveVoice) return null;
+
+        const resolveViewers = (sharerUid: string): MemberPresence[] =>
+          (streamViewersBySharerUid[sharerUid] ?? [])
+            .map((vid) => allMembersWithSelf.find((m) => m.uid === vid))
+            .filter((m): m is MemberPresence => Boolean(m));
+
+        const pipStreams: FloatingStreamItem[] = [];
+        if (isSharingScreen && screenStream) {
+          pipStreams.push({
+            uid: selfUid,
+            title: 'Your Screen',
+            isSelf: true,
+            stream: screenStream,
+            relayFrameUrl: null,
+            viewers: resolveViewers(selfUid),
+          });
+        }
+        const remoteUids = Array.from(
+          new Set([
+            ...Object.keys(remoteScreenStreams),
+            ...Object.keys(remoteRelayFrames),
+          ])
+        );
+        remoteUids.forEach((uid) => {
+          if (disabledStreamUids[uid]) return;
+          const member = allMembersWithSelf.find((m) => m.uid === uid);
+          pipStreams.push({
+            uid,
+            title: `${member?.displayName ?? 'Member'}'s Screen`,
+            isSelf: false,
+            stream: remoteScreenStreams[uid] ?? null,
+            relayFrameUrl: remoteRelayFrames[uid] ?? null,
+            viewers: resolveViewers(uid),
+          });
+        });
+
+        if (pipStreams.length === 0) return null;
+
+        return (
+          <FloatingStreamPip
+            visible
+            streams={pipStreams}
+            subscribeRelayFrame={subscribeRelayFrame}
+            subscribeRelayStats={subscribeRelayStats}
+            onReturnToVoice={() => {
+              setNavMode('server');
+              setActiveServerId(activeVoice.serverId);
+              setDestination({
+                kind: 'voice',
+                serverId: activeVoice.serverId,
+                channelId: activeVoice.channelId,
+              });
+            }}
+            onDismiss={() => setIsStreamPipDismissed(true)}
+            onInspectMember={(member) => openMemberProfile(member.uid)}
+          />
+        );
+      })()}
       <ScreenBuddiesOverlay
         activeBuddyIds={questState.activePetIds ?? []}
         onDeactivateBuddy={(id) => void handleToggleScreenBuddy(id)}

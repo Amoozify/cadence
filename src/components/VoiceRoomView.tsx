@@ -36,12 +36,19 @@ import { LofiChillScene } from './LofiChillScene';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
 import { HeaderNotificationBell } from './NotificationCenter';
 import { SoundboardPopover } from './SoundboardPopover';
+import { StreamQualityStats } from '../lib/voiceWebRtc';
+import {
+  StreamQualityBadge,
+  StreamViewersBadge,
+  useStreamQualityStats,
+} from './StreamOverlays';
 
 export interface RemoteScreenShareItem {
   uid: string;
   displayName: string;
   stream: MediaStream | null;
   relayFrameUrl?: string | null;
+  viewers?: MemberPresence[];
 }
 
 interface VoiceRoomViewProps {
@@ -57,6 +64,15 @@ interface VoiceRoomViewProps {
   screenStream: MediaStream | null;
   remoteScreenShares?: RemoteScreenShareItem[];
   onRequestWatchStream?: (peerUid: string) => void;
+  subscribeRelayFrame?: (
+    peerUid: string,
+    cb: (dataUrl: string) => void
+  ) => () => void;
+  subscribeRelayStats?: (
+    peerUid: string,
+    cb: (stats: StreamQualityStats) => void
+  ) => () => void;
+  selfStreamViewers?: MemberPresence[];
   micError?: string | null;
   onRetryMic?: () => void;
   audioPlaybackBlocked?: boolean;
@@ -101,15 +117,80 @@ interface VoiceRoomViewProps {
 }
 
 const ScreenShareVideoCard: React.FC<{
+  peerUid?: string;
   title: string;
   stream: MediaStream | null;
   relayFrameUrl?: string | null;
+  subscribeRelayFrame?: (
+    peerUid: string,
+    cb: (dataUrl: string) => void
+  ) => () => void;
+  subscribeRelayStats?: (
+    peerUid: string,
+    cb: (stats: StreamQualityStats) => void
+  ) => () => void;
+  viewers?: MemberPresence[];
+  onInspectMember?: (member: MemberPresence) => void;
   onStopWatching?: () => void;
-}> = React.memo(({ title, stream, relayFrameUrl, onStopWatching }) => {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [hasFrames, setHasFrames] = useState(false);
+}> = React.memo(
+  ({
+    peerUid,
+    title,
+    stream,
+    relayFrameUrl,
+    subscribeRelayFrame,
+    subscribeRelayStats,
+    viewers = [],
+    onInspectMember,
+    onStopWatching,
+  }) => {
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const videoRef = useRef<HTMLVideoElement | null>(null);
+    const relayImgRef = useRef<HTMLImageElement | null>(null);
+    const [isFullscreen, setIsFullscreen] = useState(false);
+    const [hasFrames, setHasFrames] = useState(false);
+    const [hasRelayImg, setHasRelayImg] = useState(Boolean(relayFrameUrl));
+    const qualityStats = useStreamQualityStats(
+      videoRef,
+      stream,
+      hasFrames,
+      peerUid,
+      subscribeRelayStats
+    );
+
+    useEffect(() => {
+      const img = relayImgRef.current;
+      if (!relayFrameUrl) {
+        setHasRelayImg(false);
+        if (img) img.removeAttribute('src');
+        return;
+      }
+      if (img && !img.getAttribute('src')) {
+        img.src = relayFrameUrl;
+      }
+      setHasRelayImg(true);
+    }, [relayFrameUrl]);
+
+    useEffect(() => {
+      if (!peerUid || !subscribeRelayFrame) return;
+      let active = true;
+      let announced = false;
+      const unsubscribe = subscribeRelayFrame(peerUid, (dataUrl) => {
+        if (!active) return;
+        const img = relayImgRef.current;
+        if (img) {
+          img.src = dataUrl;
+        }
+        if (!announced) {
+          announced = true;
+          setHasRelayImg(true);
+        }
+      });
+      return () => {
+        active = false;
+        unsubscribe();
+      };
+    }, [peerUid, subscribeRelayFrame]);
 
   useEffect(() => {
     setHasFrames(false);
@@ -202,12 +283,15 @@ const ScreenShareVideoCard: React.FC<{
       }`}
     >
       {/* Top Video Header Bar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-[#11131C] bg-[#4B55F6] px-4 py-2 text-xs font-extrabold text-white dark:border-[#323958]">
-        <div className="flex items-center gap-2">
+      <div className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-[#11131C] bg-[#4B55F6] px-4 py-2 text-xs font-extrabold text-white dark:border-[#323958]">
+        <div className="flex flex-wrap items-center gap-2">
           <span>{title}</span>
-          <span className="rounded border border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px]">
-            LIVE
-          </span>
+          <StreamQualityBadge stats={qualityStats} />
+          <StreamViewersBadge
+            viewers={viewers}
+            align="left"
+            onInspectMember={onInspectMember}
+          />
         </div>
         <div className="flex items-center gap-2">
           {onStopWatching && (
@@ -270,17 +354,22 @@ const ScreenShareVideoCard: React.FC<{
             }
           }}
           className={`absolute inset-0 h-full w-full object-contain ${
-            !hasFrames && relayFrameUrl ? 'opacity-0' : 'opacity-100'
+            !hasFrames && (hasRelayImg || Boolean(relayFrameUrl))
+              ? 'opacity-0'
+              : 'opacity-100'
           }`}
         />
-        {!hasFrames && relayFrameUrl && (
-          <img
-            src={relayFrameUrl}
-            alt={title}
-            className="absolute inset-0 h-full w-full object-contain"
-          />
-        )}
-        {!hasFrames && !relayFrameUrl && (
+        <img
+          ref={relayImgRef}
+          decoding="async"
+          alt={title}
+          className={`absolute inset-0 h-full w-full object-contain ${
+            !hasFrames && (hasRelayImg || Boolean(relayFrameUrl))
+              ? 'opacity-100'
+              : 'pointer-events-none opacity-0'
+          }`}
+        />
+        {!hasFrames && !hasRelayImg && !relayFrameUrl && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#0B0D14]/90 px-4 text-center text-xs font-bold text-[#B8C1E6]">
             <MonitorUp className="h-7 w-7 animate-pulse text-[#8B95FF]" />
             <span>Connecting to video stream...</span>
@@ -305,6 +394,9 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
   screenStream,
   remoteScreenShares = [],
   onRequestWatchStream,
+  subscribeRelayFrame,
+  subscribeRelayStats,
+  selfStreamViewers = [],
   micError,
   onRetryMic,
   audioPlaybackBlocked = false,
@@ -655,15 +747,22 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           <ScreenShareVideoCard
             title="You are sharing your screen"
             stream={screenStream}
+            viewers={selfStreamViewers}
+            onInspectMember={onInspectMember}
           />
         )}
 
         {visibleRemoteShares.map((share) => (
           <ScreenShareVideoCard
             key={share.uid}
+            peerUid={share.uid}
             title={`${share.displayName}'s Screen`}
             stream={share.stream}
             relayFrameUrl={share.relayFrameUrl}
+            subscribeRelayFrame={subscribeRelayFrame}
+            subscribeRelayStats={subscribeRelayStats}
+            viewers={share.viewers ?? []}
+            onInspectMember={onInspectMember}
             onStopWatching={() => handleHideStream(share.uid)}
           />
         ))}
