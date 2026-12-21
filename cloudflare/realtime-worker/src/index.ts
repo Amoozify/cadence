@@ -135,16 +135,30 @@ export class RealtimeHubDO {
     topic: string
   ): Record<string, { metas: Record<string, unknown>[] }> {
     const state: Record<string, { metas: Record<string, unknown>[] }> = {};
+    const bestByKeySession = new Map<string, Record<string, unknown>>();
     for (const sock of this.state.getWebSockets()) {
       const att = this.getAttachment(sock);
       const key = att.presenceKeyByTopic[topic];
       const meta = att.presenceMetaByTopic[topic];
       if (!key || !meta) continue;
+      const sid = typeof meta.sessionId === 'string' && meta.sessionId ? meta.sessionId : att.socketId;
+      const dedupKey = `${key}::${sid}`;
+      const existing = bestByKeySession.get(dedupKey);
+      const nextUpd = Number(meta.updatedAt ?? 0);
+      const prevUpd = Number(existing?.updatedAt ?? 0);
+      const nextSeq = Number(meta.seq ?? 0);
+      const prevSeq = Number(existing?.seq ?? 0);
+      if (!existing || nextUpd > prevUpd || (nextUpd === prevUpd && nextSeq >= prevSeq)) {
+        bestByKeySession.set(dedupKey, meta);
+      }
+    }
+    bestByKeySession.forEach((meta, dedupKey) => {
+      const key = dedupKey.slice(0, dedupKey.indexOf('::'));
       if (!state[key]) {
         state[key] = { metas: [] };
       }
       state[key].metas.push(meta);
-    }
+    });
     return state;
   }
 
@@ -308,6 +322,31 @@ export class RealtimeHubDO {
           phx_ref: nextRef,
           ...(prevRef ? { phx_ref_prev: prevRef } : {}),
         };
+
+        const sessionId =
+          typeof metaRaw.sessionId === 'string' && metaRaw.sessionId
+            ? metaRaw.sessionId
+            : '';
+
+        // Evict stale duplicate sockets belonging to the exact same presence key + sessionId
+        if (sessionId) {
+          for (const other of this.state.getWebSockets()) {
+            if (other === ws) continue;
+            const otherAtt = this.getAttachment(other);
+            const otherKey = otherAtt.presenceKeyByTopic[topic];
+            const otherMeta = otherAtt.presenceMetaByTopic[topic];
+            if (otherKey === key && otherMeta && otherMeta.sessionId === sessionId) {
+              delete otherAtt.presenceMetaByTopic[topic];
+              delete otherAtt.presenceRefByTopic[topic];
+              this.saveAttachment(other, otherAtt);
+              try {
+                other.close(1000, 'Replaced by newer session socket');
+              } catch {
+                // Ignore already-closed zombie socket
+              }
+            }
+          }
+        }
 
         att.presenceKeyByTopic[topic] = key;
         att.presenceRefByTopic[topic] = nextRef;

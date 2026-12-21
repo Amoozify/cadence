@@ -554,6 +554,7 @@ export interface VoiceWebRtcOptions {
   onPeerModeChange?: (peerUid: string, mode: PeerConnectionMode) => void;
   onStreamViewersChange?: (sharerUid: string, viewerUids: string[]) => void;
   onRemoteSoundboardPlay?: (payload: RemoteSoundboardPlayPayload) => void;
+  onRoomPeersChange?: (peerUids: string[]) => void;
 }
 
 function getAudioHostElement(): HTMLElement | null {
@@ -697,6 +698,8 @@ export class VoiceWebRtcManager {
   private readonly onRemoteSoundboardPlay?: (
     payload: RemoteSoundboardPlayPayload
   ) => void;
+  private readonly onRoomPeersChange?: (peerUids: string[]) => void;
+  private discoveredRoomPeers = new Map<string, number>();
 
   private ws: WebSocket | null = null;
   private joined = false;
@@ -786,6 +789,7 @@ export class VoiceWebRtcManager {
     this.onPeerModeChange = options.onPeerModeChange;
     this.onStreamViewersChange = options.onStreamViewersChange;
     this.onRemoteSoundboardPlay = options.onRemoteSoundboardPlay;
+    this.onRoomPeersChange = options.onRoomPeersChange;
 
     this.connectSocket();
     void this.refreshIceServers();
@@ -988,6 +992,7 @@ export class VoiceWebRtcManager {
     };
 
     ws.onclose = () => {
+      const wasJoined = this.joined;
       if (this.ws === ws) {
         this.ws = null;
         this.joined = false;
@@ -999,7 +1004,7 @@ export class VoiceWebRtcManager {
         const nonSupabaseCount = endpoints.filter(
           (e) => e.transport !== 'supabase'
         ).length;
-        if (!this.joined && this.transport !== 'supabase' && !this.useSupabaseFallback) {
+        if (!wasJoined && this.transport !== 'supabase' && !this.useSupabaseFallback) {
           this.nonSupabaseFailures += 1;
           if (nonSupabaseCount > 1) {
             this.transportIndex = (this.transportIndex + 1) % nonSupabaseCount;
@@ -3559,8 +3564,36 @@ export class VoiceWebRtcManager {
       });
   }
 
+  private emitRoomPeers(): void {
+    if (!this.onRoomPeersChange || this.destroyed) return;
+    this.onRoomPeersChange(Array.from(this.discoveredRoomPeers.keys()));
+  }
+
+  private markRoomPeerAlive(peerUid: string): void {
+    if (!peerUid || peerUid === this.selfUid) return;
+    const existed = this.discoveredRoomPeers.has(peerUid);
+    this.discoveredRoomPeers.set(peerUid, Date.now());
+    if (!existed) {
+      this.emitRoomPeers();
+    }
+  }
+
+  private removeRoomPeer(peerUid: string): void {
+    if (this.discoveredRoomPeers.delete(peerUid)) {
+      this.emitRoomPeers();
+    }
+  }
+
   private async handleIncomingSignal(signal: VoiceSignalPayload): Promise<void> {
     if (this.destroyed) return;
+
+    if (
+      signal.fromUid &&
+      signal.fromUid !== this.selfUid &&
+      signal.kind !== 'bye'
+    ) {
+      this.markRoomPeerAlive(signal.fromUid);
+    }
 
     if (signal.kind === 'soundboard-play') {
       this.onRemoteSoundboardPlay?.({
@@ -3722,6 +3755,7 @@ export class VoiceWebRtcManager {
     }
 
     if (signal.kind === 'bye') {
+      this.removeRoomPeer(signal.fromUid);
       this.closePeer(signal.fromUid);
       return;
     }
@@ -4153,6 +4187,7 @@ export class VoiceWebRtcManager {
     this.remoteRelayStats.clear();
     this.localStreamViewers.clear();
     this.remoteStreamViewers.clear();
+    this.discoveredRoomPeers.clear();
     this.onPlaybackBlockedChange?.(false);
 
     for (const uid of Array.from(this.peers.keys())) {

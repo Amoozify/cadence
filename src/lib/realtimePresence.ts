@@ -1075,6 +1075,7 @@ export class RealtimePresenceClient {
     ws.onclose = () => {
       const wasActive = this.ws === ws;
       if (wasActive) {
+        const wasJoined = this.joined;
         this.ws = null;
         this.joined = false;
         this.joinRef = null;
@@ -1107,7 +1108,7 @@ export class RealtimePresenceClient {
           const nonSupabaseCount = endpoints.filter(
             (e) => e.transport !== 'supabase'
           ).length;
-          if (!this.joined && this.transport !== 'supabase' && !this.useSupabaseFallback) {
+          if (!wasJoined && this.transport !== 'supabase' && !this.useSupabaseFallback) {
             this.nonSupabaseFailures += 1;
             if (nonSupabaseCount > 1) {
               this.transportIndex = (this.transportIndex + 1) % nonSupabaseCount;
@@ -1207,15 +1208,36 @@ export class RealtimePresenceClient {
           lastSeenAt: Date.now(),
           state: normalized,
         });
-        // Keep single-tab metasByUid entry fresh so mute/unmute/deafen/leave never get shadowed by an older phx_ref
+        // Keep matching session (or single-tab) metasByUid entries fresh so mute/unmute/deafen/leave
+        // never get shadowed by older zombie phx_ref entries from the same session
         const refMap = this.metasByUid.get(inner.fromUid);
-        if (refMap && refMap.size === 1) {
-          const [onlyKey, onlyVal] = refMap.entries().next().value as [
-            string,
-            LivePresenceState
-          ];
-          if ((normalized.updatedAt ?? 0) >= (onlyVal.updatedAt ?? 0)) {
-            refMap.set(onlyKey, normalized);
+        if (refMap) {
+          let replaced = false;
+          refMap.forEach((val, key) => {
+            const valSid = (val as LivePresenceState & { sessionId?: string }).sessionId;
+            if (
+              valSid &&
+              valSid === incomingSessionId &&
+              (normalized.updatedAt ?? 0) >= (val.updatedAt ?? 0)
+            ) {
+              refMap.set(key, {
+                ...normalized,
+                ...(incomingSessionId !== 'default' ? { sessionId: incomingSessionId } : {}),
+              } as LivePresenceState);
+              replaced = true;
+            }
+          });
+          if (!replaced && refMap.size === 1) {
+            const [onlyKey, onlyVal] = refMap.entries().next().value as [
+              string,
+              LivePresenceState
+            ];
+            if ((normalized.updatedAt ?? 0) >= (onlyVal.updatedAt ?? 0)) {
+              refMap.set(onlyKey, {
+                ...normalized,
+                ...(incomingSessionId !== 'default' ? { sessionId: incomingSessionId } : {}),
+              } as LivePresenceState);
+            }
           }
         }
         this.hasSynced = true;
@@ -1347,18 +1369,22 @@ export class RealtimePresenceClient {
     ) {
       return;
     }
-    this.ws.send(
-      JSON.stringify({
-        topic: this.topic,
-        event: 'broadcast',
-        payload: {
-          type: 'broadcast',
-          event: 'presence_signal',
-          payload,
-        },
-        ref: this.nextRef(),
-      })
-    );
+    try {
+      this.ws.send(
+        JSON.stringify({
+          topic: this.topic,
+          event: 'broadcast',
+          payload: {
+            type: 'broadcast',
+            event: 'presence_signal',
+            payload,
+          },
+          ref: this.nextRef(),
+        })
+      );
+    } catch {
+      // Ignore transient WebSocket send error
+    }
   }
 
   private sendTrackNow(): void {
@@ -1372,23 +1398,27 @@ export class RealtimePresenceClient {
     }
     const stamp = this.currentTrack.updatedAt ?? Date.now();
     this.lastTrackSentAt = Date.now();
-    this.ws.send(
-      JSON.stringify({
-        topic: this.topic,
-        event: 'presence',
-        payload: {
-          type: 'presence',
-          event: 'track',
+    try {
+      this.ws.send(
+        JSON.stringify({
+          topic: this.topic,
+          event: 'presence',
           payload: {
-            ...this.currentTrack,
-            seq: this.localSeq,
-            sessionId: this.sessionId,
-            updatedAt: stamp,
+            type: 'presence',
+            event: 'track',
+            payload: {
+              ...this.currentTrack,
+              seq: this.localSeq,
+              sessionId: this.sessionId,
+              updatedAt: stamp,
+            },
           },
-        },
-        ref: this.nextRef(),
-      })
-    );
+          ref: this.nextRef(),
+        })
+      );
+    } catch {
+      // Ignore transient WebSocket send error
+    }
   }
 
   private scheduleTrack(immediateIfAllowed = true): void {
@@ -1588,16 +1618,19 @@ export class RealtimePresenceClient {
         this.pendingLeaveCleanupTimers.delete(uid);
       }
       const refMap = new Map<string, LivePresenceState>();
+      const bestKeyBySessionId = new Map<string, { refKey: string; updatedAt: number; seq: number }>();
 
       metas.forEach((m, idx) => {
         const refKey = m.phx_ref ?? `meta-${idx}`;
         const normalized = this.normalizeMeta(uid, m);
-        refMap.set(refKey, normalized);
-
         const sId =
           typeof m.sessionId === 'string' && m.sessionId
             ? m.sessionId
             : `meta-${refKey}`;
+        const tagged = {
+          ...normalized,
+          sessionId: sId,
+        } as LivePresenceState;
         const sKey = `${uid}::${sId}`;
         const existingBroadcast = this.broadcastBySession.get(sKey);
         const metaUpdatedAt = normalized.updatedAt ?? 0;
@@ -1608,16 +1641,36 @@ export class RealtimePresenceClient {
           metaUpdatedAt > broadcastUpdatedAt ||
           (metaUpdatedAt === broadcastUpdatedAt &&
             incomingSeq > existingBroadcast.seq);
+        const chosen = isNewer
+          ? tagged
+          : ({ ...existingBroadcast!.state, sessionId: sId } as LivePresenceState);
+        const chosenUpdatedAt = chosen.updatedAt ?? 0;
+        const chosenSeq = isNewer ? incomingSeq : existingBroadcast!.seq;
         if (isNewer) {
           this.broadcastBySession.set(sKey, {
             uid,
             sessionId: sId,
             seq: incomingSeq,
             lastSeenAt: now,
-            state: normalized,
+            state: tagged,
           });
-        } else if (existingBroadcast) {
-          refMap.set(refKey, existingBroadcast.state);
+        }
+        // Deduplicate stale zombie phx_ref metas from the exact same sessionId
+        const prevForSid = bestKeyBySessionId.get(sId);
+        if (
+          !prevForSid ||
+          chosenUpdatedAt > prevForSid.updatedAt ||
+          (chosenUpdatedAt === prevForSid.updatedAt && chosenSeq >= prevForSid.seq)
+        ) {
+          if (prevForSid) {
+            refMap.delete(prevForSid.refKey);
+          }
+          bestKeyBySessionId.set(sId, {
+            refKey,
+            updatedAt: chosenUpdatedAt,
+            seq: chosenSeq,
+          });
+          refMap.set(refKey, chosen);
         }
       });
       this.metasByUid.set(uid, refMap);
@@ -1719,9 +1772,22 @@ export class RealtimePresenceClient {
           typeof m.sessionId === 'string' && m.sessionId
             ? m.sessionId
             : `meta-${refKey}`;
+        const tagged = {
+          ...normalized,
+          sessionId: incomingSessionId,
+        } as LivePresenceState;
         const sKey = `${uid}::${incomingSessionId}`;
         const existingBroadcast = this.broadcastBySession.get(sKey);
         const existingUpdatedAt = existingBroadcast?.state.updatedAt ?? 0;
+
+        // Replace any stale meta entries from the exact same sessionId
+        refMap!.forEach((val, oldKey) => {
+          if (oldKey === refKey) return;
+          const oldSid = (val as LivePresenceState & { sessionId?: string }).sessionId;
+          if (oldSid && oldSid === incomingSessionId && incomingUpdatedAt >= (val.updatedAt ?? 0)) {
+            refMap!.delete(oldKey);
+          }
+        });
 
         const isNewer =
           !existingBroadcast ||
@@ -1729,16 +1795,19 @@ export class RealtimePresenceClient {
           (incomingUpdatedAt === existingUpdatedAt &&
             incomingSeq > existingBroadcast.seq);
         if (isNewer) {
-          refMap!.set(refKey, normalized);
+          refMap!.set(refKey, tagged);
           this.broadcastBySession.set(sKey, {
             uid,
             sessionId: incomingSessionId,
             seq: incomingSeq,
             lastSeenAt: Date.now(),
-            state: normalized,
+            state: tagged,
           });
         } else if (existingBroadcast) {
-          refMap!.set(refKey, existingBroadcast.state);
+          refMap!.set(refKey, {
+            ...existingBroadcast.state,
+            sessionId: incomingSessionId,
+          } as LivePresenceState);
         }
       });
     });
@@ -1748,12 +1817,38 @@ export class RealtimePresenceClient {
     candidates: LivePresenceState[]
   ): LivePresenceState | null {
     if (candidates.length === 0) return null;
-    // Always prioritize any open session that is actively connected to a voice channel
-    // so an idle second tab never wipes a user's voice presence for other members.
-    const voiceCandidates = candidates.filter(
-      (s) => Boolean(s.activeVoiceServerId && s.activeVoiceChannelId)
+
+    // First collapse to the single freshest state per sessionId so older zombie metas
+    // from the same tab can never override a leave-voice or channel-switch update.
+    const latestBySession = new Map<string, LivePresenceState>();
+    candidates.forEach((cand, idx) => {
+      const sid =
+        (cand as LivePresenceState & { sessionId?: string }).sessionId ||
+        `anon-${idx}`;
+      const prev = latestBySession.get(sid);
+      if (!prev || (cand.updatedAt ?? 0) >= (prev.updatedAt ?? 0)) {
+        latestBySession.set(sid, cand);
+      }
+    });
+
+    const perSession = Array.from(latestBySession.values());
+    let newestOverall = perSession[0];
+    for (const val of perSession) {
+      if ((val.updatedAt ?? 0) >= (newestOverall.updatedAt ?? 0)) {
+        newestOverall = val;
+      }
+    }
+    const newestUpdatedAt = newestOverall.updatedAt ?? 0;
+
+    // Only prioritize a voice session over a non-voice session when the voice session is
+    // still fresh (within 90s of the user's newest update), preventing ancient ghost sessions
+    // from locking a user in a voice channel after they disconnected.
+    const freshVoiceCandidates = perSession.filter(
+      (s) =>
+        Boolean(s.activeVoiceServerId && s.activeVoiceChannelId) &&
+        newestUpdatedAt - (s.updatedAt ?? 0) < 90_000
     );
-    const pool = voiceCandidates.length > 0 ? voiceCandidates : candidates;
+    const pool = freshVoiceCandidates.length > 0 ? freshVoiceCandidates : perSession;
     let best = pool[pool.length - 1];
     for (const val of pool) {
       if ((val.updatedAt ?? 0) >= (best.updatedAt ?? 0)) {
@@ -1854,18 +1949,27 @@ export class RealtimePresenceClient {
       }
       return;
     }
-    this.ws.send(
-      JSON.stringify({
-        topic: this.topic,
-        event: 'broadcast',
-        payload: {
-          type: 'broadcast',
-          event: 'presence_signal',
-          payload,
-        },
-        ref: this.nextRef(),
-      })
-    );
+    try {
+      this.ws.send(
+        JSON.stringify({
+          topic: this.topic,
+          event: 'broadcast',
+          payload: {
+            type: 'broadcast',
+            event: 'presence_signal',
+            payload,
+          },
+          ref: this.nextRef(),
+        })
+      );
+    } catch {
+      if (!this.destroyed && signal.kind !== 'typing_indicator') {
+        this.pendingChatSignals.push(signal);
+        if (this.pendingChatSignals.length > 50) {
+          this.pendingChatSignals.shift();
+        }
+      }
+    }
   }
 
   public clearSummonedBotInCache(serverId: string, channelId: string): void {

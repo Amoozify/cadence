@@ -395,6 +395,7 @@ export function attachRealtimeWebSocketHub(httpServer: HttpServer): void {
     let upstreamPingTimer: NodeJS.Timeout | null = null;
     const pendingClientFrames: string[] = [];
 
+    let upstreamRetryTimer: NodeJS.Timeout | null = null;
     const clearBridgeTimers = () => {
       if (upstreamTimer) {
         clearTimeout(upstreamTimer);
@@ -404,6 +405,48 @@ export function attachRealtimeWebSocketHub(httpServer: HttpServer): void {
         clearInterval(upstreamPingTimer);
         upstreamPingTimer = null;
       }
+      if (upstreamRetryTimer) {
+        clearInterval(upstreamRetryTimer);
+        upstreamRetryTimer = null;
+      }
+    };
+
+    const startUpstreamRecoveryProbe = () => {
+      if (!upstreamUrl || upstreamRetryTimer) return;
+      upstreamRetryTimer = setInterval(() => {
+        if (mode !== 'local' || ws.readyState !== WebSocket.OPEN) {
+          if (upstreamRetryTimer) {
+            clearInterval(upstreamRetryTimer);
+            upstreamRetryTimer = null;
+          }
+          return;
+        }
+        const probe = new WebSocket(upstreamUrl, {
+          handshakeTimeout: 3500,
+        });
+        probe.once('open', () => {
+          try {
+            probe.close();
+          } catch {
+            // Ignore close error
+          }
+          if (mode === 'local' && ws.readyState === WebSocket.OPEN) {
+            try {
+              ws.close(1012, 'Upstream realtime recovered');
+            } catch {
+              // Ignore close error
+            }
+          }
+        });
+        probe.once('error', () => {
+          try {
+            probe.terminate();
+          } catch {
+            // Ignore terminate error
+          }
+        });
+      }, 10000);
+      upstreamRetryTimer.unref?.();
     };
 
     const switchToLocalFallback = () => {
@@ -422,6 +465,7 @@ export function attachRealtimeWebSocketHub(httpServer: HttpServer): void {
         const frame = pendingClientFrames.shift();
         if (frame) handleLocalFrame(ws, frame);
       }
+      startUpstreamRecoveryProbe();
     };
 
     if (upstreamUrl) {

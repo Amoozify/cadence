@@ -741,6 +741,7 @@ export default function App() {
   const [livePresenceMap, setLivePresenceMap] = useState<
     Record<string, LivePresenceState>
   >({});
+  const [voiceRoomLivePeers, setVoiceRoomLivePeers] = useState<string[]>([]);
   const [memberDecorationsMap, setMemberDecorationsMap] = useState<
     Record<string, string>
   >(() => initialWorkspaceRef.current?.memberDecorationsMap ?? {});
@@ -3754,6 +3755,7 @@ export default function App() {
       setRemoteSpeakingMap({});
       setRemoteScreenStreams({});
       setRemoteRelayFrames({});
+      setVoiceRoomLivePeers([]);
       setAudioPlaybackBlocked(false);
       return;
     }
@@ -3830,6 +3832,17 @@ export default function App() {
           sentAtMs: payload.sentAtMs,
         });
       },
+      onRoomPeersChange: (peerUids) => {
+        setVoiceRoomLivePeers((prev) => {
+          if (
+            prev.length === peerUids.length &&
+            prev.every((id, i) => id === peerUids[i])
+          ) {
+            return prev;
+          }
+          return peerUids;
+        });
+      },
     });
 
     voiceRtcRef.current = manager;
@@ -3863,6 +3876,7 @@ export default function App() {
       setRemoteScreenStreams({});
       setRemoteRelayFrames({});
       setStreamViewersBySharerUid({});
+      setVoiceRoomLivePeers([]);
       setIsStreamPipDismissed(false);
       setAudioPlaybackBlocked(false);
     };
@@ -4150,6 +4164,62 @@ export default function App() {
       });
     });
 
+    // Ensure peers discovered directly inside the active WebRTC voice room always appear
+    // in the voice channel roster even if global presence lagged or missed a diff.
+    if (activeVoice && voiceRoomLivePeers.length > 0) {
+      const roomPeerSet = new Set(voiceRoomLivePeers);
+      const presentInMapped = new Set<string>();
+      for (let i = 0; i < mapped.length; i += 1) {
+        const member = mapped[i];
+        presentInMapped.add(member.uid);
+        if (member.uid === selfUid || !roomPeerSet.has(member.uid)) continue;
+        if (
+          member.activeVoiceServerId !== activeVoice.serverId ||
+          member.activeVoiceChannelId !== activeVoice.channelId ||
+          member.status === 'offline'
+        ) {
+          mapped[i] = {
+            ...member,
+            status: member.status === 'offline' ? 'online' : member.status,
+            activeVoiceServerId: activeVoice.serverId,
+            activeVoiceChannelId: activeVoice.channelId,
+          };
+        }
+      }
+      roomPeerSet.forEach((peerUid) => {
+        if (!peerUid || peerUid === selfUid || presentInMapped.has(peerUid)) return;
+        const adminRec = adminUserByUid.get(peerUid);
+        const memberRole = resolveHubRole({
+          email: adminRec?.email,
+          explicitRole: hubRolesMap[peerUid] ?? adminRec?.hubRole,
+        });
+        mapped.push({
+          uid: peerUid,
+          displayName: adminRec?.displayName ?? 'Member',
+          username: adminRec?.username ?? 'member',
+          avatar: adminRec?.avatar ?? CARTOON_AVATAR_PRESETS[0].image,
+          banner: memberBannersMap[peerUid] ?? '',
+          aboutMe: memberAboutMeMap[peerUid] ?? '',
+          profileTheme: memberProfileThemeMap[peerUid] ?? null,
+          avatarDecoration: normalizeDecorationId(memberDecorationsMap[peerUid]),
+          status: 'online',
+          customStatus: adminRec?.customStatus ?? '',
+          listeningActivity: null,
+          isDirectoryListed: true,
+          activeVoiceServerId: activeVoice.serverId,
+          activeVoiceChannelId: activeVoice.channelId,
+          isMuted: false,
+          isDeafened: false,
+          isSharingScreen: false,
+          isOwner: memberRole === 'owner',
+          hubRole: memberRole,
+          voskPlusTier: resolveRemoteVoskPlusTier(peerUid, null),
+          email: adminRec?.email,
+          createdAt: adminRec?.createdAt ?? memberJoinedAtMap[peerUid],
+        });
+      });
+    }
+
     return mapped.sort(compareMembersStable);
   }, [
     members,
@@ -4178,6 +4248,9 @@ export default function App() {
     userProfile?.createdAt,
     questState.equippedDecorationId,
     questState.voskPlus,
+    voiceRoomLivePeers,
+    activeVoice?.serverId,
+    activeVoice?.channelId,
     selfListeningActivity,
     activeVoice,
     isMuted,
@@ -7995,12 +8068,24 @@ export default function App() {
         overrides.voskPlusTier !== undefined
           ? overrides.voskPlusTier
           : getActiveVoskPlusTier(questStateRef.current.voskPlus),
+      aboutMe:
+        overrides.aboutMe !== undefined
+          ? overrides.aboutMe
+          : userProfile?.aboutMe?.trim() || '',
+      profileTheme:
+        overrides.profileTheme !== undefined
+          ? overrides.profileTheme
+          : userProfile?.profileTheme ?? null,
       avatarDecoration:
         overrides.avatarDecoration !== undefined
           ? overrides.avatarDecoration
           : normalizeDecorationId(
               questState.equippedDecorationId ?? userProfile?.avatarDecoration
             ),
+      listeningActivity:
+        overrides.listeningActivity !== undefined
+          ? overrides.listeningActivity
+          : selfListeningActivity,
       summonedBot: nextBot,
     };
     lastTrackedEffectKeyRef.current = JSON.stringify(payload);
