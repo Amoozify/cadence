@@ -669,12 +669,12 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                     `Room: ${serverName} / ${channelName}`,
                     `Signaling: ${voiceDiagnostics.signaling} (${voiceDiagnostics.transport})${voiceDiagnostics.signalingError ? ` err=${voiceDiagnostics.signalingError}` : ''}`,
                     `TURN: ${voiceDiagnostics.turn}${voiceDiagnostics.turnDetail ? ` (${voiceDiagnostics.turnDetail})` : ''}`,
-                    `AudioCtx: ${voiceDiagnostics.audioCtx}`,
+                    `AudioCtx: ${voiceDiagnostics.audioCtx} | wsTx:${voiceDiagnostics.wsTx}`,
                     `Mic: ${micError ? `error (${micError})` : voiceDiagnostics.micAttached ? (voiceDiagnostics.micEnabled ? 'live' : 'muted') : 'missing'}`,
                     `Peers: ${voiceDiagnostics.peerCount} active / ${voiceDiagnostics.discoveredPeers} discovered`,
                     ...voiceDiagnostics.peers.map(
                       (p) =>
-                        `  ${p.uid.slice(0, 8)} mode=${p.mode} pc=${p.pcState} ice=${p.iceState} cand=${p.candidateType} rx=${p.rxBytes}B tx=${p.txBytes}B${p.rttMs !== null ? ` rtt=${p.rttMs}ms` : ''}`
+                        `  ${p.uid.slice(0, 8)} mode=${p.mode} pc=${p.pcState} ice=${p.iceState} sig=${p.sigState} cand=${p.candidateType} lCand=${p.localCands} rCand=${p.remoteCands} rx=${p.rxBytes}B tx=${p.txBytes}B wsRx=${p.wsRx}${p.rttMs !== null ? ` rtt=${p.rttMs}ms` : ''}`
                     ),
                   ];
                   const report = lines.join('\n');
@@ -729,6 +729,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
               <div className="rounded-lg border border-[#11131C]/20 bg-[#F4F5FF] px-2 py-1 dark:border-[#323958] dark:bg-[#111524]">
                 <span className="font-bold opacity-70">AudioCtx: </span>
                 <span className="font-extrabold">{voiceDiagnostics.audioCtx}</span>
+                <span className="ml-2 opacity-70">wsTx:{voiceDiagnostics.wsTx}</span>
               </div>
 
               <div className="rounded-lg border border-[#11131C]/20 bg-[#F4F5FF] px-2 py-1 dark:border-[#323958] dark:bg-[#111524]">
@@ -769,9 +770,13 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                       </span>
                       <span>pc:{p.pcState}</span>
                       <span>ice:{p.iceState}</span>
+                      <span>sig:{p.sigState}</span>
                       <span>cand:{p.candidateType}</span>
+                      <span>lCand:{p.localCands}</span>
+                      <span>rCand:{p.remoteCands}</span>
                       <span>rx:{p.rxBytes}B</span>
                       <span>tx:{p.txBytes}B</span>
+                      <span>wsRx:{p.wsRx}</span>
                       {p.rttMs !== null && <span>rtt:{p.rttMs}ms</span>}
                     </div>
                   ))}

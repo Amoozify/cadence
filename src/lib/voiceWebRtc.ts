@@ -21,9 +21,13 @@ export interface VoicePeerDiagnostic {
   mode: PeerConnectionMode;
   pcState: string;
   iceState: string;
+  sigState: string;
   candidateType: string;
+  localCands: string;
+  remoteCands: number;
   rxBytes: number;
   txBytes: number;
+  wsRx: number;
   rttMs: number | null;
 }
 
@@ -36,6 +40,7 @@ export interface VoiceDiagnosticSnapshot {
   audioCtx: AudioContextState | 'none';
   micAttached: boolean;
   micEnabled: boolean;
+  wsTx: number;
   peerCount: number;
   discoveredPeers: number;
   peers: VoicePeerDiagnostic[];
@@ -847,6 +852,9 @@ export class VoiceWebRtcManager {
     string,
     { rxBytes: number; txBytes: number; candidateType: string; rttMs: number | null }
   >();
+  private relayRxCountMap = new Map<string, number>();
+  private remoteCandCountMap = new Map<string, number>();
+  private relayTxCount = 0;
 
   constructor(options: VoiceWebRtcOptions) {
     this.roomId = options.roomId;
@@ -896,6 +904,8 @@ export class VoiceWebRtcManager {
         entry.pc.restartIce();
         if (!entry.makingOffer && entry.pc.signalingState === 'stable') {
           void this.negotiatePeer(entry);
+        } else if (this.selfUid > entry.uid) {
+          entry.needsNegotiation = true;
         }
       } catch {
         // Ignore browsers that restrict setConfiguration
@@ -2534,6 +2544,7 @@ export class VoiceWebRtcManager {
       encoded[i] = encodeMuLawSample(samples[i]);
     }
     this.relayAudioSeq += 1;
+    this.relayTxCount += 1;
     this.sendSignal({
       kind: 'audio-pcm',
       fromUid: this.selfUid,
@@ -3162,6 +3173,40 @@ export class VoiceWebRtcManager {
         this.onPeerModeChange?.(peerUid, 'relay');
         this.refreshRelayCaptureState();
         this.refreshScreenRelayState();
+        // If peer stays stuck in connecting/checking (e.g. initial STUN-only or stale mobile NAT), retry ICE once with latest ICE servers
+        entry.relayTimer = window.setTimeout(() => {
+          entry.relayTimer = null;
+          if (
+            this.destroyed ||
+            !this.peers.has(peerUid) ||
+            (entry.p2pConnected && !entry.p2pMediaStalled) ||
+            pc.connectionState === 'connected'
+          ) {
+            return;
+          }
+          try {
+            pc.setConfiguration({
+              iceServers: this.iceServers,
+              iceCandidatePoolSize: this.hasTurnServer ? 6 : 4,
+              bundlePolicy: 'max-bundle',
+              rtcpMuxPolicy: 'require',
+            });
+          } catch {
+            // Ignore browsers that restrict setConfiguration
+          }
+          try {
+            pc.restartIce();
+            if (this.selfUid > peerUid) {
+              if (!entry.makingOffer && pc.signalingState === 'stable') {
+                void this.negotiatePeer(entry);
+              } else {
+                entry.needsNegotiation = true;
+              }
+            }
+          } catch {
+            // Ignore restartIce errors
+          }
+        }, 5000);
       }, delayMs);
     };
     scheduleRelayFallback(fallbackDelayMs);
@@ -3746,6 +3791,10 @@ export class VoiceWebRtcManager {
     }
 
     if (signal.kind === 'audio-pcm') {
+      this.relayRxCountMap.set(
+        signal.fromUid,
+        (this.relayRxCountMap.get(signal.fromUid) ?? 0) + 1
+      );
       const entry = this.ensurePeer(signal.fromUid, this.selfUid > signal.fromUid);
       if (entry.p2pConnected) {
         const now = Date.now();
@@ -4166,6 +4215,10 @@ export class VoiceWebRtcManager {
 
     if (signal.kind === 'ice') {
       if (entry.ignoreOffer) return;
+      this.remoteCandCountMap.set(
+        signal.fromUid,
+        (this.remoteCandCountMap.get(signal.fromUid) ?? 0) + 1
+      );
       if (pc.remoteDescription) {
         await pc.addIceCandidate(signal.candidate).catch(() => undefined);
       } else {
@@ -4179,6 +4232,8 @@ export class VoiceWebRtcManager {
     if (!entry) return;
     this.peers.delete(peerUid);
     this.peerDiagnosticsMap.delete(peerUid);
+    this.relayRxCountMap.delete(peerUid);
+    this.remoteCandCountMap.delete(peerUid);
 
     if (entry.relayTimer !== null) {
       window.clearTimeout(entry.relayTimer);
@@ -4302,14 +4357,27 @@ export class VoiceWebRtcManager {
             : entry.p2pConnected
             ? 'p2p'
             : 'connecting';
+        let hostC = 0;
+        let srflxC = 0;
+        let relayC = 0;
+        for (const c of entry.localCandidates) {
+          const candStr = c.candidate || '';
+          if (candStr.includes(' typ relay')) relayC += 1;
+          else if (candStr.includes(' typ srflx')) srflxC += 1;
+          else if (candStr.includes(' typ host')) hostC += 1;
+        }
         return {
           uid: entry.uid,
           mode,
           pcState: entry.pc.connectionState || 'new',
           iceState: entry.pc.iceConnectionState || 'new',
+          sigState: entry.pc.signalingState || 'stable',
           candidateType: stats?.candidateType ?? '-',
+          localCands: `h${hostC}/s${srflxC}/r${relayC}`,
+          remoteCands: this.remoteCandCountMap.get(entry.uid) ?? 0,
           rxBytes: stats?.rxBytes ?? 0,
           txBytes: stats?.txBytes ?? 0,
+          wsRx: this.relayRxCountMap.get(entry.uid) ?? 0,
           rttMs: stats?.rttMs ?? null,
         };
       })
@@ -4324,6 +4392,7 @@ export class VoiceWebRtcManager {
       audioCtx: this.relayPlaybackCtx ? this.relayPlaybackCtx.state : 'none',
       micAttached: Boolean(micTrack && micTrack.readyState === 'live'),
       micEnabled: Boolean(micTrack && micTrack.enabled && !this.isSelfMuted && !this.isDeafened),
+      wsTx: this.relayTxCount,
       peerCount: this.peers.size,
       discoveredPeers: this.discoveredRoomPeers.size,
       peers,
@@ -4446,6 +4515,8 @@ export class VoiceWebRtcManager {
     this.remoteStreamViewers.clear();
     this.discoveredRoomPeers.clear();
     this.peerDiagnosticsMap.clear();
+    this.relayRxCountMap.clear();
+    this.remoteCandCountMap.clear();
     this.onPlaybackBlockedChange?.(false);
 
     for (const uid of Array.from(this.peers.keys())) {
