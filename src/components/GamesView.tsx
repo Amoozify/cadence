@@ -30,7 +30,6 @@ import { AnimatedArcadeBackdrop } from './AnimatedArcadeBackdrop';
 import { GamePlayModal } from './GamePlayModal';
 import {
   ARCADE_GAMES,
-  ARCADE_PROMO_ASSETS,
   ArcadeGameItem,
   ArcadeProgressState,
   GameCategoryId,
@@ -78,11 +77,9 @@ export const GamesView: React.FC<GamesViewProps> = ({
   const [activeGame, setActiveGame] = useState<ArcadeGameItem | null>(null);
   const [infoGame, setInfoGame] = useState<ArcadeGameItem | null>(null);
   const [challengeModalOpen, setChallengeModalOpen] = useState(false);
-  const [challengeGameId, setChallengeGameId] = useState<ArcadeGameItem['id']>('chess');
+  const [challengeGameId, setChallengeGameId] = useState<ArcadeGameItem['id']>('astro');
   const [invitedUids, setInvitedUids] = useState<string[]>([]);
   const [isPromoHovered, setIsPromoHovered] = useState(false);
-  const [shootersPromoFailed, setShootersPromoFailed] = useState(false);
-  const [boardPromoFailed, setBoardPromoFailed] = useState(false);
 
   const shootersRowRef = useRef<HTMLDivElement | null>(null);
   const boardRowRef = useRef<HTMLDivElement | null>(null);
@@ -463,7 +460,7 @@ export const GamesView: React.FC<GamesViewProps> = ({
               </div>
             </div>
 
-            {/* Right: Animated Cartoon Promo Showcase + 2 Category Spotlight Cards */}
+            {/* Right: Animated Cartoon Promo Showcase */}
             <div className="flex flex-col gap-3.5 lg:col-span-8">
               {/* Main Featured Animated Cartoon Promo Banner */}
               <div
@@ -485,30 +482,32 @@ export const GamesView: React.FC<GamesViewProps> = ({
                     {activePromoGame.modeTag} · {activePromoGame.playersOnline} playing
                   </span>
 
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPromoIndex(
-                          (i) => (i - 1 + featuredGames.length) % featuredGames.length
-                        )
-                      }
-                      aria-label="Previous featured game"
-                      className="ink-btn flex h-8 w-8 items-center justify-center rounded-xl bg-white text-[#11131C]"
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPromoIndex((i) => (i + 1) % featuredGames.length)
-                      }
-                      aria-label="Next featured game"
-                      className="ink-btn flex h-8 w-8 items-center justify-center rounded-xl bg-white text-[#11131C]"
-                    >
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
-                  </div>
+                  {featuredGames.length > 1 && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPromoIndex(
+                            (i) => (i - 1 + featuredGames.length) % featuredGames.length
+                          )
+                        }
+                        aria-label="Previous featured game"
+                        className="ink-btn flex h-8 w-8 items-center justify-center rounded-xl bg-white text-[#11131C]"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPromoIndex((i) => (i + 1) % featuredGames.length)
+                        }
+                        aria-label="Next featured game"
+                        className="ink-btn flex h-8 w-8 items-center justify-center rounded-xl bg-white text-[#11131C]"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="relative z-10 mt-4 max-w-lg">
@@ -531,96 +530,25 @@ export const GamesView: React.FC<GamesViewProps> = ({
                       <Play className="h-4 w-4 fill-current" />
                       <span>Play {activePromoGame.title}</span>
                     </button>
-                    <div className="flex items-center gap-1.5">
-                      {featuredGames.map((fg, idx) => (
-                        <button
-                          key={fg.id}
-                          type="button"
-                          onClick={() => setPromoIndex(idx)}
-                          aria-label={`Highlight ${fg.title}`}
-                          className={`h-2.5 rounded-full border border-[#11131C] transition-all ${
-                            idx === promoIndex % featuredGames.length
-                              ? 'w-7 bg-[#FDE047]'
-                              : 'w-2.5 bg-white/60 hover:bg-white'
-                          }`}
-                        />
-                      ))}
-                    </div>
+                    {featuredGames.length > 1 && (
+                      <div className="flex items-center gap-1.5">
+                        {featuredGames.map((fg, idx) => (
+                          <button
+                            key={fg.id}
+                            type="button"
+                            onClick={() => setPromoIndex(idx)}
+                            aria-label={`Highlight ${fg.title}`}
+                            className={`h-2.5 rounded-full border border-[#11131C] transition-all ${
+                              idx === promoIndex % featuredGames.length
+                                ? 'w-7 bg-[#FDE047]'
+                                : 'w-2.5 bg-white/60 hover:bg-white'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
-              </div>
-
-              {/* 2 Spotlight Category Promo Cards */}
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={() => setCategory('shooters')}
-                  className={`group relative flex items-end overflow-hidden rounded-2xl border-2 border-[#11131C] bg-gradient-to-br from-[#2563EB] to-[#7C3AED] text-left shadow-[3px_3px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#353D5E] dark:shadow-[3px_3px_0px_#06070C] ${
-                    category === 'shooters' ? 'ring-2 ring-[#FDE047]' : ''
-                  }`}
-                >
-                  <div className="relative h-28 w-full">
-                    {!shootersPromoFailed && (
-                      <img
-                        src={ARCADE_PROMO_ASSETS.shootersCard}
-                        alt="Online Shooters and Action Arcade"
-                        referrerPolicy="no-referrer"
-                        onError={() => setShootersPromoFailed(true)}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    )}
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-0 bg-gradient-to-t from-[#0F111A]/95 via-[#0F111A]/45 to-transparent"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 flex items-center justify-between px-3.5 py-2.5 text-white">
-                      <div className="flex items-center gap-2">
-                        <Swords className="h-4 w-4 text-[#FDE047]" />
-                        <span className="font-display text-sm font-black">
-                          Shooters & Action
-                        </span>
-                      </div>
-                      <span className="font-mono text-xs font-extrabold text-[#48E58B] tabular-nums">
-                        {shootersList.length} games
-                      </span>
-                    </div>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setCategory('board')}
-                  className={`group relative flex items-end overflow-hidden rounded-2xl border-2 border-[#11131C] bg-gradient-to-br from-[#059669] to-[#0F766E] text-left shadow-[3px_3px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#353D5E] dark:shadow-[3px_3px_0px_#06070C] ${
-                    category === 'board' ? 'ring-2 ring-[#FDE047]' : ''
-                  }`}
-                >
-                  <div className="relative h-28 w-full">
-                    {!boardPromoFailed && (
-                      <img
-                        src={ARCADE_PROMO_ASSETS.boardCard}
-                        alt="Chess and Board Games"
-                        referrerPolicy="no-referrer"
-                        onError={() => setBoardPromoFailed(true)}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    )}
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-0 bg-gradient-to-t from-[#0F111A]/95 via-[#0F111A]/45 to-transparent"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 flex items-center justify-between px-3.5 py-2.5 text-white">
-                      <div className="flex items-center gap-2">
-                        <Crown className="h-4 w-4 text-[#48E58B]" />
-                        <span className="font-display text-sm font-black">
-                          Chess & Board Games
-                        </span>
-                      </div>
-                      <span className="font-mono text-xs font-extrabold text-[#FDE047] tabular-nums">
-                        {boardList.length} games
-                      </span>
-                    </div>
-                  </div>
-                </button>
               </div>
             </div>
           </section>
@@ -741,118 +669,126 @@ export const GamesView: React.FC<GamesViewProps> = ({
           ) : (
             <div className="space-y-7">
               {/* Section 1: Shooters & Action */}
-              <section aria-label="Shooters and Action">
-                <div className="mb-3.5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Swords className="h-5 w-5 text-[#F97316]" />
-                    <h2 className="font-display text-base font-black sm:text-lg">
-                      Shooters & Action
-                    </h2>
-                  </div>
+              {shootersList.length > 0 && (
+                <section aria-label="Shooters and Action">
+                  <div className="mb-3.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Swords className="h-5 w-5 text-[#F97316]" />
+                      <h2 className="font-display text-base font-black sm:text-lg">
+                        Shooters & Action
+                      </h2>
+                    </div>
 
-                  <div className="flex items-center gap-2">
-                    {!showAllShooters && (
-                      <div className="hidden items-center gap-1 sm:flex">
+                    {shootersList.length > 1 && (
+                      <div className="flex items-center gap-2">
+                        {!showAllShooters && (
+                          <div className="hidden items-center gap-1 sm:flex">
+                            <button
+                              type="button"
+                              onClick={() => scrollRow(shootersRowRef, -1)}
+                              aria-label="Scroll Shooters left"
+                              className="ink-btn flex h-7 w-7 items-center justify-center rounded-lg bg-white text-[#11131C] dark:bg-[#232842] dark:text-white"
+                            >
+                              <ChevronLeft className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => scrollRow(shootersRowRef, 1)}
+                              aria-label="Scroll Shooters right"
+                              className="ink-btn flex h-7 w-7 items-center justify-center rounded-lg bg-white text-[#11131C] dark:bg-[#232842] dark:text-white"
+                            >
+                              <ChevronRight className="h-4 w-4" />
+                            </button>
+                          </div>
+                        )}
                         <button
                           type="button"
-                          onClick={() => scrollRow(shootersRowRef, -1)}
-                          aria-label="Scroll Shooters left"
-                          className="ink-btn flex h-7 w-7 items-center justify-center rounded-lg bg-white text-[#11131C] dark:bg-[#232842] dark:text-white"
+                          onClick={() => setShowAllShooters((v) => !v)}
+                          className="rounded-lg px-2 py-1 text-xs font-extrabold text-[#4B55F6] hover:bg-[#4B55F6]/10 dark:text-[#FDE047] dark:hover:bg-white/10"
                         >
-                          <ChevronLeft className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => scrollRow(shootersRowRef, 1)}
-                          aria-label="Scroll Shooters right"
-                          className="ink-btn flex h-7 w-7 items-center justify-center rounded-lg bg-white text-[#11131C] dark:bg-[#232842] dark:text-white"
-                        >
-                          <ChevronRight className="h-4 w-4" />
+                          {showAllShooters
+                            ? 'Show Row'
+                            : `Show All (${shootersList.length})`}
                         </button>
                       </div>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setShowAllShooters((v) => !v)}
-                      className="rounded-lg px-2 py-1 text-xs font-extrabold text-[#4B55F6] hover:bg-[#4B55F6]/10 dark:text-[#FDE047] dark:hover:bg-white/10"
-                    >
-                      {showAllShooters
-                        ? 'Show Row'
-                        : `Show All (${shootersList.length})`}
-                    </button>
                   </div>
-                </div>
 
-                {showAllShooters ? (
-                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-                    {shootersList.map((game) => renderGameCard(game))}
-                  </div>
-                ) : (
-                  <div
-                    ref={shootersRowRef}
-                    className="flex gap-4 overflow-x-auto pb-2 no-scrollbar"
-                  >
-                    {shootersList.map((game) => renderGameCard(game, true))}
-                  </div>
-                )}
-              </section>
+                  {showAllShooters ? (
+                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                      {shootersList.map((game) => renderGameCard(game))}
+                    </div>
+                  ) : (
+                    <div
+                      ref={shootersRowRef}
+                      className="flex gap-4 overflow-x-auto pb-2 no-scrollbar"
+                    >
+                      {shootersList.map((game) => renderGameCard(game, true))}
+                    </div>
+                  )}
+                </section>
+              )}
 
               {/* Section 2: Chess & Board Games */}
-              <section aria-label="Chess and Board Games">
-                <div className="mb-3.5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Crown className="h-5 w-5 text-[#10B981]" />
-                    <h2 className="font-display text-base font-black sm:text-lg">
-                      Chess & Board Games
-                    </h2>
-                  </div>
+              {boardList.length > 0 && (
+                <section aria-label="Chess and Board Games">
+                  <div className="mb-3.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Crown className="h-5 w-5 text-[#10B981]" />
+                      <h2 className="font-display text-base font-black sm:text-lg">
+                        Chess & Board Games
+                      </h2>
+                    </div>
 
-                  <div className="flex items-center gap-2">
-                    {!showAllBoard && (
-                      <div className="hidden items-center gap-1 sm:flex">
+                    {boardList.length > 1 && (
+                      <div className="flex items-center gap-2">
+                        {!showAllBoard && (
+                          <div className="hidden items-center gap-1 sm:flex">
+                            <button
+                              type="button"
+                              onClick={() => scrollRow(boardRowRef, -1)}
+                              aria-label="Scroll Chess and Board Games left"
+                              className="ink-btn flex h-7 w-7 items-center justify-center rounded-lg bg-white text-[#11131C] dark:bg-[#232842] dark:text-white"
+                            >
+                              <ChevronLeft className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => scrollRow(boardRowRef, 1)}
+                              aria-label="Scroll Chess and Board Games right"
+                              className="ink-btn flex h-7 w-7 items-center justify-center rounded-lg bg-white text-[#11131C] dark:bg-[#232842] dark:text-white"
+                            >
+                              <ChevronRight className="h-4 w-4" />
+                            </button>
+                          </div>
+                        )}
                         <button
                           type="button"
-                          onClick={() => scrollRow(boardRowRef, -1)}
-                          aria-label="Scroll Chess and Board Games left"
-                          className="ink-btn flex h-7 w-7 items-center justify-center rounded-lg bg-white text-[#11131C] dark:bg-[#232842] dark:text-white"
+                          onClick={() => setShowAllBoard((v) => !v)}
+                          className="rounded-lg px-2 py-1 text-xs font-extrabold text-[#4B55F6] hover:bg-[#4B55F6]/10 dark:text-[#FDE047] dark:hover:bg-white/10"
                         >
-                          <ChevronLeft className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => scrollRow(boardRowRef, 1)}
-                          aria-label="Scroll Chess and Board Games right"
-                          className="ink-btn flex h-7 w-7 items-center justify-center rounded-lg bg-white text-[#11131C] dark:bg-[#232842] dark:text-white"
-                        >
-                          <ChevronRight className="h-4 w-4" />
+                          {showAllBoard
+                            ? 'Show Row'
+                            : `Show All (${boardList.length})`}
                         </button>
                       </div>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setShowAllBoard((v) => !v)}
-                      className="rounded-lg px-2 py-1 text-xs font-extrabold text-[#4B55F6] hover:bg-[#4B55F6]/10 dark:text-[#FDE047] dark:hover:bg-white/10"
-                    >
-                      {showAllBoard
-                        ? 'Show Row'
-                        : `Show All (${boardList.length})`}
-                    </button>
                   </div>
-                </div>
 
-                {showAllBoard ? (
-                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-                    {boardList.map((game) => renderGameCard(game))}
-                  </div>
-                ) : (
-                  <div
-                    ref={boardRowRef}
-                    className="flex gap-4 overflow-x-auto pb-2 no-scrollbar"
-                  >
-                    {boardList.map((game) => renderGameCard(game, true))}
-                  </div>
-                )}
-              </section>
+                  {showAllBoard ? (
+                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                      {boardList.map((game) => renderGameCard(game))}
+                    </div>
+                  ) : (
+                    <div
+                      ref={boardRowRef}
+                      className="flex gap-4 overflow-x-auto pb-2 no-scrollbar"
+                    >
+                      {boardList.map((game) => renderGameCard(game, true))}
+                    </div>
+                  )}
+                </section>
+              )}
             </div>
           )}
         </div>
