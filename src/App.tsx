@@ -10471,10 +10471,12 @@ export default function App() {
           selfMember={selfMember}
           members={allMembersWithSelf}
           friendPeerUids={acceptedFriends}
-          onInviteFriendToGame={(peerUid, game) => {
+          onInviteFriendToGame={(peerUid, game, roomCode?: string) => {
             const payload = encodeRichMessage({
               replyTo: null,
-              body: `🎮 Challenge! Come play **${game.title}** (${game.modeTag}) with me in Voskchat Arcade!`,
+              body: roomCode
+                ? `🎯 Squad Invite! Join my **${game.title}** (${game.modeTag}) lobby in Voskchat Arcade! Room Code: **${roomCode}**`
+                : `🎯 Challenge! Come play **${game.title}** (${game.modeTag}) with me in Voskchat Arcade!`,
             });
             handleSendDm(peerUid, payload);
           }}

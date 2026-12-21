@@ -43,21 +43,22 @@ export const ARCADE_PROMO_ASSETS = {
 export const ARCADE_GAMES: ArcadeGameItem[] = [
   {
     id: 'astro',
-    title: 'Astro Blaster',
-    displayLabel: 'ASTRO BLASTER',
-    modeTag: 'Space Shooter',
+    title: 'Strike Zone',
+    displayLabel: 'STRIKE ZONE',
+    modeTag: 'Multiplayer Shooter',
     section: 'shooters',
     category: 'shooters',
-    playersOnline: 142,
-    tagline: 'Pilot your cartoon starfighter and blast waves of cosmic UFOs.',
+    playersOnline: 184,
+    tagline:
+      'Squad up with Voskchat friends, pick your operative, and dominate the textured tactical arena.',
     rules:
-      'Move with Mouse, Touch, or Arrow/WASD keys. Your cannons fire automatically (or hold Space). Blast alien saucers, dodge plasma bolts, and survive as many waves as you can!',
-    gradientClass: 'from-[#2563EB] via-[#4F46E5] to-[#0F172A]',
-    accentHex: '#38BDF8',
+      'Join a Squad Lobby using your Room Code and invite Voskchat friends directly via DM. Choose from 4 tactical operatives (Vanguard, Phantom, Titan, Valkyrie). Move with WASD, aim and shoot with Mouse, Dash with Space/Shift, Reload with R, and hold Tab for the live scoreboard!',
+    gradientClass: 'from-[#1E3A8A] via-[#0F172A] to-[#78350F]',
+    accentHex: '#FDE047',
     featured: true,
-    promoBannerHeadline: 'Astro Blaster: Defend the Galaxy',
+    promoBannerHeadline: 'Strike Zone: Squad Tactical Arena',
     promoBannerCopy:
-      'Pilot your starwing through neon UFO waves, chain laser combos, and climb the arcade leaderboard.',
+      'Create a live multiplayer room, choose your operative, see your Voskchat squadmates on the hangar pads, and battle to 15 eliminations.',
   },
 ];
 
