@@ -8064,6 +8064,7 @@ export default function App() {
     setActiveVoice({ serverId, channelId });
     setIsMobileSidebarOpen(false);
     voiceRtcRef.current?.resumeAudioPlayback();
+    soundboardEngine.unlock();
 
     if (isJoiningNewChannel && !options?.skipJoinCue) {
       playVoiceJoinCue(userProfile?.soundEnabled === false);

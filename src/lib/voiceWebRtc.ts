@@ -143,8 +143,8 @@ async function fetchDynamicIceServers(): Promise<RTCIceServer[]> {
 }
 
 const RELAY_TARGET_SAMPLE_RATE = 16000;
-const RELAY_FRAME_SAMPLES = 640; // 40ms @ 16kHz (lower latency & smaller glitch if a frame drops)
-const RELAY_MAX_WS_BUFFERED_BYTES = 96_000; // Tolerate non-VPN jitter while dropping truly stale audio frames
+const RELAY_FRAME_SAMPLES = 960; // 60ms @ 16kHz (fewer TCP frames, lower framing overhead & smoother relay)
+const RELAY_MAX_WS_BUFFERED_BYTES = 192_000; // Tolerate bursty TCP jitter without dropping active speech
 
 const RELAY_CAPTURE_WORKLET_CODE = `
 class CadenceRelayCaptureProcessor extends AudioWorkletProcessor {
@@ -166,7 +166,7 @@ class CadenceRelayCaptureProcessor extends AudioWorkletProcessor {
     this.prevFrame = new Float32Array(this.frameSize);
     this.hasPrevFrame = false;
     this.hangover = 0;
-    this.maxHangover = 9; // 9 * 40ms = 360ms hangover
+    this.maxHangover = 10; // 10 * 60ms = 600ms hangover
   }
 
   emitFrame(buf, fadeIn, fadeOut) {
@@ -194,7 +194,7 @@ class CadenceRelayCaptureProcessor extends AudioWorkletProcessor {
       energy += s * s;
     }
     const rms = Math.sqrt(energy / this.frameSize);
-    const isOpen = this.hangover > 0 ? rms >= 0.0009 : rms >= 0.0015;
+    const isOpen = this.hangover > 0 ? rms >= 0.0004 : rms >= 0.0008;
 
     if (this.hangover === 0) {
       if (isOpen) {
@@ -258,7 +258,7 @@ const RELAY_PLAYBACK_WORKLET_CODE = `
 class CadenceRelayPlaybackProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.cap = Math.max(16000, Math.ceil(sampleRate * 0.9));
+    this.cap = Math.max(16000, Math.ceil(sampleRate * 1.1));
     this.ring = new Float32Array(this.cap);
     this.writePtr = 0;
     this.readPtr = 0;
@@ -266,11 +266,11 @@ class CadenceRelayPlaybackProcessor extends AudioWorkletProcessor {
     this.playing = false;
     this.lastSample = 0;
     this.fadeInRemaining = 0;
-    this.fadeInTotal = Math.max(1, Math.round(sampleRate * 0.006));
-    this.primeTarget = Math.round(sampleRate * 0.085); // 85ms jitter lead for smoother playback
-    this.softMax = Math.round(sampleRate * 0.180);     // 180ms smooth speed-up threshold
-    this.hardMax = Math.round(sampleRate * 0.300);     // 300ms hard catch-up cap
-    this.keepOnTrim = Math.round(sampleRate * 0.090);  // 90ms kept after trim
+    this.fadeInTotal = Math.max(1, Math.round(sampleRate * 0.008));
+    this.primeTarget = Math.round(sampleRate * 0.120); // 120ms jitter cushion for smooth TCP relay playback
+    this.softMax = Math.round(sampleRate * 0.240);     // 240ms gentle catch-up threshold
+    this.hardMax = Math.round(sampleRate * 0.450);     // 450ms hard catch-up cap
+    this.keepOnTrim = Math.round(sampleRate * 0.140);  // 140ms kept after trim
     this.frac = 0;
 
     this.port.onmessage = (evt) => {
@@ -331,7 +331,7 @@ class CadenceRelayPlaybackProcessor extends AudioWorkletProcessor {
       this.fadeInRemaining = this.fadeInTotal;
     }
 
-    const step = this.available > this.softMax ? 1.07 : 1.0;
+    const step = this.available > this.softMax ? 1.04 : 1.0;
 
     for (let i = 0; i < len; i++) {
       if (this.available <= 1) {
@@ -409,8 +409,8 @@ function tuneOpusSdp(sdp: string): string {
     kv.set('minptime', '10');
     kv.set('ptime', '20');
     kv.set('useinbandfec', '1');
-    kv.set('usedtx', '1');
-    kv.set('maxaveragebitrate', '32000');
+    kv.set('usedtx', '0');
+    kv.set('maxaveragebitrate', '48000');
     const serialized = Array.from(kv.entries())
       .map(([k, v]) => `${k}=${v}`)
       .join(';');
@@ -425,7 +425,7 @@ function tuneOpusSdp(sdp: string): string {
       updated.splice(
         rtpmapIdx + 1,
         0,
-        `${fmtpPrefix}minptime=10;ptime=20;stereo=0;sprop-stereo=0;useinbandfec=1;usedtx=1;maxaveragebitrate=32000`
+        `${fmtpPrefix}minptime=10;ptime=20;stereo=0;sprop-stereo=0;useinbandfec=1;usedtx=0;maxaveragebitrate=48000`
       );
     }
   }
@@ -526,6 +526,7 @@ interface PeerEntry {
   relayTimer: number | null;
   disconnectTimer: number | null;
   lastRelaySeq: number;
+  lastRelayNackAt: number;
   relayNextPlayTime: number;
   relaySpeakTimeout: number | null;
   relayWorkletNode: AudioWorkletNode | null;
@@ -732,6 +733,7 @@ export class VoiceWebRtcManager {
   private relayAudioSeq = 0;
   private relayPlaybackCtx: AudioContext | null = null;
   private relayPlaybackWorkletState: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
+  private relayCaptureWorkletLoadedCtx: AudioContext | null = null;
   private p2pAnalyserCtx: AudioContext | null = null;
   private hasLoggedWsOpen = false;
   private hasLoggedCaptureSuspended = false;
@@ -1073,18 +1075,22 @@ export class VoiceWebRtcManager {
       }
       return;
     }
-    this.ws.send(
-      JSON.stringify({
-        topic: this.topic,
-        event: 'broadcast',
-        payload: {
-          type: 'broadcast',
-          event: 'signal',
-          payload,
-        },
-        ref: this.nextRef(),
-      })
-    );
+    try {
+      this.ws.send(
+        JSON.stringify({
+          topic: this.topic,
+          event: 'broadcast',
+          payload: {
+            type: 'broadcast',
+            event: 'signal',
+            payload,
+          },
+          ref: this.nextRef(),
+        })
+      );
+    } catch {
+      // Ignore transient WebSocket send error; reconnect handles recovery
+    }
   }
 
   public sendSoundboardPlay(payload: Omit<RemoteSoundboardPlayPayload, 'fromUid'>): void {
@@ -1156,7 +1162,9 @@ export class VoiceWebRtcManager {
           .catch(() => undefined);
         if (
           track &&
-          prevDir !== 'sendrecv' &&
+          (prevDir !== 'sendrecv' ||
+            (transceiver.currentDirection !== 'sendrecv' &&
+              transceiver.currentDirection !== 'sendonly')) &&
           entry.pc.signalingState === 'stable' &&
           !entry.makingOffer
         ) {
@@ -1191,7 +1199,7 @@ export class VoiceWebRtcManager {
         priority?: 'very-low' | 'low' | 'medium' | 'high';
         networkPriority?: 'very-low' | 'low' | 'medium' | 'high';
       };
-      enc.maxBitrate = 40_000;
+      enc.maxBitrate = 48_000;
       enc.priority = 'high';
       enc.networkPriority = 'high';
       void sender.setParameters(params).catch(() => undefined);
@@ -1587,6 +1595,9 @@ export class VoiceWebRtcManager {
     this.localAudioStream?.getAudioTracks().forEach((track) => {
       track.enabled = !muted && !this.isDeafened;
     });
+    if (!muted && !this.isDeafened) {
+      this.resumeAudioPlayback();
+    }
   }
 
   public setDeafened(deafened: boolean): void {
@@ -1601,6 +1612,9 @@ export class VoiceWebRtcManager {
         this.onRemoteSpeakingChange(entry.uid, false);
       }
     });
+    if (!deafened) {
+      this.resumeAudioPlayback();
+    }
   }
 
   public setPeerAudioPref(
@@ -2447,7 +2461,10 @@ export class VoiceWebRtcManager {
     this.relayCaptureStarting = true;
     void (async () => {
       try {
-        const ctx = new AudioCtx({ latencyHint: 'interactive' });
+        // Reuse the user-gesture-unlocked playback AudioContext so relay capture never stays stuck suspended
+        const sharedCtx = this.ensureRelayPlaybackContext();
+        const ctx = sharedCtx ?? new AudioCtx({ latencyHint: 'interactive' });
+        const ownsCtx = ctx !== this.relayPlaybackCtx;
         if (ctx.state === 'suspended') {
           if (!this.hasLoggedCaptureSuspended) {
             this.hasLoggedCaptureSuspended = true;
@@ -2473,7 +2490,9 @@ export class VoiceWebRtcManager {
           !this.anyPeerNeedsRelay() ||
           (!freshMicTrack && !freshScreenAudioTrack)
         ) {
-          void ctx.close().catch(() => undefined);
+          if (ownsCtx) {
+            void ctx.close().catch(() => undefined);
+          }
           return;
         }
 
@@ -2493,7 +2512,9 @@ export class VoiceWebRtcManager {
         }
 
         if (!source && !screenSource) {
-          void ctx.close().catch(() => undefined);
+          if (ownsCtx) {
+            void ctx.close().catch(() => undefined);
+          }
           return;
         }
 
@@ -2505,16 +2526,21 @@ export class VoiceWebRtcManager {
         ) {
           let blobUrl = '';
           try {
-            const blob = new Blob([RELAY_CAPTURE_WORKLET_CODE], {
-              type: 'application/javascript',
-            });
-            blobUrl = URL.createObjectURL(blob);
-            await ctx.audioWorklet.addModule(blobUrl);
-            URL.revokeObjectURL(blobUrl);
-            blobUrl = '';
+            if (this.relayCaptureWorkletLoadedCtx !== ctx) {
+              const blob = new Blob([RELAY_CAPTURE_WORKLET_CODE], {
+                type: 'application/javascript',
+              });
+              blobUrl = URL.createObjectURL(blob);
+              await ctx.audioWorklet.addModule(blobUrl);
+              URL.revokeObjectURL(blobUrl);
+              blobUrl = '';
+              this.relayCaptureWorkletLoadedCtx = ctx;
+            }
 
             if (this.destroyed || !this.anyPeerNeedsRelay()) {
-              void ctx.close().catch(() => undefined);
+              if (ownsCtx) {
+                void ctx.close().catch(() => undefined);
+              }
               return;
             }
 
@@ -2606,7 +2632,7 @@ export class VoiceWebRtcManager {
             }
             const rms = Math.sqrt(energy / frame.length);
             const isOpen =
-              this.relayHangoverFrames > 0 ? rms >= 0.0009 : rms >= 0.0015;
+              this.relayHangoverFrames > 0 ? rms >= 0.0004 : rms >= 0.0008;
 
             if (this.relayHangoverFrames === 0) {
               if (isOpen) {
@@ -2615,12 +2641,12 @@ export class VoiceWebRtcManager {
                   this.relayPrevFrame = null;
                 }
                 this.sendRelayAudioFrame(frame);
-                this.relayHangoverFrames = 9;
+                this.relayHangoverFrames = 10;
               } else {
                 this.relayPrevFrame = frame;
               }
             } else if (isOpen) {
-              this.relayHangoverFrames = 9;
+              this.relayHangoverFrames = 10;
               this.sendRelayAudioFrame(frame);
             } else {
               this.relayHangoverFrames -= 1;
@@ -2710,7 +2736,9 @@ export class VoiceWebRtcManager {
       this.relayCaptureSink = null;
     }
     if (this.relayCaptureCtx) {
-      void this.relayCaptureCtx.close().catch(() => undefined);
+      if (this.relayCaptureCtx !== this.relayPlaybackCtx) {
+        void this.relayCaptureCtx.close().catch(() => undefined);
+      }
       this.relayCaptureCtx = null;
     }
   }
@@ -2830,9 +2858,9 @@ export class VoiceWebRtcManager {
 
         const now = ctx.currentTime;
         const gapReset =
-          entry.relayNextPlayTime < now || entry.relayNextPlayTime > now + 0.22;
+          entry.relayNextPlayTime < now || entry.relayNextPlayTime > now + 0.42;
         if (gapReset) {
-          entry.relayNextPlayTime = now + 0.065;
+          entry.relayNextPlayTime = now + 0.11;
           const fadeSamples = Math.min(decoded.length, Math.round(srcRate * 0.005));
           for (let i = 0; i < fadeSamples; i++) {
             decoded[i] *= i / fadeSamples;
@@ -2978,6 +3006,7 @@ export class VoiceWebRtcManager {
       relayTimer: null,
       disconnectTimer: null,
       lastRelaySeq: 0,
+      lastRelayNackAt: 0,
       relayNextPlayTime: 0,
       relaySpeakTimeout: null,
       relayWorkletNode: null,
@@ -2987,13 +3016,17 @@ export class VoiceWebRtcManager {
     this.onPeerModeChange?.(peerUid, 'connecting');
 
     // If direct WebRTC P2P / TURN cannot traverse NAT/ISP without VPN in time, enable bidirectional WebSocket audio & screen relay
-    const fallbackDelayMs = this.hasTurnServer ? 5000 : 1800;
-    entry.relayTimer = window.setTimeout(() => {
-      if (
-        !this.destroyed &&
-        this.peers.has(peerUid) &&
-        (!entry.p2pConnected || entry.p2pMediaStalled)
-      ) {
+    const fallbackDelayMs = this.hasTurnServer ? 6000 : 3500;
+    const scheduleRelayFallback = (delayMs: number) => {
+      entry.relayTimer = window.setTimeout(() => {
+        if (this.destroyed || !this.peers.has(peerUid) || (entry.p2pConnected && !entry.p2pMediaStalled)) {
+          return;
+        }
+        // Wait for signaling socket join before declaring P2P unreachable
+        if (!this.joined) {
+          scheduleRelayFallback(1500);
+          return;
+        }
         if (!entry.relayFallbackActive) {
           console.info(
             `[Voice] Peer ${peerUid.slice(0, 8)} switched to WebSocket relay (P2P still ${pc.connectionState || pc.iceConnectionState})`
@@ -3004,8 +3037,9 @@ export class VoiceWebRtcManager {
         this.onPeerModeChange?.(peerUid, 'relay');
         this.refreshRelayCaptureState();
         this.refreshScreenRelayState();
-      }
-    }, fallbackDelayMs);
+      }, delayMs);
+    };
+    scheduleRelayFallback(fallbackDelayMs);
 
     pc.onicecandidate = (evt) => {
       if (evt.candidate) {
@@ -3425,7 +3459,7 @@ export class VoiceWebRtcManager {
       this.destroyed ||
       !entry.p2pConnected ||
       entry.p2pHealthCheckInFlight ||
-      now - entry.p2pConnectedAt < 1200 ||
+      now - entry.p2pConnectedAt < 2500 ||
       now - entry.lastAudioStatsAt < 1000
     ) {
       return;
@@ -3455,7 +3489,7 @@ export class VoiceWebRtcManager {
 
         if (totalAudioBytes > prevBytes && totalAudioBytes > 0) {
           entry.audioStallStrikes = 0;
-          if (entry.p2pMediaStalled) {
+          if (entry.p2pMediaStalled || entry.relayFallbackActive) {
             entry.p2pMediaStalled = false;
             entry.relayFallbackActive = false;
             if (entry.relayWorkletNode) {
@@ -3466,31 +3500,39 @@ export class VoiceWebRtcManager {
               }
             }
             console.info(
-              `[Voice] Peer ${entry.uid.slice(0, 8)} P2P audio recovered (${totalAudioBytes} bytes)`
+              `[Voice] Peer ${entry.uid.slice(0, 8)} P2P audio active (${totalAudioBytes} bytes)`
             );
             this.notifyRelayNeeded(entry, false);
             this.onPeerModeChange?.(entry.uid, entry.peerRequestedRelay ? 'relay' : 'p2p');
             this.refreshRelayCaptureState();
             this.refreshScreenRelayState();
+          } else if (fromRelayPacket && now - entry.lastRelayNackAt > 2000) {
+            entry.lastRelayNackAt = now;
+            this.notifyRelayNeeded(entry, false);
           }
         } else if (fromRelayPacket) {
-          // Peer is actively sending WebSocket relay audio and P2P is delivering zero new RTP audio bytes
+          // Require 3 consecutive stalled checks while peer is actively relaying voice before leaving P2P
           entry.audioStallStrikes += 1;
-          if (!entry.p2pMediaStalled) {
+          if (!entry.p2pMediaStalled && entry.audioStallStrikes >= 3) {
             entry.p2pMediaStalled = true;
             entry.relayFallbackActive = true;
             console.warn(
-              `[Voice] Peer ${entry.uid.slice(0, 8)} P2P connected with 0 new audio bytes while receiving relay — enabling bidirectional relay fallback`
+              `[Voice] Peer ${entry.uid.slice(0, 8)} P2P connected with no new audio bytes across ${entry.audioStallStrikes} checks — enabling bidirectional relay fallback`
             );
             this.notifyRelayNeeded(entry, true);
             this.onPeerModeChange?.(entry.uid, 'relay');
             this.refreshRelayCaptureState();
             this.refreshScreenRelayState();
           }
-        } else if (hasAudioInbound && totalAudioBytes === 0 && now - entry.p2pConnectedAt > 3500) {
-          // Periodic watchdog: P2P stayed connected >3.5s with literally 0 inbound audio bytes
+        } else if (
+          hasAudioInbound &&
+          totalAudioBytes === 0 &&
+          entry.peerRequestedRelay &&
+          now - entry.p2pConnectedAt > 6000
+        ) {
+          // Periodic watchdog: only intervene when peer also fell back to relay and P2P delivered literally 0 bytes
           entry.audioStallStrikes += 1;
-          if (!entry.p2pMediaStalled && entry.audioStallStrikes >= 2) {
+          if (!entry.p2pMediaStalled && entry.audioStallStrikes >= 3) {
             entry.p2pMediaStalled = true;
             entry.relayFallbackActive = true;
             console.warn(
@@ -3554,6 +3596,15 @@ export class VoiceWebRtcManager {
     if (signal.kind === 'audio-pcm') {
       const entry = this.ensurePeer(signal.fromUid, this.selfUid > signal.fromUid);
       if (entry.p2pConnected) {
+        const now = Date.now();
+        if (
+          !entry.p2pMediaStalled &&
+          entry.lastAudioBytesReceived > 0 &&
+          now - entry.lastRelayNackAt > 2000
+        ) {
+          entry.lastRelayNackAt = now;
+          this.notifyRelayNeeded(entry, false);
+        }
         this.checkPeerP2pHealthOnRelayAudio(entry, true);
       }
       if (!entry.p2pConnected || entry.p2pMediaStalled) {
@@ -3853,10 +3904,12 @@ export class VoiceWebRtcManager {
             if (audioTrack) {
               await audioTransceiver.sender
                 .replaceTrack(audioTrack)
+                .then(() => this.applyAudioSenderQoS(audioTransceiver.sender))
                 .catch(() => undefined);
             }
           } else if (audioTrack && this.localAudioStream) {
             const added = pc.addTrack(audioTrack, this.localAudioStream);
+            this.applyAudioSenderQoS(added);
             entry.audioTransceiver =
               pc.getTransceivers().find((t) => t.sender === added) ?? null;
           }
@@ -4109,6 +4162,7 @@ export class VoiceWebRtcManager {
       void this.p2pAnalyserCtx.close().catch(() => undefined);
       this.p2pAnalyserCtx = null;
     }
+    this.relayCaptureWorkletLoadedCtx = null;
     if (this.relayPlaybackCtx) {
       void this.relayPlaybackCtx.close().catch(() => undefined);
       this.relayPlaybackCtx = null;
