@@ -1463,8 +1463,15 @@ export class VoiceWebRtcManager {
     if (this.destroyed || !peerUid || peerUid === this.selfUid) return;
     const entry = this.peers.get(peerUid);
     if (!entry) return;
+    const hadRelay =
+      Boolean(entry.relayVideoStream) ||
+      this.lastRelayFrameByPeer.has(peerUid) ||
+      this.relayFrameAnnouncedPeers.has(peerUid);
+    if (entry.hasLiveP2pVideo && !hadRelay) return;
     entry.hasLiveP2pVideo = true;
-    this.clearPeerRelayVideo(entry);
+    if (hadRelay) {
+      this.clearPeerRelayVideo(entry);
+    }
     this.sendSignal({
       kind: 'screen-ack-p2p',
       fromUid: this.selfUid,
@@ -2122,6 +2129,11 @@ export class VoiceWebRtcManager {
   }
 
   private clearPeerRelayVideo(entry: PeerEntry): void {
+    const hadRelay =
+      Boolean(entry.relayVideoStream) ||
+      Boolean(entry.relayCanvas) ||
+      this.lastRelayFrameByPeer.has(entry.uid) ||
+      this.relayFrameAnnouncedPeers.has(entry.uid);
     if (entry.relayVideoStream) {
       entry.relayVideoStream.getTracks().forEach((t) => {
         try {
@@ -2144,7 +2156,9 @@ export class VoiceWebRtcManager {
     this.lastRelayFrameByPeer.delete(entry.uid);
     this.relayFrameAnnouncedPeers.delete(entry.uid);
     this.remoteRelayStats.delete(entry.uid);
-    this.onRemoteRelayFrameCleared?.(entry.uid);
+    if (hadRelay) {
+      this.onRemoteRelayFrameCleared?.(entry.uid);
+    }
   }
 
   private renderRelayScreenFrame(
@@ -2994,23 +3008,54 @@ export class VoiceWebRtcManager {
         if (entry.hasLiveP2pVideo || !entry.relayVideoStream) {
           this.onRemoteVideoStream(peerUid, videoStream);
         }
+        let muteDebounceTimer: number | null = null;
         track.onunmute = () => {
+          if (muteDebounceTimer !== null) {
+            window.clearTimeout(muteDebounceTimer);
+            muteDebounceTimer = null;
+          }
           if (this.destroyed || !this.peers.has(peerUid)) return;
+          const hadRelay =
+            Boolean(entry.relayVideoStream) ||
+            this.lastRelayFrameByPeer.has(peerUid) ||
+            this.relayFrameAnnouncedPeers.has(peerUid);
+          const wasLive = entry.hasLiveP2pVideo;
           entry.hasLiveP2pVideo = true;
-          this.clearPeerRelayVideo(entry);
-          this.sendSignal({
-            kind: 'screen-ack-p2p',
-            fromUid: this.selfUid,
-            toUid: peerUid,
-          });
-          const freshStream = new MediaStream([track]);
-          entry.videoStream = freshStream;
-          this.onRemoteVideoStream(peerUid, freshStream);
+          if (hadRelay) {
+            this.clearPeerRelayVideo(entry);
+          }
+          if (!wasLive || hadRelay) {
+            this.sendSignal({
+              kind: 'screen-ack-p2p',
+              fromUid: this.selfUid,
+              toUid: peerUid,
+            });
+          }
+          // Never swap MediaStream reference for the exact same live track (prevents black flash!)
+          const existingTrackId = entry.videoStream?.getVideoTracks()[0]?.id;
+          if (existingTrackId !== track.id) {
+            const freshStream = new MediaStream([track]);
+            entry.videoStream = freshStream;
+            this.onRemoteVideoStream(peerUid, freshStream);
+          }
         };
         track.onmute = () => {
-          entry.hasLiveP2pVideo = false;
+          if (muteDebounceTimer !== null) {
+            window.clearTimeout(muteDebounceTimer);
+          }
+          // Ignore brief packet-jitter mutes so high-ping links don't flip-flop black between P2P and relay
+          muteDebounceTimer = window.setTimeout(() => {
+            muteDebounceTimer = null;
+            if (!this.destroyed && track.muted) {
+              entry.hasLiveP2pVideo = false;
+            }
+          }, 1800);
         };
         track.onended = () => {
+          if (muteDebounceTimer !== null) {
+            window.clearTimeout(muteDebounceTimer);
+            muteDebounceTimer = null;
+          }
           entry.videoStream = null;
           entry.hasLiveP2pVideo = false;
           if (!entry.relayVideoStream) {

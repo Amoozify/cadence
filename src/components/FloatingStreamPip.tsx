@@ -132,40 +132,61 @@ export const FloatingStreamPip: React.FC<FloatingStreamPipProps> = ({
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  const confirmedTrackIdRef = useRef<string | null>(null);
+
   // Attach MediaStream video element
   useEffect(() => {
-    setHasFrames(false);
     const el = videoRef.current;
     const stream = active?.stream ?? null;
     if (!el || !stream) {
+      confirmedTrackIdRef.current = null;
+      setHasFrames(false);
       if (el) el.srcObject = null;
       return;
     }
-    el.muted = true;
-    el.playsInline = true;
-    el.srcObject = stream;
+    const nextTrackId = stream.getVideoTracks()[0]?.id ?? null;
+    const currentStream =
+      el.srcObject instanceof MediaStream ? el.srcObject : null;
+    const currentTrackId = currentStream?.getVideoTracks()[0]?.id ?? null;
+    if (!(nextTrackId && currentTrackId === nextTrackId)) {
+      confirmedTrackIdRef.current = null;
+      setHasFrames(false);
+      el.muted = true;
+      el.playsInline = true;
+      el.srcObject = stream;
+    }
+    let timer: number | null = null;
     const check = () => {
       if (el.videoWidth > 0 && el.videoHeight > 0) {
         setHasFrames(true);
-        if (peerUid) {
+        if (peerUid && nextTrackId && confirmedTrackIdRef.current !== nextTrackId) {
+          confirmedTrackIdRef.current = nextTrackId;
           onP2pVideoLive?.(peerUid);
+        }
+        if (timer !== null) {
+          window.clearInterval(timer);
+          timer = null;
         }
       }
     };
     const tryPlay = () => {
-      void el.play().catch(() => undefined);
+      if (el.paused) {
+        void el.play().catch(() => undefined);
+      }
       check();
     };
     tryPlay();
-    const timer = window.setInterval(check, 400);
+    if (el.videoWidth <= 0 || el.videoHeight <= 0) {
+      timer = window.setInterval(check, 400);
+    }
     el.addEventListener('loadeddata', tryPlay);
     el.addEventListener('playing', tryPlay);
     return () => {
-      window.clearInterval(timer);
+      if (timer !== null) window.clearInterval(timer);
       el.removeEventListener('loadeddata', tryPlay);
       el.removeEventListener('playing', tryPlay);
     };
-  }, [active?.uid, active?.stream]);
+  }, [active?.uid, active?.stream, peerUid, onP2pVideoLive]);
 
   // Seed / clear relay image
   useEffect(() => {

@@ -199,17 +199,30 @@ const ScreenShareVideoCard: React.FC<{
       };
     }, [peerUid, subscribeRelayFrame]);
 
+  const confirmedTrackIdRef = useRef<string | null>(null);
+
   useEffect(() => {
-    setHasFrames(false);
     const el = videoRef.current;
     if (!el || !stream) {
+      confirmedTrackIdRef.current = null;
+      setHasFrames(false);
       if (el) el.srcObject = null;
       return;
     }
 
-    el.muted = true;
-    el.playsInline = true;
-    el.srcObject = stream;
+    const nextTrackId = stream.getVideoTracks()[0]?.id ?? null;
+    const currentStream =
+      el.srcObject instanceof MediaStream ? el.srcObject : null;
+    const currentTrackId = currentStream?.getVideoTracks()[0]?.id ?? null;
+    const sameTrack = Boolean(nextTrackId && currentTrackId === nextTrackId);
+
+    if (!sameTrack) {
+      confirmedTrackIdRef.current = null;
+      setHasFrames(false);
+      el.muted = true;
+      el.playsInline = true;
+      el.srcObject = stream;
+    }
 
     let frameCheckTimer: number | null = null;
     const stopFrameCheck = () => {
@@ -222,7 +235,8 @@ const ScreenShareVideoCard: React.FC<{
     const checkFrames = () => {
       if (el.videoWidth > 0 && el.videoHeight > 0) {
         setHasFrames(true);
-        if (peerUid) {
+        if (peerUid && nextTrackId && confirmedTrackIdRef.current !== nextTrackId) {
+          confirmedTrackIdRef.current = nextTrackId;
           onP2pVideoLive?.(peerUid);
         }
         stopFrameCheck();
@@ -230,7 +244,9 @@ const ScreenShareVideoCard: React.FC<{
     };
 
     const tryPlay = () => {
-      void el.play().catch(() => undefined);
+      if (el.paused) {
+        void el.play().catch(() => undefined);
+      }
       checkFrames();
     };
     tryPlay();
@@ -259,7 +275,7 @@ const ScreenShareVideoCard: React.FC<{
       el.removeEventListener('canplay', tryPlay);
       el.removeEventListener('playing', tryPlay);
     };
-  }, [stream]);
+  }, [stream, peerUid, onP2pVideoLive]);
 
   useEffect(() => {
     const handleFsChange = () => {
