@@ -102,6 +102,28 @@ export function resolveRealtimeEndpointOrder(
 }
 
 /**
+ * Dedicated endpoint resolver for Voice WebRTC signaling (`hello`, `sdp`, `ice`, `bye`).
+ * Defaults to Supabase Realtime signaling-only (raw `audio-pcm` and `screen-frame`
+ * relay are strictly blocked on Supabase in VoiceWebRtcManager, so egress stays near zero
+ * while ALL users — including ISPs that drop `*.workers.dev` with code 1006 — share the
+ * exact same signaling room). Set `VITE_VOICE_USE_CLOUDFLARE_SIGNALING=true` to use the
+ * Cloudflare Worker signaling order instead.
+ */
+export function resolveVoiceSignalingEndpointOrder(
+  room = 'voice'
+): RealtimeEndpoint[] {
+  const useCloudflare =
+    typeof import.meta !== 'undefined' &&
+    String(
+      import.meta.env?.VITE_VOICE_USE_CLOUDFLARE_SIGNALING || ''
+    ).toLowerCase() === 'true';
+  if (useCloudflare) {
+    return resolveRealtimeEndpointOrder(room);
+  }
+  return [buildSupabaseEndpoint()];
+}
+
+/**
  * Resolves the active realtime WebSocket endpoint in priority order.
  */
 export function resolveRealtimeEndpoint(

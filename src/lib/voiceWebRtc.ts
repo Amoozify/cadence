@@ -1,7 +1,7 @@
 import { supabaseAuth } from './supabase';
 import {
   isSupabaseRealtimeFallbackEnabled,
-  resolveRealtimeEndpointOrder,
+  resolveVoiceSignalingEndpointOrder,
   type RealtimeTransport,
 } from './realtimeConfig';
 
@@ -116,6 +116,14 @@ let cachedTurnExpiresAt = 0;
 let turnFetchInFlight: Promise<RTCIceServer[]> | null = null;
 let cachedTurnStatus: VoiceTurnStatus = 'idle';
 let cachedTurnDetail = '';
+
+function formatRtcError(err: unknown): string {
+  const raw = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+  return raw
+    .replace(/Failed to execute '[^']+' on 'RTCPeerConnection':\s*/i, '')
+    .trim()
+    .slice(0, 160);
+}
 
 function hasTurnUrls(servers: RTCIceServer[]): boolean {
   return servers.some((s) => {
@@ -859,6 +867,8 @@ export class VoiceWebRtcManager {
   private sdpRxCountMap = new Map<string, number>();
   private sdpTxCountMap = new Map<string, number>();
   private lastSdpErrMap = new Map<string, string>();
+  private lastHelloResendAtMap = new Map<string, number>();
+  private lastPeerResetAtMap = new Map<string, number>();
   private relayTxCount = 0;
 
   constructor(options: VoiceWebRtcOptions) {
@@ -935,7 +945,7 @@ export class VoiceWebRtcManager {
     this.clearSocketTimers();
 
     const roomKey = `voice:${this.topic.replace(/[^a-zA-Z0-9:_-]/g, '_')}`;
-    const endpoints = resolveRealtimeEndpointOrder(roomKey);
+    const endpoints = resolveVoiceSignalingEndpointOrder(roomKey);
     const safeIdx = this.useSupabaseFallback
       ? endpoints.length - 1
       : this.transportIndex % Math.max(1, endpoints.length);
@@ -1063,7 +1073,11 @@ export class VoiceWebRtcManager {
                     }
                   }
                 }
-                const intervalMs = needsFastRetry ? 3000 : 12000;
+                const intervalMs = needsFastRetry
+                  ? 3000
+                  : this.transport === 'supabase'
+                  ? 30000
+                  : 12000;
                 if (now - this.lastHelloSentAt >= intervalMs) {
                   this.lastHelloSentAt = now;
                   this.sendSignal({ kind: 'hello', fromUid: this.selfUid });
@@ -1128,7 +1142,7 @@ export class VoiceWebRtcManager {
         this.emitDiagnostics();
 
         const roomKey = `voice:${this.topic.replace(/[^a-zA-Z0-9:_-]/g, '_')}`;
-        const endpoints = resolveRealtimeEndpointOrder(roomKey);
+        const endpoints = resolveVoiceSignalingEndpointOrder(roomKey);
         const nonSupabaseCount = endpoints.filter(
           (e) => e.transport !== 'supabase'
         ).length;
@@ -1195,10 +1209,12 @@ export class VoiceWebRtcManager {
 
   private sendSignal(payload: VoiceSignalPayload): void {
     if (this.destroyed) return;
-    // Never relay raw audio/video frames over Supabase Realtime (massive egress bomb).
+    // Never relay raw audio/video frames or relay-needed over Supabase Realtime (keeps egress near zero).
     if (
       this.transport === 'supabase' &&
-      (payload.kind === 'audio-pcm' || payload.kind === 'screen-frame')
+      (payload.kind === 'audio-pcm' ||
+        payload.kind === 'screen-frame' ||
+        payload.kind === 'relay-needed')
     ) {
       return;
     }
@@ -1310,7 +1326,8 @@ export class VoiceWebRtcManager {
             (transceiver.currentDirection !== 'sendrecv' &&
               transceiver.currentDirection !== 'sendonly')) &&
           entry.pc.signalingState === 'stable' &&
-          !entry.makingOffer
+          !entry.makingOffer &&
+          (this.selfUid > entry.uid || entry.pc.remoteDescription !== null)
         ) {
           void this.negotiatePeer(entry);
         }
@@ -3091,16 +3108,33 @@ export class VoiceWebRtcManager {
         });
       }
     } catch (err) {
-      const msg =
-        err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-      this.lastSdpErrMap.set(entry.uid, `offer:${msg}`.slice(0, 90));
+      const msg = formatRtcError(err);
+      this.lastSdpErrMap.set(entry.uid, `offer:${msg}`);
       console.warn(`[Voice] negotiatePeer failed for ${entry.uid.slice(0, 8)}:`, msg);
+      if (err instanceof Error && err.name === 'OperationError') {
+        this.resetBrokenPeer(entry.uid, 'offer_op_error');
+      }
     } finally {
       entry.makingOffer = false;
-      if (entry.needsNegotiation && pc.signalingState === 'stable') {
+      if (entry.needsNegotiation && pc.signalingState === 'stable' && this.peers.get(entry.uid) === entry) {
         void this.negotiatePeer(entry);
       }
     }
+  }
+
+  private resetBrokenPeer(peerUid: string, reason: string): boolean {
+    if (this.destroyed) return false;
+    const now = Date.now();
+    const last = this.lastPeerResetAtMap.get(peerUid) ?? 0;
+    if (now - last < 15000) return false;
+    this.lastPeerResetAtMap.set(peerUid, now);
+    console.warn(`[Voice] Resetting RTCPeerConnection for ${peerUid.slice(0, 8)} (${reason})`);
+    this.closePeer(peerUid);
+    this.ensurePeer(peerUid, this.selfUid > peerUid);
+    if (this.selfUid < peerUid) {
+      this.sendSignal({ kind: 'hello', fromUid: this.selfUid });
+    }
+    return true;
   }
 
   private ensurePeer(peerUid: string, initiateOffer: boolean): PeerEntry {
@@ -3177,16 +3211,18 @@ export class VoiceWebRtcManager {
           scheduleRelayFallback(1500);
           return;
         }
-        if (!entry.relayFallbackActive) {
-          console.info(
-            `[Voice] Peer ${peerUid.slice(0, 8)} switched to WebSocket relay (P2P still ${pc.connectionState || pc.iceConnectionState})`
-          );
+        if (this.transport !== 'supabase') {
+          if (!entry.relayFallbackActive) {
+            console.info(
+              `[Voice] Peer ${peerUid.slice(0, 8)} switched to WebSocket relay (P2P still ${pc.connectionState || pc.iceConnectionState})`
+            );
+          }
+          entry.relayFallbackActive = true;
+          this.notifyRelayNeeded(entry, true);
+          this.onPeerModeChange?.(peerUid, 'relay');
+          this.refreshRelayCaptureState();
+          this.refreshScreenRelayState();
         }
-        entry.relayFallbackActive = true;
-        this.notifyRelayNeeded(entry, true);
-        this.onPeerModeChange?.(peerUid, 'relay');
-        this.refreshRelayCaptureState();
-        this.refreshScreenRelayState();
         // If peer stays stuck in connecting/checking (e.g. initial STUN-only or stale mobile NAT), retry ICE once with latest ICE servers
         entry.relayTimer = window.setTimeout(() => {
           entry.relayTimer = null;
@@ -3260,7 +3296,9 @@ export class VoiceWebRtcManager {
     };
 
     pc.onnegotiationneeded = () => {
-      void this.negotiatePeer(entry);
+      if (this.selfUid > peerUid || pc.remoteDescription !== null) {
+        void this.negotiatePeer(entry);
+      }
     };
 
     pc.ontrack = (evt) => {
@@ -3438,14 +3476,21 @@ export class VoiceWebRtcManager {
         }
         entry.p2pConnected = false;
         entry.p2pMediaStalled = false;
-        entry.relayFallbackActive = true;
-        console.warn(
-          `[Voice] Peer ${peerUid.slice(0, 8)} P2P failed — falling back to bidirectional WebSocket relay`
-        );
-        this.notifyRelayNeeded(entry, true);
-        this.onPeerModeChange?.(peerUid, 'relay');
-        this.refreshRelayCaptureState();
-        this.refreshScreenRelayState();
+        if (this.transport !== 'supabase') {
+          entry.relayFallbackActive = true;
+          console.warn(
+            `[Voice] Peer ${peerUid.slice(0, 8)} P2P failed — falling back to bidirectional WebSocket relay`
+          );
+          this.notifyRelayNeeded(entry, true);
+          this.onPeerModeChange?.(peerUid, 'relay');
+          this.refreshRelayCaptureState();
+          this.refreshScreenRelayState();
+        } else {
+          console.warn(
+            `[Voice] Peer ${peerUid.slice(0, 8)} WebRTC P2P/TURN failed — retrying ICE (Supabase signaling-only mode)`
+          );
+          this.onPeerModeChange?.(peerUid, 'connecting');
+        }
         if (pc.connectionState === 'failed') {
           try {
             pc.restartIce();
@@ -3477,14 +3522,18 @@ export class VoiceWebRtcManager {
             }
             entry.p2pConnected = false;
             entry.p2pMediaStalled = false;
-            entry.relayFallbackActive = true;
-            console.warn(
-              `[Voice] Peer ${peerUid.slice(0, 8)} P2P disconnected — falling back to bidirectional WebSocket relay`
-            );
-            this.notifyRelayNeeded(entry, true);
-            this.onPeerModeChange?.(peerUid, 'relay');
-            this.refreshRelayCaptureState();
-            this.refreshScreenRelayState();
+            if (this.transport !== 'supabase') {
+              entry.relayFallbackActive = true;
+              console.warn(
+                `[Voice] Peer ${peerUid.slice(0, 8)} P2P disconnected — falling back to bidirectional WebSocket relay`
+              );
+              this.notifyRelayNeeded(entry, true);
+              this.onPeerModeChange?.(peerUid, 'relay');
+              this.refreshRelayCaptureState();
+              this.refreshScreenRelayState();
+            } else {
+              this.onPeerModeChange?.(peerUid, 'connecting');
+            }
           }, 1800);
         }
       }
@@ -3729,14 +3778,21 @@ export class VoiceWebRtcManager {
           entry.audioStallStrikes += 1;
           if (!entry.p2pMediaStalled && entry.audioStallStrikes >= 3) {
             entry.p2pMediaStalled = true;
-            entry.relayFallbackActive = true;
-            console.warn(
-              `[Voice] Peer ${entry.uid.slice(0, 8)} P2P watchdog detected 0 inbound audio bytes — requesting bidirectional relay`
-            );
-            this.notifyRelayNeeded(entry, true);
-            this.onPeerModeChange?.(entry.uid, 'relay');
-            this.refreshRelayCaptureState();
-            this.refreshScreenRelayState();
+            if (this.transport !== 'supabase') {
+              entry.relayFallbackActive = true;
+              console.warn(
+                `[Voice] Peer ${entry.uid.slice(0, 8)} P2P watchdog detected 0 inbound audio bytes — requesting bidirectional relay`
+              );
+              this.notifyRelayNeeded(entry, true);
+              this.onPeerModeChange?.(entry.uid, 'relay');
+              this.refreshRelayCaptureState();
+              this.refreshScreenRelayState();
+            } else {
+              console.warn(
+                `[Voice] Peer ${entry.uid.slice(0, 8)} P2P watchdog detected 0 inbound audio bytes — restarting ICE`
+              );
+              this.onPeerModeChange?.(entry.uid, 'connecting');
+            }
             try {
               entry.pc.restartIce();
               if (this.selfUid > entry.uid && entry.pc.signalingState === 'stable') {
@@ -3889,20 +3945,37 @@ export class VoiceWebRtcManager {
       ) {
         // Re-send existing offer (even if signalingState is 'have-local-offer') in case peer joined WebSocket after we sent it!
         if (existing.pc.localDescription) {
-          this.sendSignal({
-            kind: 'sdp',
-            fromUid: this.selfUid,
-            toUid: signal.fromUid,
-            description: existing.pc.localDescription.toJSON(),
-          });
-          existing.localCandidates.forEach((cand) => {
+          const now = Date.now();
+          const lastResend = this.lastHelloResendAtMap.get(signal.fromUid) ?? 0;
+          if (now - lastResend >= 6000) {
+            this.lastHelloResendAtMap.set(signal.fromUid, now);
             this.sendSignal({
-              kind: 'ice',
+              kind: 'sdp',
               fromUid: this.selfUid,
               toUid: signal.fromUid,
-              candidate: cand,
+              description: existing.pc.localDescription.toJSON(),
             });
-          });
+            // Cap re-sent candidates and prefer relay/srflx over duplicate host candidates
+            const prioritized = [...existing.localCandidates]
+              .sort((a, b) => {
+                const score = (c: RTCIceCandidateInit) => {
+                  const s = c.candidate || '';
+                  if (s.includes(' typ relay')) return 3;
+                  if (s.includes(' typ srflx')) return 2;
+                  return 1;
+                };
+                return score(b) - score(a);
+              })
+              .slice(0, 16);
+            prioritized.forEach((cand) => {
+              this.sendSignal({
+                kind: 'ice',
+                fromUid: this.selfUid,
+                toUid: signal.fromUid,
+                candidate: cand,
+              });
+            });
+          }
         } else if (existing.pc.signalingState === 'stable') {
           void (async () => {
             try {
@@ -3917,6 +3990,7 @@ export class VoiceWebRtcManager {
                 await existing.pc.setLocalDescription(offer);
               }
               if (existing.pc.localDescription) {
+                this.lastHelloResendAtMap.set(signal.fromUid, Date.now());
                 this.sendSignal({
                   kind: 'sdp',
                   fromUid: this.selfUid,
@@ -3925,10 +3999,12 @@ export class VoiceWebRtcManager {
                 });
               }
             } catch (err) {
-              const msg =
-                err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-              this.lastSdpErrMap.set(signal.fromUid, `helloOffer:${msg}`.slice(0, 90));
+              const msg = formatRtcError(err);
+              this.lastSdpErrMap.set(signal.fromUid, `helloOffer:${msg}`);
               console.warn(`[Voice] hello offer failed for ${signal.fromUid.slice(0, 8)}:`, msg);
+              if (err instanceof Error && err.name === 'OperationError') {
+                this.resetBrokenPeer(signal.fromUid, 'hello_offer_op_error');
+              }
             } finally {
               existing.makingOffer = false;
             }
@@ -4107,6 +4183,10 @@ export class VoiceWebRtcManager {
       );
       try {
         const desc = signal.description;
+        // Ignore stale/duplicate answers once we're no longer waiting for one
+        if (desc.type === 'answer' && pc.signalingState !== 'have-local-offer') {
+          return;
+        }
         const offerCollision =
           desc.type === 'offer' &&
           (entry.makingOffer || pc.signalingState !== 'stable');
@@ -4242,10 +4322,12 @@ export class VoiceWebRtcManager {
         }
         this.lastSdpErrMap.delete(signal.fromUid);
       } catch (err) {
-        const msg =
-          err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-        this.lastSdpErrMap.set(signal.fromUid, `sdp:${msg}`.slice(0, 90));
+        const msg = formatRtcError(err);
+        this.lastSdpErrMap.set(signal.fromUid, `sdp:${msg}`);
         console.warn(`[Voice] SDP error with ${signal.fromUid.slice(0, 8)}:`, msg);
+        if (err instanceof Error && err.name === 'OperationError') {
+          this.resetBrokenPeer(signal.fromUid, 'remote_sdp_op_error');
+        }
         this.emitDiagnostics();
       }
       return;
@@ -4275,6 +4357,7 @@ export class VoiceWebRtcManager {
     this.sdpRxCountMap.delete(peerUid);
     this.sdpTxCountMap.delete(peerUid);
     this.lastSdpErrMap.delete(peerUid);
+    this.lastHelloResendAtMap.delete(peerUid);
 
     if (entry.relayTimer !== null) {
       window.clearTimeout(entry.relayTimer);
@@ -4564,6 +4647,8 @@ export class VoiceWebRtcManager {
     this.sdpRxCountMap.clear();
     this.sdpTxCountMap.clear();
     this.lastSdpErrMap.clear();
+    this.lastHelloResendAtMap.clear();
+    this.lastPeerResetAtMap.clear();
     this.onPlaybackBlockedChange?.(false);
 
     for (const uid of Array.from(this.peers.keys())) {
