@@ -21,7 +21,7 @@ export type CenterDestination =
   | { kind: 'music' }
   | { kind: 'movies' }
   | { kind: 'games' }
-  | { kind: 'youtube' }
+  | { kind: 'world' }
   | { kind: 'explore' }
   | { kind: 'admin' }
   | { kind: 'dm'; peerUid: string }

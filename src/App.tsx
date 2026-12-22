@@ -192,7 +192,7 @@ import { VoskPlusView } from './components/VoskPlusView';
 import { MusicPlayerView } from './components/MusicPlayerView';
 import { MoviesView } from './components/MoviesView';
 import { GamesView } from './components/GamesView';
-import { YouTubeView } from './components/YouTubeView';
+import { VoskWorldView } from './components/VoskWorldView';
 import { FloatingMusicWidget } from './components/FloatingMusicWidget';
 import {
   FloatingStreamItem,
@@ -792,11 +792,30 @@ export default function App() {
   const [navMode, setNavMode] = useState<'home' | 'server'>('home');
   const [focusedPulseId, setFocusedPulseId] = useState<string | null>(null);
   const [focusedMovie, setFocusedMovie] = useState<MovieSharePayload | null>(null);
+  const [pendingWorldCode, setPendingWorldCode] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const code = new URLSearchParams(window.location.search).get('world');
+      return code && code.trim() ? code.trim().toUpperCase().slice(0, 12) : null;
+    } catch {
+      return null;
+    }
+  });
   const [activeServerId, setActiveServerId] = useState<string>(
     DEFAULT_COMMUNITY_SERVER.id
   );
-  const [destination, setDestination] = useState<CenterDestination>({
-    kind: 'friends',
+  const [destination, setDestination] = useState<CenterDestination>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const code = new URLSearchParams(window.location.search).get('world');
+        if (code && code.trim()) {
+          return { kind: 'world' };
+        }
+      } catch {
+        // ignore URL parse error
+      }
+    }
+    return { kind: 'friends' };
   });
   const [activeVoice, setActiveVoice] = useState<{
     serverId: string;
@@ -10755,15 +10774,344 @@ export default function App() {
       );
     }
 
-    if (destination.kind === 'youtube') {
+    if (destination.kind === 'world') {
+      const renderInWorldVoicePlaza = () => {
+        const voiceServers = servers.filter((s) => s.voiceChannels.length > 0);
+        return (
+          <div className="flex h-full flex-col overflow-y-auto bg-[#0F152B] p-6 text-white">
+            <div className="mx-auto w-full max-w-3xl space-y-5">
+              <div>
+                <h2 className="font-display text-2xl font-black tracking-wide">
+                  Voice Plaza Lounges
+                </h2>
+                <p className="mt-1 text-sm text-white/65">
+                  Join a live voice channel without leaving Vosk Valley — your overhead voice icon reacts in real time.
+                </p>
+              </div>
+              {voiceServers.map((srv) => (
+                <div
+                  key={srv.id}
+                  className="rounded-2xl bg-white/6 p-4 ring-1 ring-white/10"
+                >
+                  <p className="font-display text-sm font-extrabold text-[#38BDF8]">
+                    {srv.name}
+                  </p>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    {srv.voiceChannels.map((vc) => {
+                      const isJoined =
+                        activeVoice?.serverId === srv.id &&
+                        activeVoice?.channelId === vc.id;
+                      const count = allMembersWithSelf.filter(
+                        (m) =>
+                          m.activeVoiceServerId === srv.id &&
+                          m.activeVoiceChannelId === vc.id
+                      ).length;
+                      return (
+                        <button
+                          key={vc.id}
+                          type="button"
+                          onClick={() => handleJoinVoice(srv.id, vc.id)}
+                          className={`flex items-center justify-between rounded-xl px-4 py-3 text-left transition-colors ${
+                            isJoined
+                              ? 'bg-[#4ADE80] text-[#11131C]'
+                              : 'bg-white/8 text-white hover:bg-white/15'
+                          }`}
+                        >
+                          <span className="font-display text-sm font-black">
+                            {vc.name}
+                          </span>
+                          <span className="font-mono text-xs font-bold opacity-80">
+                            {isJoined ? 'Joined' : `${count} live`}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      };
+
+      const renderWorldFeature = (feature: string) => {
+        const friendSet = new Set(acceptedFriends);
+        const giftRecipients = allMembersWithSelf
+          .filter((m) => !m.isBot && m.uid !== selfUid)
+          .sort((a, b) => {
+            const af = friendSet.has(a.uid) ? 0 : 1;
+            const bf = friendSet.has(b.uid) ? 0 : 1;
+            if (af !== bf) return af - bf;
+            return a.displayName.localeCompare(b.displayName);
+          });
+
+        if (feature === 'voice') return renderInWorldVoicePlaza();
+
+        if (feature === 'quests') {
+          return (
+            <QuestsView
+              questState={questState}
+              activeVoskPlusTier={activeVoskPlusTier}
+              pendingGifts={pendingGifts}
+              isInVoiceChannel={Boolean(activeVoice)}
+              isStreamingInVoice={Boolean(activeVoice && isSharingScreen)}
+              activeVoiceChannelName={activeVoiceChannel?.name ?? null}
+              onClaimDaily={handleClaimDailyQuest}
+              onClaimVoiceHour={handleClaimVoiceHourQuest}
+              onClaimStream={handleClaimStreamQuest}
+              onClaimText={handleClaimTextQuest}
+              onClaimGift={(gift) => void handleClaimVcoinGift(gift)}
+              onOpenShop={() => {}}
+              onOpenVoskPlus={() => {}}
+              onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+              isRightPanelOpen={false}
+              onToggleRightPanel={() => {}}
+            />
+          );
+        }
+
+        if (feature === 'shop') {
+          return (
+            <ShopView
+              selfMember={selfMember}
+              questState={questState}
+              activeVoskPlusTier={activeVoskPlusTier}
+              giftRecipients={giftRecipients}
+              onBuyDecoration={handleBuyDecoration}
+              onGiftDecoration={handleGiftDecoration}
+              onEquipDecoration={handleEquipDecoration}
+              onBuyBuddy={handleBuyScreenBuddy}
+              onToggleBuddy={handleToggleScreenBuddy}
+              onOpenPurchaseInvoices={() => {
+                setSettingsInitialTab('invoices');
+                setIsSettingsOpen(true);
+              }}
+              onOpenVoskPlus={() => {}}
+              onOpenQuests={() => {}}
+              onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+              isRightPanelOpen={false}
+              onToggleRightPanel={() => {}}
+            />
+          );
+        }
+
+        if (feature === 'music') {
+          return (
+            <MusicPlayerView
+              userDisplayName={selfMember.displayName}
+              members={allMembersWithSelf}
+              friendPeerUids={acceptedFriends}
+              selfUid={selfUid}
+              isMiniPlayerEnabled={isFloatingMusicEnabled}
+              onToggleMiniPlayer={() =>
+                setFloatingMusicEnabled(!isFloatingMusicEnabled)
+              }
+              onShareTrackToDm={(peerUid, track, note) => {
+                musicTasteEngine.recordShare(track);
+                const payload = encodeRichMessage({
+                  replyTo: null,
+                  musicShare: {
+                    id: track.id,
+                    title: track.title,
+                    artist: track.artist,
+                    genre: track.genre,
+                    durationSec: track.durationSec,
+                    artworkUrl: track.artworkUrl,
+                    streamUrl: track.streamUrl,
+                    source: track.source,
+                    ...(track.isPreview ? { isPreview: true } : {}),
+                    ...(track.isLive ? { isLive: true } : {}),
+                    ...(note?.trim() ? { note: note.trim() } : {}),
+                  },
+                  body: '',
+                });
+                handleSendDm(peerUid, payload);
+              }}
+              onOpenDm={(peerUid) => {
+                setNavMode('home');
+                setDestination({ kind: 'dm', peerUid });
+              }}
+              onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+              isRightPanelOpen={false}
+              onToggleRightPanel={() => {}}
+            />
+          );
+        }
+
+        if (feature === 'movies') {
+          return (
+            <MoviesView
+              selfMember={selfMember}
+              members={allMembersWithSelf}
+              friendPeerUids={acceptedFriends}
+              focusedMovie={focusedMovie}
+              onClearFocusedMovie={() => setFocusedMovie(null)}
+              onShareMovieToDm={(peerUid, movie, note) => {
+                const payload = encodeRichMessage({
+                  replyTo: null,
+                  movieShare: {
+                    id: movie.id,
+                    type: movie.type,
+                    title: movie.title,
+                    year: movie.year || undefined,
+                    genres: movie.genres.slice(0, 4),
+                    imdbRating: movie.imdbRating,
+                    runtime: movie.runtime || undefined,
+                    posterUrl: movie.posterUrl,
+                    backdropUrl: movie.backdropUrl || undefined,
+                    description: movie.description
+                      ? movie.description.slice(0, 240)
+                      : undefined,
+                    badge: movie.badge,
+                    ...(note?.trim() ? { note: note.trim() } : {}),
+                  },
+                  body: '',
+                });
+                handleSendDm(peerUid, payload);
+              }}
+              onOpenDm={(peerUid) => {
+                setNavMode('home');
+                setDestination({ kind: 'dm', peerUid });
+              }}
+              onOpenProfileSettings={() => {
+                setSettingsInitialTab('profile');
+                setIsSettingsOpen(true);
+              }}
+              onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+            />
+          );
+        }
+
+        if (feature === 'games') {
+          return (
+            <GamesView
+              selfMember={selfMember}
+              members={allMembersWithSelf}
+              friendPeerUids={acceptedFriends}
+              onInviteFriendToGame={(peerUid, game, roomCode?: string) => {
+                const payload = encodeRichMessage({
+                  replyTo: null,
+                  body: roomCode
+                    ? `🎯 Squad Invite! Join my **${game.title}** (${game.modeTag}) lobby in Voskchat Arcade! Room Code: **${roomCode}**`
+                    : `🎯 Challenge! Come play **${game.title}** (${game.modeTag}) with me in Voskchat Arcade!`,
+                });
+                handleSendDm(peerUid, payload);
+              }}
+              onOpenProfileSettings={() => {
+                setSettingsInitialTab('profile');
+                setIsSettingsOpen(true);
+              }}
+              onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+            />
+          );
+        }
+
+        if (feature === 'explore') {
+          return (
+            <ExplorePulseView
+              servers={servers}
+              members={allMembersWithSelf}
+              friendPeerUids={acceptedFriends}
+              selfMember={selfMember}
+              unreadDmNotifications={unreadDmNotifications}
+              recentDmPeers={dmPeers}
+              focusedDropId={focusedPulseId}
+              onClearFocusedDrop={() => setFocusedPulseId(null)}
+              onShareReelToDm={(peerUid, reel) => {
+                const payload = encodeRichMessage({
+                  replyTo: null,
+                  reelShare: reel,
+                  body: '',
+                });
+                handleSendDm(peerUid, payload);
+              }}
+              onOpenDm={(peerUid) => {
+                setNavMode('home');
+                setDestination({ kind: 'dm', peerUid });
+              }}
+              onOpenMusicTrack={(track) => {
+                musicDeckEngine.playTrack(track);
+              }}
+              onOpenServer={(srvId) => {
+                setNavMode('server');
+                setActiveServerId(srvId);
+                const target = servers.find((s) => s.id === srvId);
+                if (target?.textChannels[0]) {
+                  setDestination({
+                    kind: 'text',
+                    serverId: srvId,
+                    channelId: target.textChannels[0].id,
+                  });
+                }
+              }}
+              onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+              onPulseDropPublished={(drop) => {
+                if (!drop.mediaUrl.startsWith('data:')) {
+                  presenceRef.current?.sendChatSignal({
+                    kind: 'pulse_drop_upsert',
+                    drop: drop as unknown as Record<string, unknown>,
+                  });
+                }
+              }}
+              onPulseDropDeleted={(dropId) => {
+                presenceRef.current?.sendChatSignal({
+                  kind: 'pulse_drop_delete',
+                  dropId,
+                });
+              }}
+            />
+          );
+        }
+
+        return (
+          <FriendsView
+            selfUid={selfUid}
+            members={allMembersWithSelf}
+            relations={friendRelations}
+            onOpenDm={(peerUid) => {
+              setNavMode('home');
+              setDestination({ kind: 'dm', peerUid });
+            }}
+            onInspectMember={(member) => openMemberProfile(member.uid)}
+            onAcceptFriend={handleAcceptFriend}
+            onRemoveRelation={handleRemoveRelation}
+            onOpenAddFriend={() => setIsAddFriendOpen(true)}
+            onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+            isRightPanelOpen={false}
+            onToggleRightPanel={() => {}}
+            onContextMenuMember={handleOpenMemberContextMenu}
+          />
+        );
+      };
+
       return (
-        <YouTubeView
+        <VoskWorldView
           selfMember={selfMember}
-          onOpenProfileSettings={() => {
+          members={allMembersWithSelf}
+          friendPeerUids={acceptedFriends}
+          initialRoomCode={pendingWorldCode}
+          vcoinBalance={questState.vcoinBalance}
+          dailyStreak={questState.dailyStreak}
+          isMuted={isMuted}
+          isDeafened={isDeafened}
+          selfSpeaking={selfSpeaking}
+          speakingUids={remoteSpeakingMap}
+          hasActiveVoice={Boolean(activeVoice)}
+          onToggleMute={handleToggleMute}
+          onToggleDeafen={handleToggleDeafen}
+          onSendDmInvite={(peerUid, roomCode, inviteUrl) => {
+            const text = inviteUrl
+              ? `Join my Vosk World lobby (${roomCode})! ${inviteUrl}`
+              : `Join my Vosk World lobby! Code: ${roomCode}`;
+            handleSendDm(peerUid, text);
+          }}
+          renderInWorldFeature={(feature) => renderWorldFeature(feature)}
+          onOpenSettings={() => {
             setSettingsInitialTab('profile');
             setIsSettingsOpen(true);
           }}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+          onClearInitialRoomCode={() => setPendingWorldCode(null)}
         />
       );
     }
@@ -11328,7 +11676,7 @@ export default function App() {
           : 'bg-[#DCE0FF] dark:bg-[#0F111A]'
       }`}
     >
-      {christmasMode && (
+      {christmasMode && destination.kind !== 'world' && (
         <>
           <ChristmasGarland className="z-30" />
           <SnowfallOverlay zIndexClass="z-20" />
@@ -11348,14 +11696,14 @@ export default function App() {
             destination.kind !== 'music' &&
             destination.kind !== 'movies' &&
             destination.kind !== 'games' &&
-            destination.kind !== 'youtube'
+            destination.kind !== 'world'
           }
           isExploreActive={destination.kind === 'explore'}
           isMusicActive={destination.kind === 'music'}
           isMusicPlaying={isMusicDeckPlaying}
           isMoviesActive={destination.kind === 'movies'}
           isGamesActive={destination.kind === 'games'}
-          isYouTubeActive={destination.kind === 'youtube'}
+          isWorldActive={destination.kind === 'world'}
           unreadByServer={unreadByServer}
           mentionUnreadByServer={mentionUnreadByServer}
           unreadDmNotifications={unreadDmNotifications}
@@ -11381,9 +11729,9 @@ export default function App() {
             setNavMode('home');
             setDestination({ kind: 'games' });
           }}
-          onSelectYouTube={() => {
+          onSelectWorld={() => {
             setNavMode('home');
-            setDestination({ kind: 'youtube' });
+            setDestination({ kind: 'world' });
           }}
           onSelectDm={(peerUid) => {
             setNavMode('home');
@@ -11406,7 +11754,7 @@ export default function App() {
         {destination.kind !== 'explore' &&
           destination.kind !== 'movies' &&
           destination.kind !== 'games' &&
-          destination.kind !== 'youtube' && (
+          destination.kind !== 'world' && (
         <ChannelSidebar
           mode={navMode}
           server={activeServer}
@@ -11521,14 +11869,14 @@ export default function App() {
                 destination.kind !== 'music' &&
                 destination.kind !== 'movies' &&
                 destination.kind !== 'games' &&
-                destination.kind !== 'youtube'
+                destination.kind !== 'world'
               }
               isExploreActive={destination.kind === 'explore'}
               isMusicActive={destination.kind === 'music'}
               isMusicPlaying={isMusicDeckPlaying}
               isMoviesActive={destination.kind === 'movies'}
               isGamesActive={destination.kind === 'games'}
-              isYouTubeActive={destination.kind === 'youtube'}
+              isWorldActive={destination.kind === 'world'}
               unreadByServer={unreadByServer}
               mentionUnreadByServer={mentionUnreadByServer}
               unreadDmNotifications={unreadDmNotifications}
@@ -11559,9 +11907,9 @@ export default function App() {
                 setDestination({ kind: 'games' });
                 setIsMobileSidebarOpen(false);
               }}
-              onSelectYouTube={() => {
+              onSelectWorld={() => {
                 setNavMode('home');
-                setDestination({ kind: 'youtube' });
+                setDestination({ kind: 'world' });
                 setIsMobileSidebarOpen(false);
               }}
               onSelectDm={(peerUid) => {
@@ -11860,7 +12208,7 @@ export default function App() {
         destination.kind !== 'music' &&
         destination.kind !== 'movies' &&
         destination.kind !== 'games' &&
-        destination.kind !== 'youtube' &&
+        destination.kind !== 'world' &&
         destination.kind !== 'explore' && (
         <div className="fixed inset-y-0 right-0 z-30 flex lg:static lg:z-auto">
           <RightPanel
@@ -12328,10 +12676,12 @@ export default function App() {
           />
         );
       })()}
-      <ScreenBuddiesOverlay
-        activeBuddyIds={questState.activePetIds ?? []}
-        onDeactivateBuddy={(id) => void handleToggleScreenBuddy(id)}
-      />
+      {destination.kind !== 'world' && (
+        <ScreenBuddiesOverlay
+          activeBuddyIds={questState.activePetIds ?? []}
+          onDeactivateBuddy={(id) => void handleToggleScreenBuddy(id)}
+        />
+      )}
       <NotificationDrawer />
     </div>
     </NotificationsProvider>
