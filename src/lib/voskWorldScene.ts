@@ -1350,6 +1350,7 @@ export function createVoskWorldScene(
   let activePointerId: number | null = null;
   let lastPointerX = 0;
   let lastPointerY = 0;
+  let hasHoverPos = false;
   const pressedKeys = new Set<string>();
   let nearestZoneId: WorldFeatureId | null = null;
   let nearestNpcId: string | null = null;
@@ -1363,6 +1364,7 @@ export function createVoskWorldScene(
   };
 
   const resetPointerDrag = () => {
+    hasHoverPos = false;
     if (activePointerId !== null) {
       try {
         renderer.domElement.releasePointerCapture(activePointerId);
@@ -1445,24 +1447,58 @@ export function createVoskWorldScene(
   const handleKeyUp = (e: KeyboardEvent) => pressedKeys.delete(e.code);
   const handlePointerDown = (e: PointerEvent) => {
     if (currentMode !== 'world' || cameraFocus !== 'default') return;
-    if (e.button !== 0 || activePointerId !== null) return;
-    activePointerId = e.pointerId;
-    lastPointerX = e.clientX;
-    lastPointerY = e.clientY;
-    try {
-      renderer.domElement.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore
+    if (e.button !== 0) return;
+    // Try pointer lock for seamless infinite 360° look (gracefully falls back to free hover-look in iframes)
+    if (e.pointerType === 'mouse' && document.pointerLockElement !== renderer.domElement) {
+      try {
+        const res = renderer.domElement.requestPointerLock?.() as unknown as Promise<void> | undefined;
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch {
+        // ignore if blocked by iframe/browser
+      }
+    }
+    if (e.pointerType !== 'mouse' && activePointerId === null) {
+      activePointerId = e.pointerId;
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+      hasHoverPos = true;
+      try {
+        renderer.domElement.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
     }
   };
   const handlePointerMove = (e: PointerEvent) => {
-    if (activePointerId !== e.pointerId || currentMode !== 'world' || cameraFocus !== 'default') return;
-    const dx = THREE.MathUtils.clamp(e.clientX - lastPointerX, -90, 90);
-    const dy = THREE.MathUtils.clamp(e.clientY - lastPointerY, -90, 90);
-    lastPointerX = e.clientX;
-    lastPointerY = e.clientY;
-    camOrbitYaw -= dx * 0.0068;
-    camOrbitPitch = THREE.MathUtils.clamp(camOrbitPitch + dy * 0.0048, 0.18, 0.88);
+    if (currentMode !== 'world' || cameraFocus !== 'default') {
+      hasHoverPos = false;
+      return;
+    }
+    // Touch still uses drag; mouse rotates freely WITHOUT holding any button!
+    if (e.pointerType !== 'mouse' && activePointerId !== e.pointerId) return;
+
+    let dx = 0;
+    let dy = 0;
+    if (document.pointerLockElement === renderer.domElement) {
+      dx = THREE.MathUtils.clamp(e.movementX || 0, -100, 100);
+      dy = THREE.MathUtils.clamp(e.movementY || 0, -100, 100);
+    } else {
+      if (!hasHoverPos) {
+        hasHoverPos = true;
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+        return;
+      }
+      dx = THREE.MathUtils.clamp(e.clientX - lastPointerX, -90, 90);
+      dy = THREE.MathUtils.clamp(e.clientY - lastPointerY, -90, 90);
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+    }
+    camOrbitYaw -= dx * 0.0056;
+    camOrbitPitch = THREE.MathUtils.clamp(camOrbitPitch + dy * 0.0042, 0.16, 0.88);
+  };
+  const handlePointerLeave = () => {
+    hasHoverPos = false;
   };
   const handlePointerUp = (e: PointerEvent) => {
     if (activePointerId === e.pointerId) resetPointerDrag();
@@ -1495,6 +1531,8 @@ export function createVoskWorldScene(
   window.addEventListener('resize', handleResize);
   renderer.domElement.addEventListener('pointerdown', handlePointerDown);
   renderer.domElement.addEventListener('pointermove', handlePointerMove);
+  renderer.domElement.addEventListener('pointerenter', handlePointerLeave);
+  renderer.domElement.addEventListener('pointerleave', handlePointerLeave);
   renderer.domElement.addEventListener('pointerup', handlePointerUp);
   renderer.domElement.addEventListener('pointercancel', handlePointerUp);
   renderer.domElement.addEventListener('wheel', handleWheel, { passive: true });
@@ -2225,6 +2263,9 @@ export function createVoskWorldScene(
       cameraFocus = 'default';
       resetPointerDrag();
       pressedKeys.clear();
+      if (mode !== 'world' && document.pointerLockElement === renderer.domElement) {
+        try { document.exitPointerLock?.(); } catch { /* ignore */ }
+      }
       if (mode === 'world') {
         if (activeGameMode === 'valley') {
           selfPos.set(0, 0, LOBBY_CENTER_Z + 1.8);
@@ -2258,6 +2299,9 @@ export function createVoskWorldScene(
       cameraFocus = focus;
       resetPointerDrag();
       pressedKeys.clear();
+      if (focus !== 'default' && document.pointerLockElement === renderer.domElement) {
+        try { document.exitPointerLock?.(); } catch { /* ignore */ }
+      }
     },
     setSelfSpeaking: (s) => { selfSpeaking = s; },
     setSelfMuted: (m) => { selfMuted = m; },
@@ -2359,11 +2403,20 @@ export function createVoskWorldScene(
       window.removeEventListener('resize', handleResize);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       renderer.domElement.removeEventListener('pointermove', handlePointerMove);
+      renderer.domElement.removeEventListener('pointerenter', handlePointerLeave);
+      renderer.domElement.removeEventListener('pointerleave', handlePointerLeave);
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
       renderer.domElement.removeEventListener('pointercancel', handlePointerUp);
       renderer.domElement.removeEventListener('wheel', handleWheel);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
+      if (document.pointerLockElement === renderer.domElement) {
+        try {
+          document.exitPointerLock?.();
+        } catch {
+          // ignore
+        }
+      }
 
       if (partyRuntime) {
         partyRuntime.dispose();
