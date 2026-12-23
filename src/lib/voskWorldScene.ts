@@ -324,6 +324,7 @@ export interface VoskWorldController {
   toggleVehicle: () => void;
   rpInteract: (alt?: boolean) => void;
   rpSelectRole: (role: RpRoleId) => void;
+  rpStartMission: (contractId: string) => void;
   rpSpawnVehicle: (kind: 'sports' | 'muscle' | 'pickup' | 'police' | 'taxi' | 'ems') => void;
   rpSetWaypoint: (poiId: RpLocationDef['id'] | null) => void;
   rpBribePolice: () => void;
@@ -843,7 +844,7 @@ export function createVoskWorldScene(
   scene.environment = envTex;
   pmrem.dispose();
 
-  const camera = new THREE.PerspectiveCamera(50, initW / initH, 0.35, 680);
+  const camera = new THREE.PerspectiveCamera(50, initW / initH, 0.35, 1400);
 
   // Warm golden-hour sunlight + cool sky/earth hemisphere fill (zero flat dark ambient!)
   const hemi = new THREE.HemisphereLight('#a6c9ec', '#566149', 0.92);
@@ -1291,8 +1292,8 @@ export function createVoskWorldScene(
   const partySkyFog = new THREE.FogExp2('#18223d', 0.0016);
   const rallySkyBg = new THREE.Color('#101728');
   const rallySkyFog = new THREE.FogExp2('#162036', 0.0022);
-  const cityRpBg = new THREE.Color('#6dbef5');
-  const cityRpFog = new THREE.FogExp2('#a9d9fa', 0.00145);
+  const cityRpBg = new THREE.Color('#5cb4f2');
+  const cityRpFog = new THREE.FogExp2('#9ed4fa', 0.00072);
 
   let activeGameMode: GameModeId = 'valley';
   let partyRuntime: PartyModeRuntime | null = null;
@@ -2641,6 +2642,10 @@ export function createVoskWorldScene(
       const yBox = { v: selfYaw };
       cityRpRuntime.selectRole(role, selfPos, yBox, showToast);
       selfYaw = yBox.v;
+    },
+    rpStartMission: (contractId) => {
+      if (activeGameMode !== 'cityrp' || !cityRpRuntime) return;
+      cityRpRuntime.startContract(contractId, playSoftChime, showToast);
     },
     rpSpawnVehicle: (kind) => {
       if (activeGameMode !== 'cityrp' || !cityRpRuntime) return;

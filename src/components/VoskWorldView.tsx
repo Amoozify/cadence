@@ -1334,6 +1334,7 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
           onInteract={(alt) => controllerRef.current?.rpInteract(alt)}
           onToggleVehicle={() => controllerRef.current?.toggleVehicle()}
           onSelectRole={(role) => controllerRef.current?.rpSelectRole(role)}
+          onStartMission={(id) => controllerRef.current?.rpStartMission(id)}
           onSpawnVehicle={(kind) => controllerRef.current?.rpSpawnVehicle(kind)}
           onSetWaypoint={(id) => controllerRef.current?.rpSetWaypoint(id)}
           onBribePolice={() => controllerRef.current?.rpBribePolice()}
