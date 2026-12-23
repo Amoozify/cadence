@@ -1400,9 +1400,9 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="user-settings-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/75 p-0 backdrop-blur-md sm:p-6"
+      className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden bg-[#1E2235]"
     >
-      <div className="flex h-[100dvh] w-full overflow-hidden rounded-none border-0 bg-[#1E2235] text-white sm:h-[92dvh] sm:max-w-5xl sm:rounded-2xl sm:border-2 sm:border-[#11131C] sm:shadow-[10px_10px_0px_#11131C]">
+      <div className="flex h-full w-full overflow-hidden rounded-none border-0 bg-[#1E2235] text-white">
         {/* Left Sidebar navigation matching Discord settings (full-screen menu on mobile) */}
         <aside
           aria-label="User settings navigation"

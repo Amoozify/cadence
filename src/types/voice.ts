@@ -1,3 +1,5 @@
+import type { PermissionKey, PermissionState } from '../lib/rolesPermissions';
+
 export type AppView = 'landing' | 'auth' | 'onboarding' | 'app';
 export type PresenceStatus = 'online' | 'idle' | 'dnd' | 'offline';
 export type FriendsTab = 'online' | 'all' | 'pending' | 'blocked';
@@ -146,9 +148,89 @@ export interface MemberPresence {
   updatedAt?: string;
 }
 
+export type PermissionOverwriteTargetType = 'role' | 'user';
+
+export interface PermissionOverwrite {
+  id: string;
+  targetType: PermissionOverwriteTargetType;
+  targetId: string;
+  permissions: Partial<Record<PermissionKey, PermissionState>>;
+  updatedAt?: string;
+}
+
+export interface ServerCustomRole {
+  id: string;
+  serverId: string;
+  name: string;
+  color: string;
+  icon?: string;
+  position: number;
+  isHoisted: boolean;
+  isMentionable: boolean;
+  isAssignable: boolean;
+  isDefault: boolean;
+  isEveryone?: boolean;
+  isSystem?: boolean;
+  permissions: PermissionKey[];
+  createdAt: string;
+  updatedAt: string;
+  createdBy?: string;
+  version?: number;
+}
+
+export interface RoleAssignmentHistoryEntry {
+  id: string;
+  serverId: string;
+  userId: string;
+  roleId: string;
+  roleName: string;
+  action: 'assigned' | 'removed';
+  actorId: string;
+  actorName?: string;
+  createdAtMs: number;
+  timestamp: string;
+}
+
+export type RoleAuditAction =
+  | 'role_created'
+  | 'role_updated'
+  | 'role_deleted'
+  | 'role_duplicated'
+  | 'role_permissions_changed'
+  | 'role_positions_changed'
+  | 'role_assigned'
+  | 'role_removed'
+  | 'roles_bulk_updated'
+  | 'channel_permissions_changed'
+  | 'category_permissions_changed'
+  | 'channel_permissions_synced'
+  | 'channel_permissions_reset'
+  | 'member_kicked'
+  | 'member_banned'
+  | 'member_unbanned'
+  | 'member_timed_out'
+  | 'administrator_granted'
+  | 'administrator_revoked';
+
+export interface ServerAuditLogEntry {
+  id: string;
+  serverId: string;
+  actorId: string;
+  actorName?: string;
+  targetId?: string;
+  targetName?: string;
+  action: RoleAuditAction;
+  previousValues?: Record<string, unknown> | null;
+  newValues?: Record<string, unknown> | null;
+  reason?: string;
+  timestamp: string;
+  createdAtMs: number;
+}
+
 export interface ServerCategory {
   id: string;
   name: string;
+  permissionOverwrites?: PermissionOverwrite[];
 }
 
 export type ServerRole = 'admin' | 'moderator' | 'vip' | 'member';
@@ -160,6 +242,8 @@ export interface TextChannel {
   topic: string;
   categoryId?: string;
   allowedWriteRoles?: ChannelPermissionRole[];
+  permissionOverwrites?: PermissionOverwrite[];
+  syncWithCategory?: boolean;
 }
 
 export interface VoiceChannel {
@@ -168,6 +252,8 @@ export interface VoiceChannel {
   kind?: 'voice' | 'chilling';
   categoryId?: string;
   allowedSpeakRoles?: ChannelPermissionRole[];
+  permissionOverwrites?: PermissionOverwrite[];
+  syncWithCategory?: boolean;
 }
 
 export interface DiscordServer {
@@ -195,6 +281,12 @@ export interface DiscordServer {
   pulseSuspendedHandles?: string[];
   slowmodeSeconds?: number;
   welcomeMessage?: string;
+  roles?: ServerCustomRole[];
+  userRoleIds?: Record<string, string[]>;
+  roleAssignmentHistory?: RoleAssignmentHistoryEntry[];
+  auditLogs?: ServerAuditLogEntry[];
+  rolesVersion?: number;
+  nicknames?: Record<string, string>;
 }
 
 export interface MessageReaction {

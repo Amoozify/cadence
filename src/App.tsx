@@ -82,8 +82,14 @@ import {
   formatAllowedRolesSummary,
   hasEveryoneMention,
   hasUserMention,
+  isChannelRoleRestricted,
   sanitizeChannelPermissionRoles,
 } from './utils/channelPermissions';
+import {
+  applyDefaultRolesToMember,
+  canActorManageAnyRole,
+  hasPermission,
+} from './lib/rolesEngine';
 import {
   playAdminGrantCue,
   playChatMessageCue,
@@ -8013,7 +8019,13 @@ export default function App() {
     if (srv.id === DEFAULT_COMMUNITY_SERVER.id) return false;
     if (srv.ownerId === selfUid) return true;
     const role = srv.memberRoles?.[selfUid];
-    return role === 'admin' || role === 'moderator';
+    if (role === 'admin' || role === 'moderator') return true;
+    if (canActorManageAnyRole(srv, selfUid, false)) return true;
+    return (
+      hasPermission(srv, selfUid, 'manage_server') ||
+      hasPermission(srv, selfUid, 'manage_channels') ||
+      hasPermission(srv, selfUid, 'manage_members')
+    );
   };
 
   const getSelfTimeoutMessage = (
@@ -8028,15 +8040,26 @@ export default function App() {
 
   const getChannelWriteBlockedReason = (
     srv: DiscordServer | null | undefined,
-    channel: { allowedWriteRoles?: ChannelPermissionRole[] } | null | undefined
+    channel:
+      | {
+          id?: string;
+          categoryId?: string;
+          allowedWriteRoles?: ChannelPermissionRole[];
+          permissionOverwrites?: DiscordServer['textChannels'][number]['permissionOverwrites'];
+        }
+      | null
+      | undefined
   ): string | null => {
     if (!srv || !channel) return null;
     if (canUserWriteInChannel(srv, channel, selfUid, isSelfPrivileged)) {
       return null;
     }
-    return `Only ${formatAllowedRolesSummary(
-      channel.allowedWriteRoles
-    )} can send messages in this channel.`;
+    if (isChannelRoleRestricted(channel.allowedWriteRoles)) {
+      return `Only ${formatAllowedRolesSummary(
+        channel.allowedWriteRoles
+      )} can send messages in this channel.`;
+    }
+    return 'You do not have permission to send messages in this channel.';
   };
 
   const getVoiceSpeakBlockedReason = (
@@ -8045,7 +8068,9 @@ export default function App() {
       | {
           id: string;
           kind?: 'voice' | 'chilling';
+          categoryId?: string;
           allowedSpeakRoles?: ChannelPermissionRole[];
+          permissionOverwrites?: DiscordServer['voiceChannels'][number]['permissionOverwrites'];
         }
       | null
       | undefined
@@ -8057,9 +8082,12 @@ export default function App() {
     if (canUserSpeakInVoiceChannel(srv, channel, selfUid, isSelfPrivileged)) {
       return null;
     }
-    return `Listen only · Only ${formatAllowedRolesSummary(
-      channel.allowedSpeakRoles
-    )} can speak here.`;
+    if (isChannelRoleRestricted(channel.allowedSpeakRoles)) {
+      return `Listen only · Only ${formatAllowedRolesSummary(
+        channel.allowedSpeakRoles
+      )} can speak here.`;
+    }
+    return 'Listen only · You do not have permission to speak in this channel.';
   };
 
   const pushSelfLiveTrack = (overrides: Partial<LivePresenceState>) => {
@@ -8677,10 +8705,11 @@ export default function App() {
     }
 
     try {
-      const joinedSrv = await supabaseDb.joinServerByInvite(code, authUser.uid);
-      if (!joinedSrv) {
+      const joinedSrvRaw = await supabaseDb.joinServerByInvite(code, authUser.uid);
+      if (!joinedSrvRaw) {
         return 'Invite code not found or expired.';
       }
+      const joinedSrv = applyDefaultRolesToMember(joinedSrvRaw, authUser.uid);
       const nextLeft = loadLeftServerIds(selfUid).filter(
         (id) => id !== joinedSrv.id
       );
@@ -8752,6 +8781,19 @@ export default function App() {
     setView('app');
     void handleJoinServerByInvite(code);
   }, [authReady, authUser, userProfile?.onboardingCompleted, pendingInviteCode]);
+
+  const handleServerRolesSynced = (nextSrv: DiscordServer) => {
+    setServers((prev) =>
+      prev.map((s) => (s.id === nextSrv.id ? nextSrv : s))
+    );
+    presenceRef.current?.sendChatSignal({
+      kind: 'server_update',
+      serverId: nextSrv.id,
+      action: 'upsert',
+      server: nextSrv,
+      actorUid: selfUid,
+    });
+  };
 
   const handleSaveServerConfig = async (
     nextSrv: DiscordServer,
@@ -11585,6 +11627,7 @@ export default function App() {
         messages={msgs}
         selfUid={selfUid}
         selfUsername={selfMember.username}
+        activeServer={srv}
         mentionCandidates={srvMentionCandidates}
         allMembers={allMembersWithSelf}
         canModerate={canUserManageServer(srv)}
@@ -12221,6 +12264,7 @@ export default function App() {
             }
             members={rightPanelMembers}
             servers={servers}
+            activeServer={navMode === 'server' ? activeServer : null}
             selfUid={selfUid}
             dmPeer={activeDmPeer}
             relations={friendRelations}
@@ -12301,6 +12345,7 @@ export default function App() {
           }
           selfUid={selfUid}
           servers={servers}
+          activeServer={navMode === 'server' ? activeServer : null}
           relations={friendRelations}
           onSendFriendRequest={handleSendFriendRequest}
           onAcceptFriend={handleAcceptFriend}
@@ -12429,6 +12474,8 @@ export default function App() {
             server={activeServer}
             members={allMembersWithSelf}
             selfUid={selfUid}
+            selfName={selfMember.displayName}
+            isHubPrivileged={isSelfPrivileged}
             canManage={canUserManageServer(activeServer)}
             isOwnerOrHubOwner={Boolean(
               isSelfPrivileged ||
@@ -12436,6 +12483,7 @@ export default function App() {
                   activeServer.ownerId === selfUid)
             )}
             onSaveConfig={handleSaveServerConfig}
+            onServerSynced={handleServerRolesSynced}
             onDeleteServer={handleDeleteServer}
             onLeaveServer={handleLeaveServer}
             onClose={() => setIsServerSettingsOpen(false)}
@@ -12453,7 +12501,12 @@ export default function App() {
               server={targetSrv}
               channelId={editingChannelTarget.channelId}
               kind={editingChannelTarget.kind}
+              members={allMembersWithSelf}
+              selfUid={selfUid}
+              selfName={selfMember.displayName}
+              isHubPrivileged={isSelfPrivileged}
               onSaveServer={handleSaveServerConfig}
+              onServerSynced={handleServerRolesSynced}
               onClose={() => setEditingChannelTarget(null)}
             />
           );

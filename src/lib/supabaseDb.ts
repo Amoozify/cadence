@@ -8,7 +8,10 @@ import {
   MessageReaction,
   PresenceStatus,
   PurchaseInvoice,
+  RoleAssignmentHistoryEntry,
+  ServerAuditLogEntry,
   ServerCategory,
+  ServerCustomRole,
   ServerRole,
   TextChannel,
   UserProfile,
@@ -17,6 +20,7 @@ import {
   VoiceChannel,
   VoskPlusTier,
 } from '../types/voice';
+import { sanitizeOverwrites } from './rolesEngine';
 import {
   ACCOUNT_LIMITS,
   CARTOON_AVATAR_PRESETS,
@@ -496,6 +500,12 @@ interface PackedServerMeta {
   pulseSuspendedHandles?: string[];
   slowmodeSeconds?: number;
   welcomeMessage?: string;
+  roles?: ServerCustomRole[];
+  userRoleIds?: Record<string, string[]>;
+  roleAssignmentHistory?: RoleAssignmentHistoryEntry[];
+  auditLogs?: ServerAuditLogEntry[];
+  rolesVersion?: number;
+  nicknames?: Record<string, string>;
 }
 
 function packTextChannelsWithMeta(srv: DiscordServer): Array<TextChannel | PackedServerMeta> {
@@ -515,7 +525,13 @@ function packTextChannelsWithMeta(srv: DiscordServer): Array<TextChannel | Packe
     Boolean(srv.pulseVerifiedHandles && srv.pulseVerifiedHandles.length > 0) ||
     Boolean(srv.pulseSuspendedHandles && srv.pulseSuspendedHandles.length > 0) ||
     Boolean(srv.slowmodeSeconds && srv.slowmodeSeconds > 0) ||
-    Boolean(srv.welcomeMessage?.trim());
+    Boolean(srv.welcomeMessage?.trim()) ||
+    Boolean(srv.roles && srv.roles.length > 0) ||
+    Boolean(srv.userRoleIds && Object.keys(srv.userRoleIds).length > 0) ||
+    Boolean(srv.roleAssignmentHistory && srv.roleAssignmentHistory.length > 0) ||
+    Boolean(srv.auditLogs && srv.auditLogs.length > 0) ||
+    Boolean(srv.rolesVersion && srv.rolesVersion > 1) ||
+    Boolean(srv.nicknames && Object.keys(srv.nicknames).length > 0);
 
   if (!hasMeta) return cleanChannels;
 
@@ -547,6 +563,24 @@ function packTextChannelsWithMeta(srv: DiscordServer): Array<TextChannel | Packe
         : undefined,
     slowmodeSeconds: srv.slowmodeSeconds || undefined,
     welcomeMessage: srv.welcomeMessage?.trim() || undefined,
+    roles: srv.roles && srv.roles.length > 0 ? srv.roles.slice(0, 250) : undefined,
+    userRoleIds:
+      srv.userRoleIds && Object.keys(srv.userRoleIds).length > 0
+        ? srv.userRoleIds
+        : undefined,
+    roleAssignmentHistory:
+      srv.roleAssignmentHistory && srv.roleAssignmentHistory.length > 0
+        ? srv.roleAssignmentHistory.slice(0, 200)
+        : undefined,
+    auditLogs:
+      srv.auditLogs && srv.auditLogs.length > 0
+        ? srv.auditLogs.slice(0, 200)
+        : undefined,
+    rolesVersion: srv.rolesVersion || undefined,
+    nicknames:
+      srv.nicknames && Object.keys(srv.nicknames).length > 0
+        ? srv.nicknames
+        : undefined,
   };
 
   return [...cleanChannels, meta];
@@ -578,6 +612,11 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
           ? item.categoryId
           : undefined,
       allowedWriteRoles: sanitizeChannelPermissionRoles(item.allowedWriteRoles),
+      permissionOverwrites: sanitizeOverwrites(item.permissionOverwrites).length > 0
+        ? sanitizeOverwrites(item.permissionOverwrites)
+        : undefined,
+      syncWithCategory:
+        typeof item.syncWithCategory === 'boolean' ? item.syncWithCategory : undefined,
     }));
 
   const isDefaultCommunity = id === DEFAULT_COMMUNITY_SERVER.id;
@@ -596,15 +635,21 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
           if (!isDefaultCommunity) return !isChillingChannel(vc);
           return vc.id !== 'vc-rock';
         })
-        .map((vc) => ({
-          ...vc,
-          name:
-            isDefaultCommunity && defaultMusicNameById.has(vc.id)
-              ? defaultMusicNameById.get(vc.id)!
-              : vc.name,
-          kind: isChillingChannel(vc) ? ('chilling' as const) : ('voice' as const),
-          allowedSpeakRoles: sanitizeChannelPermissionRoles(vc.allowedSpeakRoles),
-        }))
+        .map((vc) => {
+          const ows = sanitizeOverwrites(vc.permissionOverwrites);
+          return {
+            ...vc,
+            name:
+              isDefaultCommunity && defaultMusicNameById.has(vc.id)
+                ? defaultMusicNameById.get(vc.id)!
+                : vc.name,
+            kind: isChillingChannel(vc) ? ('chilling' as const) : ('voice' as const),
+            allowedSpeakRoles: sanitizeChannelPermissionRoles(vc.allowedSpeakRoles),
+            permissionOverwrites: ows.length > 0 ? ows : undefined,
+            syncWithCategory:
+              typeof vc.syncWithCategory === 'boolean' ? vc.syncWithCategory : undefined,
+          };
+        })
     : [];
 
   if (isDefaultCommunity) {
@@ -727,6 +772,28 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
       ? metaRaw.welcomeMessage
       : undefined;
 
+  const roles = Array.isArray(metaRaw?.roles)
+    ? (metaRaw.roles as ServerCustomRole[])
+    : undefined;
+  const userRoleIds =
+    metaRaw?.userRoleIds && typeof metaRaw.userRoleIds === 'object'
+      ? (metaRaw.userRoleIds as Record<string, string[]>)
+      : undefined;
+  const roleAssignmentHistory = Array.isArray(metaRaw?.roleAssignmentHistory)
+    ? (metaRaw.roleAssignmentHistory as RoleAssignmentHistoryEntry[])
+    : undefined;
+  const auditLogs = Array.isArray(metaRaw?.auditLogs)
+    ? (metaRaw.auditLogs as ServerAuditLogEntry[])
+    : undefined;
+  const rolesVersion =
+    typeof metaRaw?.rolesVersion === 'number' && Number.isFinite(metaRaw.rolesVersion)
+      ? metaRaw.rolesVersion
+      : undefined;
+  const nicknames =
+    metaRaw?.nicknames && typeof metaRaw.nicknames === 'object'
+      ? (metaRaw.nicknames as Record<string, string>)
+      : undefined;
+
   return {
     id,
     ownerId: String(raw.owner_id ?? ''),
@@ -751,6 +818,12 @@ function mapServerRow(raw: Record<string, unknown>): DiscordServer {
     pulseSuspendedHandles,
     slowmodeSeconds,
     welcomeMessage,
+    roles,
+    userRoleIds,
+    roleAssignmentHistory,
+    auditLogs,
+    rolesVersion,
+    nicknames,
   };
 }
 

@@ -68,6 +68,7 @@ import { downloadAttachmentFile, uploadChatFile } from '../lib/supabaseStorage';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { EmojiGifPicker, StickerMotionIcon } from './EmojiGifPicker';
 import { HubRoleBadge, VoskPlusBadge, VoskPlusIcon } from './OwnerBadge';
+import { getMemberHighestRole } from '../lib/rolesEngine';
 import { VcoinLogoIcon } from './QuestsView';
 import { TwemojiIcon, TwemojiText } from './Twemoji';
 import { MusicShareEmbed } from './MusicShareEmbed';
@@ -130,6 +131,7 @@ interface ChatPanelProps {
   onEndDmCall?: () => void;
   onJoinInvite?: (inviteCode: string) => Promise<string | null>;
   servers?: DiscordServer[];
+  activeServer?: DiscordServer | null;
   disableInputReason?: string | null;
   slowmodeNotice?: string | null;
   onDismissSlowmodeNotice?: () => void;
@@ -687,6 +689,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onEndDmCall,
   onJoinInvite,
   servers,
+  activeServer = null,
   disableInputReason = null,
   slowmodeNotice = null,
   onDismissSlowmodeNotice,
@@ -2673,19 +2676,42 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       {!isGrouped && (
                         <div className="flex items-center gap-2">
                           <span className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => onInspectAuthor?.(msg.authorUid)}
-                              onContextMenu={(e) => {
-                                if (!onContextMenuMember) return;
-                                e.preventDefault();
-                                e.stopPropagation();
-                                onContextMenuMember(resolveAuthorMember(msg), e);
-                              }}
-                              className="text-sm font-extrabold text-[#11131C] hover:underline dark:text-[#F1F4FF]"
-                            >
-                              {msg.authorName}
-                            </button>
+                            {(() => {
+                              const authorRole =
+                                mode === 'channel' && activeServer
+                                  ? getMemberHighestRole(activeServer, msg.authorUid)
+                                  : null;
+                              const roleColor =
+                                authorRole && !authorRole.isEveryone
+                                  ? authorRole.color
+                                  : undefined;
+                              return (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => onInspectAuthor?.(msg.authorUid)}
+                                    onContextMenu={(e) => {
+                                      if (!onContextMenuMember) return;
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      onContextMenuMember(resolveAuthorMember(msg), e);
+                                    }}
+                                    style={roleColor ? { color: roleColor } : undefined}
+                                    className="text-sm font-extrabold text-[#11131C] hover:underline dark:text-[#F1F4FF]"
+                                  >
+                                    {msg.authorName}
+                                  </button>
+                                  {authorRole?.icon && !authorRole.icon.startsWith('https://') && (
+                                    <span
+                                      title={authorRole.name}
+                                      className="text-xs leading-none"
+                                    >
+                                      {authorRole.icon}
+                                    </span>
+                                  )}
+                                </>
+                              );
+                            })()}
                             <HubRoleBadge
                               role={msg.authorHubRole}
                               isOwner={msg.authorIsOwner}

@@ -24,6 +24,7 @@ import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
 import { resolveProfileThemeStyle } from '../utils/profileThemes';
 import { ListeningActivityCard } from './ListeningActivityCard';
+import { getMemberRoles } from '../lib/rolesEngine';
 
 interface MemberProfileCardProps {
   member: MemberPresence;
@@ -31,6 +32,7 @@ interface MemberProfileCardProps {
   anchor?: { x: number; y: number } | null;
   selfUid: string;
   servers: DiscordServer[];
+  activeServer?: DiscordServer | null;
   relations: FriendRelation[];
   onSendFriendRequest: (targetUid: string) => Promise<void>;
   onAcceptFriend: (relationId: string) => void;
@@ -78,6 +80,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
   anchor = null,
   selfUid,
   servers,
+  activeServer = null,
   relations,
   onSendFriendRequest,
   onAcceptFriend,
@@ -427,6 +430,30 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
             >
               @{member.username}
             </p>
+            {activeServer && (() => {
+              const memberRoles = getMemberRoles(activeServer, member.uid);
+              if (memberRoles.length === 0) return null;
+              return (
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {memberRoles.map((r) => (
+                    <span
+                      key={r.id}
+                      style={{ borderColor: r.color }}
+                      className="inline-flex items-center gap-1 rounded-md border bg-white/80 px-1.5 py-0.5 text-[10px] font-extrabold text-[#11131C] dark:bg-[#171B2A] dark:text-[#F1F4FF]"
+                    >
+                      <span
+                        style={{ backgroundColor: r.color }}
+                        className="h-2 w-2 rounded-full"
+                      />
+                      {r.icon && !r.icon.startsWith('https://') && (
+                        <span className="text-[10px] leading-none">{r.icon}</span>
+                      )}
+                      <span>{r.name}</span>
+                    </span>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
 
           {/* About Me / Bio */}

@@ -28,11 +28,17 @@ import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
 import { resolveProfileThemeStyle } from '../utils/profileThemes';
 import { ListeningActivityCard } from './ListeningActivityCard';
+import {
+  getMemberHighestHoistedRole,
+  getMemberHighestRole,
+  getRolesSortedDesc,
+} from '../lib/rolesEngine';
 
 interface RightPanelProps {
   mode: 'friends' | 'dm' | 'server';
   members: MemberPresence[];
   servers: DiscordServer[];
+  activeServer?: DiscordServer | null;
   selfUid: string;
   dmPeer?: MemberPresence | null;
   relations?: FriendRelation[];
@@ -80,6 +86,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   mode,
   members,
   servers,
+  activeServer = null,
   selfUid,
   dmPeer,
   relations = [],
@@ -784,60 +791,118 @@ export const RightPanel: React.FC<RightPanelProps> = ({
       )}
 
       <div className="flex-1 space-y-5 overflow-y-auto">
-        {activeTab === 'all' && (
-          <div>
-            <p className="mb-2 font-mono text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase tabular-nums dark:text-[#8E98C2]">
-              Online — {onlineMembers.length}
-            </p>
-            <ul className="space-y-1.5">
-              {onlineMembers.map((member) => (
-                <li key={member.uid}>
-                  <button
-                    type="button"
-                    onClick={() => onInspectMember(member)}
-                    onContextMenu={(e) => {
-                      if (!onContextMenuMember) return;
-                      e.preventDefault();
-                      e.stopPropagation();
-                      onContextMenuMember(member, e);
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
-                  >
-                    <DecoratedAvatar
-                      src={member.avatar}
-                      alt={member.displayName}
-                      decorationId={member.avatarDecoration}
-                      sizeClass="h-8 w-8"
-                      imgClassName="border-[1.5px] border-[#11131C] dark:border-[#07090E]"
-                      statusDotClass={STATUS_DOT[member.status]}
-                    />
-                    <span className="min-w-0">
-                      <span className="flex items-center gap-1">
-                        <span className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                          {member.displayName}
-                          {member.uid === selfUid ? ' (You)' : ''}
-                        </span>
-                        <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
-                        <VoskPlusBadge tier={member.voskPlusTier} size="xs" />
-                        {member.isSharingScreen && (
-                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[#11131C] bg-[#F43F5E] px-1 py-0.5 font-mono text-[8px] font-extrabold leading-none text-white dark:border-[#07090E]">
-                            <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
-                            LIVE
+        {activeTab === 'all' && (() => {
+          const hoistedRoles = activeServer
+            ? getRolesSortedDesc(activeServer).filter(
+                (r) => r.isHoisted && !r.isEveryone
+              )
+            : [];
+          const buckets = new Map<string, { label: string; color?: string; members: MemberPresence[] }>();
+          for (const role of hoistedRoles) {
+            buckets.set(role.id, {
+              label: role.name,
+              color: role.color,
+              members: [],
+            });
+          }
+          const unhoistedOnline: MemberPresence[] = [];
+          for (const m of onlineMembers) {
+            const hoisted = activeServer
+              ? getMemberHighestHoistedRole(activeServer, m.uid)
+              : null;
+            if (hoisted && buckets.has(hoisted.id)) {
+              buckets.get(hoisted.id)!.members.push(m);
+            } else {
+              unhoistedOnline.push(m);
+            }
+          }
+          const sections = [
+            ...Array.from(buckets.entries())
+              .filter(([, b]) => b.members.length > 0)
+              .map(([id, b]) => ({ id, ...b })),
+            ...(unhoistedOnline.length > 0
+              ? [{ id: '__online__', label: 'Online', color: undefined, members: unhoistedOnline }]
+              : []),
+          ];
+
+          return sections.map((section) => (
+            <div key={section.id}>
+              <p
+                style={section.color ? { color: section.color } : undefined}
+                className="mb-2 font-mono text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase tabular-nums dark:text-[#8E98C2]"
+              >
+                {section.label} — {section.members.length}
+              </p>
+              <ul className="space-y-1.5">
+                {section.members.map((member) => {
+                  const highestRole = activeServer
+                    ? getMemberHighestRole(activeServer, member.uid)
+                    : null;
+                  return (
+                    <li key={member.uid}>
+                      <button
+                        type="button"
+                        onClick={() => onInspectMember(member)}
+                        onContextMenu={(e) => {
+                          if (!onContextMenuMember) return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onContextMenuMember(member, e);
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
+                      >
+                        <DecoratedAvatar
+                          src={member.avatar}
+                          alt={member.displayName}
+                          decorationId={member.avatarDecoration}
+                          sizeClass="h-8 w-8"
+                          imgClassName="border-[1.5px] border-[#11131C] dark:border-[#07090E]"
+                          statusDotClass={STATUS_DOT[member.status]}
+                        />
+                        <span className="min-w-0">
+                          <span className="flex items-center gap-1">
+                            <span
+                              style={
+                                highestRole && !highestRole.isEveryone
+                                  ? { color: highestRole.color }
+                                  : undefined
+                              }
+                              className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
+                            >
+                              {member.displayName}
+                              {member.uid === selfUid ? ' (You)' : ''}
+                            </span>
+                            {highestRole?.icon && !highestRole.icon.startsWith('https://') && (
+                              <span
+                                title={highestRole.name}
+                                className="shrink-0 text-[11px] leading-none"
+                              >
+                                {highestRole.icon}
+                              </span>
+                            )}
+                            <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
+                            <VoskPlusBadge tier={member.voskPlusTier} size="xs" />
+                            {member.isSharingScreen && (
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[#11131C] bg-[#F43F5E] px-1 py-0.5 font-mono text-[8px] font-extrabold leading-none text-white dark:border-[#07090E]">
+                                <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
+                                LIVE
+                              </span>
+                            )}
                           </span>
-                        )}
-                      </span>
-                      {member.customStatus && (
-                        <span className="block truncate text-[10px] font-medium text-[#4B5270] dark:text-[#8E98C2]">
-                          {member.customStatus}
+                          {member.customStatus && (
+                            <span className="block truncate text-[10px] font-medium text-[#4B5270] dark:text-[#8E98C2]">
+                              {member.customStatus}
+                            </span>
+                          )}
                         </span>
-                      )}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ));
+        })()}
 
         {botMembers.length > 0 && (
           <div>

@@ -1,6 +1,8 @@
+import { evaluateMemberPermissions } from '../lib/rolesEngine';
 import {
   ChannelPermissionRole,
   DiscordServer,
+  PermissionOverwrite,
   TextChannel,
   VoiceChannel,
 } from '../types/voice';
@@ -81,16 +83,64 @@ export function isChannelRoleRestricted(
   );
 }
 
+export function isChannelPermissionRestricted(
+  channel:
+    | {
+        allowedWriteRoles?: ChannelPermissionRole[];
+        allowedSpeakRoles?: ChannelPermissionRole[];
+        permissionOverwrites?: PermissionOverwrite[];
+      }
+    | null
+    | undefined
+): boolean {
+  if (!channel) return false;
+  if (Array.isArray(channel.permissionOverwrites) && channel.permissionOverwrites.length > 0) {
+    return true;
+  }
+  return (
+    isChannelRoleRestricted(channel.allowedWriteRoles) ||
+    isChannelRoleRestricted(channel.allowedSpeakRoles)
+  );
+}
+
 export function canUserWriteInChannel(
   srv: DiscordServer | null | undefined,
-  channel: Pick<TextChannel, 'allowedWriteRoles'> | null | undefined,
+  channel:
+    | Pick<TextChannel, 'allowedWriteRoles'>
+    | (Pick<TextChannel, 'allowedWriteRoles' | 'permissionOverwrites' | 'categoryId' | 'syncWithCategory'> & {
+        id?: string;
+        name?: string;
+        topic?: string;
+      })
+    | null
+    | undefined,
   uid: string,
   isHubPrivileged = false
 ): boolean {
-  if (!channel || !isChannelRoleRestricted(channel.allowedWriteRoles)) {
+  if (!channel) return true;
+  if (isHubPrivileged || (srv && srv.ownerId === uid)) {
     return true;
   }
-  if (isHubPrivileged || (srv && srv.ownerId === uid)) {
+  const hasGranular =
+    Boolean(srv?.roles?.length) ||
+    Boolean((channel as TextChannel).permissionOverwrites?.length) ||
+    Boolean(
+      (channel as TextChannel).categoryId &&
+        srv?.categories?.some(
+          (c) =>
+            c.id === (channel as TextChannel).categoryId &&
+            Boolean(c.permissionOverwrites?.length)
+        )
+    );
+  if (srv && hasGranular) {
+    const ev = evaluateMemberPermissions(srv, uid, {
+      channel: channel as TextChannel,
+      channelKind: 'text',
+      isHubPrivileged,
+    });
+    return Boolean(ev.effective.send_messages);
+  }
+  if (!isChannelRoleRestricted(channel.allowedWriteRoles)) {
     return true;
   }
   const effectiveRole = getUserChannelPermissionRole(srv, uid, isHubPrivileged);
@@ -99,7 +149,11 @@ export function canUserWriteInChannel(
 
 export function canUserSpeakInVoiceChannel(
   srv: DiscordServer | null | undefined,
-  channel: Pick<VoiceChannel, 'id' | 'kind' | 'allowedSpeakRoles'> | null | undefined,
+  channel:
+    | (Pick<VoiceChannel, 'id' | 'kind' | 'allowedSpeakRoles'> &
+        Partial<Pick<VoiceChannel, 'permissionOverwrites' | 'categoryId' | 'syncWithCategory' | 'name'>>)
+    | null
+    | undefined,
   uid: string,
   isHubPrivileged = false
 ): boolean {
@@ -110,10 +164,30 @@ export function canUserSpeakInVoiceChannel(
   ) {
     return false;
   }
-  if (!channel || !isChannelRoleRestricted(channel.allowedSpeakRoles)) {
+  if (!channel) return true;
+  if (isHubPrivileged || (srv && srv.ownerId === uid)) {
     return true;
   }
-  if (isHubPrivileged || (srv && srv.ownerId === uid)) {
+  const hasGranular =
+    Boolean(srv?.roles?.length) ||
+    Boolean(channel.permissionOverwrites?.length) ||
+    Boolean(
+      channel.categoryId &&
+        srv?.categories?.some(
+          (c) =>
+            c.id === channel.categoryId &&
+            Boolean(c.permissionOverwrites?.length)
+        )
+    );
+  if (srv && hasGranular) {
+    const ev = evaluateMemberPermissions(srv, uid, {
+      channel: channel as VoiceChannel,
+      channelKind: 'voice',
+      isHubPrivileged,
+    });
+    return Boolean(ev.effective.speak);
+  }
+  if (!isChannelRoleRestricted(channel.allowedSpeakRoles)) {
     return true;
   }
   const effectiveRole = getUserChannelPermissionRole(srv, uid, isHubPrivileged);

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   FolderPlus,
   Hash,
@@ -13,6 +13,7 @@ import {
 import {
   ChannelPermissionRole,
   DiscordServer,
+  MemberPresence,
   ServerCategory,
   TextChannel,
   VoiceChannel,
@@ -28,15 +29,21 @@ import {
   isChannelRoleRestricted,
   sanitizeChannelPermissionRoles,
 } from '../utils/channelPermissions';
+import { ChannelPermissionsEditor } from './ChannelPermissionsEditor';
 
 interface EditChannelModalProps {
   server: DiscordServer;
   channelId: string;
   kind: 'text' | 'voice';
+  members?: MemberPresence[];
+  selfUid?: string;
+  selfName?: string;
+  isHubPrivileged?: boolean;
   onSaveServer: (
     nextServer: DiscordServer,
     prevInviteCode: string
   ) => Promise<void> | void;
+  onServerSynced?: (nextServer: DiscordServer) => void;
   onClose: () => void;
 }
 
@@ -185,16 +192,24 @@ export const EditChannelModal: React.FC<EditChannelModalProps> = ({
   server,
   channelId,
   kind,
+  members = [],
+  selfUid = '',
+  selfName,
+  isHubPrivileged = false,
   onSaveServer,
+  onServerSynced,
   onClose,
 }) => {
+  const [modalTab, setModalTab] = useState<'overview' | 'permissions'>('overview');
+  const [liveServer, setLiveServer] = useState<DiscordServer>(server);
+
   const targetText: TextChannel | undefined =
     kind === 'text'
-      ? server.textChannels.find((t) => t.id === channelId)
+      ? liveServer.textChannels.find((t) => t.id === channelId)
       : undefined;
   const targetVoice: VoiceChannel | undefined =
     kind === 'voice'
-      ? server.voiceChannels.find((v) => v.id === channelId)
+      ? liveServer.voiceChannels.find((v) => v.id === channelId)
       : undefined;
 
   const [name, setName] = useState(
@@ -212,13 +227,22 @@ export const EditChannelModal: React.FC<EditChannelModalProps> = ({
       : targetVoice?.allowedSpeakRoles
   );
   const [categories, setCategories] = useState<ServerCategory[]>(
-    () => (server.categories ?? []).map((c) => ({ ...c }))
+    () => (liveServer.categories ?? []).map((c) => ({ ...c }))
   );
   const [newCatName, setNewCatName] = useState('');
   const [showNewCat, setShowNewCat] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   if (!targetText && !targetVoice) {
     return null;
@@ -258,11 +282,11 @@ export const EditChannelModal: React.FC<EditChannelModalProps> = ({
       const nextRoles = sanitizeChannelPermissionRoles(allowedRoles);
 
       const nextServer: DiscordServer = {
-        ...server,
+        ...liveServer,
         categories: nextCategories,
         textChannels:
           kind === 'text'
-            ? server.textChannels.map((tc) =>
+            ? liveServer.textChannels.map((tc) =>
                 tc.id === channelId
                   ? {
                       ...tc,
@@ -273,10 +297,10 @@ export const EditChannelModal: React.FC<EditChannelModalProps> = ({
                     }
                   : tc
               )
-            : server.textChannels,
+            : liveServer.textChannels,
         voiceChannels:
           kind === 'voice'
-            ? server.voiceChannels.map((vc) =>
+            ? liveServer.voiceChannels.map((vc) =>
                 vc.id === channelId
                   ? {
                       ...vc,
@@ -286,10 +310,10 @@ export const EditChannelModal: React.FC<EditChannelModalProps> = ({
                     }
                   : vc
               )
-            : server.voiceChannels,
+            : liveServer.voiceChannels,
       };
 
-      await onSaveServer(nextServer, server.inviteCode);
+      await onSaveServer(nextServer, liveServer.inviteCode);
       onClose();
     } catch (err) {
       setError(
@@ -340,36 +364,98 @@ export const EditChannelModal: React.FC<EditChannelModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-channel-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden bg-[#DCE0FF] dark:bg-[#1E2336]"
     >
-      <div className="ink-card w-full max-w-md rounded-2xl bg-[#DCE0FF] p-6 dark:bg-[#1E2336]">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            {kind === 'text' ? (
-              <Hash className="h-4 w-4 text-[#4B55F6] dark:text-[#8B95FF]" />
-            ) : isChilling ? (
-              <Headphones className="h-4 w-4 text-[#48E58B]" />
-            ) : (
-              <Volume2 className="h-4 w-4 text-[#4B55F6] dark:text-[#8B95FF]" />
-            )}
-            <h2
-              id="edit-channel-title"
-              className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
-            >
-              Edit {kind === 'text' ? 'Text Channel' : isChilling ? 'Chilling Channel' : 'Voice Channel'}
-            </h2>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]"
+      <div className="flex shrink-0 items-center justify-between border-b-2 border-[#11131C] bg-[#D0D6FF] px-4 py-3 dark:border-[#323958] dark:bg-[#171B2A] sm:px-8">
+        <div className="flex items-center gap-2">
+          {kind === 'text' ? (
+            <Hash className="h-5 w-5 text-[#4B55F6] dark:text-[#8B95FF]" />
+          ) : isChilling ? (
+            <Headphones className="h-5 w-5 text-[#48E58B]" />
+          ) : (
+            <Volume2 className="h-5 w-5 text-[#4B55F6] dark:text-[#8B95FF]" />
+          )}
+          <h2
+            id="edit-channel-title"
+            className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
           >
-            <X className="h-4 w-4" />
-          </button>
+            {name || (kind === 'text' ? 'Text Channel' : 'Voice Channel')} — Channel Settings
+          </h2>
         </div>
 
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close channel settings"
+          className="flex shrink-0 items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-3 py-1.5 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] transition-colors hover:bg-[#FFE4E8] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C] dark:hover:bg-[#3A1924]"
+        >
+          <X className="h-4 w-4" />
+          <span className="hidden font-mono text-[10px] tracking-wider uppercase sm:inline">ESC</span>
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-4 sm:p-8">
+      <div className="mx-auto w-full max-w-5xl rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-5 shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#171B2A] dark:shadow-[4px_4px_0px_#06070C] sm:p-6">
+
+        {/* Overview / Permissions Tabs */}
+        {!isChilling && selfUid && (
+          <div className="flex gap-1.5 border-b-2 border-[#11131C]/15 pb-3 dark:border-[#323958]">
+            <button
+              type="button"
+              onClick={() => setModalTab('overview')}
+              className={`rounded-lg border-[1.5px] px-3 py-1 text-xs font-extrabold ${
+                modalTab === 'overview'
+                  ? 'border-[#11131C] bg-[#4B55F6] text-white'
+                  : 'border-transparent text-[#3B4260] hover:bg-white/60 dark:text-[#B8C1E6]'
+              }`}
+            >
+              Overview
+            </button>
+            <button
+              type="button"
+              onClick={() => setModalTab('permissions')}
+              className={`flex items-center gap-1.5 rounded-lg border-[1.5px] px-3 py-1 text-xs font-extrabold ${
+                modalTab === 'permissions'
+                  ? 'border-[#11131C] bg-[#4B55F6] text-white'
+                  : 'border-transparent text-[#3B4260] hover:bg-white/60 dark:text-[#B8C1E6]'
+              }`}
+            >
+              <Shield className="h-3.5 w-3.5" />
+              <span>Permissions</span>
+            </button>
+          </div>
+        )}
+
+        {statusNote && (
+          <p className="mt-3 rounded-xl border-2 border-[#11131C] bg-[#D1FAE5] px-3 py-2 text-xs font-extrabold text-[#065F46]">
+            {statusNote}
+          </p>
+        )}
+
+        {modalTab === 'permissions' && !isChilling && selfUid ? (
+          <div className="mt-4">
+            <ChannelPermissionsEditor
+              server={liveServer}
+              members={members}
+              targetKind={kind}
+              targetId={channelId}
+              selfUid={selfUid}
+              selfName={selfName}
+              isHubPrivileged={isHubPrivileged}
+              onServerUpdated={(next) => {
+                setLiveServer(next);
+                onServerSynced?.(next);
+              }}
+              onSaveFallback={onSaveServer}
+              onNotify={(msg) => {
+                setError(null);
+                setStatusNote(msg);
+                window.setTimeout(() => setStatusNote(null), 2400);
+              }}
+              onError={setError}
+            />
+          </div>
+        ) : (
         <form onSubmit={(e) => void handleSave(e)} className="mt-5 space-y-4">
           {error && (
             <p className="rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-3 py-2 text-xs font-bold text-[#9F1239] dark:border-[#6B2137] dark:bg-[#3A1924] dark:text-[#FDA4AF]">
@@ -515,6 +601,8 @@ export const EditChannelModal: React.FC<EditChannelModalProps> = ({
             </div>
           </div>
         </form>
+        )}
+      </div>
       </div>
     </div>
   );

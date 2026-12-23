@@ -55,6 +55,7 @@ import {
 import {
   canUserSpeakInVoiceChannel,
   formatAllowedRolesSummary,
+  isChannelPermissionRestricted,
   isChannelRoleRestricted,
 } from '../utils/channelPermissions';
 import { isHubPrivilegedRole } from '../utils/adminPermissions';
@@ -776,9 +777,13 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               const chKey = `${server.id}::${tc.id}`;
               const unreadCount = isViewed ? 0 : unreadByChannel[chKey] ?? 0;
               const mentionCount = isViewed ? 0 : mentionUnreadByChannel[chKey] ?? 0;
-              const isWriteRestricted = isChannelRoleRestricted(tc.allowedWriteRoles);
+              const isWriteRestricted =
+                isChannelRoleRestricted(tc.allowedWriteRoles) ||
+                isChannelPermissionRestricted(tc);
               const writeSummary = isWriteRestricted
-                ? formatAllowedRolesSummary(tc.allowedWriteRoles)
+                ? isChannelRoleRestricted(tc.allowedWriteRoles)
+                  ? formatAllowedRolesSummary(tc.allowedWriteRoles)
+                  : 'restricted roles'
                 : '';
               const isBeingDragged =
                 dragItem?.kind === 'text' && dragItem.channelId === tc.id;
@@ -981,9 +986,13 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 server.id === DEFAULT_COMMUNITY_SERVER.id &&
                 isChillingChannel(vc);
               const isSpeakRestricted =
-                !isChill && isChannelRoleRestricted(vc.allowedSpeakRoles);
+                !isChill &&
+                (isChannelRoleRestricted(vc.allowedSpeakRoles) ||
+                  isChannelPermissionRestricted(vc));
               const speakSummary = isSpeakRestricted
-                ? formatAllowedRolesSummary(vc.allowedSpeakRoles)
+                ? isChannelRoleRestricted(vc.allowedSpeakRoles)
+                  ? formatAllowedRolesSummary(vc.allowedSpeakRoles)
+                  : 'restricted roles'
                 : '';
               const humanMembers = members
                 .filter(

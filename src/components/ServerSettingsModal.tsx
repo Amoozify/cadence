@@ -1,24 +1,21 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Ban,
   Check,
-  Clock,
+  ClipboardList,
   Copy,
   Crop,
   FolderPlus,
   ImagePlus,
+  KeyRound,
   Link2,
   LogOut,
   Plus,
   RefreshCw,
-  Search,
   Settings,
   Shield,
-  ShieldAlert,
   Sparkles,
   Trash2,
   Upload,
-  UserMinus,
   Users,
   X,
 } from 'lucide-react';
@@ -26,7 +23,6 @@ import {
   DiscordServer,
   MemberPresence,
   ServerCategory,
-  ServerRole,
   TextChannel,
   VoiceChannel,
 } from '../types/voice';
@@ -36,40 +32,40 @@ import {
   VOSKCHAT_SERVER_LOGO,
   generateInviteCode,
 } from '../utils/onboardingValidation';
-import { HubRoleBadge } from './OwnerBadge';
 import { ImageCropModal } from './ImageCropModal';
 import { dataUrlToFile, uploadProfileMedia } from '../lib/supabaseStorage';
+import { RolesManagerPanel } from './RolesManagerPanel';
+import { MemberRolesTab } from './MemberRolesTab';
+import { AuditLogPanel } from './AuditLogPanel';
+import { ChannelPermissionsEditor } from './ChannelPermissionsEditor';
+import { canActorManageAnyRole, evaluateMemberPermissions } from '../lib/rolesEngine';
 
 interface ServerSettingsModalProps {
   server: DiscordServer;
   members: MemberPresence[];
   selfUid: string;
+  selfName?: string;
+  isHubPrivileged?: boolean;
   canManage: boolean;
   isOwnerOrHubOwner: boolean;
   onSaveConfig: (
     nextServer: DiscordServer,
     prevInviteCode: string
   ) => Promise<void> | void;
+  onServerSynced?: (nextServer: DiscordServer) => void;
   onDeleteServer?: (serverId: string) => Promise<void> | void;
   onLeaveServer?: (serverId: string) => Promise<void> | void;
   onClose: () => void;
 }
 
-type SettingsTab = 'overview' | 'invite' | 'channels' | 'members' | 'rules';
-
-const ROLE_LABELS: Record<ServerRole, string> = {
-  admin: 'Admin',
-  moderator: 'Moderator',
-  vip: 'VIP',
-  member: 'Member',
-};
-
-const ROLE_COLORS: Record<ServerRole, string> = {
-  admin: 'bg-[#F43F5E] text-white',
-  moderator: 'bg-[#4B55F6] text-white',
-  vip: 'bg-[#FDE047] text-[#11131C]',
-  member: 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]',
-};
+type SettingsTab =
+  | 'overview'
+  | 'invite'
+  | 'roles'
+  | 'channels'
+  | 'members'
+  | 'audit'
+  | 'rules';
 
 const SLOWMODE_OPTIONS: Array<{ label: string; seconds: number }> = [
   { label: 'Off (No Limit)', seconds: 0 },
@@ -101,29 +97,22 @@ function sanitizeChannelSlug(raw: string): string {
   );
 }
 
-function formatRemainingTimeout(untilMs: number): string {
-  const diffMs = Math.max(0, untilMs - Date.now());
-  const mins = Math.ceil(diffMs / 60000);
-  if (mins >= 60) {
-    const hrs = Math.floor(mins / 60);
-    const remMins = mins % 60;
-    return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
-  }
-  return `${mins}m`;
-}
-
 export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
   server,
   members,
   selfUid,
+  selfName,
+  isHubPrivileged = false,
+  onSaveConfig,
+  onServerSynced,
   canManage,
   isOwnerOrHubOwner,
-  onSaveConfig,
   onDeleteServer,
   onLeaveServer,
   onClose,
 }) => {
   const [tab, setTab] = useState<SettingsTab>('overview');
+  const [editingCategoryPermsId, setEditingCategoryPermsId] = useState<string | null>(null);
   const [draft, setDraft] = useState<DiscordServer>(() => ({
     ...server,
     textChannels: server.textChannels.map((tc) => ({ ...tc })),
@@ -149,12 +138,35 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
   const [newChannelCategoryId, setNewChannelCategoryId] = useState<string>('');
   const [newChannelTopic, setNewChannelTopic] = useState('');
 
-  // Member moderation search state
-  const [memberSearch, setMemberSearch] = useState('');
-
   const [cropSourceUrl, setCropSourceUrl] = useState<string | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const isDefaultCommunity = server.id === DEFAULT_COMMUNITY_SERVER.id;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !cropSourceUrl) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, cropSourceUrl]);
+
+  const canManageRoles = useMemo(
+    () => canManage || canActorManageAnyRole(draft, selfUid, isHubPrivileged),
+    [canManage, draft, selfUid, isHubPrivileged]
+  );
+
+  const canViewAuditLog = useMemo(() => {
+    if (isHubPrivileged || draft.ownerId === selfUid) return true;
+    const ev = evaluateMemberPermissions(draft, selfUid, { isHubPrivileged });
+    return ev.isAdministrator || Boolean(ev.effective.view_audit_log);
+  }, [draft, selfUid, isHubPrivileged]);
+
+  const handleServerUpdatedFromApi = (nextServer: DiscordServer) => {
+    setDraft(nextServer);
+    onServerSynced?.(nextServer);
+  };
 
   const fullInviteUrl = useMemo(() => {
     const slug = draft.inviteCode || server.inviteCode;
@@ -174,17 +186,6 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
       ),
     [members, draft.isPublic, draft.ownerId, draft.memberIds]
   );
-
-  const filteredHumanMembers = useMemo(() => {
-    const q = memberSearch.trim().toLowerCase();
-    if (!q) return humanMembers;
-    return humanMembers.filter(
-      (m) =>
-        m.displayName.toLowerCase().includes(q) ||
-        m.username.toLowerCase().includes(q) ||
-        m.uid.toLowerCase().includes(q)
-    );
-  }, [humanMembers, memberSearch]);
 
   const onlineHumanCount = useMemo(
     () => humanMembers.filter((m) => m.status !== 'offline').length,
@@ -364,100 +365,36 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
     void persistServerDraft(nextDraft, 'Channel created.');
   };
 
-  const handleSetMemberRole = (memberUid: string, role: ServerRole) => {
-    const nextRoles = { ...(draft.memberRoles ?? {}) };
-    if (role === 'member') {
-      delete nextRoles[memberUid];
-    } else {
-      nextRoles[memberUid] = role;
-    }
-    const nextDraft: DiscordServer = {
-      ...draft,
-      memberRoles: nextRoles,
-    };
-    void persistServerDraft(
-      nextDraft,
-      `Role updated to ${ROLE_LABELS[role]}.`
-    );
-  };
-
-  const handleTimeoutMember = (memberUid: string, minutes: number | null) => {
-    const nextTimeouts = { ...(draft.timeouts ?? {}) };
-    if (!minutes || minutes <= 0) {
-      delete nextTimeouts[memberUid];
-    } else {
-      nextTimeouts[memberUid] = Date.now() + minutes * 60 * 1000;
-    }
-    const nextDraft: DiscordServer = {
-      ...draft,
-      timeouts: nextTimeouts,
-    };
-    void persistServerDraft(
-      nextDraft,
-      minutes ? `Member timed out for ${minutes}m.` : 'Timeout cleared.'
-    );
-  };
-
-  const handleKickMember = (member: MemberPresence) => {
-    const nextRoles = { ...(draft.memberRoles ?? {}) };
-    delete nextRoles[member.uid];
-    const nextTimeouts = { ...(draft.timeouts ?? {}) };
-    delete nextTimeouts[member.uid];
-
-    const nextDraft: DiscordServer = {
-      ...draft,
-      memberIds: draft.memberIds.filter((id) => id !== member.uid),
-      memberRoles: nextRoles,
-      timeouts: nextTimeouts,
-    };
-    void persistServerDraft(nextDraft, `${member.displayName} kicked from server.`);
-  };
-
-  const handleBanMember = (member: MemberPresence) => {
-    const nextRoles = { ...(draft.memberRoles ?? {}) };
-    delete nextRoles[member.uid];
-    const nextTimeouts = { ...(draft.timeouts ?? {}) };
-    delete nextTimeouts[member.uid];
-    const nextBanned = Array.from(
-      new Set([...(draft.bannedIds ?? []), member.uid])
-    );
-
-    const nextDraft: DiscordServer = {
-      ...draft,
-      memberIds: draft.memberIds.filter((id) => id !== member.uid),
-      bannedIds: nextBanned,
-      memberRoles: nextRoles,
-      timeouts: nextTimeouts,
-    };
-    void persistServerDraft(nextDraft, `${member.displayName} banned from server.`);
-  };
-
-  const handleUnbanMember = (bannedUid: string) => {
-    const nextDraft: DiscordServer = {
-      ...draft,
-      bannedIds: (draft.bannedIds ?? []).filter((id) => id !== bannedUid),
-    };
-    void persistServerDraft(nextDraft, 'User unbanned.');
-  };
-
   const navTabs: Array<{
     id: SettingsTab;
     label: string;
     icon: React.ReactNode;
-    managerOnly?: boolean;
+    visible?: boolean;
   }> = [
     { id: 'overview', label: 'Overview', icon: <Settings className="h-4 w-4" /> },
     { id: 'invite', label: 'Invite Link', icon: <Link2 className="h-4 w-4" /> },
     {
+      id: 'roles',
+      label: 'Roles & Perms',
+      icon: <KeyRound className="h-4 w-4" />,
+      visible: canManageRoles,
+    },
+    {
       id: 'channels',
       label: 'Categories & Add',
       icon: <FolderPlus className="h-4 w-4" />,
-      managerOnly: true,
+      visible: canManage,
     },
     {
       id: 'members',
       label: 'Members & Mod',
       icon: <Users className="h-4 w-4" />,
+    },
+    {
+      id: 'audit',
+      label: 'Audit Log',
+      icon: <ClipboardList className="h-4 w-4" />,
+      visible: canViewAuditLog,
     },
     {
       id: 'rules',
@@ -471,11 +408,11 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="server-settings-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/65 p-3 backdrop-blur-xs sm:p-4"
+      className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden bg-[#DCE0FF] dark:bg-[#1E2336]"
     >
-      <div className="ink-card flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-[#DCE0FF] dark:bg-[#1E2336]">
+      <div className="flex h-full w-full flex-col overflow-hidden bg-[#DCE0FF] dark:bg-[#1E2336]">
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between border-b-2 border-[#11131C] bg-[#D0D6FF] px-4 py-3 dark:border-[#323958] dark:bg-[#171B2A] sm:px-6">
+        <div className="flex shrink-0 items-center justify-between border-b-2 border-[#11131C] bg-[#D0D6FF] px-4 py-3 dark:border-[#323958] dark:bg-[#171B2A] sm:px-8">
           <div className="flex min-w-0 items-center gap-3">
             {draft.iconUrl ? (
               <img
@@ -497,7 +434,7 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
               </h2>
               <p className="text-[11px] font-semibold text-[#3B4260] dark:text-[#8E98C2]">
                 {canManage
-                  ? 'Full management: invite link, branding, categories & moderation'
+                  ? 'Full management: invite link, roles, branding, categories & moderation'
                   : 'Server info, members directory & slowmode rules'}
               </p>
             </div>
@@ -507,16 +444,17 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close server settings"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#3A1924]"
+            className="flex shrink-0 items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-3 py-1.5 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] transition-colors hover:bg-[#FFE4E8] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C] dark:hover:bg-[#3A1924]"
           >
             <X className="h-4 w-4" />
+            <span className="hidden sm:inline font-mono text-[10px] tracking-wider uppercase">ESC</span>
           </button>
         </div>
 
         {/* Mobile Tab Selector */}
         <div className="flex shrink-0 gap-1.5 overflow-x-auto border-b-2 border-[#11131C]/15 bg-[#ECEEFF] px-3 py-2 dark:border-[#323958] dark:bg-[#151928] md:hidden">
           {navTabs
-            .filter((t) => !t.managerOnly || canManage)
+            .filter((t) => t.visible !== false)
             .map((t) => (
               <button
                 key={t.id}
@@ -539,11 +477,11 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
           {/* Desktop Left Tab Nav */}
           <nav
             aria-label="Server settings sections"
-            className="hidden w-56 shrink-0 flex-col justify-between border-r-2 border-[#11131C]/20 bg-[#D0D6FF]/75 p-3 dark:border-[#323958] dark:bg-[#171B2A]/80 md:flex"
+            className="hidden w-64 shrink-0 flex-col justify-between overflow-y-auto border-r-2 border-[#11131C]/20 bg-[#D0D6FF]/75 p-4 dark:border-[#323958] dark:bg-[#171B2A]/90 md:flex"
           >
             <div className="space-y-1.5">
               {navTabs
-                .filter((t) => !t.managerOnly || canManage)
+                .filter((t) => t.visible !== false)
                 .map((t) => (
                   <button
                     key={t.id}
@@ -624,7 +562,8 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
           </nav>
 
           {/* Right Tab Content */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+          <div className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-8">
+            <div className="mx-auto w-full max-w-6xl">
             {errorMsg && (
               <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-3.5 py-2 text-xs font-bold text-[#9F1239] dark:border-[#6B2137] dark:bg-[#3A1924] dark:text-[#FDA4AF]">
                 <span>{errorMsg}</span>
@@ -997,6 +936,21 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
               </div>
             )}
 
+            {/* TAB: ROLES & PERMISSIONS */}
+            {tab === 'roles' && canManageRoles && (
+              <RolesManagerPanel
+                server={draft}
+                members={members}
+                selfUid={selfUid}
+                selfName={selfName}
+                isHubPrivileged={isHubPrivileged}
+                onServerUpdated={handleServerUpdatedFromApi}
+                onSaveFallback={onSaveConfig}
+                onNotify={showToast}
+                onError={setErrorMsg}
+              />
+            )}
+
             {/* TAB 3: CATEGORIES & CHANNELS */}
             {tab === 'channels' && canManage && (
               <div className="space-y-5">
@@ -1048,6 +1002,19 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
                             />
                             <button
                               type="button"
+                              onClick={() =>
+                                setEditingCategoryPermsId(
+                                  editingCategoryPermsId === cat.id ? null : cat.id
+                                )
+                              }
+                              title="Edit category permissions"
+                              className="flex h-8 shrink-0 items-center gap-1 rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] px-2 text-[10px] font-extrabold text-[#11131C] hover:bg-[#D0D6FF] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]"
+                            >
+                              <Shield className="h-3 w-3 text-[#4B55F6] dark:text-[#8B95FF]" />
+                              <span>Perms</span>
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => handleDeleteCategory(cat.id)}
                               aria-label={`Delete category ${cat.name}`}
                               title="Delete category"
@@ -1058,6 +1025,38 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
                           </li>
                         ))}
                       </ul>
+                      {editingCategoryPermsId && (
+                        <div className="mt-3 rounded-xl border-2 border-[#4B55F6] bg-white p-3 dark:bg-[#151928]">
+                          <div className="mb-2 flex items-center justify-between">
+                            <span className="text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                              Category Permission Overwrites —{' '}
+                              {(draft.categories ?? []).find(
+                                (c) => c.id === editingCategoryPermsId
+                              )?.name ?? ''}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setEditingCategoryPermsId(null)}
+                              aria-label="Close category permissions"
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          </div>
+                          <ChannelPermissionsEditor
+                            server={draft}
+                            members={members}
+                            targetKind="category"
+                            targetId={editingCategoryPermsId}
+                            selfUid={selfUid}
+                            selfName={selfName}
+                            isHubPrivileged={isHubPrivileged}
+                            onServerUpdated={handleServerUpdatedFromApi}
+                            onSaveFallback={onSaveConfig}
+                            onNotify={showToast}
+                            onError={setErrorMsg}
+                          />
+                        </div>
+                      )}
                       <div className="mt-3 flex justify-end">
                         <button
                           type="button"
@@ -1150,222 +1149,27 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
 
             {/* TAB 4: MEMBERS & MODERATION */}
             {tab === 'members' && (
-              <div className="space-y-5">
-                <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-4 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#171B2A] dark:shadow-[3px_3px_0px_#06070C]">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                        Members ({humanMembers.length})
-                      </h3>
-                      <p className="text-[11px] font-medium text-[#3B4260] dark:text-[#8E98C2]">
-                        {canManage
-                          ? 'Assign roles, apply temporary timeouts, or kick & ban members.'
-                          : 'Directory of members inside this server.'}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5 rounded-lg border-2 border-[#11131C] bg-white px-2.5 py-1 dark:border-[#353D5E] dark:bg-[#151928]">
-                      <Search className="h-3.5 w-3.5 text-[#4B5270] dark:text-[#8E98C2]" />
-                      <input
-                        type="text"
-                        value={memberSearch}
-                        onChange={(e) => setMemberSearch(e.target.value)}
-                        placeholder="Filter members..."
-                        className="w-36 bg-transparent text-xs font-semibold text-[#11131C] focus:outline-none dark:text-[#F1F4FF]"
-                      />
-                    </div>
-                  </div>
+              <MemberRolesTab
+                server={draft}
+                members={members}
+                selfUid={selfUid}
+                selfName={selfName}
+                isHubPrivileged={isHubPrivileged}
+                isDefaultCommunity={isDefaultCommunity}
+                onServerUpdated={handleServerUpdatedFromApi}
+                onSaveFallback={onSaveConfig}
+                onNotify={showToast}
+                onError={setErrorMsg}
+              />
+            )}
 
-                  <div className="mt-3 space-y-2">
-                    {filteredHumanMembers.length === 0 ? (
-                      <p className="py-4 text-center text-xs font-semibold text-[#4B5270] dark:text-[#8E98C2]">
-                        No matching members found.
-                      </p>
-                    ) : (
-                      filteredHumanMembers.map((member) => {
-                        const isSrvOwner = member.uid === draft.ownerId;
-                        const isProtected =
-                          isSrvOwner ||
-                          member.isOwner ||
-                          member.hubRole === 'owner' ||
-                          member.hubRole === 'manager' ||
-                          member.uid === selfUid;
-                        const role: ServerRole =
-                          draft.memberRoles?.[member.uid] ?? 'member';
-                        const timeoutUntil = draft.timeouts?.[member.uid] ?? 0;
-                        const isTimedOut = timeoutUntil > Date.now();
-
-                        return (
-                          <div
-                            key={member.uid}
-                            className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border-2 border-[#11131C]/20 bg-white p-2.5 dark:border-[#353D5E] dark:bg-[#151928]"
-                          >
-                            <div className="flex min-w-0 items-center gap-2.5">
-                              <img
-                                src={member.avatar}
-                                alt={member.displayName}
-                                className="h-9 w-9 shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-white object-cover dark:border-[#07090E]"
-                              />
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                                    {member.displayName}
-                                  </span>
-                                  <HubRoleBadge
-                                    role={member.hubRole}
-                                    isOwner={member.isOwner}
-                                    size="xs"
-                                  />
-                                  {isSrvOwner && (
-                                    <span className="rounded border border-[#11131C] bg-[#FDE047] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#11131C]">
-                                      OWNER
-                                    </span>
-                                  )}
-                                  {!isSrvOwner && role !== 'member' && (
-                                    <span
-                                      className={`rounded border border-[#11131C] px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase ${ROLE_COLORS[role]}`}
-                                    >
-                                      {ROLE_LABELS[role]}
-                                    </span>
-                                  )}
-                                  {isTimedOut && (
-                                    <span className="inline-flex items-center gap-1 rounded border border-[#11131C] bg-[#F59E0B] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#11131C]">
-                                      <Clock className="h-2.5 w-2.5" />
-                                      TIMEOUT {formatRemainingTimeout(timeoutUntil)}
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="truncate font-mono text-[10px] font-semibold text-[#4B5270] dark:text-[#8E98C2]">
-                                  @{member.username}
-                                </p>
-                              </div>
-                            </div>
-
-                            {canManage && !isProtected && (
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <select
-                                  value={role}
-                                  onChange={(e) =>
-                                    handleSetMemberRole(
-                                      member.uid,
-                                      e.target.value as ServerRole
-                                    )
-                                  }
-                                  aria-label={`Role for ${member.displayName}`}
-                                  className="h-7 rounded-md border-[1.5px] border-[#11131C] bg-[#ECEEFF] px-2 text-[11px] font-bold text-[#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]"
-                                >
-                                  <option value="member">Member</option>
-                                  <option value="vip">VIP</option>
-                                  <option value="moderator">Moderator</option>
-                                  <option value="admin">Admin</option>
-                                </select>
-
-                                <div className="flex items-center gap-1">
-                                  {isTimedOut ? (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleTimeoutMember(member.uid, null)
-                                      }
-                                      className="rounded-md border-[1.5px] border-[#11131C] bg-[#48E58B] px-2 py-1 text-[10px] font-extrabold text-[#11131C]"
-                                    >
-                                      Unmute Timeout
-                                    </button>
-                                  ) : (
-                                    <select
-                                      value=""
-                                      onChange={(e) => {
-                                        const mins = Number(e.target.value);
-                                        if (mins > 0) {
-                                          handleTimeoutMember(member.uid, mins);
-                                        }
-                                      }}
-                                      aria-label={`Timeout ${member.displayName}`}
-                                      className="h-7 rounded-md border-[1.5px] border-[#11131C] bg-[#FEF3C7] px-2 text-[11px] font-extrabold text-[#92400E] dark:border-[#92400E]/60 dark:bg-[#451A03] dark:text-[#FDE68A]"
-                                    >
-                                      <option value="">Timeout...</option>
-                                      <option value="5">5 mins</option>
-                                      <option value="15">15 mins</option>
-                                      <option value="60">1 hour</option>
-                                      <option value="1440">24 hours</option>
-                                    </select>
-                                  )}
-                                </div>
-
-                                {!isDefaultCommunity && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleKickMember(member)}
-                                    title={`Kick ${member.displayName}`}
-                                    className="flex h-7 items-center gap-1 rounded-md border-[1.5px] border-[#11131C] bg-[#ECEEFF] px-2 text-[11px] font-extrabold text-[#11131C] hover:bg-[#FED7AA] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]"
-                                  >
-                                    <UserMinus className="h-3 w-3" />
-                                    <span>Kick</span>
-                                  </button>
-                                )}
-
-                                <button
-                                  type="button"
-                                  onClick={() => handleBanMember(member)}
-                                  title={`Ban ${member.displayName}`}
-                                  className="flex h-7 items-center gap-1 rounded-md border-[1.5px] border-[#11131C] bg-[#F43F5E] px-2 text-[11px] font-extrabold text-white hover:bg-[#E11D48] dark:border-[#07090E]"
-                                >
-                                  <Ban className="h-3 w-3" />
-                                  <span>Ban</span>
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-
-                {/* Banned Users Section */}
-                {canManage && (
-                  <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-4 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#171B2A] dark:shadow-[3px_3px_0px_#06070C]">
-                    <div className="flex items-center gap-2">
-                      <ShieldAlert className="h-4 w-4 text-[#F43F5E]" />
-                      <h3 className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                        Banned Users ({(draft.bannedIds ?? []).length})
-                      </h3>
-                    </div>
-
-                    {(draft.bannedIds ?? []).length === 0 ? (
-                      <p className="mt-2 text-xs font-medium text-[#4B5270] dark:text-[#8E98C2]">
-                        No banned users in this server.
-                      </p>
-                    ) : (
-                      <ul className="mt-3 space-y-2">
-                        {(draft.bannedIds ?? []).map((bannedUid) => {
-                          const profile = members.find((m) => m.uid === bannedUid);
-                          return (
-                            <li
-                              key={bannedUid}
-                              className="flex items-center justify-between gap-2 rounded-xl border-2 border-[#11131C]/20 bg-white px-3 py-2 dark:border-[#353D5E] dark:bg-[#151928]"
-                            >
-                              <div className="min-w-0">
-                                <p className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                                  {profile
-                                    ? `${profile.displayName} (@${profile.username})`
-                                    : bannedUid}
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleUnbanMember(bannedUid)}
-                                className="ink-btn rounded-lg bg-[#48E58B] px-3 py-1 text-[11px] font-extrabold text-[#11131C]"
-                              >
-                                Unban
-                              </button>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </div>
-                )}
-              </div>
+            {/* TAB: AUDIT LOG */}
+            {tab === 'audit' && (
+              <AuditLogPanel
+                server={draft}
+                selfUid={selfUid}
+                isHubPrivileged={isHubPrivileged}
+              />
             )}
 
             {/* TAB 5: SLOWMODE & STATS */}
@@ -1477,6 +1281,7 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
                 </div>
               </div>
             )}
+            </div>
           </div>
         </div>
       </div>
