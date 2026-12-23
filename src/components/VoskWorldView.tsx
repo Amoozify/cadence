@@ -40,6 +40,7 @@ import { MemberPresence } from '../types/voice';
 import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import {
+  ModeProposal,
   WORLD_OUTFITS,
   VoskWorldNetClient,
   WorldChatPacket,
@@ -50,6 +51,7 @@ import {
   WorldPlayerStatePacket,
   buildWorldInviteUrl,
   generateWorldRoomCode,
+  getModeProposalStatus,
   getPartyStartState,
   pickWorldAvatarColor,
   pickWorldOutfitId,
@@ -74,6 +76,8 @@ import {
   GameModeId,
   PartyHudState,
 } from '../lib/voskPartyModes';
+import { RpHudState } from '../lib/voskCityRpMode';
+import { VoskCityRpHud } from './VoskCityRpHud';
 
 type WorldPhase = 'loading' | 'lobby' | 'world';
 
@@ -230,7 +234,10 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
   const [nearCenterPortal, setNearCenterPortal] = useState(false);
   const [activeGameMode, setActiveGameMode] = useState<GameModeId>('valley');
   const [isModePickerOpen, setIsModePickerOpen] = useState(false);
+  const [modeProposal, setModeProposal] = useState<ModeProposal | null>(null);
   const [partyHud, setPartyHud] = useState<PartyHudState | null>(null);
+  const [rpHud, setRpHud] = useState<RpHudState | null>(null);
+  const [isRpPhoneOpen, setIsRpPhoneOpen] = useState(false);
   const [npcSpeech, setNpcSpeech] = useState<Record<string, string>>({});
   const [telemetry, setTelemetry] = useState<WorldTelemetry>(DEFAULT_TELEMETRY);
   const [activeOverlayFeature, setActiveOverlayFeature] = useState<WorldOverlayFeatureId | null>(null);
@@ -361,6 +368,7 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.code === 'KeyB') setIsEmoteOpen((v) => !v);
+      else if (e.code === 'KeyP') setIsRpPhoneOpen((v) => !v);
       else if (e.code === 'Escape') {
         setActiveOverlayFeature(null);
         setIsVrExpanded(false);
@@ -368,6 +376,7 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
         setIsEmoteOpen(false);
         setIsLobbyPanelOpen(false);
         setIsModePickerOpen(false);
+        setIsRpPhoneOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -553,6 +562,7 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
         onNearCenterPortalChange: (near) => setNearCenterPortal(near),
         onCenterPortalInteract: () => setIsModePickerOpen(true),
         onPartyHudChange: (hud) => setPartyHud(hud),
+        onRpHudChange: (hud) => setRpHud(hud),
         onNpcLineChange: handleNpcLineChange,
         onTelemetry: (t) => setTelemetry(t),
         onProjectLabels: handleProjectLabels,
@@ -648,10 +658,36 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
         if (valid) {
           closeOverlays();
           setIsModePickerOpen(false);
+          setModeProposal(null);
+          setIsRpPhoneOpen(false);
           setActiveGameMode(valid.id);
           setPhase('world');
           controllerRef.current?.setGameMode(valid.id);
         }
+      },
+      onModePropose: (payload) => {
+        if (!GAME_MODES.some((g) => g.id === payload.mode)) return;
+        setIsModePickerOpen(false);
+        setModeProposal({
+          id: payload.proposalId,
+          mode: payload.mode,
+          proposerUid: payload.proposerUid,
+          proposerName: payload.proposerName,
+          readyUids: payload.proposerUid ? [payload.proposerUid] : [],
+          createdAt: payload.createdAt,
+        });
+      },
+      onModeReady: (payload) => {
+        setModeProposal((prev) => {
+          if (!prev || prev.id !== payload.proposalId) return prev;
+          const nextSet = new Set(prev.readyUids);
+          if (payload.ready) nextSet.add(payload.uid);
+          else nextSet.delete(payload.uid);
+          return { ...prev, readyUids: Array.from(nextSet) };
+        });
+      },
+      onModeCancel: (payload) => {
+        setModeProposal((prev) => (prev && prev.id === payload.proposalId ? null : prev));
       },
       onKicked: (targetUid) => {
         if (targetUid === selfMemberRef.current.uid) {
@@ -736,15 +772,76 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
       setIsModePickerOpen(false);
       return;
     }
+    // Require everyone in a multiplayer squad to Ready Up before entering a new match/mode!
+    if (broadcast && totalCount > 1) {
+      const proposalId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      setIsModePickerOpen(false);
+      setModeProposal({
+        id: proposalId,
+        mode,
+        proposerUid: selfMember.uid,
+        proposerName: selfMember.displayName,
+        readyUids: [selfMember.uid],
+        createdAt: Date.now(),
+      });
+      netRef.current?.sendModePropose(proposalId, mode);
+      return;
+    }
     closeOverlays();
     setIsModePickerOpen(false);
+    setModeProposal(null);
+    setIsRpPhoneOpen(false);
     setActiveGameMode(mode);
     setPhase('world');
     controllerRef.current?.setGameMode(mode);
-    if (broadcast && totalCount > 1) {
-      netRef.current?.sendModeSelect(mode);
-    }
   };
+
+  const handleConfirmModeProposal = useCallback((mode: GameModeId) => {
+    closeOverlays();
+    setIsModePickerOpen(false);
+    setModeProposal(null);
+    setIsRpPhoneOpen(false);
+    setActiveGameMode(mode);
+    setPhase('world');
+    controllerRef.current?.setGameMode(mode);
+    netRef.current?.sendModeSelect(mode);
+  }, [closeOverlays]);
+
+  const handleToggleModeReady = () => {
+    if (!modeProposal) return;
+    const isAlreadyReady = modeProposal.readyUids.includes(selfMember.uid);
+    const nextReady = !isAlreadyReady;
+    setModeProposal((prev) => {
+      if (!prev) return prev;
+      const set = new Set(prev.readyUids);
+      if (nextReady) set.add(selfMember.uid);
+      else set.delete(selfMember.uid);
+      return { ...prev, readyUids: Array.from(set) };
+    });
+    netRef.current?.sendModeReady(modeProposal.id, nextReady);
+  };
+
+  const handleCancelModeProposal = () => {
+    if (!modeProposal) return;
+    netRef.current?.sendModeCancel(modeProposal.id);
+    setModeProposal(null);
+  };
+
+  const modeProposalStatus = useMemo(() => {
+    if (!modeProposal) return null;
+    return getModeProposalStatus(modeProposal, orderedLobbyMembers, selfMember.uid);
+  }, [modeProposal, orderedLobbyMembers, selfMember.uid]);
+
+  useEffect(() => {
+    if (!modeProposal || !modeProposalStatus?.allReady) return;
+    const isLauncher = modeProposal.proposerUid === selfMember.uid || isHost;
+    if (!isLauncher) return;
+    const t = window.setTimeout(() => {
+      const targetMode = GAME_MODES.find((g) => g.id === modeProposal.mode)?.id;
+      if (targetMode) handleConfirmModeProposal(targetMode);
+    }, 450);
+    return () => window.clearTimeout(t);
+  }, [modeProposal, modeProposalStatus?.allReady, selfMember.uid, isHost, handleConfirmModeProposal]);
   const handleKickMember = (targetUid: string) => {
     if (!isHost || targetUid === selfMember.uid) return;
     netRef.current?.sendKickMember(targetUid);
@@ -1228,8 +1325,26 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
         </>
       )}
 
+      {/* VOSK CITY RP HUD (Cartoon GTA-Style Open World!) */}
+      {phase === 'world' && activeGameMode === 'cityrp' && rpHud && !activeOverlayFeature && !isLockerOpen && (
+        <VoskCityRpHud
+          hud={rpHud}
+          isPhoneOpen={isRpPhoneOpen}
+          onTogglePhone={() => setIsRpPhoneOpen((v) => !v)}
+          onInteract={(alt) => controllerRef.current?.rpInteract(alt)}
+          onToggleVehicle={() => controllerRef.current?.toggleVehicle()}
+          onSelectRole={(role) => controllerRef.current?.rpSelectRole(role)}
+          onSpawnVehicle={(kind) => controllerRef.current?.rpSpawnVehicle(kind)}
+          onSetWaypoint={(id) => controllerRef.current?.rpSetWaypoint(id)}
+          onBribePolice={() => controllerRef.current?.rpBribePolice()}
+          onHonk={() => controllerRef.current?.rpHonk()}
+          onToggleSiren={() => controllerRef.current?.rpToggleSiren()}
+          onOpenModes={() => setIsModePickerOpen(true)}
+        />
+      )}
+
       {/* PARTY MODE LIVE HUD (Fall Vosk / Hex Drop / Stunt Rally) */}
-      {phase === 'world' && activeGameMode !== 'valley' && partyHud && (
+      {phase === 'world' && activeGameMode !== 'valley' && activeGameMode !== 'cityrp' && partyHud && (
         <>
           {/* Giant Countdown */}
           {partyHud.phase === 'countdown' && partyHud.countdown > 0 && (
@@ -1783,6 +1898,91 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
                   </button>
                 );
               })}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* SYNCHRONIZED SQUAD MODE READY-CHECK MODAL */}
+      {modeProposal && modeProposalStatus && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4">
+          <div className="w-full max-w-md rounded-3xl border-2 border-amber-400 bg-[#0f172a] p-5 text-white shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="font-mono text-[10px] font-bold tracking-wider text-amber-300">
+                  MATCH READY-CHECK
+                </p>
+                <h3 className="mt-0.5 font-display text-2xl font-black tracking-wide">
+                  {GAME_MODES.find((g) => g.id === modeProposal.mode)?.title ?? modeProposal.mode.toUpperCase()}
+                </h3>
+                <p className="text-xs text-white/70">
+                  Proposed by {modeProposal.proposerName} · {modeProposalStatus.readyCount}/{modeProposalStatus.totalCount} Ready
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCancelModeProposal}
+                className="rounded-lg bg-white/10 p-1.5 text-white/75 hover:bg-white/20"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 max-h-52 space-y-1.5 overflow-y-auto">
+              {orderedLobbyMembers.map((m) => {
+                const ready = modeProposal.readyUids.includes(m.uid);
+                return (
+                  <div
+                    key={m.uid}
+                    className={`flex items-center justify-between rounded-xl border px-3 py-2 ${
+                      ready ? 'border-emerald-400/50 bg-emerald-500/15' : 'border-white/10 bg-white/6'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <DecoratedAvatar src={m.avatar} alt={m.displayName} decorationId={m.avatarDecoration} sizeClass="h-8 w-8" />
+                      <span className="truncate font-display text-xs font-extrabold">{m.displayName}</span>
+                    </div>
+                    <span className={`font-mono text-[10px] font-black ${ready ? 'text-emerald-300' : 'text-amber-300'}`}>
+                      {ready ? 'READY ✓' : 'WAITING...'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="mt-4 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={handleToggleModeReady}
+                className={`flex h-11 w-full items-center justify-center gap-2 rounded-xl font-display text-sm font-black tracking-wider ${
+                  modeProposalStatus.selfReady
+                    ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
+                    : 'bg-emerald-400 text-[#0c1410] hover:bg-emerald-300'
+                }`}
+              >
+                {modeProposalStatus.selfReady && <Check className="h-4 w-4 stroke-[3]" />}
+                {modeProposalStatus.selfReady ? 'READY — CLICK TO UNREADY' : 'READY FOR MATCH'}
+              </button>
+
+              {modeProposalStatus.allReady && (modeProposal.proposerUid === selfMember.uid || isHost) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = GAME_MODES.find((g) => g.id === modeProposal.mode)?.id;
+                    if (target) handleConfirmModeProposal(target);
+                  }}
+                  className="flex h-11 w-full items-center justify-center rounded-xl bg-amber-400 font-display text-sm font-black text-[#0f172a]"
+                >
+                  LAUNCH NOW
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleCancelModeProposal}
+                className="w-full rounded-xl bg-white/8 py-2 font-mono text-[11px] font-bold text-white/70 hover:bg-white/15"
+              >
+                Cancel
+              </button>
             </div>
           </div>
         </div>

@@ -8,7 +8,7 @@ import {
 } from './voskWorldAssets';
 import { WorldOutfitId } from './voskWorldNet';
 
-export type GameModeId = 'valley' | 'fallguys' | 'hexdrop' | 'rally';
+export type GameModeId = 'valley' | 'cityrp' | 'fallguys' | 'hexdrop' | 'rally';
 
 export interface GameModeOption {
   id: GameModeId;
@@ -22,6 +22,16 @@ export interface GameModeOption {
 }
 
 export const GAME_MODES: GameModeOption[] = [
+  {
+    id: 'cityrp',
+    title: 'VOSK CITY RP',
+    subtitle: 'Cartoon GTA-style open city: traffic, NPCs, police, jobs & heists!',
+    badge: 'NEW · RP',
+    playersLabel: '1–8 Players · Alive City',
+    accent: '#F59E0B',
+    gradient: 'linear-gradient(135deg, #F59E0B 0%, #EA580C 52%, #0284C7 100%)',
+    controlsHint: 'WASD · F Hijack Car · E Interact · P Phone · H Horn',
+  },
   {
     id: 'fallguys',
     title: 'FALL VOSK',
@@ -312,7 +322,7 @@ export interface PartyModeRuntime {
 }
 
 export function createPartyModeRuntime(
-  mode: Exclude<GameModeId, 'valley'>,
+  mode: Exclude<GameModeId, 'valley' | 'cityrp'>,
   shadowTex: THREE.CanvasTexture,
   selfOutfitId: WorldOutfitId
 ): PartyModeRuntime {
@@ -594,14 +604,14 @@ export function createPartyModeRuntime(
     }
   } else if (mode === 'hexdrop') {
     totalCheckpoints = 1;
-    // 6 stacked glowing cosmic hexagonal survival layers!
-    const hexGeo = new THREE.CylinderGeometry(1.86, 1.86, 0.58, 6);
+    // 6 stacked high-altitude hexagonal survival layers (12m vertical spacing so camera is never blinded!)
+    const hexGeo = new THREE.CylinderGeometry(1.86, 1.86, 0.48, 6);
     const layerDefs = [
-      { y: 30, color: '#38BDF8' },
-      { y: 24, color: '#A78BFA' },
-      { y: 18, color: '#F472B6' },
-      { y: 12, color: '#FB7185' },
-      { y: 6, color: '#FB923C' },
+      { y: 60, color: '#38BDF8' },
+      { y: 48, color: '#A78BFA' },
+      { y: 36, color: '#F472B6' },
+      { y: 24, color: '#FB7185' },
+      { y: 12, color: '#FB923C' },
       { y: 0, color: '#FACC15' },
     ];
     const spacing = 3.38;
@@ -616,11 +626,11 @@ export function createPartyModeRuntime(
             color: baseColor.clone(),
             emissive: baseColor.clone(),
             emissiveIntensity: 0.14,
-            roughness: 0.28,
-            metalness: 0.12,
+            roughness: 0.34,
+            metalness: 0.08,
           });
           const mesh = new THREE.Mesh(hexGeo, mat);
-          mesh.position.set(x, layer.y - 0.29, z);
+          mesh.position.set(x, layer.y - 0.24, z);
           group.add(mesh);
           hexTiles.push({
             mesh,
@@ -638,20 +648,20 @@ export function createPartyModeRuntime(
       }
     });
 
-    // Spawn 7 AI Bots on the top layer (y = 30)!
+    // Spawn 7 AI Bots on the top layer (y = 60)!
     for (let i = 0; i < 7; i += 1) {
       const ang = (i / 7) * Math.PI * 2;
       const rig = buildStylizedHero(BOT_OUTFITS[i], shadowTex);
       const bx = Math.cos(ang) * 7.6;
       const bz = Math.sin(ang) * 7.6;
-      rig.root.position.set(bx, 30, bz);
+      rig.root.position.set(bx, 60, bz);
       group.add(rig.root);
       bots.push({
         id: `bot-${i}`,
         name: BOT_NAMES[i],
         color: BOT_COLORS[i],
         rig,
-        pos: new THREE.Vector3(bx, 30, bz),
+        pos: new THREE.Vector3(bx, 60, bz),
         velY: 0,
         yaw: ang + Math.PI,
         speed: 6.0 + Math.random() * 1.8,
@@ -808,8 +818,10 @@ export function createPartyModeRuntime(
       t.state = 'solid';
       t.timer = 0;
       t.mesh.visible = true;
-      t.mesh.position.set(t.x, t.y - 0.25, t.z);
+      t.mesh.position.set(t.x, t.y - 0.24, t.z);
       t.mat.color.copy(t.baseColor);
+      t.mat.emissive.copy(t.baseColor);
+      t.mat.emissiveIntensity = 0.14;
     });
 
     bots.forEach((b, i) => {
@@ -825,7 +837,7 @@ export function createPartyModeRuntime(
         b.pos.set(-6 + (i % 4) * 4, 0, 2.5 - Math.floor(i / 4) * 2.8);
       } else if (mode === 'hexdrop') {
         const ang = (i / 7) * Math.PI * 2;
-        b.pos.set(Math.cos(ang) * 7.6, 30, Math.sin(ang) * 7.6);
+        b.pos.set(Math.cos(ang) * 7.6, 60, Math.sin(ang) * 7.6);
       }
       b.rig.root.position.copy(b.pos);
     });
@@ -838,7 +850,7 @@ export function createPartyModeRuntime(
   };
 
   const getCheckpointSpawn = (cp: number): [number, number, number] => {
-    if (mode === 'hexdrop') return [0, 30, 0];
+    if (mode === 'hexdrop') return [0, 60, 0];
     if (cp >= 3) return [0, 0.2, -121.5];
     if (cp === 2) return [0, 0.2, -85];
     if (cp === 1) return [0, 0.2, -47];
@@ -959,20 +971,20 @@ export function createPartyModeRuntime(
           ht.mat.color.set('#fde047');
           ht.mat.emissive.set('#ca8a04');
           ht.mat.emissiveIntensity = 0.28 + Math.sin(elapsed * 8) * 0.1;
-          ht.mesh.position.y = ht.y - 0.29;
+          ht.mesh.position.y = ht.y - 0.24;
         } else if (ht.timer > 0.65) {
           // Stage 2: bright orange + gentle tremble
           ht.mat.color.set('#fb923c');
           ht.mat.emissive.set('#ea580c');
           ht.mat.emissiveIntensity = 0.42;
-          ht.mesh.position.y = ht.y - 0.33 - Math.abs(Math.sin(elapsed * 18)) * 0.05;
+          ht.mesh.position.y = ht.y - 0.28 - Math.abs(Math.sin(elapsed * 18)) * 0.05;
         } else {
           // Stage 3: vivid red flash + shake & slow sink before breaking!
           ht.mat.color.set(Math.sin(elapsed * 32) > 0 ? '#ef4444' : '#fca5a5');
           ht.mat.emissive.set('#b91c1c');
           ht.mat.emissiveIntensity = 0.58;
           const sink = (0.65 - Math.max(0, ht.timer)) * 0.35;
-          ht.mesh.position.y = ht.y - 0.35 - sink - Math.abs(Math.sin(elapsed * 36)) * 0.08;
+          ht.mesh.position.y = ht.y - 0.30 - sink - Math.abs(Math.sin(elapsed * 36)) * 0.08;
         }
         if (ht.timer <= 0) {
           ht.state = 'dropped';
@@ -984,11 +996,15 @@ export function createPartyModeRuntime(
         if (ht.timer <= 0) {
           ht.state = 'solid';
           ht.mesh.visible = true;
-          ht.mesh.position.y = ht.y - 0.29;
+          ht.mesh.position.y = ht.y - 0.24;
           ht.mat.color.copy(ht.baseColor);
           ht.mat.emissive.copy(ht.baseColor);
           ht.mat.emissiveIntensity = 0.14;
         }
+      }
+      // Hide upper layers strictly above the player in Hex Drop so the camera is NEVER blinded!
+      if (mode === 'hexdrop' && ht.state !== 'dropped') {
+        ht.mesh.visible = ht.y <= selfPos.y + 4.2;
       }
     });
 
@@ -1150,12 +1166,12 @@ export function createPartyModeRuntime(
 
       // Floor collision & moving platform carry
       const floorY = getFloorY(selfPos.x, selfPos.z, selfPos.y);
-      if (keys.has('Space') && floorY !== null && Math.abs(selfPos.y - floorY) < 0.25 && selfVelY.v <= 0) {
-        selfVelY.v = 10.6;
+      if (keys.has('Space') && floorY !== null && Math.abs(selfPos.y - floorY) < 0.28 && selfVelY.v <= 0) {
+        selfVelY.v = 11.4;
         sound(300, 560, 0.14, 0.055);
       }
 
-      if (floorY !== null && selfPos.y <= floorY + 0.1 && selfVelY.v <= 0) {
+      if (floorY !== null && selfPos.y <= floorY + 0.12 && selfVelY.v <= 0) {
         selfPos.y = floorY;
         selfVelY.v = 0;
         triggerTileUnder(selfPos.x, floorY, selfPos.z);
@@ -1167,7 +1183,7 @@ export function createPartyModeRuntime(
         }
       } else {
         selfPos.y += selfVelY.v * dt;
-        selfVelY.v -= 24 * dt;
+        selfVelY.v -= 25 * dt;
       }
 
       // Sweeper collision (jump over them!)
@@ -1297,16 +1313,62 @@ export function createPartyModeRuntime(
             b.rig.root.visible = false;
           }
         }
-        b.walkPhase += dt * 11;
+        b.walkPhase += dt * (b.speed > 7.5 ? 12.8 : 10.5);
       }
       b.rig.root.position.copy(b.pos);
       b.rig.root.rotation.y = b.yaw;
-      // Simple lively leg/arm bob
-      const swing = Math.sin(b.walkPhase) * (phase === 'playing' ? 0.55 : 0);
-      b.rig.leftLeg.rotation.x = swing;
-      b.rig.rightLeg.rotation.x = -swing;
-      b.rig.leftArm.rotation.x = -swing * 0.9;
-      b.rig.rightArm.rotation.x = swing * 0.9;
+      // Smooth realistic bot animation with jump rise / fall dive & stride bounce!
+      const botFloorY =
+        mode === 'fallguys'
+          ? (b.pos.z < -144 ? THREE.MathUtils.clamp((-144 - b.pos.z) * 0.22, 0, 2.3) : 0)
+          : getFloorY(b.pos.x, b.pos.z, b.pos.y);
+      const botAirborne = botFloorY === null || b.pos.y - botFloorY > 0.24 || Math.abs(b.velY) > 0.6;
+      const dmp = Math.min(1, dt * 14);
+      if (botAirborne) {
+        if (b.velY > 1.2) {
+          b.rig.leftLeg.rotation.x = THREE.MathUtils.lerp(b.rig.leftLeg.rotation.x, -0.62, dmp);
+          b.rig.rightLeg.rotation.x = THREE.MathUtils.lerp(b.rig.rightLeg.rotation.x, 0.45, dmp);
+          b.rig.leftArm.rotation.x = THREE.MathUtils.lerp(b.rig.leftArm.rotation.x, -1.05, dmp);
+          b.rig.rightArm.rotation.x = THREE.MathUtils.lerp(b.rig.rightArm.rotation.x, -0.9, dmp);
+          b.rig.leftArm.rotation.z = THREE.MathUtils.lerp(b.rig.leftArm.rotation.z, -0.42, dmp);
+          b.rig.rightArm.rotation.z = THREE.MathUtils.lerp(b.rig.rightArm.rotation.z, 0.42, dmp);
+          b.rig.bodyGroup.rotation.x = THREE.MathUtils.lerp(b.rig.bodyGroup.rotation.x, -0.08, dmp);
+          b.rig.bodyGroup.scale.set(0.94, 1.09, 0.94);
+        } else {
+          const flutter = Math.sin(elapsed * 11 + idx) * 0.24;
+          b.rig.leftLeg.rotation.x = THREE.MathUtils.lerp(b.rig.leftLeg.rotation.x, 0.25 + flutter, dmp);
+          b.rig.rightLeg.rotation.x = THREE.MathUtils.lerp(b.rig.rightLeg.rotation.x, -0.22 - flutter, dmp);
+          b.rig.leftArm.rotation.x = THREE.MathUtils.lerp(b.rig.leftArm.rotation.x, -2.1 + flutter * 0.5, dmp);
+          b.rig.rightArm.rotation.x = THREE.MathUtils.lerp(b.rig.rightArm.rotation.x, -2.0 - flutter * 0.5, dmp);
+          b.rig.leftArm.rotation.z = THREE.MathUtils.lerp(b.rig.leftArm.rotation.z, -0.62, dmp);
+          b.rig.rightArm.rotation.z = THREE.MathUtils.lerp(b.rig.rightArm.rotation.z, 0.62, dmp);
+          b.rig.bodyGroup.rotation.x = THREE.MathUtils.lerp(b.rig.bodyGroup.rotation.x, 0.14, dmp);
+          b.rig.bodyGroup.scale.set(1, 1, 1);
+        }
+        b.rig.capeMesh.rotation.x = THREE.MathUtils.lerp(b.rig.capeMesh.rotation.x, 0.72, dmp);
+      } else if (phase === 'playing') {
+        const swing = Math.sin(b.walkPhase) * 0.66;
+        b.rig.leftLeg.rotation.x = THREE.MathUtils.lerp(b.rig.leftLeg.rotation.x, swing, dmp);
+        b.rig.rightLeg.rotation.x = THREE.MathUtils.lerp(b.rig.rightLeg.rotation.x, -swing, dmp);
+        b.rig.leftArm.rotation.x = THREE.MathUtils.lerp(b.rig.leftArm.rotation.x, -swing * 0.88, dmp);
+        b.rig.rightArm.rotation.x = THREE.MathUtils.lerp(b.rig.rightArm.rotation.x, swing * 0.88, dmp);
+        b.rig.leftArm.rotation.z = THREE.MathUtils.lerp(b.rig.leftArm.rotation.z, -0.15, dmp);
+        b.rig.rightArm.rotation.z = THREE.MathUtils.lerp(b.rig.rightArm.rotation.z, 0.15, dmp);
+        b.rig.bodyGroup.position.y = Math.abs(Math.sin(b.walkPhase)) * 0.13;
+        b.rig.bodyGroup.rotation.x = THREE.MathUtils.lerp(b.rig.bodyGroup.rotation.x, 0.14, dmp);
+        b.rig.bodyGroup.rotation.y = Math.sin(b.walkPhase) * 0.11;
+        b.rig.bodyGroup.scale.set(1, 1, 1);
+        b.rig.capeMesh.rotation.x = 0.42 + Math.sin(b.walkPhase) * 0.14;
+      } else {
+        b.rig.leftLeg.rotation.x = THREE.MathUtils.lerp(b.rig.leftLeg.rotation.x, 0, dmp);
+        b.rig.rightLeg.rotation.x = THREE.MathUtils.lerp(b.rig.rightLeg.rotation.x, 0, dmp);
+        b.rig.leftArm.rotation.x = THREE.MathUtils.lerp(b.rig.leftArm.rotation.x, 0, dmp);
+        b.rig.rightArm.rotation.x = THREE.MathUtils.lerp(b.rig.rightArm.rotation.x, 0, dmp);
+        b.rig.bodyGroup.position.y = Math.sin(elapsed * 2.4 + idx) * 0.03;
+        b.rig.bodyGroup.rotation.x = THREE.MathUtils.lerp(b.rig.bodyGroup.rotation.x, 0, dmp);
+        b.rig.bodyGroup.rotation.y = THREE.MathUtils.lerp(b.rig.bodyGroup.rotation.y, 0, dmp);
+        b.rig.bodyGroup.scale.set(1, 1, 1);
+      }
     });
 
     // Check Hex Drop Victory!
@@ -1317,16 +1379,19 @@ export function createPartyModeRuntime(
         finishTimeMs = elapsedMs;
         winnerName = 'YOU';
         sound(523, 1046, 0.45, 0.1);
-        onToast('👑 HEX DROP CHAMPION!', '#FACC15');
+        onToast('HEX DROP CHAMPION!', '#FACC15');
       }
     }
 
     lastSelfZ = selfPos.z;
     lastBoosting = boosting;
+    const curFloorY = getFloorY(selfPos.x, selfPos.z, selfPos.y);
+    const isSelfAirborne =
+      curFloorY === null || selfPos.y - curFloorY > 0.22 || Math.abs(selfVelY.v) > 0.45;
     return {
       moving,
       sprinting,
-      airborne: selfVelY.v > 0.2,
+      airborne: isSelfAirborne,
       boosting,
       speedKmh,
       boostCharge: Math.round(boostCharge),
@@ -1412,7 +1477,7 @@ export function createPartyModeRuntime(
           name: b.name,
           isSelf: false,
           isBot: true,
-          progress: b.eliminated ? 0 : b.pos.y / 32 + 0.2,
+          progress: b.eliminated ? 0 : b.pos.y / 62 + 0.2,
           finished: false,
           eliminated: b.eliminated,
           color: b.color,

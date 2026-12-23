@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  ModeProposal,
   WorldLobbyMember,
+  getModeProposalStatus,
   getPartyStartState,
   sortPartyMembers,
 } from './voskWorldNet';
@@ -89,4 +91,31 @@ test('getPartyStartState requires both members ready and restricts start to part
   assert.equal(guestViewReady.isHost, false);
   assert.equal(guestViewReady.allReady, true);
   assert.equal(guestViewReady.canStart, false);
+});
+
+test('getModeProposalStatus requires all party members to ready up before launching a mode', () => {
+  const squad = [
+    makeMember({ uid: 'p1', displayName: 'Ali', joinedAt: 10 }),
+    makeMember({ uid: 'p2', displayName: 'Sara', joinedAt: 20 }),
+  ];
+  const partial: ModeProposal = {
+    id: 'prop-1',
+    mode: 'cityrp',
+    proposerUid: 'p1',
+    proposerName: 'Ali',
+    readyUids: ['p1'],
+    createdAt: 100,
+  };
+  const s1 = getModeProposalStatus(partial, squad, 'p2');
+  assert.equal(s1.totalCount, 2);
+  assert.equal(s1.readyCount, 1);
+  assert.equal(s1.allReady, false);
+  assert.equal(s1.selfReady, false);
+  assert.deepEqual(s1.missingNames, ['Sara']);
+
+  const done: ModeProposal = { ...partial, readyUids: ['p1', 'p2'] };
+  const s2 = getModeProposalStatus(done, squad, 'p2');
+  assert.equal(s2.allReady, true);
+  assert.equal(s2.selfReady, true);
+  assert.deepEqual(s2.missingNames, []);
 });

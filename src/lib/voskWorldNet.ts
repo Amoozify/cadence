@@ -136,7 +136,48 @@ export interface VoskWorldNetCallbacks {
   onStartWorld?: (payload: { hostUid: string; startedAt: number; mode?: string }) => void;
   onReturnToLobby?: (payload: { hostUid: string }) => void;
   onModeSelect?: (payload: { mode: string; hostUid: string; startedAt: number }) => void;
+  onModePropose?: (payload: { proposalId: string; mode: string; proposerUid: string; proposerName: string; createdAt: number }) => void;
+  onModeReady?: (payload: { proposalId: string; uid: string; ready: boolean }) => void;
+  onModeCancel?: (payload: { proposalId: string; uid: string }) => void;
   onKicked?: (targetUid: string) => void;
+}
+
+export interface ModeProposal {
+  id: string;
+  mode: string;
+  proposerUid: string;
+  proposerName: string;
+  readyUids: string[];
+  createdAt: number;
+}
+
+export interface ModeProposalStatus {
+  totalCount: number;
+  readyCount: number;
+  allReady: boolean;
+  selfReady: boolean;
+  missingNames: string[];
+}
+
+export function getModeProposalStatus(
+  proposal: ModeProposal,
+  members: WorldLobbyMember[],
+  selfUid: string
+): ModeProposalStatus {
+  const readySet = new Set(proposal.readyUids);
+  const uniqueMembers = sortPartyMembers(members);
+  const totalCount = uniqueMembers.length;
+  const readyMembers = uniqueMembers.filter((m) => readySet.has(m.uid));
+  const missingNames = uniqueMembers
+    .filter((m) => !readySet.has(m.uid))
+    .map((m) => m.displayName);
+  return {
+    totalCount,
+    readyCount: readyMembers.length,
+    allReady: totalCount > 0 && readyMembers.length === totalCount,
+    selfReady: readySet.has(selfUid),
+    missingNames,
+  };
 }
 
 export interface PartyStartState {
@@ -408,6 +449,31 @@ export class VoskWorldNetClient {
     });
   }
 
+  public sendModePropose(proposalId: string, mode: string): void {
+    this.sendBroadcast('mode:propose', {
+      proposalId,
+      mode,
+      proposerUid: this.selfMeta.uid,
+      proposerName: this.selfMeta.displayName,
+      createdAt: Date.now(),
+    });
+  }
+
+  public sendModeReady(proposalId: string, ready: boolean): void {
+    this.sendBroadcast('mode:ready', {
+      proposalId,
+      uid: this.selfMeta.uid,
+      ready,
+    });
+  }
+
+  public sendModeCancel(proposalId: string): void {
+    this.sendBroadcast('mode:cancel', {
+      proposalId,
+      uid: this.selfMeta.uid,
+    });
+  }
+
   public sendKickMember(targetUid: string): void {
     this.sendBroadcast('lobby:kick', { targetUid });
   }
@@ -592,6 +658,34 @@ export class VoskWorldNetClient {
               hostUid: typeof data.hostUid === 'string' ? data.hostUid : '',
               startedAt:
                 typeof data.startedAt === 'number' ? data.startedAt : Date.now(),
+            });
+          }
+          break;
+        case 'mode:propose':
+          if (typeof data.proposalId === 'string' && typeof data.mode === 'string') {
+            this.callbacks.onModePropose?.({
+              proposalId: data.proposalId,
+              mode: data.mode,
+              proposerUid: typeof data.proposerUid === 'string' ? data.proposerUid : '',
+              proposerName: typeof data.proposerName === 'string' ? data.proposerName : 'Player',
+              createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
+            });
+          }
+          break;
+        case 'mode:ready':
+          if (typeof data.proposalId === 'string' && typeof data.uid === 'string') {
+            this.callbacks.onModeReady?.({
+              proposalId: data.proposalId,
+              uid: data.uid,
+              ready: Boolean(data.ready),
+            });
+          }
+          break;
+        case 'mode:cancel':
+          if (typeof data.proposalId === 'string') {
+            this.callbacks.onModeCancel?.({
+              proposalId: data.proposalId,
+              uid: typeof data.uid === 'string' ? data.uid : '',
             });
           }
           break;

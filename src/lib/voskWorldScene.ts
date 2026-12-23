@@ -26,6 +26,13 @@ import {
   DedicatedLobbyScene,
   createDedicatedLobbyScene,
 } from './voskWorldLobby';
+import {
+  CityRpRuntime,
+  RpHudState,
+  RpLocationDef,
+  RpRoleId,
+  createCityRpRuntime,
+} from './voskCityRpMode';
 
 export type WorldFeatureId =
   | 'voice'
@@ -280,6 +287,7 @@ export interface VoskWorldSceneCallbacks {
   onNearCenterPortalChange?: (near: boolean) => void;
   onCenterPortalInteract?: () => void;
   onPartyHudChange?: (hud: PartyHudState | null) => void;
+  onRpHudChange?: (hud: RpHudState | null) => void;
   onNpcLineChange?: (npcId: string, text: string | null) => void;
   onTelemetry?: (t: WorldTelemetry) => void;
   onProjectLabels?: (
@@ -314,6 +322,13 @@ export interface VoskWorldController {
   syncLobbyMembers: (members: WorldLobbyMember[]) => void;
   triggerSelfEmote: (emote: WorldEmoteId) => void;
   toggleVehicle: () => void;
+  rpInteract: (alt?: boolean) => void;
+  rpSelectRole: (role: RpRoleId) => void;
+  rpSpawnVehicle: (kind: 'sports' | 'muscle' | 'pickup' | 'police' | 'taxi' | 'ems') => void;
+  rpSetWaypoint: (poiId: RpLocationDef['id'] | null) => void;
+  rpBribePolice: () => void;
+  rpHonk: () => void;
+  rpToggleSiren: () => void;
   updateRemotePlayer: (packet: WorldPlayerStatePacket) => void;
   removeRemotePlayer: (uid: string) => void;
   resetCamera: () => void;
@@ -1256,6 +1271,10 @@ export function createVoskWorldScene(
   let selfEmote: WorldEmoteId | null = null;
   let selfEmoteStartedAt = 0;
   let selfWalkPhase = 0;
+  let selfAirborne = false;
+  let wasSelfAirborne = false;
+  let selfLandSquash = 0;
+  let prevSelfYaw = Math.PI;
   selfRig.root.position.copy(selfPos);
   scene.add(selfRig.root);
 
@@ -1269,14 +1288,18 @@ export function createVoskWorldScene(
   const valleyFog = new THREE.FogExp2('#ccd8e4', 0.0021);
   const valleyBg = new THREE.Color('#c6d5e3');
   const partySkyBg = new THREE.Color('#131b30');
-  const partySkyFog = new THREE.FogExp2('#18223d', 0.0028);
+  const partySkyFog = new THREE.FogExp2('#18223d', 0.0016);
   const rallySkyBg = new THREE.Color('#101728');
-  const rallySkyFog = new THREE.FogExp2('#162036', 0.0028);
+  const rallySkyFog = new THREE.FogExp2('#162036', 0.0022);
+  const cityRpBg = new THREE.Color('#6dbef5');
+  const cityRpFog = new THREE.FogExp2('#a9d9fa', 0.00145);
 
   let activeGameMode: GameModeId = 'valley';
   let partyRuntime: PartyModeRuntime | null = null;
+  let cityRpRuntime: CityRpRuntime | null = null;
   let nearCenterPortal = false;
   let lastPartyHudEmitAt = 0;
+  let lastRpHudEmitAt = 0;
 
   // Open-world quest & vehicle tracking state
   let activeCar: CarState | null = null;
@@ -1296,6 +1319,11 @@ export function createVoskWorldScene(
       partyRuntime.dispose();
       partyRuntime = null;
     }
+    if (cityRpRuntime) {
+      scene.remove(cityRpRuntime.group);
+      cityRpRuntime.dispose();
+      cityRpRuntime = null;
+    }
     activeGameMode = nextMode;
     activeCar = null;
     selfVelY = 0;
@@ -1303,6 +1331,7 @@ export function createVoskWorldScene(
     cameraFocus = 'default';
 
     if (nextMode === 'valley') {
+      worldSkyDome.visible = true;
       valleyObjects.forEach((obj) => (obj.visible = true));
       scene.background = valleyBg;
       scene.fog = valleyFog;
@@ -1311,11 +1340,31 @@ export function createVoskWorldScene(
       selfPos.set((myIdx - Math.min(Math.max(lobbyMembersList.length - 1, 0), 1) * 0.5) * 3.4, 0, SPAWN_Z);
       selfYaw = Math.PI;
       callbacks.onPartyHudChange?.(null);
+      callbacks.onRpHudChange?.(null);
+      snapCameraBehind();
+    } else if (nextMode === 'cityrp') {
+      worldSkyDome.visible = false;
+      valleyObjects.forEach((obj) => (obj.visible = false));
+      cityRpRuntime = createCityRpRuntime(shadowTex, selfOutfitId, maxAniso);
+      scene.add(cityRpRuntime.group);
+      scene.background = cityRpBg;
+      scene.fog = cityRpFog;
+      selfRig.root.visible = true;
+      selfPos.set(-30, 0, -4);
+      selfYaw = Math.PI;
+      camOrbitYaw = 0;
+      camOrbitPitch = 0.28;
+      camDistance = 12.8;
+      callbacks.onPartyHudChange?.(null);
+      playSoftChime(440, 740, 0.22, 0.075);
+      showToast('VOSK CITY RP — Welcome to Los Vosk!', '#f59e0b');
       snapCameraBehind();
     } else {
+      worldSkyDome.visible = true;
       valleyObjects.forEach((obj) => (obj.visible = false));
       partyRuntime = createPartyModeRuntime(nextMode, shadowTex, selfOutfitId);
       scene.add(partyRuntime.group);
+      callbacks.onRpHudChange?.(null);
       if (nextMode === 'rally') {
         scene.background = rallySkyBg;
         scene.fog = rallySkyFog;
@@ -1328,7 +1377,7 @@ export function createVoskWorldScene(
         scene.fog = partySkyFog;
         selfRig.root.visible = true;
         if (nextMode === 'hexdrop') {
-          selfPos.set(0, 30.2, 0);
+          selfPos.set(0, 60.2, 0);
           selfYaw = Math.PI;
           camOrbitYaw = 0;
         } else {
@@ -1338,8 +1387,11 @@ export function createVoskWorldScene(
           camOrbitYaw = 0;
         }
       }
-      camOrbitPitch = 0.34;
-      camDistance = nextMode === 'rally' ? 13.5 : 11.8;
+      selfAirborne = false;
+      wasSelfAirborne = false;
+      selfLandSquash = 0;
+      camOrbitPitch = nextMode === 'hexdrop' ? 0.5 : 0.34;
+      camDistance = nextMode === 'rally' ? 13.5 : nextMode === 'hexdrop' ? 13.4 : 11.8;
       playSoftChime(440, 880, 0.24, 0.08);
       showToast(
         nextMode === 'fallguys' ? 'FALL VOSK — Reach the Crown!' : nextMode === 'hexdrop' ? 'HEX DROP — Outlast the bots!' : 'STUNT RALLY — 2 Laps!',
@@ -1424,6 +1476,26 @@ export function createVoskWorldScene(
     if (isTyping(e.target)) return;
     pressedKeys.add(e.code);
     if (currentMode === 'world' && cameraFocus === 'default') {
+      if (activeGameMode === 'cityrp' && cityRpRuntime) {
+        if (e.code === 'KeyF') {
+          const yBox = { v: selfYaw };
+          cityRpRuntime.toggleVehicle(selfPos, yBox, playSoftChime, showToast);
+          selfYaw = yBox.v;
+        } else if (e.code === 'KeyE') {
+          const yBox = { v: selfYaw };
+          cityRpRuntime.interact(selfPos, yBox, playSoftChime, showToast, false);
+          selfYaw = yBox.v;
+        } else if (e.code === 'KeyR') {
+          const yBox = { v: selfYaw };
+          cityRpRuntime.interact(selfPos, yBox, playSoftChime, showToast, true);
+          selfYaw = yBox.v;
+        } else if (e.code === 'KeyH') {
+          cityRpRuntime.honk(selfPos, playSoftChime);
+        } else if (e.code === 'KeyL') {
+          cityRpRuntime.toggleSiren(showToast);
+        }
+        return;
+      }
       if (e.code === 'KeyF' && activeGameMode === 'valley') {
         toggleVehicleAction();
       } else if (e.code === 'Space' && activeGameMode === 'valley' && !activeCar && selfPos.y <= 0.04) {
@@ -1561,40 +1633,131 @@ export function createVoskWorldScene(
     emote: WorldEmoteId | null,
     emoteStartedAt: number,
     walkPhase: number,
-    seed: number
+    seed: number,
+    velY = 0,
+    dt = 0.016,
+    landSquash = 0,
+    turnBank = 0
   ) => {
     const emoteAge = emote ? (performance.now() - emoteStartedAt) / 1000 : 99;
     const emoteActive = emote !== null && emoteAge < 2.4;
+    const safeDt = Math.min(Math.max(dt, 0.001), 0.05);
+
+    let targetLLegX = 0;
+    let targetRLegX = 0;
+    let targetLArmX = 0;
+    let targetRArmX = 0;
+    let targetLArmZ = -0.15;
+    let targetRArmZ = 0.15;
+    let targetBodyY = 0;
+    let targetBodyRotX = 0;
+    let targetBodyRotY = 0;
+    let targetBodyRotZ = THREE.MathUtils.clamp(turnBank, -0.22, 0.22);
+    let targetHeadRotX = 0;
+    let targetHeadRotZ = THREE.MathUtils.clamp(-turnBank * 0.45, -0.12, 0.12);
+    let targetCapeX = 0.18;
+    let targetScaleX = 1;
+    let targetScaleY = 1;
+    let targetScaleZ = 1;
 
     if (airborne) {
-      rig.leftLeg.rotation.x = 0.35;
-      rig.rightLeg.rotation.x = -0.35;
-      rig.leftArm.rotation.z = -0.45;
-      rig.rightArm.rotation.z = 0.45;
-      rig.bodyGroup.position.y = 0;
-      rig.capeMesh.rotation.x = 0.56;
+      if (velY > 1.5) {
+        // Jump launch / rising stretch with athletic knee drive & reaching arms
+        const rise = THREE.MathUtils.clamp(velY / 11.4, 0.25, 1);
+        targetLLegX = -0.68 * rise;
+        targetRLegX = 0.48 * rise;
+        targetLArmX = -1.18 * rise;
+        targetRArmX = -0.92 * rise;
+        targetLArmZ = -0.34;
+        targetRArmZ = 0.34;
+        targetBodyY = 0.06 * rise;
+        targetBodyRotX = -0.09 * rise;
+        targetCapeX = 0.62 + rise * 0.24;
+        targetScaleX = 1 - 0.08 * rise;
+        targetScaleY = 1 + 0.12 * rise;
+        targetScaleZ = 1 - 0.08 * rise;
+      } else if (velY >= -1.5) {
+        // Apex float / balanced mid-air tuck
+        targetLLegX = -0.34;
+        targetRLegX = 0.26;
+        targetLArmX = -0.45;
+        targetRArmX = -0.45;
+        targetLArmZ = -0.78;
+        targetRArmZ = 0.78;
+        targetBodyY = 0.04;
+        targetBodyRotX = 0.04;
+        targetCapeX = 0.56;
+        targetScaleX = 1.03;
+        targetScaleY = 0.96;
+        targetScaleZ = 1.03;
+      } else {
+        // Falling dive with fluttering arms overhead & dynamic leg kick
+        const fall = THREE.MathUtils.clamp((-velY - 1.5) / 14, 0.2, 1);
+        const kick = Math.sin(t * 13 + seed) * (0.18 + fall * 0.22);
+        targetLLegX = 0.28 + kick;
+        targetRLegX = -0.22 - kick;
+        targetLArmX = -2.25 - Math.sin(t * 15 + seed) * 0.22;
+        targetRArmX = -2.15 + Math.sin(t * 15 + seed) * 0.22;
+        targetLArmZ = -0.58 - fall * 0.28;
+        targetRArmZ = 0.58 + fall * 0.28;
+        targetBodyRotX = 0.12 + fall * 0.16;
+        targetHeadRotX = -0.14;
+        targetCapeX = 0.85 + Math.sin(t * 22 + seed) * 0.12;
+        targetScaleX = 1 - 0.04 * fall;
+        targetScaleY = 1 + 0.07 * fall;
+        targetScaleZ = 1 - 0.04 * fall;
+      }
     } else if (moving) {
-      const swing = Math.sin(walkPhase) * (sprinting ? 0.85 : 0.58);
-      rig.leftLeg.rotation.x = swing;
-      rig.rightLeg.rotation.x = -swing;
-      rig.leftArm.rotation.x = -swing * 0.9;
-      rig.rightArm.rotation.x = swing * 0.9;
-      rig.leftArm.rotation.z = -0.14;
-      rig.rightArm.rotation.z = 0.14;
-      rig.bodyGroup.position.y = Math.abs(Math.sin(walkPhase)) * 0.14;
-      rig.bodyGroup.rotation.x = sprinting ? 0.14 : 0.05;
-      rig.capeMesh.rotation.x = 0.4 + Math.sin(walkPhase) * 0.16;
+      // Natural stride with torso counter-twist, sprint lean, head stabilization & vertical bob
+      const amp = sprinting ? 0.88 : 0.6;
+      const swing = Math.sin(walkPhase) * amp;
+      const lift = Math.abs(Math.sin(walkPhase));
+      targetLLegX = swing;
+      targetRLegX = -swing;
+      targetLArmX = -swing * (sprinting ? 0.98 : 0.86);
+      targetRArmX = swing * (sprinting ? 0.98 : 0.86);
+      targetLArmZ = -0.14 - (sprinting ? 0.08 : 0.02);
+      targetRArmZ = 0.14 + (sprinting ? 0.08 : 0.02);
+      targetBodyY = lift * (sprinting ? 0.19 : 0.12);
+      targetBodyRotX = sprinting ? 0.22 : 0.09;
+      targetBodyRotY = Math.sin(walkPhase) * (sprinting ? 0.18 : 0.1);
+      targetHeadRotX = sprinting ? -0.1 : -0.04;
+      targetCapeX = (sprinting ? 0.58 : 0.36) + Math.sin(walkPhase) * 0.14;
     } else {
-      rig.leftLeg.rotation.x = 0;
-      rig.rightLeg.rotation.x = 0;
-      rig.leftArm.rotation.x = 0;
-      rig.rightArm.rotation.x = 0;
-      rig.leftArm.rotation.z = -0.16 + Math.sin(t * 2.1 + seed) * 0.04;
-      rig.rightArm.rotation.z = 0.16 - Math.sin(t * 2.1 + seed) * 0.04;
-      rig.bodyGroup.position.y = Math.sin(t * 2.5 + seed) * 0.025;
-      rig.bodyGroup.rotation.x = THREE.MathUtils.damp(rig.bodyGroup.rotation.x, 0, 10, 0.016);
-      rig.capeMesh.rotation.x = 0.18 + Math.sin(t * 2.2 + seed) * 0.06;
+      // Soft relaxed breathing idle
+      const breath = Math.sin(t * 2.3 + seed);
+      targetLArmZ = -0.16 + breath * 0.04;
+      targetRArmZ = 0.16 - breath * 0.04;
+      targetBodyY = breath * 0.03;
+      targetCapeX = 0.18 + breath * 0.05;
     }
+
+    // Apply springy landing squash-and-stretch recovery!
+    if (landSquash > 0.01) {
+      const sq = THREE.MathUtils.clamp(landSquash, 0, 1);
+      targetScaleX *= 1 + sq * 0.16;
+      targetScaleY *= 1 - sq * 0.18;
+      targetScaleZ *= 1 + sq * 0.16;
+      targetBodyY -= sq * 0.2;
+      targetBodyRotX += sq * 0.18;
+      targetLArmZ -= sq * 0.32;
+      targetRArmZ += sq * 0.32;
+    }
+
+    const blend = airborne ? 13 : 16;
+    rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, targetLLegX, blend, safeDt);
+    rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, targetRLegX, blend, safeDt);
+    rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, targetLArmX, blend, safeDt);
+    rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, targetRArmX, blend, safeDt);
+    rig.leftArm.rotation.z = THREE.MathUtils.damp(rig.leftArm.rotation.z, targetLArmZ, blend, safeDt);
+    rig.rightArm.rotation.z = THREE.MathUtils.damp(rig.rightArm.rotation.z, targetRArmZ, blend, safeDt);
+    rig.bodyGroup.position.y = THREE.MathUtils.damp(rig.bodyGroup.position.y, targetBodyY, 18, safeDt);
+    rig.bodyGroup.rotation.x = THREE.MathUtils.damp(rig.bodyGroup.rotation.x, targetBodyRotX, 14, safeDt);
+    rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, targetBodyRotY, 14, safeDt);
+    rig.bodyGroup.scale.x = THREE.MathUtils.damp(rig.bodyGroup.scale.x, targetScaleX, 18, safeDt);
+    rig.bodyGroup.scale.y = THREE.MathUtils.damp(rig.bodyGroup.scale.y, targetScaleY, 18, safeDt);
+    rig.bodyGroup.scale.z = THREE.MathUtils.damp(rig.bodyGroup.scale.z, targetScaleZ, 18, safeDt);
+    rig.capeMesh.rotation.x = THREE.MathUtils.damp(rig.capeMesh.rotation.x, targetCapeX, 12, safeDt);
 
     rig.sparkBurst.visible = false;
     if (emoteActive) {
@@ -1608,15 +1771,15 @@ export function createVoskWorldScene(
       } else if (emote === 'dance') {
         rig.leftArm.rotation.z = -1.6 + Math.sin(t * 14) * 0.55;
         rig.rightArm.rotation.z = 1.6 + Math.sin(t * 14) * 0.55;
-        rig.bodyGroup.rotation.z = Math.sin(t * 8) * 0.18;
+        targetBodyRotZ = Math.sin(t * 8) * 0.18;
       } else if (emote === 'spark') {
         rig.sparkBurst.visible = true;
         rig.sparkBurst.rotation.y = t * 4.5;
         rig.bodyGroup.position.y = Math.abs(Math.sin(t * 10)) * 0.25;
       }
-    } else {
-      rig.bodyGroup.rotation.z = THREE.MathUtils.damp(rig.bodyGroup.rotation.z, 0, 10, 0.016);
     }
+    rig.bodyGroup.rotation.z = THREE.MathUtils.damp(rig.bodyGroup.rotation.z, targetBodyRotZ, 12, safeDt);
+    rig.headGroup.rotation.z = THREE.MathUtils.damp(rig.headGroup.rotation.z, targetHeadRotZ, 12, safeDt);
 
     const blink = (t + seed * 1.7) % 4.4;
     const eyeScale = blink > 4.24 ? 0.14 : 1.24;
@@ -1631,7 +1794,7 @@ export function createVoskWorldScene(
       rMat.opacity = 0.85;
     } else {
       rig.mouth.scale.y = 0.24;
-      rig.headGroup.rotation.x = 0;
+      rig.headGroup.rotation.x = THREE.MathUtils.damp(rig.headGroup.rotation.x, targetHeadRotX, 12, safeDt);
       rMat.opacity = 0;
     }
   };
@@ -1709,10 +1872,11 @@ export function createVoskWorldScene(
     const nowMs = performance.now();
 
     const isLobby = currentMode === 'lobby';
-    const isParty = activeGameMode !== 'valley' && partyRuntime !== null;
+    const isCityRp = activeGameMode === 'cityrp' && cityRpRuntime !== null;
+    const isParty = activeGameMode !== 'valley' && activeGameMode !== 'cityrp' && partyRuntime !== null;
 
     // SEPARATE DEDICATED LOBBY WORLD: render ONLY lobby.scene with ZERO main-world bleed!
-    if (isLobby && !isParty) {
+    if (isLobby && !isParty && !isCityRp) {
       lobby.step(dt, elapsed, cameraFocus, animateRig);
       renderer.render(lobby.scene, lobby.camera);
 
@@ -1816,7 +1980,64 @@ export function createVoskWorldScene(
     let boosting = false;
     let speedKmh = 0;
 
-    if (isParty && partyRuntime) {
+    if (isCityRp && cityRpRuntime) {
+      const velBox = { v: selfVelY };
+      const yawBox = { v: selfYaw };
+      const camYawBox = { v: camOrbitYaw };
+      const carFlag = { active: false };
+      const res = cityRpRuntime.step(
+        dt,
+        elapsed,
+        pressedKeys,
+        selfPos,
+        velBox,
+        yawBox,
+        camYawBox,
+        carFlag,
+        playSoftChime,
+        showToast
+      );
+      selfVelY = velBox.v;
+      selfYaw = yawBox.v;
+      camOrbitYaw = camYawBox.v;
+      moving = res.moving;
+      sprinting = res.sprinting;
+      boosting = res.boosting;
+      speedKmh = res.speedKmh;
+      boostCharge = res.boostCharge;
+      selfAirborne = res.airborne;
+      if (moving && !res.playerCarVisible) {
+        selfWalkPhase += dt * (sprinting ? 14.5 : 10.5);
+      }
+      selfRig.root.visible = !res.playerCarVisible;
+
+      const targetFov = boosting ? 62 : res.playerCarVisible ? 55 : 49;
+      camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 6, dt);
+      camera.updateProjectionMatrix();
+      const dist = res.playerCarVisible ? 13.6 : camDistance;
+      const h = Math.cos(camOrbitPitch) * dist;
+      const v = Math.sin(camOrbitPitch) * dist;
+      desiredCamPos.set(
+        selfPos.x + Math.sin(camOrbitYaw) * h,
+        Math.max(2.0, selfPos.y + 2.3 + v),
+        selfPos.z + Math.cos(camOrbitYaw) * h
+      );
+      camTarget.set(selfPos.x, selfPos.y + (res.playerCarVisible ? 1.5 : 2.0), selfPos.z);
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, desiredCamPos.x, 8.5, dt);
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, desiredCamPos.y, 8.5, dt);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, desiredCamPos.z, 8.5, dt);
+      camera.lookAt(camTarget);
+
+      if (nowMs - lastRpHudEmitAt > 95) {
+        lastRpHudEmitAt = nowMs;
+        const rList = Array.from(remoteActors.values()).map((a) => ({
+          uid: a.uid,
+          x: a.pos.x,
+          z: a.pos.z,
+        }));
+        callbacks.onRpHudChange?.(cityRpRuntime.getHud(selfPos, selfYaw, rList));
+      }
+    } else if (isParty && partyRuntime) {
       const velBox = { v: selfVelY };
       const yawBox = { v: selfYaw };
       const camYawBox = { v: camOrbitYaw };
@@ -1841,17 +2062,21 @@ export function createVoskWorldScene(
       boosting = res.boosting;
       speedKmh = res.speedKmh;
       boostCharge = res.boostCharge;
+      selfAirborne = res.airborne;
+      if (moving && !res.playerCarVisible) {
+        selfWalkPhase += dt * (sprinting ? 14.5 : 10.5);
+      }
       selfRig.root.visible = !res.playerCarVisible;
 
       const targetFov = boosting ? 64 : res.playerCarVisible ? 56 : 52;
       camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 6, dt);
       camera.updateProjectionMatrix();
-      const dist = res.playerCarVisible ? 13.5 : 11.4;
+      const dist = res.playerCarVisible ? 13.5 : activeGameMode === 'hexdrop' ? 13.4 : 11.4;
       const h = Math.cos(camOrbitPitch) * dist;
       const v = Math.sin(camOrbitPitch) * dist;
       desiredCamPos.set(
         selfPos.x + Math.sin(camOrbitYaw) * h,
-        Math.max(2.0, selfPos.y + 2.3 + v),
+        activeGameMode === 'hexdrop' ? selfPos.y + 2.8 + v : Math.max(2.0, selfPos.y + 2.3 + v),
         selfPos.z + Math.cos(camOrbitYaw) * h
       );
       camTarget.set(selfPos.x, selfPos.y + (res.playerCarVisible ? 1.5 : 2.0), selfPos.z);
@@ -2007,6 +2232,7 @@ export function createVoskWorldScene(
         } else {
           selfPos.y = gY;
         }
+        selfAirborne = !activeCar && (selfPos.y > gY + 0.14 || Math.abs(selfVelY) > 0.45);
       }
 
       // Check star pickups! (on foot OR driving!)
@@ -2143,9 +2369,35 @@ export function createVoskWorldScene(
       camera.lookAt(camTarget);
     }
 
+    if (wasSelfAirborne && !selfAirborne && !isLobby && !activeCar) {
+      selfLandSquash = 1.0;
+    }
+    wasSelfAirborne = selfAirborne;
+    selfLandSquash = Math.max(0, selfLandSquash - dt * 5.2);
+    let yawDelta = selfYaw - prevSelfYaw;
+    while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+    while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+    prevSelfYaw = selfYaw;
+    const selfTurnBank = moving && !selfAirborne ? -THREE.MathUtils.clamp((yawDelta / Math.max(dt, 0.008)) * 0.032, -0.18, 0.18) : 0;
+
     selfRig.root.position.copy(selfPos);
     selfRig.root.rotation.y = selfYaw;
-    animateRig(selfRig, elapsed, moving, sprinting, !isLobby && !activeCar && selfPos.y > 0.1, selfSpeaking && !selfMuted, selfEmote, selfEmoteStartedAt, selfWalkPhase, 0);
+    animateRig(
+      selfRig,
+      elapsed,
+      moving,
+      sprinting,
+      !isLobby && !activeCar && selfAirborne,
+      selfSpeaking && !selfMuted,
+      selfEmote,
+      selfEmoteStartedAt,
+      selfWalkPhase,
+      0,
+      selfVelY,
+      dt,
+      selfLandSquash,
+      selfTurnBank
+    );
 
     // Update NPCs
     npcActors.forEach((npc, idx) => {
@@ -2167,7 +2419,7 @@ export function createVoskWorldScene(
         npc.speakingVisible = false;
         callbacks.onNpcLineChange?.(npc.def.id, null);
       }
-      animateRig(npc.rig, elapsed, false, false, false, !isLobby && nowMs < npc.talkingUntil, null, 0, 0, idx * 2.1);
+      animateRig(npc.rig, elapsed, false, false, false, !isLobby && nowMs < npc.talkingUntil, null, 0, 0, idx * 2.1, 0, dt);
     });
 
     // Update remote players
@@ -2188,7 +2440,7 @@ export function createVoskWorldScene(
       if (actor.moving) actor.walkPhase += dt * (actor.sprinting ? 14 : 9.5);
       actor.rig.root.position.copy(actor.pos);
       actor.rig.root.rotation.y = actor.yaw;
-      animateRig(actor.rig, elapsed, actor.moving, actor.sprinting, actor.airborne, actor.speaking && !actor.isMuted, actor.emote, actor.emoteStartedAt, actor.walkPhase, uid.length * 1.3);
+      animateRig(actor.rig, elapsed, actor.moving, actor.sprinting, actor.airborne, actor.speaking && !actor.isMuted, actor.emote, actor.emoteStartedAt, actor.walkPhase, uid.length * 1.3, actor.airborne ? 2 : 0, dt);
     });
 
     renderer.render(scene, camera);
@@ -2211,11 +2463,11 @@ export function createVoskWorldScene(
       });
       const zoneLabels: ProjectedLabel[] = WORLD_PORTAL_ZONES.map((z) => {
         const zp = projectPoint(z.x, z.id === 'movies' ? 12.2 : 9.6, z.z, viewW, viewH);
-        return { id: z.id, x: zp.x, y: zp.y, visible: !isLobby && !isParty && cameraFocus === 'default' && zp.visible && zp.distance < 80, scale: THREE.MathUtils.clamp(22 / Math.max(14, zp.distance), 0.62, 1.05) };
+        return { id: z.id, x: zp.x, y: zp.y, visible: !isLobby && !isParty && !isCityRp && cameraFocus === 'default' && zp.visible && zp.distance < 80, scale: THREE.MathUtils.clamp(22 / Math.max(14, zp.distance), 0.62, 1.05) };
       });
       const npcLabels: ProjectedLabel[] = npcActors.map((n) => {
         const np = projectPoint(n.pos.x, n.pos.y + 3.15, n.pos.z, viewW, viewH);
-        return { id: n.def.id, x: np.x, y: np.y, visible: !isLobby && !isParty && cameraFocus === 'default' && np.visible && np.distance < 36, scale: THREE.MathUtils.clamp(12 / Math.max(6, np.distance), 0.72, 1.0) };
+        return { id: n.def.id, x: np.x, y: np.y, visible: !isLobby && !isParty && !isCityRp && cameraFocus === 'default' && np.visible && np.distance < 36, scale: THREE.MathUtils.clamp(12 / Math.max(6, np.distance), 0.72, 1.0) };
       });
       const emptySlotLabels: ProjectedLabel[] = lobby.getEmptySlotAnchors().map((slot) => ({
         id: slot.id,
@@ -2229,7 +2481,7 @@ export function createVoskWorldScene(
         id: 'center-modes',
         x: cp.x,
         y: cp.y,
-        visible: !isParty && cameraFocus === 'default' && cp.visible && cp.distance < 65,
+        visible: !isLobby && !isParty && !isCityRp && cameraFocus === 'default' && cp.visible && cp.distance < 65,
         scale: THREE.MathUtils.clamp(22 / Math.max(12, cp.distance), 0.7, 1.05),
       };
       callbacks.onProjectLabels(playerLabels, zoneLabels, npcLabels, emptySlotLabels, centerPortalLabel);
@@ -2275,7 +2527,7 @@ export function createVoskWorldScene(
         yaw: Number(selfYaw.toFixed(2)),
         moving: moving || speedKmh > 2,
         sprinting: sprinting || boosting,
-        airborne: selfPos.y > 0.1,
+        airborne: selfAirborne,
       });
     }
 
@@ -2315,8 +2567,13 @@ export function createVoskWorldScene(
       if (!partyRuntime) return;
       partyRuntime.reset();
       selfVelY = 0;
-      if (activeGameMode === 'hexdrop') selfPos.set(0, 30.2, 0);
-      else if (activeGameMode === 'fallguys') {
+      selfAirborne = false;
+      wasSelfAirborne = false;
+      selfLandSquash = 0;
+      if (activeGameMode === 'hexdrop') {
+        selfPos.set(0, 60.2, 0);
+        camOrbitPitch = 0.5;
+      } else if (activeGameMode === 'fallguys') {
         selfPos.set(0, 0.2, 3.5);
         camOrbitYaw = 0;
       } else if (activeGameMode === 'rally') {
@@ -2364,7 +2621,43 @@ export function createVoskWorldScene(
       lobby.triggerSelfEmote(emote);
       playSoftChime(emote === 'cheer' ? 523 : 440, 740, 0.18, 0.055);
     },
-    toggleVehicle: () => toggleVehicleAction(),
+    toggleVehicle: () => {
+      if (activeGameMode === 'cityrp' && cityRpRuntime) {
+        const yBox = { v: selfYaw };
+        cityRpRuntime.toggleVehicle(selfPos, yBox, playSoftChime, showToast);
+        selfYaw = yBox.v;
+        return;
+      }
+      toggleVehicleAction();
+    },
+    rpInteract: (alt = false) => {
+      if (activeGameMode !== 'cityrp' || !cityRpRuntime) return;
+      const yBox = { v: selfYaw };
+      cityRpRuntime.interact(selfPos, yBox, playSoftChime, showToast, alt);
+      selfYaw = yBox.v;
+    },
+    rpSelectRole: (role) => {
+      if (activeGameMode !== 'cityrp' || !cityRpRuntime) return;
+      const yBox = { v: selfYaw };
+      cityRpRuntime.selectRole(role, selfPos, yBox, showToast);
+      selfYaw = yBox.v;
+    },
+    rpSpawnVehicle: (kind) => {
+      if (activeGameMode !== 'cityrp' || !cityRpRuntime) return;
+      cityRpRuntime.spawnVehicle(kind, selfPos, selfYaw, showToast);
+    },
+    rpSetWaypoint: (poiId) => {
+      cityRpRuntime?.setWaypoint(poiId);
+    },
+    rpBribePolice: () => {
+      cityRpRuntime?.bribePolice(playSoftChime, showToast);
+    },
+    rpHonk: () => {
+      cityRpRuntime?.honk(selfPos, playSoftChime);
+    },
+    rpToggleSiren: () => {
+      cityRpRuntime?.toggleSiren(showToast);
+    },
     updateRemotePlayer: (packet) => {
       // Ignore world movement packets if player is still in the separate lobby room
       if (currentMode === 'lobby') return;
@@ -2462,6 +2755,10 @@ export function createVoskWorldScene(
       if (partyRuntime) {
         partyRuntime.dispose();
         partyRuntime = null;
+      }
+      if (cityRpRuntime) {
+        cityRpRuntime.dispose();
+        cityRpRuntime = null;
       }
       lobby.dispose();
       selfRig.dispose();
