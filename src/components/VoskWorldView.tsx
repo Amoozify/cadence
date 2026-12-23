@@ -50,6 +50,7 @@ import {
   WorldPlayerStatePacket,
   buildWorldInviteUrl,
   generateWorldRoomCode,
+  getPartyStartState,
   pickWorldAvatarColor,
   pickWorldOutfitId,
   sanitizeWorldRoomCode,
@@ -58,6 +59,7 @@ import {
   LocalPlayerSnapshot,
   ProjectedLabel,
   WORLD_NPCS,
+  WORLD_PLAYABLE_RADIUS,
   WORLD_PORTAL_ZONES,
   VoskWorldController,
   WorldCameraFocus,
@@ -115,11 +117,11 @@ interface VoskWorldViewProps {
 }
 
 const LOADING_TIPS = [
-  'Building huge twilight open-world valley...',
-  'Parking Vosk GT, Dune Buggy & Cyber Drift...',
-  'Lighting up 3D VR cinema & concert stage...',
-  'Scattering 12 golden stars & 4 stunt rings...',
-  'Spawning stylized heroes & talking NPCs...',
+  'Preparing the private squad hangar bay...',
+  'Expanding Vosk Valley roads, city & mountain ridge...',
+  'Tuning GT coupes, widebody & 4x4 trophy trucks...',
+  'Setting golden-hour lighting & lakeside pier...',
+  'Syncing party readiness & open-world landmarks...',
 ];
 
 const TOP_TABS: Array<{
@@ -217,7 +219,7 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
     maxPlayers: 8,
     lobbyTitle: 'Vosk Valley',
   });
-  const [isReady, setIsReady] = useState(true);
+  const [isReady, setIsReady] = useState(false);
   const [outfitId, setOutfitId] = useState<WorldOutfitId>(() =>
     pickWorldOutfitId(selfMember.uid)
   );
@@ -276,32 +278,50 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
   outfitIdRef.current = outfitId;
   const isReadyRef = useRef(isReady);
   isReadyRef.current = isReady;
+  const selfJoinedAtRef = useRef<number>(Date.now());
+  const hostUidRef = useRef<string>(selfMember.uid);
+  const lastRoomCodeRef = useRef<string>(roomCode);
+  if (lastRoomCodeRef.current !== roomCode) {
+    lastRoomCodeRef.current = roomCode;
+    selfJoinedAtRef.current = Date.now();
+  }
 
   const inviteUrl = useMemo(() => buildWorldInviteUrl(roomCode), [roomCode]);
 
   const effectiveLobbyMembers = useMemo<WorldLobbyMember[]>(() => {
-    if (lobbyMembers.length > 0) return lobbyMembers;
-    return [
-      {
-        uid: selfMember.uid,
-        displayName: selfMember.displayName,
-        username: selfMember.username,
-        avatar: selfMember.avatar,
-        avatarDecoration: selfMember.avatarDecoration ?? undefined,
-        accentColor: selfAccentColor,
-        outfitId,
-        joinedAt: Date.now(),
-        inWorld: phase === 'world',
-        isReady,
-        isMuted: !isWorldMicActive,
-        isSpeaking: effectiveSelfSpeaking,
-      },
-    ];
+    const selfEntry: WorldLobbyMember = {
+      uid: selfMember.uid,
+      displayName: selfMember.displayName,
+      username: selfMember.username,
+      avatar: selfMember.avatar,
+      avatarDecoration: selfMember.avatarDecoration ?? undefined,
+      accentColor: selfAccentColor,
+      outfitId,
+      joinedAt: selfJoinedAtRef.current,
+      inWorld: phase === 'world',
+      isReady,
+      isMuted: !isWorldMicActive,
+      isSpeaking: effectiveSelfSpeaking,
+    };
+    if (lobbyMembers.length === 0) return [selfEntry];
+    const hasSelf = lobbyMembers.some((m) => m.uid === selfMember.uid);
+    return hasSelf
+      ? lobbyMembers.map((m) => (m.uid === selfMember.uid ? { ...selfEntry, joinedAt: Math.min(m.joinedAt, selfEntry.joinedAt) } : m))
+      : [selfEntry, ...lobbyMembers];
   }, [lobbyMembers, selfMember, selfAccentColor, outfitId, phase, isReady, isWorldMicActive, effectiveSelfSpeaking]);
 
-  const hostUid = effectiveLobbyMembers[0]?.uid ?? selfMember.uid;
-  const isHost = hostUid === selfMember.uid;
-  const readyCount = effectiveLobbyMembers.filter((m) => m.isReady).length;
+  const partyStart = useMemo(
+    () => getPartyStartState(effectiveLobbyMembers, selfMember.uid),
+    [effectiveLobbyMembers, selfMember.uid]
+  );
+  const orderedLobbyMembers = partyStart.orderedMembers;
+  const hostUid = partyStart.hostUid;
+  const isHost = partyStart.isHost;
+  const readyCount = partyStart.readyCount;
+  const totalCount = partyStart.totalCount;
+  const allReady = partyStart.allReady;
+  const canStart = partyStart.canStart;
+  hostUidRef.current = hostUid;
   const playerLevel = Math.max(1, 1 + Math.floor(vcoinBalance / 250) + Math.floor(dailyStreak / 2) + telemetry.starsCollected);
 
   const friendMembers = useMemo(() => {
@@ -562,8 +582,8 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
     controllerRef.current?.setSelfOutfit(outfitId);
   }, [outfitId]);
   useEffect(() => {
-    controllerRef.current?.syncLobbyMembers(effectiveLobbyMembers);
-  }, [effectiveLobbyMembers]);
+    controllerRef.current?.syncLobbyMembers(orderedLobbyMembers);
+  }, [orderedLobbyMembers]);
 
   useEffect(() => {
     const selfMeta: WorldLobbyMember = {
@@ -574,7 +594,7 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
       avatarDecoration: selfMemberRef.current.avatarDecoration ?? undefined,
       accentColor: selfAccentColorRef.current,
       outfitId: outfitIdRef.current,
-      joinedAt: Date.now(),
+      joinedAt: selfJoinedAtRef.current,
       inWorld: phase === 'world',
       isReady: isReadyRef.current,
       isMuted: isMutedRef.current,
@@ -606,9 +626,22 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
         setChatBubbles((prev) => ({ ...prev, [msg.uid]: { text: msg.text, expiresAt: Date.now() + 6200 } }));
       },
       onLobbySettings: (settings) => setLobbySettings(settings),
-      onStartWorld: () => {
+      onStartWorld: (payload) => {
+        if (payload.hostUid && hostUidRef.current && payload.hostUid !== hostUidRef.current) return;
+        const validMode = payload.mode ? GAME_MODES.find((g) => g.id === payload.mode) : undefined;
         closeOverlays();
+        setIsModePickerOpen(false);
+        if (validMode) {
+          setActiveGameMode(validMode.id);
+          controllerRef.current?.setGameMode(validMode.id);
+        }
         setPhase('world');
+      },
+      onReturnToLobby: () => {
+        closeOverlays();
+        setIsModePickerOpen(false);
+        setIsReady(false);
+        setPhase('lobby');
       },
       onModeSelect: (payload) => {
         const valid = GAME_MODES.find((g) => g.id === payload.mode);
@@ -623,6 +656,7 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
       onKicked: (targetUid) => {
         if (targetUid === selfMemberRef.current.uid) {
           setKickedNotice('You were removed from that lobby. Moved to a new lobby.');
+          setIsReady(false);
           setRoomCode(generateWorldRoomCode());
           setPhase('lobby');
         }
@@ -646,7 +680,7 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
       avatarDecoration: selfMember.avatarDecoration ?? undefined,
       accentColor: selfAccentColor,
       outfitId,
-      joinedAt: Date.now(),
+      joinedAt: selfJoinedAtRef.current,
       inWorld: phase === 'world',
       isReady,
       isMuted: !isWorldMicActive,
@@ -678,21 +712,36 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
     netRef.current?.sendLobbySettings(next);
   };
   const handleStartWorld = () => {
+    if (!isHost || !allReady) return;
     closeOverlays();
     setIsModePickerOpen(false);
-    if (isHost && lobbyMembers.length > 1) netRef.current?.sendStartWorld();
+    netRef.current?.sendStartWorld(activeGameMode);
     setPhase('world');
     if (activeGameMode !== 'valley') {
       controllerRef.current?.setGameMode(activeGameMode);
     }
   };
+  const handleReturnToLobby = () => {
+    closeOverlays();
+    setIsModePickerOpen(false);
+    setIsReady(false);
+    setPhase('lobby');
+    if (isHost && totalCount > 1) {
+      netRef.current?.sendReturnToLobby();
+    }
+  };
   const handleLaunchGameMode = (mode: GameModeId, broadcast = true) => {
+    if (phase === 'lobby') {
+      setActiveGameMode(mode);
+      setIsModePickerOpen(false);
+      return;
+    }
     closeOverlays();
     setIsModePickerOpen(false);
     setActiveGameMode(mode);
     setPhase('world');
     controllerRef.current?.setGameMode(mode);
-    if (broadcast && lobbyMembers.length > 1) {
+    if (broadcast && totalCount > 1) {
       netRef.current?.sendModeSelect(mode);
     }
   };
@@ -734,7 +783,7 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
 
   const nameplatePlayers = useMemo(() => {
     if (phase === 'lobby') {
-      return effectiveLobbyMembers.map((m, idx) => ({
+      return orderedLobbyMembers.map((m, idx) => ({
         uid: m.uid,
         displayName: m.displayName,
         username: m.username,
@@ -770,7 +819,7 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
       });
     }
     return list;
-  }, [phase, effectiveLobbyMembers, selfMember, effectiveSelfSpeaking, isWorldMicActive, isReady, isHost, hostUid, remoteStates, speakingUids]);
+  }, [phase, orderedLobbyMembers, selfMember, effectiveSelfSpeaking, isWorldMicActive, isReady, isHost, hostUid, remoteStates, speakingUids]);
 
   const handleTopTabClick = (tabId: 'play' | 'locker' | WorldOverlayFeatureId) => {
     if (tabId === 'play') {
@@ -797,25 +846,25 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
     [telemetry]
   );
 
-  // Minimap coordinate helper (maps [-74..74] world space onto 112x112 circular radar)
-  const mapCoord = (val: number) => 56 + (val / 78) * 48;
+  // Minimap coordinate helper (maps expanded [-173..173] world space onto 112x112 circular radar)
+  const mapCoord = (val: number) => 56 + (val / (WORLD_PLAYABLE_RADIUS + 8)) * 48;
 
   return (
-    <div className="relative h-full w-full flex-1 overflow-hidden bg-[#1D2548] select-none">
-      {/* Persistent Massive 3D Open-World Twilight Canvas */}
+    <div className="relative h-full w-full flex-1 overflow-hidden bg-[#18202c] select-none">
+      {/* Persistent 3D Canvas (Dedicated Hangar Lobby or Expanded Sunlit Open World) */}
       <div ref={canvasMountRef} className="absolute inset-0 h-full w-full" />
 
       {webglLost && (
-        <div className="pointer-events-auto absolute inset-0 z-50 flex items-center justify-center bg-[#151A30] p-6">
-          <div className="max-w-sm rounded-2xl border-2 border-[#38BDF8]/60 bg-[#1B2240] p-6 text-center text-white">
+        <div className="pointer-events-auto absolute inset-0 z-50 flex items-center justify-center bg-[#141923] p-6">
+          <div className="max-w-sm rounded-2xl border border-white/15 bg-[#1b2230] p-6 text-center text-white">
             <p className="font-display text-lg font-extrabold">3D view paused</p>
             <p className="mt-2 text-sm text-white/75">Graphics context was reset. Reload or wait a moment.</p>
           </div>
         </div>
       )}
 
-      {/* Floating Two-Line VR District Signs (outer div handles 3D position so hover never glitches!) */}
-      {phase !== 'loading' && (
+      {/* Floating Two-Line VR District Signs (world phase only!) */}
+      {phase === 'world' && (
         <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
           {WORLD_PORTAL_ZONES.map((zone) => (
             <div
@@ -865,8 +914,8 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
         </div>
       )}
 
-      {/* Talking NPC Badges & Speech Bubbles */}
-      {phase !== 'loading' && (
+      {/* Talking NPC Badges & Speech Bubbles (world phase only!) */}
+      {phase === 'world' && (
         <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
           {WORLD_NPCS.map((npc) => {
             const line = npcSpeech[npc.id];
@@ -987,16 +1036,16 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
 
       {/* PHASE 1: Loading */}
       {phase === 'loading' && (
-        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-gradient-to-b from-[#13204A] via-[#5F3F73] to-[#EB9354] px-6 text-center">
-          <div className="flex h-28 w-28 items-center justify-center rounded-full border-4 border-[#38BDF8] bg-[#141A33] shadow-[0_0_40px_rgba(56,189,248,0.5)]">
-            <img src={CADENCE_LOGO_SRC} alt="Vosk World" className="cadence-mascot-groove h-18 w-18 object-contain" />
+        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-gradient-to-b from-[#172130] via-[#263448] to-[#3a4a5e] px-6 text-center">
+          <div className="flex h-24 w-24 items-center justify-center rounded-2xl border border-white/20 bg-[#131b27] shadow-2xl">
+            <img src={CADENCE_LOGO_SRC} alt="Vosk World" className="h-14 w-14 object-contain" />
           </div>
-          <h2 className="mt-5 font-display text-3xl font-black tracking-wide text-white">VOSK VALLEY VR</h2>
-          <p className="mt-1.5 text-sm font-semibold text-white/85">{LOADING_TIPS[loadingTipIdx]}</p>
-          <div className="mt-4 h-3.5 w-full max-w-xs overflow-hidden rounded-full bg-[#0E1328]/80 ring-1 ring-white/25">
-            <div className="h-full rounded-full bg-[#FDE047] transition-[width] duration-200" style={{ width: `${loadingProgress}%` }} />
+          <h2 className="mt-5 font-display text-3xl font-black tracking-wide text-white">VOSK VALLEY</h2>
+          <p className="mt-1.5 text-sm font-medium text-white/75">{LOADING_TIPS[loadingTipIdx]}</p>
+          <div className="mt-4 h-2 w-full max-w-xs overflow-hidden rounded-full bg-white/10">
+            <div className="h-full rounded-full bg-[#e5a93c] transition-[width] duration-200" style={{ width: `${loadingProgress}%` }} />
           </div>
-          <p className="mt-2 font-mono text-xs font-bold text-white/80 tabular-nums">{loadingProgress}%</p>
+          <p className="mt-2 font-mono text-xs font-semibold text-white/65 tabular-nums">{loadingProgress}%</p>
         </div>
       )}
 
@@ -1086,7 +1135,7 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
                 {roomCode}
                 {copiedKey === 'code' ? <Check className="h-3.5 w-3.5 text-[#4ADE80]" /> : <Copy className="h-3 w-3 text-white/60" />}
               </button>
-              <span className="font-mono text-[11px] text-white/75 tabular-nums">{effectiveLobbyMembers.length}/{lobbySettings.maxPlayers} · R {readyCount}</span>
+              <span className="font-mono text-[11px] text-white/75 tabular-nums">{totalCount}/{lobbySettings.maxPlayers} · {readyCount}/{totalCount} Ready</span>
             </div>
             <div className="mt-2 flex gap-1.5">
               <button type="button" onClick={() => setIsInviteModalOpen(true)} className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-[#4B55F6] py-1.5 font-display text-[11px] font-extrabold">
@@ -1109,40 +1158,72 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
             </div>
           </div>
 
-          <div className="pointer-events-auto absolute bottom-5 left-4 z-30 w-[238px] rounded-2xl bg-[#0E1328]/94 p-3.5 text-white ring-1 ring-white/15 shadow-2xl">
-            <h2 className="font-display text-lg font-black tracking-wide">VOSK VALLEY</h2>
-            <p className="text-[10px] font-semibold text-white/60">Huge Open World · 3D Cars · VR Districts</p>
-            <button
-              type="button"
-              onClick={() => (isHost ? handleTogglePrivacy() : setIsReady((v) => !v))}
-              className="mt-2.5 flex w-full flex-col items-center rounded-xl bg-[#D8DCE6] px-3 py-2 text-[#11131C] hover:bg-white"
-            >
-              <span className="flex items-center gap-1.5 font-display text-xs font-black">
-                {lobbySettings.isPrivate ? <Lock className="h-3.5 w-3.5 text-[#E11D48]" /> : <Globe className="h-3.5 w-3.5 text-[#15803D]" />}
-                {lobbySettings.isPrivate ? 'PRIVATE LOBBY' : 'PUBLIC VALLEY'}
-              </span>
-              <span className="font-mono text-[10px] font-bold text-[#475569]">
-                {effectiveLobbyMembers.length > 1 ? `SQUAD · ${effectiveLobbyMembers.length}` : 'SOLO'}
-              </span>
-            </button>
-            <button type="button" onClick={handleStartWorld} className="mt-2.5 flex h-12 w-full items-center justify-center rounded-xl bg-[#FDE047] font-display text-xl font-black tracking-wider text-[#11131C] shadow-[0_4px_0_#CA8A04] hover:-translate-y-0.5">
-              PLAY
-            </button>
+          <div className="pointer-events-auto absolute bottom-5 left-4 z-30 w-[258px] rounded-2xl border border-white/15 bg-[#101621]/95 p-3.5 text-white shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="font-display text-lg font-black tracking-wide text-white">
+                  {GAME_MODES.find((g) => g.id === activeGameMode)?.title ?? 'VOSK VALLEY'}
+                </h2>
+                <p className="text-[11px] font-medium text-white/60">
+                  {totalCount > 1 ? `Squad Hangar · ${totalCount} players` : 'Solo Hangar · Ready to deploy'}
+                </p>
+              </div>
+              {isHost && (
+                <button
+                  type="button"
+                  onClick={handleTogglePrivacy}
+                  title="Toggle Lobby Privacy"
+                  className="rounded-lg border border-white/15 bg-white/8 px-2 py-1 text-[10px] font-bold text-white/85 hover:bg-white/15"
+                >
+                  {lobbySettings.isPrivate ? <Lock className="h-3.5 w-3.5 text-amber-400" /> : <Globe className="h-3.5 w-3.5 text-emerald-400" />}
+                </button>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={() => setIsModePickerOpen(true)}
-              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-[#EC4899]/80 to-[#8B5CF6]/80 py-1.5 font-display text-[10px] font-black text-white ring-1 ring-white/20 hover:brightness-110"
+              className="mt-2.5 flex w-full items-center justify-between rounded-xl border border-white/12 bg-white/6 px-3 py-2 text-left text-xs font-bold text-white/90 hover:bg-white/12"
             >
-              <Crown className="h-3 w-3 text-[#FDE047]" />
-              MODE: {GAME_MODES.find((g) => g.id === activeGameMode)?.title ?? 'VOSK VALLEY'}
+              <span className="truncate">Map: {GAME_MODES.find((g) => g.id === activeGameMode)?.title ?? 'Vosk Valley'}</span>
+              <span className="font-mono text-[10px] text-amber-300">CHANGE</span>
             </button>
+
             <button
               type="button"
               onClick={() => setIsReady((v) => !v)}
-              className={`mt-1.5 w-full rounded-lg py-1 font-mono text-[10px] font-extrabold uppercase ${isReady ? 'bg-[#4ADE80]/20 text-[#86EFAC]' : 'bg-[#FB7185]/20 text-[#FDA4AF]'}`}
+              className={`mt-2.5 flex h-10 w-full items-center justify-center gap-2 rounded-xl border font-display text-xs font-black tracking-wider transition-colors ${
+                isReady
+                  ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
+                  : 'border-white/20 bg-white/10 text-white hover:bg-white/18'
+              }`}
             >
-              {isReady ? 'Status: Ready ✓' : 'Status: Not Ready'}
+              {isReady && <Check className="h-4 w-4 stroke-[2.8]" />}
+              {isReady ? 'READY — CLICK TO UNREADY' : 'READY UP'}
             </button>
+
+            {isHost ? (
+              <button
+                type="button"
+                onClick={handleStartWorld}
+                disabled={!canStart}
+                className={`mt-2 flex h-12 w-full items-center justify-center rounded-xl font-display text-sm font-black tracking-wider transition-all ${
+                  canStart
+                    ? 'bg-emerald-400 text-[#0c1410] shadow-lg hover:bg-emerald-300 active:scale-[0.99]'
+                    : 'cursor-not-allowed border border-white/10 bg-white/8 text-white/45'
+                }`}
+              >
+                {canStart ? 'START GAME' : `WAITING (${readyCount}/${totalCount} READY)`}
+              </button>
+            ) : (
+              <div className="mt-2 flex h-12 w-full items-center justify-center rounded-xl border border-white/10 bg-white/6 px-3 text-center text-[11px] font-semibold text-white/75">
+                {allReady
+                  ? 'Everyone ready — waiting for party leader...'
+                  : isReady
+                    ? `Waiting for squad (${readyCount}/${totalCount} ready)`
+                    : 'Press Ready Up so leader can start'}
+              </div>
+            )}
           </div>
         </>
       )}
@@ -1283,15 +1364,15 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
           <div className="pointer-events-auto absolute top-16 left-4 z-30 flex flex-col items-start gap-1.5">
             <div className="relative h-28 w-28 overflow-hidden rounded-full border-2 border-[#38BDF8]/70 bg-[#0B1024]/92 shadow-2xl">
               <svg viewBox="0 0 112 112" className="h-full w-full">
-                {/* Mid Ring Highway & Outer Expressway */}
-                <circle cx="56" cy="56" r="27" fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="4" />
-                <circle cx="56" cy="56" r="38" fill="none" stroke="rgba(56,189,248,0.28)" strokeWidth="3.5" />
-                <line x1="56" y1="10" x2="56" y2="102" stroke="rgba(255,255,255,0.16)" strokeWidth="3" />
-                <line x1="10" y1="56" x2="102" y2="56" stroke="rgba(255,255,255,0.16)" strokeWidth="3" />
-                <line x1="22" y1="22" x2="90" y2="90" stroke="rgba(255,255,255,0.13)" strokeWidth="2.6" />
-                <line x1="90" y1="22" x2="22" y2="90" stroke="rgba(255,255,255,0.13)" strokeWidth="2.6" />
-                {/* Twilight Lagoon Lake */}
-                <circle cx={mapCoord(-50)} cy={mapCoord(-38)} r="8.5" fill="rgba(14,116,144,0.65)" />
+                {/* Expanded Inner Ring (r=64) & Outer Expressway (r=118) */}
+                <circle cx="56" cy="56" r={(64 / (WORLD_PLAYABLE_RADIUS + 8)) * 48} fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="2.8" />
+                <circle cx="56" cy="56" r={(118 / (WORLD_PLAYABLE_RADIUS + 8)) * 48} fill="none" stroke="rgba(229,169,60,0.34)" strokeWidth="2.8" />
+                <line x1="56" y1="10" x2="56" y2="102" stroke="rgba(255,255,255,0.16)" strokeWidth="2.2" />
+                <line x1="10" y1="56" x2="102" y2="56" stroke="rgba(255,255,255,0.16)" strokeWidth="2.2" />
+                <line x1="22" y1="22" x2="90" y2="90" stroke="rgba(255,255,255,0.12)" strokeWidth="1.8" />
+                <line x1="90" y1="22" x2="22" y2="90" stroke="rgba(255,255,255,0.12)" strokeWidth="1.8" />
+                {/* Emerald Lake (-94, -72, r=28) */}
+                <circle cx={mapCoord(-94)} cy={mapCoord(-72)} r={(28 / (WORLD_PLAYABLE_RADIUS + 8)) * 48} fill="rgba(43,109,130,0.75)" />
                 {/* Blips: Stars, Cars, VR Zones, Remote Players */}
                 {telemetry.blips.map((b, i) => (
                   <circle
@@ -1458,7 +1539,7 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
             <button type="button" onClick={() => setIsLobbyPanelOpen(false)}><X className="h-4 w-4 text-white/70" /></button>
           </div>
           <div className="mt-3 max-h-48 space-y-1.5 overflow-y-auto">
-            {effectiveLobbyMembers.map((m, idx) => (
+            {orderedLobbyMembers.map((m, idx) => (
               <div key={m.uid} className="flex items-center justify-between rounded-xl bg-white/8 px-2.5 py-1.5">
                 <div className="flex min-w-0 items-center gap-2">
                   <DecoratedAvatar src={m.avatar} alt={m.displayName} decorationId={m.avatarDecoration} sizeClass="h-7 w-7" />
@@ -1503,7 +1584,7 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
               <button type="button" onClick={() => controllerRef.current?.resetCamera()} className="flex h-10 w-10 items-center justify-center rounded-full bg-[#0E1328]/90 text-white ring-1 ring-white/20">
                 <RotateCcw className="h-4 w-4" />
               </button>
-              <button type="button" onClick={() => setPhase('lobby')} className="flex h-10 items-center rounded-full bg-[#0E1328]/90 px-4 font-display text-xs font-black text-white ring-1 ring-white/20">
+              <button type="button" onClick={handleReturnToLobby} className="flex h-10 items-center rounded-full bg-[#0E1328]/90 px-4 font-display text-xs font-black text-white ring-1 ring-white/20">
                 LOBBY
               </button>
             </>

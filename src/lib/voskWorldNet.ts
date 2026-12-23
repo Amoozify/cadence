@@ -133,9 +133,60 @@ export interface VoskWorldNetCallbacks {
   onPlayerState?: (packet: WorldPlayerStatePacket) => void;
   onChatMessage?: (packet: WorldChatPacket) => void;
   onLobbySettings?: (settings: WorldLobbySettings) => void;
-  onStartWorld?: (payload: { hostUid: string; startedAt: number }) => void;
+  onStartWorld?: (payload: { hostUid: string; startedAt: number; mode?: string }) => void;
+  onReturnToLobby?: (payload: { hostUid: string }) => void;
   onModeSelect?: (payload: { mode: string; hostUid: string; startedAt: number }) => void;
   onKicked?: (targetUid: string) => void;
+}
+
+export interface PartyStartState {
+  orderedMembers: WorldLobbyMember[];
+  hostUid: string;
+  isHost: boolean;
+  readyCount: number;
+  totalCount: number;
+  allReady: boolean;
+  canStart: boolean;
+}
+
+export function sortPartyMembers(members: WorldLobbyMember[]): WorldLobbyMember[] {
+  const byUid = new Map<string, WorldLobbyMember>();
+  for (const m of members) {
+    if (!m || !m.uid) continue;
+    const prev = byUid.get(m.uid);
+    if (!prev) {
+      byUid.set(m.uid, m);
+    } else {
+      const earliestJoinedAt = Math.min(prev.joinedAt, m.joinedAt);
+      const latestState = m.joinedAt >= prev.joinedAt ? m : prev;
+      byUid.set(m.uid, { ...latestState, joinedAt: earliestJoinedAt });
+    }
+  }
+  return Array.from(byUid.values()).sort(
+    (a, b) => a.joinedAt - b.joinedAt || a.uid.localeCompare(b.uid)
+  );
+}
+
+export function getPartyStartState(
+  members: WorldLobbyMember[],
+  selfUid: string
+): PartyStartState {
+  const orderedMembers = sortPartyMembers(members);
+  const hostUid = orderedMembers[0]?.uid ?? selfUid;
+  const isHost = hostUid === selfUid;
+  const totalCount = orderedMembers.length;
+  const readyCount = orderedMembers.filter((m) => m.isReady).length;
+  const allReady = totalCount > 0 && readyCount === totalCount;
+  const canStart = isHost && allReady;
+  return {
+    orderedMembers,
+    hostUid,
+    isHost,
+    readyCount,
+    totalCount,
+    allReady,
+    canStart,
+  };
 }
 
 export function generateWorldRoomCode(): string {
@@ -300,15 +351,24 @@ export class VoskWorldNetClient {
   }
 
   public trackSelf(meta: WorldLobbyMember): void {
-    this.selfMeta = meta;
-    this.presenceByKey.set(meta.uid, meta);
+    const existing = this.presenceByKey.get(meta.uid);
+    const stableJoinedAt =
+      existing && typeof existing.joinedAt === 'number'
+        ? Math.min(existing.joinedAt, meta.joinedAt)
+        : this.selfMeta.joinedAt || meta.joinedAt;
+    const stableMeta: WorldLobbyMember = {
+      ...meta,
+      joinedAt: stableJoinedAt,
+    };
+    this.selfMeta = stableMeta;
+    this.presenceByKey.set(stableMeta.uid, stableMeta);
     this.emitPresence();
     this.sendFrame({
       topic: this.topic,
       event: 'presence',
       payload: {
         event: 'track',
-        payload: { ...meta },
+        payload: { ...stableMeta },
       },
     });
   }
@@ -325,10 +385,18 @@ export class VoskWorldNetClient {
     this.sendBroadcast('lobby:settings', settings as unknown as Record<string, unknown>);
   }
 
-  public sendStartWorld(): void {
+  public sendStartWorld(mode?: string): void {
     this.sendBroadcast('lobby:start', {
       hostUid: this.selfMeta.uid,
       startedAt: Date.now(),
+      ...(mode ? { mode } : {}),
+    });
+  }
+
+  public sendReturnToLobby(): void {
+    this.sendBroadcast('lobby:return', {
+      hostUid: this.selfMeta.uid,
+      returnedAt: Date.now(),
     });
   }
 
@@ -377,9 +445,7 @@ export class VoskWorldNetClient {
   }
 
   private emitPresence(): void {
-    const list = Array.from(this.presenceByKey.values()).sort(
-      (a, b) => a.joinedAt - b.joinedAt || a.uid.localeCompare(b.uid)
-    );
+    const list = sortPartyMembers(Array.from(this.presenceByKey.values()));
     this.callbacks.onPresenceChange?.(list);
   }
 
@@ -392,6 +458,15 @@ export class VoskWorldNetClient {
       if (!latest || typeof latest !== 'object') continue;
       const uid = typeof latest.uid === 'string' ? latest.uid : key;
       if (!uid) continue;
+      const prev = this.presenceByKey.get(uid);
+      const incomingJoinedAt =
+        typeof latest.joinedAt === 'number' && Number.isFinite(latest.joinedAt)
+          ? latest.joinedAt
+          : Date.now();
+      const joinedAt =
+        prev && typeof prev.joinedAt === 'number'
+          ? Math.min(prev.joinedAt, incomingJoinedAt)
+          : incomingJoinedAt;
       this.presenceByKey.set(uid, {
         uid,
         displayName:
@@ -411,8 +486,7 @@ export class VoskWorldNetClient {
           typeof latest.outfitId === 'string'
             ? getWorldOutfit(latest.outfitId).id
             : pickWorldOutfitId(uid),
-        joinedAt:
-          typeof latest.joinedAt === 'number' ? latest.joinedAt : Date.now(),
+        joinedAt,
         inWorld: Boolean(latest.inWorld),
         isReady: Boolean(latest.isReady),
         isMuted: Boolean(latest.isMuted),
@@ -503,6 +577,12 @@ export class VoskWorldNetClient {
             hostUid: typeof data.hostUid === 'string' ? data.hostUid : '',
             startedAt:
               typeof data.startedAt === 'number' ? data.startedAt : Date.now(),
+            mode: typeof data.mode === 'string' ? data.mode : undefined,
+          });
+          break;
+        case 'lobby:return':
+          this.callbacks.onReturnToLobby?.({
+            hostUid: typeof data.hostUid === 'string' ? data.hostUid : '',
           });
           break;
         case 'world:mode':

@@ -22,6 +22,10 @@ import {
   PartyModeRuntime,
   createPartyModeRuntime,
 } from './voskPartyModes';
+import {
+  DedicatedLobbyScene,
+  createDedicatedLobbyScene,
+} from './voskWorldLobby';
 
 export type WorldFeatureId =
   | 'voice'
@@ -100,22 +104,22 @@ export const WORLD_PORTAL_ZONES: WorldPortalZone[] = [
     actionLabel: 'Enter Shop VR',
     accent: '#22D3EE',
     padGlow: '#38BDF8',
-    x: -24,
-    z: -24,
-    radius: 7.5,
+    x: -36,
+    z: -36,
+    radius: 8.5,
   },
   {
     id: 'games',
     label: 'Arcade Tower',
     signTop: 'ARCADE',
     signBottom: 'GAMES',
-    shortDesc: 'Neon 3D cabinet plaza',
+    shortDesc: 'Arcade cabinet plaza',
     actionLabel: 'Play Arcade VR',
     accent: '#FB923C',
     padGlow: '#F97316',
     x: 0,
-    z: -33,
-    radius: 7.5,
+    z: -50,
+    radius: 8.5,
   },
   {
     id: 'quests',
@@ -126,61 +130,61 @@ export const WORLD_PORTAL_ZONES: WorldPortalZone[] = [
     actionLabel: 'Open Quests VR',
     accent: '#FACC15',
     padGlow: '#EAB308',
-    x: 24,
-    z: -24,
-    radius: 7.5,
+    x: 36,
+    z: -36,
+    radius: 8.5,
   },
   {
     id: 'music',
     label: 'Music Hall',
     signTop: 'MUSIC',
     signBottom: 'STAGE',
-    shortDesc: 'Live 3D festival decks',
+    shortDesc: 'Live festival decks',
     actionLabel: 'Open Music VR',
     accent: '#34D399',
     padGlow: '#10B981',
-    x: 34,
-    z: 4,
-    radius: 8.0,
+    x: 52,
+    z: 6,
+    radius: 9.0,
   },
   {
     id: 'movies',
     label: 'Cinema Hall',
     signTop: 'DRIVE-IN',
     signBottom: 'CINEMA',
-    shortDesc: 'Giant 3D IMAX screen',
+    shortDesc: 'Giant outdoor screen',
     actionLabel: 'Watch Cinema VR',
     accent: '#A78BFA',
     padGlow: '#8B5CF6',
-    x: 23,
-    z: 27,
-    radius: 9.0,
+    x: 35,
+    z: 40,
+    radius: 10.0,
   },
   {
     id: 'explore',
     label: 'Pulse Stage',
     signTop: 'PULSE',
-    signBottom: 'HOLO',
-    shortDesc: '3D holographic clip gallery',
+    signBottom: 'GALLERY',
+    shortDesc: 'Community clip gallery',
     actionLabel: 'Browse Pulse VR',
     accent: '#FB7185',
     padGlow: '#F43F5E',
-    x: -23,
-    z: 27,
-    radius: 7.5,
+    x: -35,
+    z: 40,
+    radius: 8.5,
   },
   {
     id: 'voice',
     label: 'Voice Plaza',
     signTop: 'VOICE',
     signBottom: 'LOUNGE',
-    shortDesc: '3D voice campfire orb',
+    shortDesc: 'Voice hangout lounge',
     actionLabel: 'Join Voice VR',
     accent: '#60A5FA',
     padGlow: '#38BDF8',
-    x: -34,
-    z: 4,
-    radius: 7.5,
+    x: -52,
+    z: 6,
+    radius: 8.5,
   },
 ];
 
@@ -191,13 +195,13 @@ export const WORLD_NPCS: WorldNpcDef[] = [
     role: 'Style Weaver',
     outfitId: 'bard',
     featureId: 'shop',
-    x: -17.5,
-    z: -19,
+    x: -28.5,
+    z: -29.5,
     yaw: 0.72,
     accent: '#22D3EE',
     lines: [
-      'Check out the spinning 3D mannequins!',
-      'Fresh streetwear & neon buddies inside!',
+      'Check out the spinning mannequins!',
+      'Fresh streetwear & outfits inside!',
       'Drive over to the shop pad any time!',
     ],
   },
@@ -207,13 +211,13 @@ export const WORLD_NPCS: WorldNpcDef[] = [
     role: 'Arcade Captain',
     outfitId: 'knight',
     featureId: 'games',
-    x: -4.2,
-    z: -24.5,
+    x: -5.2,
+    z: -41,
     yaw: 0.12,
     accent: '#FB923C',
     lines: [
-      'Grab the Vosk GT & hit the stunt ramps!',
-      '4 glowing arcade cabinets ready to play!',
+      'Grab the Vosk GT & hit the highway!',
+      '4 arcade cabinets ready to play!',
       'Can you clear all 4 aerial rings?',
     ],
   },
@@ -223,13 +227,13 @@ export const WORLD_NPCS: WorldNpcDef[] = [
     role: 'Quest Keeper',
     outfitId: 'alchemist',
     featureId: 'quests',
-    x: 17.5,
-    z: -18.5,
+    x: 28.5,
+    z: -29,
     yaw: -0.7,
     accent: '#FACC15',
     lines: [
-      '12 golden stars are hidden across the valley!',
-      'Hit 100 KM/H with Shift Turbo boost!',
+      '12 golden markers are across the valley!',
+      'Hit 100+ KM/H on the outer expressway!',
       'Visit every district to unlock bonus XP!',
     ],
   },
@@ -239,13 +243,13 @@ export const WORLD_NPCS: WorldNpcDef[] = [
     role: 'Sound Bard',
     outfitId: 'mage',
     featureId: 'music',
-    x: 24.5,
-    z: 4.5,
+    x: 41.5,
+    z: 6.5,
     yaw: -1.5,
     accent: '#34D399',
     lines: [
-      'Speakers thumping live in 3D!',
-      'Cruise past the stage with your squad!',
+      'Stage decks live right now!',
+      'Cruise past the pavilion with your squad!',
       'Press [E] to control the live decks!',
     ],
   },
@@ -373,41 +377,37 @@ const _camRight = new THREE.Vector3();
 const _camToPlayer = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 
-const PLAYABLE_RADIUS = 71;
-const RING_ROAD_RADIUS = 44;
-const GARDEN_RADIUS = 4.2;
-const LOBBY_CENTER_Z = 8.4;
+export const WORLD_PLAYABLE_RADIUS = 165;
+const PLAYABLE_RADIUS = WORLD_PLAYABLE_RADIUS;
+const RING_ROAD_RADIUS = 64;
+const OUTER_RING_RADIUS = 118;
+const GARDEN_RADIUS = 5.4;
+const SPAWN_Z = 14.5;
 const MIN_CAM_DIST_FROM_PLAYER = 6.0;
 const MIN_CAM_HEIGHT = 1.5;
-const MAX_LOBBY_PEDESTALS = 4;
 
-const LOBBY_ARC_SLOTS: Array<{ x: number; z: number; y: number }> = [
-  { x: 0, z: LOBBY_CENTER_Z + 0.55, y: 0.24 },
-  { x: 2.95, z: LOBBY_CENTER_Z - 0.55, y: 0.16 },
-  { x: -2.95, z: LOBBY_CENTER_Z - 0.55, y: 0.16 },
-  { x: 5.55, z: LOBBY_CENTER_Z - 1.55, y: 0.12 },
-];
+const LAKE_CENTER = { x: -94, z: -72, radius: 28 };
 
 const STAR_COORDS: Array<[number, number]> = [
-  [0, -16],
-  [18, -10],
-  [-18, -10],
-  [44, -18],
-  [44, 22],
-  [-44, 20],
-  [-44, -18],
-  [0, 44],
-  [0, -44],
-  [-48, -36],
-  [28, 36],
-  [-28, 36],
+  [0, -26],
+  [28, -18],
+  [-28, -18],
+  [64, -26],
+  [64, 34],
+  [-64, 32],
+  [-64, -28],
+  [0, 118],
+  [0, -118],
+  [118, 0],
+  [-118, 0],
+  [-74, -58],
 ];
 
 const STUNT_RAMPS: RampSpec[] = [
-  { x: 44, z: 0, yaw: 0, halfW: 3.4, halfL: 5.5, height: 3.4 },
-  { x: -44, z: 0, yaw: Math.PI, halfW: 3.4, halfL: 5.5, height: 3.4 },
-  { x: 0, z: 44, yaw: Math.PI / 2, halfW: 3.4, halfL: 5.5, height: 3.2 },
-  { x: 0, z: -44, yaw: -Math.PI / 2, halfW: 3.4, halfL: 5.5, height: 3.2 },
+  { x: 64, z: 0, yaw: 0, halfW: 3.8, halfL: 6.2, height: 3.5 },
+  { x: -64, z: 0, yaw: Math.PI, halfW: 3.8, halfL: 6.2, height: 3.5 },
+  { x: 0, z: 118, yaw: Math.PI / 2, halfW: 3.8, halfL: 6.6, height: 3.6 },
+  { x: 0, z: -118, yaw: -Math.PI / 2, halfW: 3.8, halfL: 6.6, height: 3.6 },
 ];
 
 function detectSoftwareGl(): boolean {
@@ -430,24 +430,29 @@ function createGrassTexture(maxAniso: number): THREE.CanvasTexture {
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#3c6616';
+  // Natural muted coastal meadow green (NO checkerboard squares!)
+  ctx.fillStyle = '#536b42';
   ctx.fillRect(0, 0, 512, 512);
-  const cell = 64;
-  for (let y = 0; y < 8; y += 1) {
-    for (let x = 0; x < 8; x += 1) {
-      if ((x + y) % 2 === 0) {
-        ctx.fillStyle = '#4a7a1d';
-        ctx.fillRect(x * cell, y * cell, cell, cell);
-      }
-      ctx.fillStyle = 'rgba(255, 224, 150, 0.03)';
-      ctx.fillRect(x * cell + 8, y * cell + 8, cell - 16, cell - 16);
-    }
+  for (let i = 0; i < 6500; i += 1) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const r = 1.5 + Math.random() * 5.5;
+    const palette = [
+      'rgba(71, 96, 54, 0.28)',
+      'rgba(94, 114, 70, 0.22)',
+      'rgba(116, 128, 82, 0.14)',
+      'rgba(62, 82, 48, 0.22)',
+    ];
+    ctx.fillStyle = palette[i % palette.length];
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(24, 24);
+  tex.repeat.set(36, 36);
   tex.anisotropy = maxAniso;
   return tex;
 }
@@ -457,17 +462,18 @@ function createAsphaltTexture(maxAniso: number): THREE.CanvasTexture {
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#252a38';
+  ctx.fillStyle = '#363b42';
   ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 600; i += 1) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.08)';
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
+  for (let i = 0; i < 2200; i += 1) {
+    const shade = i % 3 === 0 ? 78 : i % 3 === 1 ? 42 : 58;
+    ctx.fillStyle = `rgba(${shade}, ${shade + 2}, ${shade + 5}, 0.24)`;
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(16, 16);
+  tex.repeat.set(22, 22);
   tex.anisotropy = maxAniso;
   return tex;
 }
@@ -478,25 +484,11 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   c.height = 128;
   const ctx = c.getContext('2d')!;
   const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
-  grad.addColorStop(0, 'rgba(14, 10, 24, 0.65)');
-  grad.addColorStop(0.55, 'rgba(14, 10, 24, 0.25)');
-  grad.addColorStop(1, 'rgba(14, 10, 24, 0)');
+  grad.addColorStop(0, 'rgba(14, 18, 22, 0.58)');
+  grad.addColorStop(0.55, 'rgba(14, 18, 22, 0.22)');
+  grad.addColorStop(1, 'rgba(14, 18, 22, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 128);
-  return new THREE.CanvasTexture(c);
-}
-
-function createSoftGlowTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
-  const ctx = c.getContext('2d')!;
-  const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-  grad.addColorStop(0, 'rgba(255, 250, 220, 1)');
-  grad.addColorStop(0.35, 'rgba(255, 200, 110, 0.7)');
-  grad.addColorStop(1, 'rgba(255, 160, 60, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
 }
 
@@ -505,9 +497,9 @@ function createVoskLogoTexture(): THREE.CanvasTexture {
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#fff9ed';
+  ctx.fillStyle = '#f8fafc';
   ctx.fillRect(0, 0, 256, 256);
-  ctx.fillStyle = '#4b55f6';
+  ctx.fillStyle = '#1e293b';
   ctx.beginPath();
   ctx.arc(128, 128, 102, 0, Math.PI * 2);
   ctx.fill();
@@ -521,7 +513,7 @@ function createVoskLogoTexture(): THREE.CanvasTexture {
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = () => {
-    ctx.fillStyle = '#fff9ed';
+    ctx.fillStyle = '#f8fafc';
     ctx.fillRect(0, 0, 256, 256);
     ctx.drawImage(img, 24, 24, 208, 208);
     tex.needsUpdate = true;
@@ -532,17 +524,16 @@ function createVoskLogoTexture(): THREE.CanvasTexture {
 
 function createSkyDome(): THREE.Mesh {
   return new THREE.Mesh(
-    new THREE.SphereGeometry(280, 36, 24),
+    new THREE.SphereGeometry(520, 40, 24),
     new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
-        topColor: { value: new THREE.Color('#020410') },
-        midColor: { value: new THREE.Color('#0b1033') },
-        horizonColor: { value: new THREE.Color('#1d1340') },
-        nebulaA: { value: new THREE.Color('#6d28d9') },
-        nebulaB: { value: new THREE.Color('#0284c7') },
-        moonDir: { value: new THREE.Vector3(0.46, 0.36, -0.81).normalize() },
+        zenithColor: { value: new THREE.Color('#3b6ea5') },
+        midColor: { value: new THREE.Color('#80a9ce') },
+        horizonColor: { value: new THREE.Color('#dce2e8') },
+        warmGlow: { value: new THREE.Color('#ffdbb0') },
+        sunDir: { value: new THREE.Vector3(-0.48, 0.28, -0.83).normalize() },
       },
       vertexShader: `
         varying vec3 vWorldPos;
@@ -553,29 +544,22 @@ function createSkyDome(): THREE.Mesh {
         }
       `,
       fragmentShader: `
-        uniform vec3 topColor;
+        uniform vec3 zenithColor;
         uniform vec3 midColor;
         uniform vec3 horizonColor;
-        uniform vec3 nebulaA;
-        uniform vec3 nebulaB;
-        uniform vec3 moonDir;
+        uniform vec3 warmGlow;
+        uniform vec3 sunDir;
         varying vec3 vWorldPos;
         void main() {
           vec3 d = normalize(vWorldPos);
-          float h = clamp(d.y, -1.0, 1.0);
-          vec3 col = mix(horizonColor, midColor, smoothstep(-0.08, 0.25, h));
-          col = mix(col, topColor, smoothstep(0.22, 0.72, h));
-          // Swirling cosmic nebula galaxy band across the night sky
-          float band = exp(-pow((d.y - d.x * 0.38 - 0.16) * 4.2, 2.0));
-          float swirl = 0.5 + 0.5 * sin(d.x * 7.0 + d.z * 5.0 + sin(d.y * 9.0) * 1.6);
-          col += nebulaA * band * swirl * 0.34;
-          col += nebulaB * band * (1.0 - swirl) * 0.24;
-          // Crisp glowing moon disc
-          float moonDot = dot(d, moonDir);
-          float moonDisc = smoothstep(0.9964, 0.9974, moonDot);
-          float moonHalo = pow(max(moonDot, 0.0), 30.0);
-          col += vec3(0.35, 0.65, 1.0) * moonHalo * 0.42;
-          col = mix(col, vec3(0.94, 0.97, 1.0), moonDisc * 0.96);
+          float h = clamp(d.y, 0.0, 1.0);
+          vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.26, h));
+          col = mix(col, zenithColor, smoothstep(0.22, 0.85, h));
+          // Natural golden-hour atmospheric sun scatter
+          float sunDot = max(dot(d, sunDir), 0.0);
+          col += warmGlow * pow(sunDot, 10.0) * 0.42;
+          float sunDisc = smoothstep(0.9985, 0.9993, sunDot);
+          col = mix(col, vec3(1.0, 0.97, 0.9), sunDisc * 0.92);
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -618,113 +602,173 @@ function playSoftChime(
   }
 }
 
-function buildPineTree(x: number, y: number, z: number, scale: number, hex = '#43691a'): THREE.Group {
+const sharedBarkMat = new THREE.MeshStandardMaterial({ color: '#5c4632', roughness: 0.94 });
+const sharedPineMats = [
+  new THREE.MeshStandardMaterial({ color: '#2f4b2c', roughness: 0.88 }),
+  new THREE.MeshStandardMaterial({ color: '#395834', roughness: 0.86 }),
+  new THREE.MeshStandardMaterial({ color: '#415e38', roughness: 0.9 }),
+];
+const sharedOakMats = [
+  new THREE.MeshStandardMaterial({ color: '#4c6d39', roughness: 0.86 }),
+  new THREE.MeshStandardMaterial({ color: '#5a7841', roughness: 0.84 }),
+  new THREE.MeshStandardMaterial({ color: '#6b7f44', roughness: 0.88 }),
+];
+const sharedModuleMaterials = new Set<THREE.Material>([
+  sharedBarkMat,
+  ...sharedPineMats,
+  ...sharedOakMats,
+]);
+
+function buildPineTree(x: number, y: number, z: number, scale: number, seed = 0): THREE.Group {
   const g = new THREE.Group();
   g.position.set(x, y, z);
   g.scale.setScalar(scale);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: '#4c2f1a', roughness: 0.92, flatShading: true });
-  const leafMat = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.85, flatShading: true });
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.42, 1.9, 7), trunkMat);
-  trunk.position.y = 0.95;
+  g.rotation.y = seed * 1.9;
+  const leafMat = sharedPineMats[Math.abs(Math.floor(seed * 7)) % sharedPineMats.length];
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.34, 3.2, 8), sharedBarkMat);
+  trunk.position.y = 1.6;
   trunk.castShadow = true;
   g.add(trunk);
+  // Multi-tiered natural tapered alpine conifer
   [
-    { r: 1.95, h: 2.0, ty: 2.2 },
-    { r: 1.55, h: 1.85, ty: 3.35 },
-    { r: 1.15, h: 1.75, ty: 4.4 },
-    { r: 0.78, h: 1.6, ty: 5.3 },
+    { r: 2.25, h: 2.1, ty: 2.8 },
+    { r: 1.85, h: 2.0, ty: 4.0 },
+    { r: 1.48, h: 1.85, ty: 5.1 },
+    { r: 1.08, h: 1.7, ty: 6.1 },
+    { r: 0.65, h: 1.5, ty: 6.95 },
   ].forEach((t, i) => {
-    const c = new THREE.Mesh(new THREE.ConeGeometry(t.r, t.h, 7), leafMat);
+    const c = new THREE.Mesh(new THREE.ConeGeometry(t.r, t.h, 9), leafMat);
     c.position.y = t.ty;
-    c.rotation.y = i * 0.4 + x * 0.1;
+    c.rotation.y = i * 0.52 + seed;
     c.castShadow = true;
+    c.receiveShadow = true;
     g.add(c);
   });
   return g;
 }
 
-function buildGlowingPad(glowHex: string, radius = 2.2, withBeam = false) {
-  const g = new THREE.Group();
-  const stoneMat = new THREE.MeshStandardMaterial({ color: '#2b3347', roughness: 0.45, metalness: 0.6, flatShading: true });
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius + 0.25, 0.24, 24), stoneMat);
-  base.position.y = 0.12;
-  base.receiveShadow = true;
-  g.add(base);
-  const coreMat = new THREE.MeshBasicMaterial({ color: glowHex, transparent: true, opacity: 0.26 });
-  const core = new THREE.Mesh(new THREE.CircleGeometry(radius - 0.24, 28), coreMat);
-  core.rotation.x = -Math.PI / 2;
-  core.position.y = 0.25;
-  g.add(core);
-  const ringMat = new THREE.MeshBasicMaterial({ color: glowHex, side: THREE.DoubleSide, transparent: true, opacity: 0.95 });
-  const ring = new THREE.Mesh(new THREE.RingGeometry(radius - 0.26, radius - 0.04, 32), ringMat);
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.255;
-  g.add(ring);
-  let beamMat: THREE.MeshBasicMaterial | undefined;
-  if (withBeam) {
-    beamMat = new THREE.MeshBasicMaterial({
-      color: glowHex,
-      transparent: true,
-      opacity: 0.085,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.9, radius * 0.94, 3.8, 22, 1, true), beamMat);
-    beam.position.y = 2.1;
-    g.add(beam);
-  }
-  return { group: g, ringMat, coreMat, beamMat };
-}
-
-function buildFloatingSkyIsland(x: number, y: number, z: number, scale: number): THREE.Group {
+function buildBroadleafTree(x: number, y: number, z: number, scale: number, seed = 0): THREE.Group {
   const g = new THREE.Group();
   g.position.set(x, y, z);
   g.scale.setScalar(scale);
-  const rockMat = new THREE.MeshStandardMaterial({ color: '#6b554e', roughness: 0.92, flatShading: true });
-  const grassMat = new THREE.MeshStandardMaterial({ color: '#4d731e', roughness: 0.86, flatShading: true });
-  const glowMat = new THREE.MeshStandardMaterial({ color: '#ffb05e', emissive: '#ff5210', emissiveIntensity: 2.5, roughness: 0.3 });
-  const under = new THREE.Mesh(new THREE.ConeGeometry(7.2, 11.8, 9), rockMat);
-  under.rotation.x = Math.PI;
-  under.position.y = -4.2;
-  g.add(under);
-  [
-    { y: -1.4, r: 6.1, tilt: 0.08 },
-    { y: -3.2, r: 4.9, tilt: -0.06 },
-    { y: -5.1, r: 3.4, tilt: 0.1 },
-  ].forEach((b) => {
-    const v = new THREE.Mesh(new THREE.TorusGeometry(b.r, 0.28, 6, 18), glowMat);
-    v.rotation.x = Math.PI / 2 + b.tilt;
-    v.position.y = b.y;
-    g.add(v);
+  g.rotation.y = seed * 2.1;
+  const leafMat = sharedOakMats[Math.abs(Math.floor(seed * 5)) % sharedOakMats.length];
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.38, 3.5, 8), sharedBarkMat);
+  trunk.position.y = 1.75;
+  trunk.castShadow = true;
+  g.add(trunk);
+  // Multi-lobe organic foliage crown
+  const lobes = [
+    { x: 0, y: 4.4, z: 0, r: 1.85, sx: 1.15, sy: 0.9, sz: 1.1 },
+    { x: 1.15, y: 3.9, z: 0.45, r: 1.35, sx: 1.0, sy: 0.85, sz: 1.0 },
+    { x: -1.1, y: 4.0, z: -0.35, r: 1.32, sx: 1.0, sy: 0.88, sz: 1.0 },
+    { x: 0.2, y: 4.0, z: -1.0, r: 1.25, sx: 1.05, sy: 0.82, sz: 0.95 },
+    { x: -0.35, y: 5.2, z: 0.25, r: 1.18, sx: 1.05, sy: 0.8, sz: 1.0 },
+  ];
+  lobes.forEach((l) => {
+    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(l.r, 1), leafMat);
+    m.position.set(l.x, l.y, l.z);
+    m.scale.set(l.sx, l.sy, l.sz);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    g.add(m);
   });
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(7.6, 7.2, 1.8, 10), grassMat);
-  top.position.y = 1.6;
-  g.add(top);
-  [
-    { dx: -2.6, dz: 1.1, s: 0.72 },
-    { dx: 1.5, dz: -1.7, s: 0.88 },
-    { dx: 3.0, dz: 1.5, s: 0.62 },
-  ].forEach((tr) => g.add(buildPineTree(tr.dx, 2.4, tr.dz, tr.s, '#3d5e15')));
   return g;
 }
 
-function buildCliffPillar(x: number, z: number, radius: number, height: number): THREE.Group {
+function buildGlowingPad(glowHex: string, radius = 2.4) {
+  const g = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({ color: '#2b323b', roughness: 0.56, metalness: 0.45 });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius + 0.18, 0.16, 32), stoneMat);
+  base.position.y = 0.08;
+  base.receiveShadow = true;
+  g.add(base);
+  const coreMat = new THREE.MeshBasicMaterial({ color: glowHex, transparent: true, opacity: 0.12 });
+  const core = new THREE.Mesh(new THREE.CircleGeometry(radius - 0.18, 32), coreMat);
+  core.rotation.x = -Math.PI / 2;
+  core.position.y = 0.165;
+  g.add(core);
+  const ringMat = new THREE.MeshBasicMaterial({ color: glowHex, side: THREE.DoubleSide, transparent: true, opacity: 0.78 });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(radius - 0.18, radius - 0.06, 36), ringMat);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.17;
+  g.add(ring);
+  return { group: g, ringMat, coreMat };
+}
+
+function buildMountainPeak(x: number, z: number, radius: number, height: number, seed: number): THREE.Group {
+  const g = new THREE.Group();
+  g.position.set(x, -1.5, z);
+  const rockColor = seed % 2 === 0 ? '#697175' : '#7a756b';
+  const rockMat = new THREE.MeshStandardMaterial({ color: rockColor, roughness: 0.94, flatShading: true });
+  const slopeMat = new THREE.MeshStandardMaterial({ color: '#4d6042', roughness: 0.96, flatShading: true });
+  const main = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 8), rockMat);
+  main.position.y = height * 0.48;
+  main.rotation.y = seed * 0.7;
+  main.scale.set(1.45, 1, 1.05);
+  main.receiveShadow = true;
+  const shoulder = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.82, height * 0.68, 7), slopeMat);
+  shoulder.position.set(radius * 0.42, height * 0.3, -radius * 0.25);
+  shoulder.rotation.y = seed * 1.1;
+  shoulder.scale.set(1.3, 1, 1.1);
+  g.add(main, shoulder);
+  if (height > 44) {
+    const snow = new THREE.Mesh(
+      new THREE.ConeGeometry(radius * 0.36, height * 0.32, 8),
+      new THREE.MeshStandardMaterial({ color: '#dce4ec', roughness: 0.82, flatShading: true })
+    );
+    snow.position.y = height * 0.81;
+    snow.rotation.y = seed * 0.7;
+    snow.scale.set(1.45, 1, 1.05);
+    g.add(snow);
+  }
+  return g;
+}
+
+function createBuildingWindowTexture(baseHex: string, rows: number, cols: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 256, 512);
+  const cw = 256 / cols;
+  const ch = 512 / rows;
+  for (let r = 0; r < rows; r += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      const lit = Math.sin(r * 13.7 + col * 7.3) > 0.35;
+      ctx.fillStyle = lit ? '#e5d4a6' : '#2a384a';
+      ctx.fillRect(col * cw + 6, r * ch + 6, cw - 12, ch - 12);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function buildCityBlockBuilding(x: number, z: number, w: number, d: number, h: number, yaw: number, toneHex: string): THREE.Group {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
-  const rock = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 0.9, radius * 1.16, height, 8),
-    new THREE.MeshStandardMaterial({ color: '#9c6638', roughness: 0.94, flatShading: true })
+  g.rotation.y = yaw;
+  const winTex = createBuildingWindowTexture(toneHex, Math.max(4, Math.floor(h / 4.2)), Math.max(3, Math.floor(w / 3.4)));
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshStandardMaterial({ map: winTex, roughness: 0.58, metalness: 0.2 })
   );
-  rock.position.y = height / 2 - 0.5;
-  rock.rotation.y = (x + z) * 0.12;
-  const cap = new THREE.Mesh(
-    new THREE.SphereGeometry(radius * 1.15, 10, 8),
-    new THREE.MeshStandardMaterial({ color: '#466a19', roughness: 0.88, flatShading: true })
+  body.position.y = h / 2;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  const roof = new THREE.Mesh(
+    new THREE.BoxGeometry(w + 0.5, 0.55, d + 0.5),
+    new THREE.MeshStandardMaterial({ color: '#39414a', roughness: 0.78, metalness: 0.25 })
   );
-  cap.scale.set(1.06, 0.52, 1.06);
-  cap.position.y = height - 0.3;
-  g.add(rock, cap);
+  roof.position.y = h + 0.25;
+  const penthouse = new THREE.Mesh(
+    new THREE.BoxGeometry(w * 0.45, 1.8, d * 0.45),
+    new THREE.MeshStandardMaterial({ color: '#47505a', roughness: 0.72 })
+  );
+  penthouse.position.y = h + 1.3;
+  g.add(body, roof, penthouse);
   return g;
 }
 
@@ -774,268 +818,225 @@ export function createVoskWorldScene(
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#040716');
-  scene.fog = new THREE.FogExp2('#0c1130', 0.0038);
-  const spaceSkyDome = createSkyDome();
-  scene.add(spaceSkyDome);
+  scene.background = new THREE.Color('#c6d5e3');
+  scene.fog = new THREE.FogExp2('#ccd8e4', 0.0021);
+  const worldSkyDome = createSkyDome();
+  scene.add(worldSkyDome);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = envTex;
   pmrem.dispose();
 
-  const camera = new THREE.PerspectiveCamera(48, initW / initH, 0.35, 420);
+  const camera = new THREE.PerspectiveCamera(50, initW / initH, 0.35, 680);
 
-  const hemi = new THREE.HemisphereLight('#7aa2ff', '#1b2845', 0.72);
+  // Warm golden-hour sunlight + cool sky/earth hemisphere fill (zero flat dark ambient!)
+  const hemi = new THREE.HemisphereLight('#a6c9ec', '#566149', 0.92);
   scene.add(hemi);
 
-  const sun = new THREE.DirectionalLight('#a5c9ff', 1.45);
-  sun.position.set(-34, 42, -38);
+  const sun = new THREE.DirectionalLight('#ffefd6', 2.05);
+  sun.position.set(-72, 95, -96);
   sun.castShadow = !isSoftwareGl;
-  sun.shadow.mapSize.width = 1024;
-  sun.shadow.mapSize.height = 1024;
-  sun.shadow.camera.left = -56;
-  sun.shadow.camera.right = 56;
-  sun.shadow.camera.top = 56;
-  sun.shadow.camera.bottom = -56;
-  sun.shadow.camera.near = 4;
-  sun.shadow.camera.far = 160;
-  sun.shadow.bias = -0.0005;
-  sun.shadow.normalBias = 0.05;
+  sun.shadow.mapSize.width = 2048;
+  sun.shadow.mapSize.height = 2048;
+  sun.shadow.camera.left = -95;
+  sun.shadow.camera.right = 95;
+  sun.shadow.camera.top = 95;
+  sun.shadow.camera.bottom = -95;
+  sun.shadow.camera.near = 10;
+  sun.shadow.camera.far = 280;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.06;
   scene.add(sun);
 
-  const moonRim = new THREE.DirectionalLight('#c084fc', 0.9);
-  moonRim.position.set(36, 28, 36);
-  scene.add(moonRim);
+  const fillRim = new THREE.DirectionalLight('#9dc2ea', 0.55);
+  fillRim.position.set(64, 42, 76);
+  scene.add(fillRim);
 
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
   const grassTex = createGrassTexture(maxAniso);
   const asphaltTex = createAsphaltTexture(maxAniso);
   const shadowTex = createContactShadowTexture();
-  const glowTex = createSoftGlowTexture();
   const logoTex = createVoskLogoTexture();
 
-  // Dense multi-colored Cosmic Starfield visible in ALL modes!
-  const starGeo = new THREE.BufferGeometry();
-  const starCount = 620;
-  const starPos = new Float32Array(starCount * 3);
-  const starColors = new Float32Array(starCount * 3);
-  const palette = [
-    new THREE.Color('#ffffff'),
-    new THREE.Color('#93c5fd'),
-    new THREE.Color('#fde047'),
-    new THREE.Color('#d8b4fe'),
-    new THREE.Color('#67e8f9'),
-  ];
-  for (let i = 0; i < starCount; i += 1) {
-    const t = Math.random() * Math.PI * 2;
-    const p = -0.1 + Math.random() * 0.62;
-    const r = 215 + Math.random() * 35;
-    starPos[i * 3] = Math.cos(t) * Math.cos(p) * r;
-    starPos[i * 3 + 1] = Math.sin(p) * r + 18;
-    starPos[i * 3 + 2] = Math.sin(t) * Math.cos(p) * r;
-    const sc = palette[i % palette.length];
-    starColors[i * 3] = sc.r;
-    starColors[i * 3 + 1] = sc.g;
-    starColors[i * 3 + 2] = sc.b;
-  }
-  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-  starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
-  const spaceStars = new THREE.Points(
-    starGeo,
-    new THREE.PointsMaterial({ size: 2.2, vertexColors: true, transparent: true, opacity: 0.95 })
-  );
-  scene.add(spaceStars);
+  // Dedicated SEPARATE 3D Showroom Lobby Scene (100% isolated from open world!)
+  const lobby: DedicatedLobbyScene = createDedicatedLobbyScene({
+    selfUid,
+    selfOutfitId,
+    aspect: initW / initH,
+    maxAniso,
+    isSoftwareGl,
+    envTex,
+    shadowTex,
+  });
 
-  // Giant Cosmic Ringed Planet & Distant Purple Moon floating in space behind the world!
-  const spacePlanetsGroup = new THREE.Group();
-  const saturnPlanet = new THREE.Group();
-  saturnPlanet.position.set(-105, 68, -145);
-  const saturnBody = new THREE.Mesh(
-    new THREE.SphereGeometry(22, 28, 20),
-    new THREE.MeshStandardMaterial({
-      color: '#6366f1',
-      emissive: '#312e81',
-      emissiveIntensity: 0.55,
-      roughness: 0.72,
-    })
-  );
-  const saturnRing = new THREE.Mesh(
-    new THREE.RingGeometry(28, 42, 48),
-    new THREE.MeshBasicMaterial({
-      color: '#38bdf8',
-      transparent: true,
-      opacity: 0.55,
-      side: THREE.DoubleSide,
-    })
-  );
-  saturnRing.rotation.x = Math.PI / 2.6;
-  saturnRing.rotation.y = 0.35;
-  saturnPlanet.add(saturnBody, saturnRing);
+  const persistentSkyObjs = new Set<THREE.Object3D>([worldSkyDome]);
 
-  const cyberMoon = new THREE.Mesh(
-    new THREE.SphereGeometry(11, 20, 16),
-    new THREE.MeshStandardMaterial({
-      color: '#f472b6',
-      emissive: '#831843',
-      emissiveIntensity: 0.5,
-      roughness: 0.8,
-    })
-  );
-  cyberMoon.position.set(112, 54, -125);
-  spacePlanetsGroup.add(saturnPlanet, cyberMoon);
-  scene.add(spacePlanetsGroup);
-
-  const persistentSpaceObjs = new Set<THREE.Object3D>([spaceSkyDome, spaceStars, spacePlanetsGroup]);
-
-  // Floating golden fireflies across the huge valley
-  const ffCount = 120;
-  const ffPos = new Float32Array(ffCount * 3);
-  const ffPhase = new Float32Array(ffCount);
-  for (let i = 0; i < ffCount; i += 1) {
-    const a = Math.random() * Math.PI * 2;
-    const d = 5 + Math.random() * 62;
-    ffPos[i * 3] = Math.cos(a) * d;
-    ffPos[i * 3 + 1] = 1.0 + Math.random() * 8.5;
-    ffPos[i * 3 + 2] = Math.sin(a) * d;
-    ffPhase[i] = Math.random() * Math.PI * 2;
-  }
-  const ffGeo = new THREE.BufferGeometry();
-  ffGeo.setAttribute('position', new THREE.BufferAttribute(ffPos, 3));
-  scene.add(
-    new THREE.Points(
-      ffGeo,
-      new THREE.PointsMaterial({
-        map: glowTex,
-        color: '#ffd27d',
-        size: 0.9,
-        transparent: true,
-        opacity: 0.85,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      })
-    )
-  );
-
-  // HUGE open-world island ground
+  // HUGE Open-World Rolling Valley Terrain (340m radius extending smoothly into horizon fog!)
   const ground = new THREE.Mesh(
-    new THREE.CircleGeometry(120, 64),
-    new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.92, metalness: 0 })
+    new THREE.CircleGeometry(340, 80),
+    new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.96, metalness: 0 })
   );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
 
-  // Expanded Multi-Ring Highway Network + Diagonal Avenues + Neon Streetlights!
+  // Expanded Multi-Ring Highway Network + Concrete Curbs + Crisp Lane Markings!
   const roadMat = new THREE.MeshStandardMaterial({
     map: asphaltTex,
-    roughness: 0.82,
-    metalness: 0.12,
+    roughness: 0.86,
+    metalness: 0.08,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  const ringRoad = new THREE.Mesh(new THREE.RingGeometry(RING_ROAD_RADIUS - 4.8, RING_ROAD_RADIUS + 4.8, 72), roadMat);
+  const curbMat = new THREE.MeshStandardMaterial({
+    color: '#9aa0a6',
+    roughness: 0.88,
+    metalness: 0.04,
+  });
+
+  const ringRoad = new THREE.Mesh(new THREE.RingGeometry(RING_ROAD_RADIUS - 5.4, RING_ROAD_RADIUS + 5.4, 96), roadMat);
   ringRoad.rotation.x = -Math.PI / 2;
   ringRoad.position.y = 0.04;
   ringRoad.receiveShadow = true;
   scene.add(ringRoad);
 
-  // Outer Expressway Ring (r = 62) so driving has WAY more roads!
-  const OUTER_RING_R = 62;
-  const outerRingRoad = new THREE.Mesh(new THREE.RingGeometry(OUTER_RING_R - 4.2, OUTER_RING_R + 4.2, 84), roadMat);
+  const outerRingRoad = new THREE.Mesh(new THREE.RingGeometry(OUTER_RING_RADIUS - 5.6, OUTER_RING_RADIUS + 5.6, 120), roadMat);
   outerRingRoad.rotation.x = -Math.PI / 2;
   outerRingRoad.position.y = 0.038;
   outerRingRoad.receiveShadow = true;
   scene.add(outerRingRoad);
 
-  // Glowing yellow dashed highway lane lines (mid ring) & cyan dashed lines (outer expressway)
-  const dashMat = new THREE.MeshBasicMaterial({ color: '#facc15', side: THREE.DoubleSide });
-  const outerDashMat = new THREE.MeshBasicMaterial({ color: '#38bdf8', side: THREE.DoubleSide });
-  for (let i = 0; i < 48; i += 1) {
-    const a = (i / 48) * Math.PI * 2;
-    const d = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 2.2), dashMat);
+  // Subtle concrete shoulder curbs lining outer expressway
+  [OUTER_RING_RADIUS - 5.9, OUTER_RING_RADIUS + 5.9].forEach((cr) => {
+    const curb = new THREE.Mesh(new THREE.RingGeometry(cr - 0.35, cr + 0.35, 120), curbMat);
+    curb.rotation.x = -Math.PI / 2;
+    curb.position.y = 0.045;
+    scene.add(curb);
+  });
+
+  // Crisp painted dashed road lane markings (amber inner boulevard, crisp white outer expressway)
+  const amberDashMat = new THREE.MeshBasicMaterial({ color: '#d8b468', side: THREE.DoubleSide });
+  const whiteDashMat = new THREE.MeshBasicMaterial({ color: '#dfe5ec', side: THREE.DoubleSide });
+  for (let i = 0; i < 64; i += 1) {
+    const a = (i / 64) * Math.PI * 2;
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 2.8), amberDashMat);
     d.rotation.x = -Math.PI / 2;
     d.rotation.z = -a;
     d.position.set(Math.cos(a) * RING_ROAD_RADIUS, 0.06, Math.sin(a) * RING_ROAD_RADIUS);
     scene.add(d);
   }
-  for (let i = 0; i < 64; i += 1) {
-    const a = (i / 64) * Math.PI * 2;
-    const d2 = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 2.6), outerDashMat);
+  for (let i = 0; i < 96; i += 1) {
+    const a = (i / 96) * Math.PI * 2;
+    const d2 = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 3.2), whiteDashMat);
     d2.rotation.x = -Math.PI / 2;
     d2.rotation.z = -a;
-    d2.position.set(Math.cos(a) * OUTER_RING_R, 0.058, Math.sin(a) * OUTER_RING_R);
+    d2.position.set(Math.cos(a) * OUTER_RING_RADIUS, 0.058, Math.sin(a) * OUTER_RING_RADIUS);
     scene.add(d2);
   }
 
-  // Central Plaza disc + Cross & Diagonal Boulevards connecting every single VR exhibit!
-  const plaza = new THREE.Mesh(new THREE.CircleGeometry(15.5, 42), roadMat);
+  // Central Town Plaza (r = 22) + Clean Stone Paver Apron + 4 Cardinal & Diagonal Avenues
+  const plaza = new THREE.Mesh(new THREE.CircleGeometry(22, 56), roadMat);
   plaza.rotation.x = -Math.PI / 2;
-  plaza.position.y = 0.04;
+  plaza.position.y = 0.042;
   plaza.receiveShadow = true;
   scene.add(plaza);
 
+  const innerStonePlaza = new THREE.Mesh(
+    new THREE.CircleGeometry(14.2, 48),
+    new THREE.MeshStandardMaterial({ color: '#787e85', roughness: 0.85, metalness: 0.04 })
+  );
+  innerStonePlaza.rotation.x = -Math.PI / 2;
+  innerStonePlaza.position.y = 0.048;
+  innerStonePlaza.receiveShadow = true;
+  scene.add(innerStonePlaza);
+
   [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4].forEach((rot) => {
-    const blvd = new THREE.Mesh(new THREE.PlaneGeometry(7.2, OUTER_RING_R * 2.12), roadMat);
+    const blvd = new THREE.Mesh(new THREE.PlaneGeometry(8.4, OUTER_RING_RADIUS * 2.15), roadMat);
     blvd.rotation.x = -Math.PI / 2;
     blvd.rotation.z = rot;
-    blvd.position.y = 0.035;
+    blvd.position.y = 0.036;
     blvd.receiveShadow = true;
     scene.add(blvd);
   });
 
-  // Glowing cyber streetlamps around both rings for crisp dark-space driving!
-  const poleMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.5, metalness: 0.7 });
-  const bulbMat = new THREE.MeshBasicMaterial({ color: '#bae6fd' });
-  for (let i = 0; i < 16; i += 1) {
-    const a = (i / 16) * Math.PI * 2;
-    const lx = Math.cos(a) * (OUTER_RING_R + 4.9);
-    const lz = Math.sin(a) * (OUTER_RING_R + 4.9);
+  // Grounded modern matte-steel highway streetlamps along the outer expressway
+  const poleMat = new THREE.MeshStandardMaterial({ color: '#333b45', roughness: 0.48, metalness: 0.65 });
+  const lampHeadMat = new THREE.MeshBasicMaterial({ color: '#fff3d6' });
+  for (let i = 0; i < 24; i += 1) {
+    const a = (i / 24) * Math.PI * 2;
+    const lx = Math.cos(a) * (OUTER_RING_RADIUS + 6.6);
+    const lz = Math.sin(a) * (OUTER_RING_RADIUS + 6.6);
     const lamp = new THREE.Group();
     lamp.position.set(lx, 0, lz);
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 5.2, 6), poleMat);
-    p.position.y = 2.6;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 8, 8), bulbMat);
-    head.position.y = 5.35;
-    lamp.add(p, head);
+    lamp.rotation.y = -a;
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 6.2, 6), poleMat);
+    p.position.y = 3.1;
+    p.castShadow = true;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 0.12), poleMat);
+    arm.position.set(-0.75, 6.1, 0);
+    const fixture = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 0.24), lampHeadMat);
+    fixture.position.set(-1.35, 6.02, 0);
+    lamp.add(p, arm, fixture);
     scene.add(lamp);
   }
 
-  // Shimmering Twilight Lagoon Lake (NW outer open-world landmark!)
+  // Realistic Emerald Lake with Sandy Shoreline & Timber Boardwalk Pier
+  const sandBank = new THREE.Mesh(
+    new THREE.CircleGeometry(LAKE_CENTER.radius + 6.5, 48),
+    new THREE.MeshStandardMaterial({ color: '#b8a98a', roughness: 0.96, metalness: 0 })
+  );
+  sandBank.rotation.x = -Math.PI / 2;
+  sandBank.position.set(LAKE_CENTER.x, 0.03, LAKE_CENTER.z);
+  sandBank.receiveShadow = true;
+  scene.add(sandBank);
+
   const lake = new THREE.Mesh(
-    new THREE.CircleGeometry(16, 36),
-    new THREE.MeshStandardMaterial({
-      color: '#0e7490',
-      emissive: '#083344',
-      emissiveIntensity: 0.45,
-      roughness: 0.14,
-      metalness: 0.72,
+    new THREE.CircleGeometry(LAKE_CENTER.radius, 48),
+    new THREE.MeshPhysicalMaterial({
+      color: '#2b6d82',
+      roughness: 0.08,
+      metalness: 0.15,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
+      envMapIntensity: 1.35,
     })
   );
   lake.rotation.x = -Math.PI / 2;
-  lake.position.set(-50, 0.08, -38);
+  lake.position.set(LAKE_CENTER.x, 0.08, LAKE_CENTER.z);
   scene.add(lake);
 
-  // Wooden pier stretching out over the lake
-  const pier = new THREE.Mesh(
-    new THREE.BoxGeometry(3.4, 0.25, 11),
-    new THREE.MeshStandardMaterial({ color: '#6b4226', roughness: 0.9 })
-  );
-  pier.position.set(-44, 0.22, -29);
-  pier.rotation.y = 0.5;
+  // Wooden lakeside pier stretching out over the water
+  const pierMat = new THREE.MeshStandardMaterial({ color: '#785a3e', roughness: 0.9 });
+  const pier = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.28, 16), pierMat);
+  pier.position.set(LAKE_CENTER.x + 16, 0.34, LAKE_CENTER.z + 16);
+  pier.rotation.y = 0.78;
+  pier.receiveShadow = true;
+  pier.castShadow = true;
   scene.add(pier);
+  [-1.7, 1.7].forEach((px) => {
+    for (let pi = 0; pi < 3; pi += 1) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.15, 8), pierMat);
+      const offset = -5 + pi * 5;
+      post.position.set(
+        LAKE_CENTER.x + 16 + Math.cos(0.78) * px + Math.sin(0.78) * offset,
+        0.55,
+        LAKE_CENTER.z + 16 - Math.sin(0.78) * px + Math.cos(0.78) * offset
+      );
+      scene.add(post);
+    }
+  });
 
-  // 4 Giant Highway Stunt Ramps + Floating Aerial Rings!
+  // 4 Highway Stunt Ramps with crisp painted chevrons & clean steel rings
   const stuntRings: Array<{ mesh: THREE.Mesh; x: number; y: number; z: number; cleared: boolean }> = [];
   STUNT_RAMPS.forEach((r) => {
     const rampShape = new THREE.Mesh(
-      new THREE.BoxGeometry(r.halfW * 2, 0.45, r.halfL * 2),
+      new THREE.BoxGeometry(r.halfW * 2, 0.52, r.halfL * 2),
       new THREE.MeshStandardMaterial({
-        color: '#2e3852',
-        roughness: 0.6,
-        metalness: 0.35,
-        flatShading: true,
+        color: '#464e58',
+        roughness: 0.74,
+        metalness: 0.2,
       })
     );
     const tilt = Math.atan2(r.height, r.halfL * 2);
@@ -1047,68 +1048,60 @@ export function createVoskWorldScene(
     rampShape.castShadow = true;
     rampShape.receiveShadow = true;
     grp.add(rampShape);
-    // Glowing neon boost chevron edge
     const edge = new THREE.Mesh(
-      new THREE.BoxGeometry(r.halfW * 2, 0.18, 0.45),
-      new THREE.MeshBasicMaterial({ color: '#38bdf8' })
+      new THREE.BoxGeometry(r.halfW * 2, 0.16, 0.42),
+      new THREE.MeshStandardMaterial({ color: '#e5a93c', roughness: 0.4, metalness: 0.2 })
     );
     edge.position.set(0, r.height, r.halfL);
     grp.add(edge);
     scene.add(grp);
 
-    // Floating aerial Stunt Ring ahead of ramp launch!
-    const fx = r.x + Math.sin(r.yaw) * 11;
-    const fz = r.z + Math.cos(r.yaw) * 11;
+    const fx = r.x + Math.sin(r.yaw) * 12;
+    const fz = r.z + Math.cos(r.yaw) * 12;
     const ringMesh = new THREE.Mesh(
-      new THREE.TorusGeometry(3.2, 0.28, 10, 28),
-      new THREE.MeshBasicMaterial({ color: '#facc15' })
+      new THREE.TorusGeometry(3.4, 0.24, 12, 32),
+      new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.28, metalness: 0.65 })
     );
-    ringMesh.position.set(fx, 4.8, fz);
+    ringMesh.position.set(fx, 5.0, fz);
     ringMesh.rotation.y = r.yaw;
     scene.add(ringMesh);
-    stuntRings.push({ mesh: ringMesh, x: fx, y: 4.8, z: fz, cleared: false });
+    stuntRings.push({ mesh: ringMesh, x: fx, y: 5.0, z: fz, cleared: false });
   });
 
-  // Central Plaza Vosk Party Modes Monument (fixed upright logo decals on BOTH faces!)
+  // Clean Architectural Central Plaza Fountain & Compass Monument (NO garish neon pink/cyan rings!)
   const voskMonument = new THREE.Group();
   voskMonument.position.set(0, 0, 0);
-  const plinth = new THREE.Mesh(
-    new THREE.CylinderGeometry(3.4, 3.8, 0.8, 16),
-    new THREE.MeshStandardMaterial({ color: '#1e2742', roughness: 0.4, metalness: 0.65 })
+  const plinthStone = new THREE.MeshStandardMaterial({ color: '#4f5761', roughness: 0.66, metalness: 0.18 });
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.9, 0.65, 32), plinthStone);
+  plinth.position.y = 0.32;
+  plinth.receiveShadow = true;
+  plinth.castShadow = true;
+  const basinWater = new THREE.Mesh(
+    new THREE.CircleGeometry(3.9, 32),
+    new THREE.MeshPhysicalMaterial({ color: '#2b7388', roughness: 0.08, metalness: 0.15, clearcoat: 1 })
   );
-  plinth.position.y = 0.4;
-  const plinthRing = new THREE.Mesh(
-    new THREE.TorusGeometry(4.15, 0.14, 10, 48),
-    new THREE.MeshBasicMaterial({ color: '#f472b6' })
-  );
-  plinthRing.rotation.x = Math.PI / 2;
-  plinthRing.position.y = 0.08;
-  const plinthInnerRing = new THREE.Mesh(
-    new THREE.TorusGeometry(3.55, 0.1, 8, 48),
-    new THREE.MeshBasicMaterial({ color: '#38bdf8' })
-  );
-  plinthInnerRing.rotation.x = Math.PI / 2;
-  plinthInnerRing.position.y = 0.82;
+  basinWater.rotation.x = -Math.PI / 2;
+  basinWater.position.y = 0.66;
+  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.95, 2.5, 16), plinthStone);
+  pedestal.position.y = 1.6;
+  pedestal.castShadow = true;
+
   const voskCrest = new THREE.Group();
-  voskCrest.position.set(0, 3.8, 0);
-  const rimMat = new THREE.MeshStandardMaterial({ color: '#facc15', metalness: 0.78, roughness: 0.22 });
-  const coinRim = new THREE.Mesh(new THREE.CylinderGeometry(1.22, 1.22, 0.24, 32), rimMat);
+  voskCrest.position.set(0, 4.1, 0);
+  const rimMat = new THREE.MeshStandardMaterial({ color: '#c9a66b', metalness: 0.82, roughness: 0.24 });
+  const coinRim = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.18, 0.22, 32), rimMat);
   coinRim.rotation.x = Math.PI / 2;
   const faceMat = new THREE.MeshBasicMaterial({ map: logoTex });
-  const frontFace = new THREE.Mesh(new THREE.CircleGeometry(1.16, 32), faceMat);
-  frontFace.position.z = 0.13;
-  const backFace = new THREE.Mesh(new THREE.CircleGeometry(1.16, 32), faceMat);
-  backFace.position.z = -0.13;
+  const frontFace = new THREE.Mesh(new THREE.CircleGeometry(1.12, 32), faceMat);
+  frontFace.position.z = 0.12;
+  const backFace = new THREE.Mesh(new THREE.CircleGeometry(1.12, 32), faceMat);
+  backFace.position.z = -0.12;
   backFace.rotation.y = Math.PI;
-  const halo = new THREE.Mesh(
-    new THREE.TorusGeometry(1.56, 0.075, 10, 36),
-    new THREE.MeshBasicMaterial({ color: '#38bdf8' })
-  );
-  voskCrest.add(coinRim, frontFace, backFace, halo);
-  voskMonument.add(plinth, plinthRing, plinthInnerRing, voskCrest);
+  voskCrest.add(coinRim, frontFace, backFace);
+  voskMonument.add(plinth, basinWater, pedestal, voskCrest);
   scene.add(voskMonument);
 
-  // Build ALL 7 VR 3D Feature Exhibits across the huge open world!
+  // Build ALL 7 Feature Exhibits spaced comfortably around the expanded plaza ring
   const vrRefs: AnimatedVrRefs = {
     eqBars: [],
     displayMannequins: [],
@@ -1118,81 +1111,111 @@ export function createVoskWorldScene(
     voiceCore: new THREE.Mesh(),
   };
 
-  const portalRings: Array<{ zone: WorldPortalZone; ringMat: THREE.MeshBasicMaterial; beamMat?: THREE.MeshBasicMaterial }> = [];
+  const portalRings: Array<{ zone: WorldPortalZone; ringMat: THREE.MeshBasicMaterial }> = [];
   WORLD_PORTAL_ZONES.forEach((zone) => {
     const exhibit = buildVrFeatureExhibit(zone.id, shadowTex, vrRefs);
     exhibit.position.set(zone.x, 0, zone.z);
     exhibit.lookAt(0, 0, 0);
     scene.add(exhibit);
 
-    const pad = buildGlowingPad(zone.padGlow, 2.8, true);
-    pad.group.position.set(
-      zone.x - (zone.x / (Math.hypot(zone.x, zone.z) || 1)) * 5.2,
-      0.02,
-      zone.z - (zone.z / (Math.hypot(zone.x, zone.z) || 1)) * 5.2
-    );
+    const pad = buildGlowingPad(zone.padGlow, 2.7);
+    const dist = Math.hypot(zone.x, zone.z) || 1;
+    pad.group.position.set(zone.x - (zone.x / dist) * 6.2, 0.02, zone.z - (zone.z / dist) * 6.2);
     scene.add(pad.group);
-    portalRings.push({ zone, ringMat: pad.ringMat, beamMat: pad.beamMat });
+    portalRings.push({ zone, ringMat: pad.ringMat });
   });
 
-  // 12 Collectible Golden VCoin Stars scattered across the open world!
+  // 12 Subtle Golden Collectible Tokens across the expanded world
   const starCollectibles = STAR_COORDS.map(([sx, sz]) => {
     const mesh = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.92, 0),
+      new THREE.OctahedronGeometry(0.88, 0),
       new THREE.MeshStandardMaterial({
-        color: '#fde047',
-        emissive: '#f59e0b',
-        emissiveIntensity: 1.4,
-        roughness: 0.2,
-        metalness: 0.8,
+        color: '#f5b942',
+        emissive: '#b47412',
+        emissiveIntensity: 0.45,
+        roughness: 0.22,
+        metalness: 0.85,
       })
     );
-    mesh.position.set(sx, 1.9, sz);
+    mesh.position.set(sx, 1.85, sz);
+    mesh.castShadow = true;
     scene.add(mesh);
     return { x: sx, z: sz, mesh, collected: false };
   });
 
-  // Towering perimeter sandstone canyon mountains framing the huge island
-  const cliffCount = 26;
-  for (let i = 0; i < cliffCount; i += 1) {
-    const a = (i / cliffCount) * Math.PI * 2;
-    const dist = 84 + (i % 3) * 8;
-    const h = 16 + (i % 4) * 6;
-    const cx = Math.cos(a) * dist;
-    const cz = Math.sin(a) * dist;
-    scene.add(buildCliffPillar(cx, cz, 9 + (i % 3) * 2.5, h));
-    if (i % 2 === 0) scene.add(buildPineTree(cx, h - 0.1, cz, 1.35));
-  }
-
-  // Lush open-world pine clusters avoiding roads & exhibits
-  for (let i = 0; i < 42; i += 1) {
-    const a = (i / 42) * Math.PI * 2 + 0.11;
-    const r = i % 2 === 0 ? 58 + (i % 4) * 4 : 21 + (i % 3) * 3.5;
-    const tx = Math.cos(a) * r;
-    const tz = Math.sin(a) * r;
-    if (Math.hypot(tx + 50, tz + 38) < 17) continue; // keep lake clear
-    if (Math.abs(tx) < 5 || Math.abs(tz) < 5) continue; // keep boulevards clear
-    if (WORLD_PORTAL_ZONES.some((z) => Math.hypot(tx - z.x, tz - z.z) < 9.5)) continue;
-    scene.add(buildPineTree(tx, 0, tz, 0.95 + (i % 3) * 0.25, i % 2 === 0 ? '#496e1c' : '#355414'));
-  }
-
-  // Soaring Floating Magma/Crystal Sky Islands across the horizon
-  const islands = [
-    buildFloatingSkyIsland(-6, 30, -76, 1.75),
-    buildFloatingSkyIsland(-36, 34, -72, 0.72),
-    buildFloatingSkyIsland(32, 32, -74, 0.68),
-    buildFloatingSkyIsland(62, 29, 10, 0.8),
+  // Architectural Skyline / District Buildings framing the outer avenue blocks (realistic scale & speed feel!)
+  const buildingTones = ['#5e6770', '#6d665c', '#4c5764', '#7a7064', '#55606b'];
+  const buildingPlacements: Array<[number, number, number, number, number, number]> = [
+    [90, -28, 14, 14, 28, 0.1],
+    [92, -52, 16, 12, 20, 0.2],
+    [88, 32, 15, 13, 32, -0.15],
+    [96, 56, 12, 12, 18, 0],
+    [42, 86, 16, 12, 24, 0.3],
+    [22, 92, 14, 14, 16, 0.05],
+    [-26, 90, 15, 13, 22, -0.12],
+    [-46, 86, 14, 12, 29, 0.22],
+    [-90, 34, 16, 14, 26, -0.25],
+    [-94, 12, 12, 12, 17, 0],
+    [32, -88, 15, 14, 25, -0.1],
+    [54, -84, 14, 12, 19, 0.25],
+    [138, -28, 18, 14, 34, 0.15],
+    [138, 28, 16, 16, 28, -0.2],
+    [-138, 26, 18, 14, 30, 0.22],
+    [28, 138, 16, 14, 24, 0.08],
+    [-34, 140, 18, 15, 32, -0.1],
+    [32, -138, 16, 14, 28, 0.14],
   ];
-  islands.forEach((il) => scene.add(il));
+  buildingPlacements.forEach(([bx, bz, bw, bd, bh, byaw], idx) => {
+    scene.add(buildCityBlockBuilding(bx, bz, bw, bd, bh, byaw, buildingTones[idx % buildingTones.length]));
+  });
 
-  // 3 DRIVABLE STYLIZED 3D CARS scattered around Vosk Valley!
-  const carSpecs: Array<{ id: string; name: string; style: CarStyleId; x: number; z: number; yaw: number }> = [
-    { id: 'car-gt', name: 'Vosk GT Coupe', style: 'gt', x: 6.8, z: 12.2, yaw: -0.45 },
-    { id: 'car-buggy', name: 'Sunset Buggy', style: 'buggy', x: 18, z: -12, yaw: 0.9 },
-    { id: 'car-muscle', name: 'Cyber Drift', style: 'muscle', x: 14, z: 22, yaw: -1.1 },
+  // Natural Sculpted Mountain Range framing the outer valley horizon (r = 188..245)
+  const peakCount = 28;
+  for (let i = 0; i < peakCount; i += 1) {
+    const a = (i / peakCount) * Math.PI * 2;
+    const dist = 192 + (i % 3) * 24;
+    const h = 32 + (i % 4) * 14;
+    const r = 28 + (i % 3) * 9;
+    scene.add(buildMountainPeak(Math.cos(a) * dist, Math.sin(a) * dist, r, h, i));
+  }
+
+  // Lush Mixed Forest (115 varied Alpine Pines & Broadleaf Oaks avoiding roads, lake & buildings)
+  for (let i = 0; i < 115; i += 1) {
+    const a = (i / 115) * Math.PI * 2 + (i % 5) * 0.07;
+    const band = i % 3 === 0 ? 34 + (i % 4) * 5 : i % 3 === 1 ? 82 + (i % 5) * 5 : 140 + (i % 5) * 6;
+    const tx = Math.cos(a) * band;
+    const tz = Math.sin(a) * band;
+    if (Math.hypot(tx - LAKE_CENTER.x, tz - LAKE_CENTER.z) < LAKE_CENTER.radius + 9) continue;
+    if (Math.abs(tx) < 8 || Math.abs(tz) < 8) continue;
+    if (Math.abs(tx - tz) < 8.5 || Math.abs(tx + tz) < 8.5) continue;
+    if (Math.abs(Math.hypot(tx, tz) - RING_ROAD_RADIUS) < 9.5) continue;
+    if (Math.abs(Math.hypot(tx, tz) - OUTER_RING_RADIUS) < 10) continue;
+    if (WORLD_PORTAL_ZONES.some((z) => Math.hypot(tx - z.x, tz - z.z) < 13)) continue;
+    if (buildingPlacements.some(([bx, bz]) => Math.hypot(tx - bx, tz - bz) < 16)) continue;
+    const s = 0.85 + (i % 4) * 0.18;
+    if (i % 2 === 0) scene.add(buildPineTree(tx, 0, tz, s, i));
+    else scene.add(buildBroadleafTree(tx, 0, tz, s, i));
+  }
+
+  // 6 REALISTIC DRIVABLE VEHICLES parked around the expanded valley!
+  const carSpecs: Array<{
+    id: string;
+    name: string;
+    style: CarStyleId;
+    x: number;
+    z: number;
+    yaw: number;
+    paint?: string;
+  }> = [
+    { id: 'car-gt', name: 'Vosk GT Coupe', style: 'gt', x: 9.2, z: 16.5, yaw: -0.45, paint: '#1d3557' },
+    { id: 'car-muscle', name: 'Vosk R8 Widebody', style: 'muscle', x: -9.8, z: 16.0, yaw: 0.42, paint: '#343a40' },
+    { id: 'car-pickup', name: 'Trail 4x4 Pickup', style: 'pickup', x: 24, z: -20, yaw: -0.78, paint: '#8c2f39' },
+    { id: 'car-buggy', name: 'Baja Trophy Truck', style: 'buggy', x: -62, z: -48, yaw: 0.65, paint: '#c2571a' },
+    { id: 'car-gt-silver', name: 'Silverstone GT', style: 'gt', x: 64, z: 22, yaw: 0, paint: '#8d99ae' },
+    { id: 'car-muscle-emerald', name: 'Emerald Coupe', style: 'muscle', x: 18, z: 54, yaw: -1.1, paint: '#2d6a4f' },
   ];
   const cars: CarState[] = carSpecs.map((sp) => {
-    const rig = buildStylizedCar(sp.id, sp.name, sp.style, sp.x, sp.z, sp.yaw);
+    const rig = buildStylizedCar(sp.id, sp.name, sp.style, sp.x, sp.z, sp.yaw, sp.paint);
     scene.add(rig.root);
     return {
       rig,
@@ -1205,20 +1228,7 @@ export function createVoskWorldScene(
     };
   });
 
-  // Fortnite-style sleek glowing circular lobby pedestals
-  const lobbyPedestalsGroup = new THREE.Group();
-  const lobbyPadRefs: Array<{ ringMat: THREE.MeshBasicMaterial; coreMat: THREE.MeshBasicMaterial; beamMat?: THREE.MeshBasicMaterial }> = [];
-  for (let i = 0; i < MAX_LOBBY_PEDESTALS; i += 1) {
-    const isHero = i === 0;
-    const lp = buildGlowingPad(isHero ? '#38BDF8' : '#64748B', isHero ? 1.5 : 1.2, isHero);
-    const slot = LOBBY_ARC_SLOTS[i];
-    lp.group.position.set(slot.x, 0.02, slot.z);
-    lobbyPadRefs.push({ ringMat: lp.ringMat, coreMat: lp.coreMat, beamMat: lp.beamMat });
-    lobbyPedestalsGroup.add(lp.group);
-  }
-  scene.add(lobbyPedestalsGroup);
-
-  // Talking animated 3D NPCs (built with the NEW heroic character rigs!)
+  // Talking animated NPCs
   const npcActors: NpcActor[] = WORLD_NPCS.map((def, idx) => {
     const rig = buildStylizedHero(def.outfitId, shadowTex);
     rig.root.position.set(def.x, 0, def.z);
@@ -1236,11 +1246,11 @@ export function createVoskWorldScene(
     };
   });
 
-  // Self heroic character
+  // Self heroic character (main world only — lobby uses its own isolated actor!)
   const selfRig = buildStylizedHero(selfOutfitId, shadowTex);
-  const selfPos = new THREE.Vector3(0, 0.24, LOBBY_CENTER_Z + 0.55);
+  const selfPos = new THREE.Vector3(0, 0, SPAWN_Z);
   let selfVelY = 0;
-  let selfYaw = 0;
+  let selfYaw = Math.PI;
   let selfSpeaking = false;
   let selfMuted = false;
   let selfEmote: WorldEmoteId | null = null;
@@ -1252,16 +1262,16 @@ export function createVoskWorldScene(
   const remoteActors = new Map<string, RemoteActor>();
   let lobbyMembersList: WorldLobbyMember[] = [];
 
-  // Snapshot valley environment meshes (excluding lights & persistent cosmic space sky/planets/stars!)
+  // Snapshot valley environment meshes (excluding lights & sky dome)
   const valleyObjects: THREE.Object3D[] = scene.children.filter(
-    (c) => !(c instanceof THREE.Light) && !persistentSpaceObjs.has(c)
+    (c) => !(c instanceof THREE.Light) && !persistentSkyObjs.has(c)
   );
-  const valleyFog = new THREE.FogExp2('#0c1130', 0.0038);
-  const valleyBg = new THREE.Color('#040716');
-  const partySkyBg = new THREE.Color('#06091e');
-  const partySkyFog = new THREE.FogExp2('#0c1130', 0.0032);
-  const rallySkyBg = new THREE.Color('#030511');
-  const rallySkyFog = new THREE.FogExp2('#0b0f2c', 0.003);
+  const valleyFog = new THREE.FogExp2('#ccd8e4', 0.0021);
+  const valleyBg = new THREE.Color('#c6d5e3');
+  const partySkyBg = new THREE.Color('#131b30');
+  const partySkyFog = new THREE.FogExp2('#18223d', 0.0028);
+  const rallySkyBg = new THREE.Color('#101728');
+  const rallySkyFog = new THREE.FogExp2('#162036', 0.0028);
 
   let activeGameMode: GameModeId = 'valley';
   let partyRuntime: PartyModeRuntime | null = null;
@@ -1297,13 +1307,13 @@ export function createVoskWorldScene(
       scene.background = valleyBg;
       scene.fog = valleyFog;
       selfRig.root.visible = true;
-      selfPos.set(0, 0, LOBBY_CENTER_Z + 1.8);
+      const myIdx = Math.max(0, lobbyMembersList.findIndex((m) => m.uid === selfUid));
+      selfPos.set((myIdx - Math.min(Math.max(lobbyMembersList.length - 1, 0), 1) * 0.5) * 3.4, 0, SPAWN_Z);
       selfYaw = Math.PI;
       callbacks.onPartyHudChange?.(null);
       snapCameraBehind();
     } else {
       valleyObjects.forEach((obj) => (obj.visible = false));
-      lobbyPedestalsGroup.visible = false;
       partyRuntime = createPartyModeRuntime(nextMode, shadowTex, selfOutfitId);
       scene.add(partyRuntime.group);
       if (nextMode === 'rally') {
@@ -1343,7 +1353,7 @@ export function createVoskWorldScene(
   let camOrbitPitch = 0.26;
   let camDistance = 12.6;
   const camTarget = new THREE.Vector3(0, 2.2, -3);
-  const desiredCamPos = new THREE.Vector3(0, 3.2, LOBBY_CENTER_Z + 9.2);
+  const desiredCamPos = new THREE.Vector3(0, 3.2, SPAWN_Z + 11.2);
   camera.position.copy(desiredCamPos);
   camera.lookAt(camTarget);
 
@@ -1516,6 +1526,8 @@ export function createVoskWorldScene(
     const h = Math.max(1, container.clientHeight);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    lobby.camera.aspect = w / h;
+    lobby.camera.updateProjectionMatrix();
     renderer.setSize(w, h);
   };
   const handleContextLost = (e: Event) => {
@@ -1624,7 +1636,10 @@ export function createVoskWorldScene(
     }
   };
 
-  if (!isSoftwareGl) renderer.compile(scene, camera);
+  if (!isSoftwareGl) {
+    renderer.compile(scene, camera);
+    renderer.compile(lobby.scene, lobby.camera);
+  }
 
   let frameId = 0;
   let disposed = false;
@@ -1653,10 +1668,17 @@ export function createVoskWorldScene(
     frameId = window.setTimeout(poll, 5);
   }
 
-  const projectPoint = (wx: number, wy: number, wz: number, viewW: number, viewH: number) => {
+  const projectPointWith = (
+    activeCam: THREE.Camera,
+    wx: number,
+    wy: number,
+    wz: number,
+    viewW: number,
+    viewH: number
+  ) => {
     _projVec.set(wx, wy, wz);
-    const distance = camera.position.distanceTo(_projVec);
-    _projVec.project(camera);
+    const distance = activeCam.position.distanceTo(_projVec);
+    _projVec.project(activeCam);
     const visible =
       _projVec.z > -1 && _projVec.z < 1 && _projVec.x > -1.08 && _projVec.x < 1.08 && _projVec.y > -1.08 && _projVec.y < 1.08;
     return {
@@ -1666,6 +1688,8 @@ export function createVoskWorldScene(
       distance,
     };
   };
+  const projectPoint = (wx: number, wy: number, wz: number, viewW: number, viewH: number) =>
+    projectPointWith(camera, wx, wy, wz, viewW, viewH);
 
   const snapCameraBehind = () => {
     camOrbitYaw = activeCar ? activeCar.yaw + Math.PI : selfYaw + Math.PI;
@@ -1684,66 +1708,109 @@ export function createVoskWorldScene(
     const elapsed = clock.getElapsedTime();
     const nowMs = performance.now();
 
-    // Animate sky islands, monument, fireflies, VR exhibits!
-    islands.forEach((il, i) => {
-      il.position.y = (i === 0 ? 30 : 32) + Math.sin(elapsed * 0.55 + i) * 1.1;
-    });
-    // Slowly rotate the ringed planet & cosmic sky monument
-    saturnPlanet.rotation.y = elapsed * 0.08;
-    cyberMoon.rotation.y = -elapsed * 0.06;
-    voskCrest.position.y = 3.8 + Math.sin(elapsed * 2.1) * 0.22;
-    voskCrest.rotation.y = elapsed * 0.72;
+    const isLobby = currentMode === 'lobby';
+    const isParty = activeGameMode !== 'valley' && partyRuntime !== null;
 
-    const ffArr = ffGeo.attributes.position.array as Float32Array;
-    for (let i = 0; i < ffCount; i += 1) {
-      ffArr[i * 3 + 1] += Math.sin(elapsed * 1.4 + ffPhase[i]) * 0.004;
+    // SEPARATE DEDICATED LOBBY WORLD: render ONLY lobby.scene with ZERO main-world bleed!
+    if (isLobby && !isParty) {
+      lobby.step(dt, elapsed, cameraFocus, animateRig);
+      renderer.render(lobby.scene, lobby.camera);
+
+      if (callbacks.onProjectLabels) {
+        const viewW = container.clientWidth || 1;
+        const viewH = container.clientHeight || 1;
+        const playerLabels: ProjectedLabel[] = lobby.getLabelAnchors().map((anc) => {
+          const p = projectPointWith(lobby.camera, anc.x, anc.y, anc.z, viewW, viewH);
+          return {
+            id: anc.uid,
+            x: p.x,
+            y: p.y,
+            visible: p.visible && cameraFocus === 'default',
+            scale: THREE.MathUtils.clamp(9.6 / Math.max(5.5, p.distance), 0.78, 1.04),
+          };
+        });
+        const emptySlotLabels: ProjectedLabel[] = lobby.getEmptySlotAnchors().map((slot) => {
+          const sp = projectPointWith(lobby.camera, slot.x, slot.y, slot.z, viewW, viewH);
+          return {
+            id: slot.id,
+            x: sp.x,
+            y: sp.y,
+            visible: !slot.occupied && cameraFocus === 'default' && sp.visible,
+            scale: THREE.MathUtils.clamp(10 / Math.max(6, sp.distance), 0.78, 1.0),
+          };
+        });
+        const hiddenZones: ProjectedLabel[] = WORLD_PORTAL_ZONES.map((z) => ({
+          id: z.id,
+          x: 0,
+          y: 0,
+          visible: false,
+          scale: 1,
+        }));
+        const hiddenNpcs: ProjectedLabel[] = npcActors.map((n) => ({
+          id: n.def.id,
+          x: 0,
+          y: 0,
+          visible: false,
+          scale: 1,
+        }));
+        callbacks.onProjectLabels(playerLabels, hiddenZones, hiddenNpcs, emptySlotLabels, {
+          id: 'center-modes',
+          x: 0,
+          y: 0,
+          visible: false,
+          scale: 1,
+        });
+      }
+
+      if (isSoftwareGl) afterDraw(tick);
+      else frameId = window.requestAnimationFrame(tick);
+      return;
     }
-    ffGeo.attributes.position.needsUpdate = true;
 
-    // Animate VR 3D Concert EQ Bars, Spotlights, Mannequins & Voice Orb!
+    // Animate central monument crest
+    voskCrest.position.y = 4.1 + Math.sin(elapsed * 1.6) * 0.14;
+    voskCrest.rotation.y = elapsed * 0.45;
+
+    // Animate VR 3D Concert EQ Bars, Spotlights, Mannequins & Voice Orb
     vrRefs.eqBars.forEach((bar, i) => {
-      const s = 0.45 + Math.abs(Math.sin(elapsed * 6.5 + i * 0.7)) * 2.2;
+      const s = 0.45 + Math.abs(Math.sin(elapsed * 6.5 + i * 0.7)) * 2.0;
       bar.scale.y = s;
-      bar.position.y = 1.3 + s * 0.9;
+      bar.position.y = 1.3 + s * 0.85;
     });
     vrRefs.stageSpotlights.forEach((sp, i) => {
-      sp.rotation.z = Math.sin(elapsed * 1.3 + i * Math.PI) * 0.35;
+      sp.rotation.z = Math.sin(elapsed * 1.1 + i * Math.PI) * 0.25;
     });
     vrRefs.displayMannequins.forEach((m, i) => {
-      m.rotation.y = elapsed * 0.95 + i * 1.4;
+      m.rotation.y = elapsed * 0.75 + i * 1.4;
     });
     vrRefs.holoRings.forEach((r) => {
-      r.rotation.z = elapsed * 0.85;
+      r.rotation.z = elapsed * 0.65;
     });
     if (vrRefs.voiceCore) {
-      vrRefs.voiceCore.rotation.y = elapsed * 0.6;
-      vrRefs.voiceCore.rotation.x = Math.sin(elapsed * 0.5) * 0.25;
-      const vs = selfSpeaking && !selfMuted ? 1.18 + Math.sin(elapsed * 16) * 0.14 : 1 + Math.sin(elapsed * 2) * 0.06;
+      vrRefs.voiceCore.rotation.y = elapsed * 0.45;
+      vrRefs.voiceCore.rotation.x = Math.sin(elapsed * 0.4) * 0.2;
+      const vs = selfSpeaking && !selfMuted ? 1.14 + Math.sin(elapsed * 14) * 0.12 : 1 + Math.sin(elapsed * 1.8) * 0.04;
       vrRefs.voiceCore.scale.setScalar(vs);
     }
 
-    // Animate spinning collectible stars & aerial stunt rings
+    // Animate spinning collectible tokens & aerial stunt rings
     starCollectibles.forEach((st) => {
       if (st.collected) return;
-      st.mesh.rotation.y = elapsed * 2.4;
-      st.mesh.position.y = 1.9 + Math.sin(elapsed * 3.0 + st.x) * 0.32;
+      st.mesh.rotation.y = elapsed * 2.1;
+      st.mesh.position.y = 1.85 + Math.sin(elapsed * 2.4 + st.x) * 0.24;
     });
     stuntRings.forEach((r) => {
       if (r.cleared) {
-        (r.mesh.material as THREE.MeshBasicMaterial).color.set('#4ade80');
+        (r.mesh.material as THREE.MeshStandardMaterial).color.set('#22c55e');
       }
-      r.mesh.rotation.z = elapsed * 0.9;
+      r.mesh.rotation.z = elapsed * 0.7;
     });
 
     portalRings.forEach((p, i) => {
       const active = nearestZoneId === p.zone.id || cameraFocus === p.zone.id;
-      p.ringMat.opacity = active ? 1 : 0.72 + Math.sin(elapsed * 2.6 + i) * 0.2;
-      if (p.beamMat) p.beamMat.opacity = active ? 0.16 : 0.065;
+      p.ringMat.opacity = active ? 0.96 : 0.62 + Math.sin(elapsed * 2.2 + i) * 0.12;
     });
 
-    const isLobby = currentMode === 'lobby';
-    const isParty = activeGameMode !== 'valley' && partyRuntime !== null;
-    lobbyPedestalsGroup.visible = isLobby && !isParty;
     let moving = false;
     let sprinting = false;
     let boosting = false;
@@ -1776,7 +1843,7 @@ export function createVoskWorldScene(
       boostCharge = res.boostCharge;
       selfRig.root.visible = !res.playerCarVisible;
 
-      const targetFov = boosting ? 62 : res.playerCarVisible ? 55 : 50;
+      const targetFov = boosting ? 64 : res.playerCarVisible ? 56 : 52;
       camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 6, dt);
       camera.updateProjectionMatrix();
       const dist = res.playerCarVisible ? 13.5 : 11.4;
@@ -1803,47 +1870,6 @@ export function createVoskWorldScene(
         }));
         callbacks.onPartyHudChange?.(partyRuntime.getHud('You', '#38BDF8', rList));
       }
-    } else if (isLobby) {
-      const ordered = lobbyMembersList;
-      const selfIdx = Math.max(0, ordered.findIndex((m) => m.uid === selfUid));
-      const selfSlot = LOBBY_ARC_SLOTS[Math.min(selfIdx, LOBBY_ARC_SLOTS.length - 1)];
-      selfRig.root.visible = true;
-      selfPos.x = THREE.MathUtils.damp(selfPos.x, selfSlot.x, 8, dt);
-      selfPos.y = THREE.MathUtils.damp(selfPos.y, selfSlot.y, 8, dt);
-      selfPos.z = THREE.MathUtils.damp(selfPos.z, selfSlot.z, 8, dt);
-      selfYaw = THREE.MathUtils.damp(selfYaw, cameraFocus === 'locker' ? 0.28 : 0, 8, dt);
-
-      for (let i = 0; i < MAX_LOBBY_PEDESTALS; i += 1) {
-        const m = ordered[i];
-        const refs = lobbyPadRefs[i];
-        if (m) {
-          const spk = m.isSpeaking && !m.isMuted;
-          const col = spk ? '#4ADE80' : i === 0 ? '#38BDF8' : m.isReady ? '#22D3EE' : '#FACC15';
-          refs.ringMat.color.set(col);
-          refs.ringMat.opacity = 0.96;
-          refs.coreMat.color.set(col);
-          refs.coreMat.opacity = spk ? 0.42 : 0.26;
-          if (refs.beamMat) refs.beamMat.opacity = spk ? 0.16 : 0.08;
-        } else {
-          refs.ringMat.color.set('#94A3B8');
-          refs.ringMat.opacity = 0.42;
-          refs.coreMat.color.set('#64748B');
-          refs.coreMat.opacity = 0.12;
-          if (refs.beamMat) refs.beamMat.opacity = 0;
-        }
-      }
-
-      if (cameraFocus === 'locker') {
-        desiredCamPos.set(selfPos.x + 1.5, 2.25, selfPos.z + 5.1);
-        camTarget.set(selfPos.x + 0.85, 1.65, selfPos.z);
-      } else {
-        desiredCamPos.set(Math.sin(elapsed * 0.22) * 0.85, 3.25, LOBBY_CENTER_Z + 8.9);
-        camTarget.set(0, 2.0, -5);
-      }
-      camera.fov = THREE.MathUtils.damp(camera.fov, 48, 6, dt);
-      camera.updateProjectionMatrix();
-      camera.position.lerp(desiredCamPos, Math.min(1, dt * 4.5));
-      camera.lookAt(camTarget);
     } else {
       // WORLD MODE: DRIVING OR ON-FOOT!
       if (activeCar && cameraFocus === 'default') {
@@ -2191,17 +2217,20 @@ export function createVoskWorldScene(
         const np = projectPoint(n.pos.x, n.pos.y + 3.15, n.pos.z, viewW, viewH);
         return { id: n.def.id, x: np.x, y: np.y, visible: !isLobby && !isParty && cameraFocus === 'default' && np.visible && np.distance < 36, scale: THREE.MathUtils.clamp(12 / Math.max(6, np.distance), 0.72, 1.0) };
       });
-      const emptySlotLabels: ProjectedLabel[] = LOBBY_ARC_SLOTS.map((slot, idx) => {
-        const sp = projectPoint(slot.x, slot.y + 1.65, slot.z, viewW, viewH);
-        return { id: `slot-${idx}`, x: sp.x, y: sp.y, visible: isLobby && !isParty && cameraFocus === 'default' && idx >= Math.max(1, lobbyMembersList.length) && sp.visible, scale: THREE.MathUtils.clamp(11 / Math.max(7, sp.distance), 0.78, 1.0) };
-      });
-      const cp = projectPoint(0, 6.2, 0, viewW, viewH);
+      const emptySlotLabels: ProjectedLabel[] = lobby.getEmptySlotAnchors().map((slot) => ({
+        id: slot.id,
+        x: 0,
+        y: 0,
+        visible: false,
+        scale: 1,
+      }));
+      const cp = projectPoint(0, 6.4, 0, viewW, viewH);
       const centerPortalLabel: ProjectedLabel = {
         id: 'center-modes',
         x: cp.x,
         y: cp.y,
-        visible: !isLobby && !isParty && cameraFocus === 'default' && cp.visible && cp.distance < 48,
-        scale: THREE.MathUtils.clamp(18 / Math.max(10, cp.distance), 0.7, 1.05),
+        visible: !isParty && cameraFocus === 'default' && cp.visible && cp.distance < 65,
+        scale: THREE.MathUtils.clamp(22 / Math.max(12, cp.distance), 0.7, 1.05),
       };
       callbacks.onProjectLabels(playerLabels, zoneLabels, npcLabels, emptySlotLabels, centerPortalLabel);
     }
@@ -2268,7 +2297,8 @@ export function createVoskWorldScene(
       }
       if (mode === 'world') {
         if (activeGameMode === 'valley') {
-          selfPos.set(0, 0, LOBBY_CENTER_Z + 1.8);
+          const myIdx = Math.max(0, lobbyMembersList.findIndex((m) => m.uid === selfUid));
+          selfPos.set((myIdx - Math.min(Math.max(lobbyMembersList.length - 1, 0), 1) * 0.5) * 3.4, 0, SPAWN_Z);
           selfVelY = 0;
           selfYaw = Math.PI;
           activeCar = null;
@@ -2303,17 +2333,25 @@ export function createVoskWorldScene(
         try { document.exitPointerLock?.(); } catch { /* ignore */ }
       }
     },
-    setSelfSpeaking: (s) => { selfSpeaking = s; },
-    setSelfMuted: (m) => { selfMuted = m; },
+    setSelfSpeaking: (s) => {
+      selfSpeaking = s;
+      lobby.setSelfSpeaking(s);
+    },
+    setSelfMuted: (m) => {
+      selfMuted = m;
+      lobby.setSelfMuted(m);
+    },
     setSelfOutfit: (id) => {
       selfRig.applyOutfit(id);
+      lobby.setSelfOutfit(id);
       playSoftChime(523, 784, 0.14, 0.05);
     },
     syncLobbyMembers: (members) => {
       lobbyMembersList = members;
+      lobby.syncMembers(members);
       const keep = new Set(members.map((m) => m.uid));
       remoteActors.forEach((a, uid) => {
-        if (!keep.has(uid) && currentMode === 'lobby') {
+        if (!keep.has(uid)) {
           scene.remove(a.rig.root);
           a.rig.dispose();
           remoteActors.delete(uid);
@@ -2323,10 +2361,13 @@ export function createVoskWorldScene(
     triggerSelfEmote: (emote) => {
       selfEmote = emote;
       selfEmoteStartedAt = performance.now();
+      lobby.triggerSelfEmote(emote);
       playSoftChime(emote === 'cheer' ? 523 : 440, 740, 0.18, 0.055);
     },
     toggleVehicle: () => toggleVehicleAction(),
     updateRemotePlayer: (packet) => {
+      // Ignore world movement packets if player is still in the separate lobby room
+      if (currentMode === 'lobby') return;
       let actor = remoteActors.get(packet.uid);
       if (!actor) {
         const rig = buildStylizedHero(packet.outfitId ?? 'knight', shadowTex);
@@ -2422,23 +2463,26 @@ export function createVoskWorldScene(
         partyRuntime.dispose();
         partyRuntime = null;
       }
+      lobby.dispose();
       selfRig.dispose();
       npcActors.forEach((n) => n.rig.dispose());
       remoteActors.forEach((a) => a.rig.dispose());
       grassTex.dispose();
       asphaltTex.dispose();
       shadowTex.dispose();
-      glowTex.dispose();
       logoTex.dispose();
       envTex.dispose();
-      starGeo.dispose();
-      ffGeo.dispose();
 
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
           obj.geometry?.dispose();
-          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
-          else obj.material?.dispose();
+          if (Array.isArray(obj.material)) {
+            obj.material.forEach((m) => {
+              if (!sharedModuleMaterials.has(m)) m.dispose();
+            });
+          } else if (obj.material && !sharedModuleMaterials.has(obj.material)) {
+            obj.material.dispose();
+          }
         }
       });
       renderer.dispose();
