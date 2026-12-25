@@ -175,26 +175,26 @@ const NameplateMotifSvg: React.FC<{ motif: NameplateItem['svgMotif'] }> = ({
     case 'stars-stripes':
       return (
         <svg viewBox="0 0 260 56" className="h-full w-full" preserveAspectRatio="xMaxYMid slice">
-          {/* Right half bold stripes matching the user's exact example! */}
-          <rect x="160" y="0" width="100" height="8" fill="#BE123C" />
-          <rect x="160" y="8" width="100" height="8" fill="#CBD5E1" opacity="0.88" />
-          <rect x="160" y="16" width="100" height="8" fill="#BE123C" />
-          <rect x="160" y="24" width="100" height="8" fill="#CBD5E1" opacity="0.88" />
-          <rect x="160" y="32" width="100" height="8" fill="#BE123C" />
-          <rect x="160" y="40" width="100" height="8" fill="#CBD5E1" opacity="0.88" />
-          <rect x="160" y="48" width="100" height="8" fill="#BE123C" />
+          {/* Right half bold stripes matching the user's exact example, clear of left text */}
+          <rect x="174" y="0" width="86" height="8" fill="#BE123C" />
+          <rect x="174" y="8" width="86" height="8" fill="#CBD5E1" opacity="0.88" />
+          <rect x="174" y="16" width="86" height="8" fill="#BE123C" />
+          <rect x="174" y="24" width="86" height="8" fill="#CBD5E1" opacity="0.88" />
+          <rect x="174" y="32" width="86" height="8" fill="#BE123C" />
+          <rect x="174" y="40" width="86" height="8" fill="#CBD5E1" opacity="0.88" />
+          <rect x="174" y="48" width="86" height="8" fill="#BE123C" />
           {/* Left blue canton with crisp stars */}
-          <rect x="0" y="0" width="160" height="56" fill="#1E3A8A" opacity="0.9" />
+          <rect x="0" y="0" width="174" height="56" fill="#1E3A8A" opacity="0.92" />
           {[
-            [102, 12], [126, 12], [148, 12],
-            [114, 28], [138, 28],
-            [102, 44], [126, 44], [148, 44],
+            [102, 12], [128, 12], [154, 12],
+            [115, 28], [141, 28],
+            [102, 44], [128, 44], [154, 44],
           ].map(([cx, cy], idx) => (
             <polygon
               key={idx}
               points={`${cx},${cy - 6} ${cx + 2},${cy - 2} ${cx + 6},${cy - 2} ${cx + 3},${cy + 1} ${cx + 4},${cy + 5} ${cx},${cy + 3} ${cx - 4},${cy + 5} ${cx - 3},${cy + 1} ${cx - 6},${cy - 2} ${cx - 2},${cy - 2}`}
               fill="#FFFFFF"
-              opacity="0.22"
+              opacity="0.24"
             />
           ))}
         </svg>

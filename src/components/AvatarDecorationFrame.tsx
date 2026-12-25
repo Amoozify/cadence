@@ -1,5 +1,5 @@
 import React, { useId } from 'react';
-import { normalizeDecorationId } from '../utils/avatarDecorations';
+import { getAvatarDecorationById } from '../utils/avatarDecorations';
 
 interface AvatarDecorationOverlayProps {
   decorationId?: string | null;
@@ -8,9 +8,22 @@ interface AvatarDecorationOverlayProps {
 export const AvatarDecorationOverlay: React.FC<AvatarDecorationOverlayProps> = ({
   decorationId,
 }) => {
-  const id = normalizeDecorationId(decorationId);
+  const item = getAvatarDecorationById(decorationId);
+  const id = item?.id ?? null;
   const uid = useId().replace(/:/g, '');
-  if (!id) return null;
+  if (!id || !item) return null;
+
+  if (item.imageUrl) {
+    return (
+      <img
+        src={item.imageUrl}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="pointer-events-none absolute -inset-[11%] z-10 h-[122%] w-[122%] max-w-none object-contain select-none"
+      />
+    );
+  }
 
   return (
     <svg

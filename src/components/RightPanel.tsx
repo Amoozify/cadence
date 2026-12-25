@@ -871,9 +871,9 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                             ? { borderColor: memberNameplate.borderColor }
                             : undefined
                         }
-                        className={`relative flex w-full items-center gap-2.5 overflow-hidden rounded-lg px-2 py-1.5 text-left transition-all ${
+                        className={`relative flex w-full items-center gap-2.5 overflow-hidden rounded-xl px-2 py-1.5 text-left transition-all ${
                           memberNameplate
-                            ? 'border shadow-sm hover:brightness-110'
+                            ? 'border-2 shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 hover:shadow-[3px_3px_0px_#11131C] active:translate-y-0'
                             : 'hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]'
                         }`}
                       >
@@ -901,7 +901,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                               }
                               className={`truncate text-xs font-extrabold ${
                                 memberNameplate
-                                  ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
+                                  ? 'rounded-md border border-[#11131C] bg-[#121626] px-1.5 py-0.5 text-white shadow-[1.5px_1.5px_0px_#11131C]'
                                   : 'text-[#11131C] dark:text-[#F1F4FF]'
                               }`}
                             >

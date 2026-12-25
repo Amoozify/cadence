@@ -77,7 +77,7 @@ export const NAMEPLATES: NameplateItem[] = [
     price: 420,
     badgeTag: 'POPULAR',
     overlayGradient:
-      'linear-gradient(90deg, rgba(15,32,54,0.95) 0%, rgba(22,58,92,0.78) 38%, rgba(125,211,252,0.12) 72%, rgba(224,242,254,0.06) 100%)',
+      'linear-gradient(90deg, rgba(11,22,40,0.97) 0%, rgba(15,36,64,0.88) 46%, rgba(22,58,92,0.42) 68%, rgba(224,242,254,0.06) 100%)',
     artBackground:
       'linear-gradient(90deg, #0F2036 0%, #1D4E89 45%, #7DD3FC 80%, #E0F2FE 100%)',
     svgMotif: 'ice-skate',
@@ -155,7 +155,7 @@ export const NAMEPLATES: NameplateItem[] = [
     price: 340,
     badgeTag: 'CLASSIC',
     overlayGradient:
-      'linear-gradient(90deg, rgba(17,24,48,0.95) 0%, rgba(23,37,84,0.76) 36%, rgba(30,58,138,0.22) 64%, rgba(159,18,57,0.08) 100%)',
+      'linear-gradient(90deg, rgba(11,17,36,0.98) 0%, rgba(15,25,58,0.92) 48%, rgba(23,37,84,0.52) 68%, rgba(159,18,57,0.08) 100%)',
     artBackground:
       'linear-gradient(90deg, #111827 0%, #1E3A8A 50%, #9F1239 100%)',
     svgMotif: 'stars-stripes',

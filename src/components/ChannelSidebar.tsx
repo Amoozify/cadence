@@ -1882,7 +1882,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               : undefined
           }
           className={`relative flex items-center justify-between gap-1.5 overflow-hidden rounded-xl p-1 transition-all ${
-            activeDockNameplate ? 'border shadow-md' : ''
+            activeDockNameplate ? 'border-2 border-[#11131C] shadow-[2px_2px_0px_#11131C]' : ''
           }`}
         >
           {activeDockNameplate && (
@@ -1895,7 +1895,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
             aria-label="Open profile menu"
             onClick={() => setIsProfilePopoverOpen((v) => !v)}
             title="Profile & Status"
-            className="relative z-10 flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-white/10"
+            className="relative z-10 flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left transition-colors hover:bg-black/25"
           >
             <DecoratedAvatar
               src={selfMember.avatar}
@@ -1907,7 +1907,11 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
             />
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-1">
-                <p className="min-w-0 truncate text-xs font-bold text-white">
+                <p
+                  className={`min-w-0 truncate text-xs font-bold text-white ${
+                    activeDockNameplate ? 'drop-shadow-[0_1.5px_0px_#11131C]' : ''
+                  }`}
+                >
                   {selfMember.displayName}
                 </p>
                 <HubRoleBadge role={selfMember.hubRole} isOwner={selfMember.isOwner} size="xs" />
@@ -1919,7 +1923,13 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   </span>
                 )}
               </div>
-              <p className="truncate text-[10px] font-medium text-white/80">
+              <p
+                className={`truncate text-[10px] font-medium ${
+                  activeDockNameplate
+                    ? 'text-white/95 drop-shadow-[0_1.5px_0px_#11131C]'
+                    : 'text-white/80'
+                }`}
+              >
                 {selfMember.customStatus || `@${selfMember.username}`}
               </p>
             </div>
@@ -1945,16 +1955,20 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   ? 'Unmute'
                   : 'Mute'
               }
-              className={`relative flex h-7 w-7 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors dark:border-[#07090E] ${
+              className={`relative flex h-7 w-7 items-center justify-center rounded-lg border-2 border-[#11131C] transition-all duration-150 ${
                 selfMember.isMuted || isInChillingChannel
-                  ? 'bg-[#F43F5E] text-white'
-                  : 'bg-white/15 text-white hover:bg-white/25'
-              } ${isInChillingChannel ? 'cursor-not-allowed opacity-90' : ''}`}
+                  ? 'bg-[#F43F5E] text-white shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 hover:bg-[#FB7185] hover:shadow-[3px_3px_0px_#11131C]'
+                  : activeDockNameplate
+                  ? 'bg-[#181C30] text-white shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 hover:bg-[#48E58B] hover:text-[#11131C] hover:shadow-[3px_3px_0px_#11131C]'
+                  : 'bg-white/15 text-white shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5 hover:bg-[#48E58B] hover:text-[#11131C] hover:shadow-[2.5px_2.5px_0px_#11131C]'
+              } active:translate-x-[1px] active:translate-y-[1px] active:shadow-none ${
+                isInChillingChannel ? 'cursor-not-allowed opacity-90' : ''
+              }`}
             >
               {selfMember.isMuted || isInChillingChannel ? (
-                <MicOff className="h-3.5 w-3.5" />
+                <MicOff className="h-3.5 w-3.5 stroke-[2.4]" />
               ) : (
-                <Mic className="h-3.5 w-3.5" />
+                <Mic className="h-3.5 w-3.5 stroke-[2.4]" />
               )}
               {isInChillingChannel && (
                 <Lock className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-[#11131C] p-0.5 text-[#FEF08A]" />
@@ -1966,16 +1980,18 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               aria-label={selfMember.isDeafened ? 'Undeafen' : 'Deafen'}
               aria-pressed={selfMember.isDeafened}
               title={selfMember.isDeafened ? 'Undeafen' : 'Deafen'}
-              className={`flex h-7 w-7 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors dark:border-[#07090E] ${
+              className={`flex h-7 w-7 items-center justify-center rounded-lg border-2 border-[#11131C] transition-all duration-150 ${
                 selfMember.isDeafened
-                  ? 'bg-[#F43F5E] text-white'
-                  : 'bg-white/15 text-white hover:bg-white/25'
-              }`}
+                  ? 'bg-[#F43F5E] text-white shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 hover:bg-[#FB7185] hover:shadow-[3px_3px_0px_#11131C]'
+                  : activeDockNameplate
+                  ? 'bg-[#181C30] text-white shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 hover:bg-[#38BDF8] hover:text-[#11131C] hover:shadow-[3px_3px_0px_#11131C]'
+                  : 'bg-white/15 text-white shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5 hover:bg-[#38BDF8] hover:text-[#11131C] hover:shadow-[2.5px_2.5px_0px_#11131C]'
+              } active:translate-x-[1px] active:translate-y-[1px] active:shadow-none`}
             >
               {selfMember.isDeafened ? (
-                <HeadphoneOff className="h-3.5 w-3.5" />
+                <HeadphoneOff className="h-3.5 w-3.5 stroke-[2.4]" />
               ) : (
-                <Headphones className="h-3.5 w-3.5" />
+                <Headphones className="h-3.5 w-3.5 stroke-[2.4]" />
               )}
             </button>
             <button
@@ -1983,9 +1999,13 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               onClick={onOpenSettings}
               aria-label="User Settings"
               title="User Settings"
-              className="flex h-7 w-7 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white/15 text-white hover:bg-white/25 dark:border-[#07090E]"
+              className={`group flex h-7 w-7 items-center justify-center rounded-lg border-2 border-[#11131C] transition-all duration-150 ${
+                activeDockNameplate
+                  ? 'bg-[#181C30] text-white shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 hover:bg-[#FDE047] hover:text-[#11131C] hover:shadow-[3px_3px_0px_#11131C]'
+                  : 'bg-white/15 text-white shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5 hover:bg-[#FDE047] hover:text-[#11131C] hover:shadow-[2.5px_2.5px_0px_#11131C]'
+              } active:translate-x-[1px] active:translate-y-[1px] active:shadow-none`}
             >
-              <Settings className="h-3.5 w-3.5" />
+              <Settings className="h-3.5 w-3.5 stroke-[2.4] transition-transform duration-200 group-hover:rotate-45" />
             </button>
           </div>
         </div>

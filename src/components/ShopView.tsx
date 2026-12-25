@@ -25,6 +25,7 @@ import { HeaderNotificationBell } from './NotificationCenter';
 import {
   AVATAR_DECORATIONS,
   AvatarDecorationItem,
+  DECORATION_CATEGORIES,
   DecorationCategory,
   normalizeDecorationId,
 } from '../utils/avatarDecorations';
@@ -788,15 +789,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
           <div className="flex flex-col gap-3 @2xl:flex-row @2xl:items-center @2xl:justify-between">
             <div className="flex flex-wrap items-center gap-1.5">
               {shopSection === 'frames'
-                ? (
-                    [
-                      'All',
-                      'Cosmic & Energy',
-                      'Arcane & Mythic',
-                      'Cyber & Neon',
-                      'Owned',
-                    ] as const
-                  ).map((tab) => {
+                ? (['All', ...DECORATION_CATEGORIES, 'Owned'] as const).map((tab) => {
                     const active = selectedCategory === tab;
                     const label =
                       tab === 'Owned' ? `Owned (${ownedSet.size})` : tab;
