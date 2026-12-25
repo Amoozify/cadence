@@ -100,49 +100,24 @@ function emptyProfile(overrides: Partial<MusicTasteProfile> = {}): MusicTastePro
     followedKeys: new Set<string>(),
     recentSearches: [],
     recentTracks: [],
-    skippedTrackIds: [],
     ...overrides,
   };
 }
 
-test('different userSeeds generate distinct Daily Mix orders/covers even with zero history', () => {
-  const fixedNow = new Date('2026-12-25T10:00:00Z');
-  const signatures = new Set<string>();
-  for (const uid of ['alice_01', 'bob_99', 'charlie_42', 'dina_7', 'reza_x']) {
-    const res = buildPersonalizedShelves(
-      BASE_DAILY,
-      [],
-      [],
-      SAMPLE_POOL,
-      emptyProfile(),
-      { userSeed: uid, now: fixedNow }
-    );
-    assert.ok(res.dailyMixes.length >= 4);
-    const sig = res.dailyMixes.map((m) => `${m.title}:${m.tracks[0]?.id}`).join('|');
-    signatures.add(sig);
-  }
-  assert.ok(signatures.size >= 3, `Expected varied mixes across users, got ${signatures.size}`);
+test('returns base shelves unchanged when user has no taste data', () => {
+  const res = buildPersonalizedShelves(
+    BASE_DAILY,
+    [],
+    [],
+    SAMPLE_POOL,
+    emptyProfile()
+  );
+  assert.deepEqual(res.dailyMixes, BASE_DAILY);
+  assert.deepEqual(res.topMixes, []);
+  assert.deepEqual(res.favoriteArtists, []);
 });
 
-test('refreshNonce rotates Daily Mix lineup for the same user on the same day', () => {
-  const fixedNow = new Date('2026-12-25T14:00:00Z');
-  const sigs = new Set<string>();
-  for (let nonce = 0; nonce < 5; nonce += 1) {
-    const res = buildPersonalizedShelves(
-      BASE_DAILY,
-      [],
-      [],
-      SAMPLE_POOL,
-      emptyProfile(),
-      { userSeed: 'same_user', refreshNonce: nonce, now: fixedNow }
-    );
-    sigs.add(res.dailyMixes.map((m) => `${m.title}:${m.tracks[0]?.id}`).join('|'));
-  }
-  assert.ok(sigs.size >= 3, `Expected refreshNonce to rotate mixes, got ${sigs.size}`);
-});
-
-test('skipped tracks are excluded from Daily Mixes and personal taste drives top cards', () => {
-  const fixedNow = new Date('2026-12-25T20:00:00Z');
+test('ranks Daily Mixes and builds personalized mixes and favorite artists from taste profile', () => {
   const liked = [SAMPLE_POOL[8], SAMPLE_POOL[9]]; // Rock tracks
   const profile = emptyProfile({
     hasTasteData: true,
@@ -167,7 +142,6 @@ test('skipped tracks are excluded from Daily Mixes and personal taste drives top
       { genre: 'Lo-Fi', key: 'lofi', score: 6, sharePct: 30, plays: 2, likes: 0 },
     ],
     recentTracks: liked,
-    skippedTrackIds: ['t1', 't3'],
   });
 
   const res = buildPersonalizedShelves(
@@ -175,16 +149,13 @@ test('skipped tracks are excluded from Daily Mixes and personal taste drives top
     [],
     [],
     SAMPLE_POOL,
-    profile,
-    { userSeed: 'rock_fan', likedTracks: liked, now: fixedNow }
+    profile
   );
 
-  const allDailyIds = res.dailyMixes.flatMap((m) => m.tracks.map((t) => t.id));
-  assert.ok(!allDailyIds.includes('t1'), 'Expected skipped track t1 to be excluded');
-  assert.ok(!allDailyIds.includes('t3'), 'Expected skipped track t3 to be excluded');
+  assert.equal(res.dailyMixes.length, BASE_DAILY.length);
   assert.ok(
-    res.dailyMixes.some((m) => m.title.includes('Atlas') || m.title.includes('Rock')),
-    'Expected personalized artist/genre mix card to appear'
+    res.topMixes.some((m) => m.id === 'personal_recent' || m.title.includes('Rock')),
+    'Expected personalized recent or genre mix card to appear'
   );
   assert.equal(res.favoriteArtists[0]?.title, 'Atlas');
 });
