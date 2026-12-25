@@ -151,6 +151,8 @@ interface ChatPanelProps {
   onOpenMusicPlayer?: () => void;
   onOpenExplore?: (reelId?: string) => void;
   onOpenMovie?: (movie: MovieSharePayload) => void;
+  onOpenServerInvite?: () => void;
+  onOpenServerSettings?: () => void;
 }
 
 const SLASH_MUSIC_BOTS: Array<{
@@ -705,6 +707,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onOpenMusicPlayer,
   onOpenExplore,
   onOpenMovie,
+  onOpenServerInvite,
+  onOpenServerSettings,
 }) => {
   const [draft, setDraft] = useState('');
   const [caretPos, setCaretPos] = useState<number>(0);
@@ -2519,6 +2523,163 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   .
                 </p>
               </>
+            ) : mode === 'channel' && !showPinnedOnly && !searchQuery && activeServer ? (
+              <div className="mx-auto w-full max-w-md px-2 text-left">
+                <div className="text-center">
+                  <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#4B55F6] shadow-[4px_4px_0px_#11131C]">
+                    {activeServer.iconUrl ? (
+                      <img
+                        src={activeServer.iconUrl}
+                        alt={activeServer.name}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <span
+                        dir="auto"
+                        className="font-display text-lg font-extrabold text-white"
+                      >
+                        {activeServer.shortCode || activeServer.name.slice(0, 2).toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+                  <p className="font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                    Welcome to{' '}
+                    <span dir="auto" className="text-[#4B55F6] dark:text-[#8B95FF]">
+                      {activeServer.name}
+                    </span>
+                  </p>
+                  <p className="mx-auto mt-1 max-w-sm text-xs font-medium text-[#4B5270] dark:text-[#9CA6D1]">
+                    This is the start of{' '}
+                    <span className="font-mono font-bold text-[#11131C] dark:text-[#F1F4FF]">
+                      #{title}
+                    </span>
+                    . Follow these quick steps to bring your server to life.
+                  </p>
+                </div>
+
+                <div className="mt-4 space-y-2">
+                  {[
+                    {
+                      id: 'invite',
+                      label: 'Invite your friends',
+                      sub: 'Share an instant invite link with your crew',
+                      bg: 'bg-[#EEF2FF] hover:bg-[#E0E7FF] dark:bg-[#1E2338] dark:hover:bg-[#272E49]',
+                      icon: (
+                        <svg viewBox="0 0 16 16" shapeRendering="crispEdges" className="h-6 w-6 shrink-0">
+                          <rect x="4" y="2" width="6" height="6" fill="#5865F2" />
+                          <rect x="3" y="3" width="8" height="4" fill="#7983F5" />
+                          <rect x="2" y="9" width="10" height="5" fill="#4752C4" />
+                          <rect x="3" y="10" width="8" height="3" fill="#5865F2" />
+                          <rect x="12" y="4" width="2" height="6" fill="#22C55E" />
+                          <rect x="10" y="6" width="6" height="2" fill="#22C55E" />
+                          <rect x="4" y="2" width="6" height="1" fill="#11131C" />
+                          <rect x="2" y="13" width="10" height="1" fill="#11131C" />
+                        </svg>
+                      ),
+                      onClick: () => onOpenServerInvite?.(),
+                    },
+                    {
+                      id: 'icon',
+                      label: 'Personalize your server with an icon',
+                      sub: 'Upload artwork or tweak your server branding',
+                      bg: 'bg-[#FFFBEB] hover:bg-[#FEF3C7] dark:bg-[#1E2338] dark:hover:bg-[#272E49]',
+                      icon: (
+                        <svg viewBox="0 0 16 16" shapeRendering="crispEdges" className="h-6 w-6 shrink-0">
+                          <rect x="2" y="4" width="12" height="9" fill="#FACC15" />
+                          <rect x="5" y="2" width="6" height="2" fill="#EAB308" />
+                          <rect x="6" y="6" width="4" height="4" fill="#11131C" />
+                          <rect x="7" y="7" width="2" height="2" fill="#38BDF8" />
+                          <rect x="11" y="5" width="2" height="1" fill="#F43F5E" />
+                          <rect x="2" y="12" width="12" height="1" fill="#11131C" />
+                        </svg>
+                      ),
+                      onClick: () => onOpenServerSettings?.(),
+                    },
+                    {
+                      id: 'msg',
+                      label: 'Send your first message',
+                      sub: 'Break the ice in #' + title,
+                      bg: 'bg-[#ECFDF5] hover:bg-[#D1FAE5] dark:bg-[#1E2338] dark:hover:bg-[#272E49]',
+                      icon: (
+                        <svg viewBox="0 0 16 16" shapeRendering="crispEdges" className="h-6 w-6 shrink-0">
+                          <rect x="2" y="2" width="12" height="9" fill="#48E58B" />
+                          <rect x="4" y="5" width="8" height="1" fill="#11131C" />
+                          <rect x="4" y="7" width="5" height="1" fill="#11131C" />
+                          <rect x="4" y="11" width="3" height="2" fill="#22C55E" />
+                          <rect x="4" y="13" width="2" height="1" fill="#11131C" />
+                          <rect x="2" y="2" width="12" height="1" fill="#11131C" />
+                          <rect x="2" y="10" width="12" height="1" fill="#11131C" />
+                        </svg>
+                      ),
+                      onClick: () => {
+                        inputRef.current?.focus();
+                      },
+                    },
+                    {
+                      id: 'bot',
+                      label: 'Add your first app / Music Bot',
+                      sub: 'Play music together or try /play in chat',
+                      bg: 'bg-[#FDF2F8] hover:bg-[#FCE7F3] dark:bg-[#1E2338] dark:hover:bg-[#272E49]',
+                      icon: (
+                        <svg viewBox="0 0 16 16" shapeRendering="crispEdges" className="h-6 w-6 shrink-0">
+                          <rect x="6" y="2" width="7" height="2" fill="#EC4899" />
+                          <rect x="6" y="2" width="2" height="9" fill="#DB2777" />
+                          <rect x="11" y="2" width="2" height="8" fill="#DB2777" />
+                          <rect x="3" y="9" width="5" height="4" fill="#F472B6" />
+                          <rect x="8" y="8" width="5" height="4" fill="#F472B6" />
+                          <rect x="4" y="10" width="2" height="2" fill="#11131C" />
+                          <rect x="9" y="9" width="2" height="2" fill="#11131C" />
+                        </svg>
+                      ),
+                      onClick: () => {
+                        if (onOpenMusicPlayer) {
+                          onOpenMusicPlayer();
+                        } else {
+                          inputRef.current?.focus();
+                        }
+                      },
+                    },
+                    {
+                      id: 'roles',
+                      label: 'Set up roles & permissions',
+                      sub: 'Customize ranks, colors & channel access',
+                      bg: 'bg-[#F5F3FF] hover:bg-[#EDE9FE] dark:bg-[#1E2338] dark:hover:bg-[#272E49]',
+                      icon: (
+                        <svg viewBox="0 0 16 16" shapeRendering="crispEdges" className="h-6 w-6 shrink-0">
+                          <rect x="3" y="2" width="10" height="2" fill="#A855F7" />
+                          <rect x="2" y="4" width="12" height="5" fill="#9333EA" />
+                          <rect x="4" y="9" width="8" height="3" fill="#7E22CE" />
+                          <rect x="6" y="12" width="4" height="2" fill="#581C87" />
+                          <rect x="6" y="5" width="4" height="3" fill="#FDE047" />
+                        </svg>
+                      ),
+                      onClick: () => onOpenServerSettings?.(),
+                    },
+                  ].map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={item.onClick}
+                      className={`group flex w-full items-center gap-3 rounded-xl border-2 border-[#11131C] px-3.5 py-2.5 text-left shadow-[3px_3px_0px_#11131C] transition-all hover:-translate-y-0.5 hover:shadow-[4px_4px_0px_#11131C] active:translate-y-0 active:shadow-[1px_1px_0px_#11131C] ${item.bg}`}
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:bg-[#151828]">
+                        {item.icon}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                          {item.label}
+                        </span>
+                        <span className="block truncate text-[11px] font-semibold text-[#4B5270] dark:text-[#9CA6D1]">
+                          {item.sub}
+                        </span>
+                      </span>
+                      <span className="font-mono text-sm font-black text-[#4B5270] transition-transform group-hover:translate-x-0.5 group-hover:text-[#11131C] dark:text-[#9CA6D1] dark:group-hover:text-white">
+                        ›
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             ) : (
               <>
                 <p className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">

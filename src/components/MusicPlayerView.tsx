@@ -16,6 +16,7 @@ import {
   Play,
   Plus,
   Radio,
+  RefreshCw,
   Repeat,
   Repeat1,
   Search,
@@ -268,6 +269,7 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
   const [tasteProfile, setTasteProfile] = useState<MusicTasteProfile>(() =>
     musicTasteEngine.getProfile()
   );
+  const [mixRefreshNonce, setMixRefreshNonce] = useState<number>(0);
   const [dailyData, setDailyData] = useState<MusicDailyData | null>(null);
   const [dailyLoading, setDailyLoading] = useState<boolean>(false);
   const [expandedShelf, setExpandedShelf] = useState<ExpandedShelf>(null);
@@ -300,6 +302,10 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
   useEffect(() => {
     return musicDeckEngine.subscribe(setSnap);
   }, []);
+
+  useEffect(() => {
+    musicTasteEngine.setScope(selfUid);
+  }, [selfUid]);
 
   useEffect(() => {
     return musicTasteEngine.subscribe(setTasteProfile);
@@ -473,9 +479,22 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
         homeData?.topMixes ?? [],
         homeData?.favoriteArtists ?? [],
         allCatalogPool,
-        tasteProfile
+        tasteProfile,
+        {
+          userSeed: selfUid || userDisplayName,
+          refreshNonce: mixRefreshNonce,
+          likedTracks: snap.likedTracks,
+        }
       ),
-    [homeData, allCatalogPool, tasteProfile]
+    [
+      homeData,
+      allCatalogPool,
+      tasteProfile,
+      selfUid,
+      userDisplayName,
+      mixRefreshNonce,
+      snap.likedTracks,
+    ]
   );
 
   const handleLoadMoreRandom = async () => {
@@ -1600,18 +1619,29 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                             {userDisplayName}
                           </h2>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedShelf((cur) =>
-                              cur === 'daily' ? null : 'daily'
-                            )
-                          }
-                          className="inline-flex items-center gap-0.5 text-xs font-extrabold text-[#4B5270] hover:text-[#11131C] dark:text-[#9CA6D1] dark:hover:text-white"
-                        >
-                          <span>{expandedShelf === 'daily' ? 'Show less' : 'Show all'}</span>
-                          <ChevronRight className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setMixRefreshNonce((n) => n + 1)}
+                            className="inline-flex items-center gap-1 rounded-lg border-[1.5px] border-[#11131C] bg-white px-2.5 py-1 text-[11px] font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 active:translate-y-0 dark:border-[#353D5E] dark:bg-[#1E2338] dark:text-[#F1F4FF]"
+                            title="Generate a fresh set of mixes for your vibe"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            <span>Refresh</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedShelf((cur) =>
+                                cur === 'daily' ? null : 'daily'
+                              )
+                            }
+                            className="inline-flex items-center gap-0.5 text-xs font-extrabold text-[#4B5270] hover:text-[#11131C] dark:text-[#9CA6D1] dark:hover:text-white"
+                          >
+                            <span>{expandedShelf === 'daily' ? 'Show less' : 'Show all'}</span>
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
                       {homeLoading ? (
                         renderShelfSkeleton()

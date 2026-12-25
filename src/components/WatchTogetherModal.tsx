@@ -7,14 +7,18 @@ import {
   Crown,
   Film,
   Link2,
+  Loader2,
   LogOut,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   Send,
   UserPlus,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -31,6 +35,8 @@ import {
 import {
   MovieDetail,
   MovieSummary,
+  fetchMovieDetail,
+  fetchSeasonEpisodes,
   getTrailerHlsUrl,
 } from '../lib/moviesEngine';
 import { MemberPresence } from '../types/voice';
@@ -48,6 +54,24 @@ interface WatchTogetherModalProps {
 }
 
 const REACTIONS = ['🍿', '😂', '😮', '🔥'];
+
+/**
+ * Extracts the numeric TMDB id from app movie IDs such as:
+ *   "tmdb:movie:1003596" -> "1003596"
+ *   "tmdb:tv:1396"       -> "1396"
+ *   "movie_1003596"      -> "1003596"
+ *   "1003596"            -> "1003596"
+ */
+export function extractTmdbId(rawId: string | null | undefined): string {
+  if (!rawId) return '';
+  const trimmed = rawId.trim();
+  const parts = trimmed.split(':');
+  if (parts.length >= 3 && parts[0].toLowerCase() === 'tmdb') {
+    return parts[2].trim();
+  }
+  const stripped = trimmed.replace(/^(movie|tv|series)[_:]/i, '').trim();
+  return stripped;
+}
 
 function formatClock(sec: number): string {
   const safe = Math.max(0, Math.floor(sec || 0));
@@ -92,6 +116,8 @@ export const WatchTogetherModal: React.FC<WatchTogetherModalProps> = ({
       ? `${selfMember.displayName} prepared "${initialMovie.title}"`
       : 'Waiting for a movie...',
   }));
+  const [resolvedDetail, setResolvedDetail] = useState<MovieDetail | null>(initialDetail);
+  const [episodeCount, setEpisodeCount] = useState<number>(12);
   const [displayPos, setDisplayPos] = useState(0);
   const [durationSec, setDurationSec] = useState(0);
   const [lastAction, setLastAction] = useState('');
@@ -103,9 +129,18 @@ export const WatchTogetherModal: React.FC<WatchTogetherModalProps> = ({
   const [showInviteDrawer, setShowInviteDrawer] = useState(false);
   const [invitedUids, setInvitedUids] = useState<Record<string, boolean>>({});
 
+  // Callback ref state so HLS attaches reliably AFTER <video> mounts inside the room
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
+  const [trailerLoading, setTrailerLoading] = useState(false);
+  const [trailerError, setTrailerError] = useState<string | null>(null);
+  const [trailerReady, setTrailerReady] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [iframeReloadKey, setIframeReloadKey] = useState(0);
+
   const clientRef = useRef<MediaPartyNetClient<MoviePartyState> | null>(null);
   const stateRef = useRef<MoviePartyState>(partyState);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const videoElRef = useRef<HTMLVideoElement | null>(null);
   const isApplyingRemoteRef = useRef(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -114,56 +149,273 @@ export const WatchTogetherModal: React.FC<WatchTogetherModalProps> = ({
   }, [partyState]);
 
   useEffect(() => {
+    videoElRef.current = videoEl;
+  }, [videoEl]);
+
+  useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [chatMessages.length]);
 
   const activeMovie = partyState.movie ?? initialMovie;
-  const trailerHlsUrl = useMemo(() => {
-    if (
-      initialDetail &&
-      activeMovie &&
-      initialDetail.id === activeMovie.id &&
-      initialDetail.trailers?.length > 0
-    ) {
-      return getTrailerHlsUrl(initialDetail.trailers[0].id);
+
+  // Keep resolvedDetail synced with initialDetail when provided
+  useEffect(() => {
+    if (initialDetail && activeMovie && initialDetail.id === activeMovie.id) {
+      setResolvedDetail(initialDetail);
     }
-    return '';
   }, [initialDetail, activeMovie]);
 
-  const embedUrl = useMemo(() => {
-    if (!activeMovie) return '';
-    const tmdb = activeMovie.id.replace(/^(movie|tv|series)_/i, '');
-    if (activeMovie.type === 'series') {
-      return `https://bingeapi.st/embed/tv/${encodeURIComponent(tmdb)}/${partyState.season}/${partyState.episode}`;
-    }
-    return `https://bingeapi.st/embed/movie/${encodeURIComponent(tmdb)}`;
-  }, [activeMovie, partyState.season, partyState.episode]);
-
-  // Attach HLS trailer if in trailer mode
+  // Fetch MovieDetail automatically for joining friends (or when trailer/seasons aren't loaded yet)
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video || partyState.mode !== 'trailer' || !trailerHlsUrl) return;
-    let hls: Hls | null = null;
-    if (Hls.isSupported()) {
-      hls = new Hls({ enableWorker: false });
-      hls.loadSource(trailerHlsUrl);
-      hls.attachMedia(video);
-    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = trailerHlsUrl;
+    if (!activeMovie) return;
+    if (resolvedDetail && resolvedDetail.id === activeMovie.id) return;
+
+    const controller = new AbortController();
+    fetchMovieDetail(activeMovie.type, activeMovie.id, controller.signal)
+      .then((fetched) => {
+        if (!controller.signal.aborted) {
+          setResolvedDetail(fetched);
+        }
+      })
+      .catch(() => {
+        // Silent fallback — movie embed still works with TMDB id
+      });
+
+    return () => controller.abort();
+  }, [activeMovie, resolvedDetail]);
+
+  // Fetch episode count for TV series when season changes
+  useEffect(() => {
+    if (!activeMovie || activeMovie.type !== 'series') return;
+    const controller = new AbortController();
+    fetchSeasonEpisodes(activeMovie.id, partyState.season, controller.signal)
+      .then((eps) => {
+        if (!controller.signal.aborted && eps.length > 0) {
+          setEpisodeCount(eps.length);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [activeMovie, partyState.season]);
+
+  const activeTrailer = useMemo(() => {
+    if (
+      resolvedDetail &&
+      activeMovie &&
+      resolvedDetail.id === activeMovie.id &&
+      resolvedDetail.trailers?.length > 0
+    ) {
+      return resolvedDetail.trailers[0];
     }
-    return () => {
-      hls?.destroy();
+    return null;
+  }, [resolvedDetail, activeMovie]);
+
+  const trailerHlsUrl = useMemo(
+    () => (activeTrailer ? getTrailerHlsUrl(activeTrailer.id) : ''),
+    [activeTrailer]
+  );
+
+  const activeTmdbId = useMemo(
+    () => extractTmdbId(activeMovie?.id),
+    [activeMovie?.id]
+  );
+
+  const embedUrl = useMemo(() => {
+    if (!activeMovie || !activeTmdbId) return '';
+    if (activeMovie.type === 'series') {
+      return `https://bingeapi.st/embed/tv/${encodeURIComponent(activeTmdbId)}/${partyState.season}/${partyState.episode}`;
+    }
+    return `https://bingeapi.st/embed/movie/${encodeURIComponent(activeTmdbId)}`;
+  }, [activeMovie, activeTmdbId, partyState.season, partyState.episode]);
+
+  const availableSeasons = useMemo(() => {
+    if (
+      resolvedDetail &&
+      activeMovie &&
+      resolvedDetail.id === activeMovie.id &&
+      resolvedDetail.seasons?.length > 0
+    ) {
+      return resolvedDetail.seasons;
+    }
+    return [1, 2, 3];
+  }, [resolvedDetail, activeMovie]);
+
+  // Helper to seek & play/pause the HTML5 trailer element safely
+  const syncVideoElementToState = useCallback(
+    (target: MoviePartyState, allowAutoplayPrompt = true) => {
+      const video = videoElRef.current;
+      if (!video || target.mode !== 'trailer') return;
+
+      const targetPos = computeSyncedPosition(
+        target.positionSec,
+        target.isPlaying,
+        target.updatedAt,
+        Date.now(),
+        Number.isFinite(video.duration) && video.duration > 0 ? video.duration : undefined
+      );
+
+      isApplyingRemoteRef.current = true;
+      if (Number.isFinite(targetPos) && Math.abs((video.currentTime || 0) - targetPos) > 1.5) {
+        try {
+          video.currentTime = targetPos;
+        } catch {
+          // ignore seek before ready
+        }
+      }
+
+      if (target.isPlaying) {
+        void video
+          .play()
+          .then(() => {
+            setAutoplayBlocked(false);
+          })
+          .catch(() => {
+            if (allowAutoplayPrompt) {
+              setAutoplayBlocked(true);
+            }
+          });
+      } else if (!video.paused) {
+        video.pause();
+        setAutoplayBlocked(false);
+      }
+
+      window.setTimeout(() => {
+        isApplyingRemoteRef.current = false;
+      }, 350);
+    },
+    []
+  );
+
+  // Sync mute toggle directly onto <video>
+  useEffect(() => {
+    if (videoEl) {
+      videoEl.muted = isMuted;
+    }
+  }, [videoEl, isMuted]);
+
+  // Attach HLS trailer reliably whenever <video> mounts, mode is 'trailer', or URL changes
+  useEffect(() => {
+    setTrailerReady(false);
+    setTrailerError(null);
+    setAutoplayBlocked(false);
+
+    if (!videoEl || !roomCode || partyState.mode !== 'trailer' || !trailerHlsUrl) {
+      setTrailerLoading(false);
+      return;
+    }
+
+    setTrailerLoading(true);
+    let hls: Hls | null = null;
+    let cancelled = false;
+
+    const handleLoadedMetadata = () => {
+      if (cancelled) return;
+      if (Number.isFinite(videoEl.duration) && videoEl.duration > 0) {
+        setDurationSec(videoEl.duration);
+      }
+      setTrailerReady(true);
+      setTrailerLoading(false);
+      syncVideoElementToState(stateRef.current, true);
     };
-  }, [partyState.mode, trailerHlsUrl]);
+
+    const handleCanPlay = () => {
+      if (cancelled) return;
+      setTrailerReady(true);
+      setTrailerLoading(false);
+    };
+
+    const handleWaiting = () => {
+      if (!cancelled) setTrailerLoading(true);
+    };
+
+    const handlePlaying = () => {
+      if (cancelled) return;
+      setTrailerLoading(false);
+      setTrailerReady(true);
+      setAutoplayBlocked(false);
+    };
+
+    const handleError = () => {
+      if (cancelled) return;
+      setTrailerLoading(false);
+      setTrailerError('Trailer stream could not be loaded. Try switching to Full Movie.');
+    };
+
+    videoEl.addEventListener('loadedmetadata', handleLoadedMetadata);
+    videoEl.addEventListener('canplay', handleCanPlay);
+    videoEl.addEventListener('waiting', handleWaiting);
+    videoEl.addEventListener('playing', handlePlaying);
+    videoEl.addEventListener('error', handleError);
+
+    if (Hls.isSupported()) {
+      hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        maxBufferLength: 20,
+        startLevel: -1,
+        capLevelToPlayerSize: false,
+      });
+      hls.loadSource(trailerHlsUrl);
+      hls.attachMedia(videoEl);
+
+      hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
+        if (cancelled || !hls) return;
+        if (data.levels && data.levels.length > 0) {
+          let bestIdx = data.levels.length - 1;
+          let bestScore = -1;
+          data.levels.forEach((lvl, idx) => {
+            const h = lvl.height || 0;
+            const score = h <= 1080 ? h : 1080 - (h - 1080) * 0.1;
+            if (score >= bestScore) {
+              bestScore = score;
+              bestIdx = idx;
+            }
+          });
+          hls.startLevel = bestIdx;
+          hls.currentLevel = bestIdx;
+          hls.nextLevel = bestIdx;
+        }
+        setTrailerLoading(false);
+        syncVideoElementToState(stateRef.current, true);
+      });
+
+      hls.on(Hls.Events.ERROR, (_evt, data) => {
+        if (cancelled) return;
+        if (data.fatal) {
+          setTrailerLoading(false);
+          setTrailerError('Trailer stream failed to load. You can switch to Full Movie.');
+          hls?.destroy();
+        }
+      });
+    } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+      videoEl.src = trailerHlsUrl;
+    } else {
+      setTrailerLoading(false);
+      setTrailerError('HLS playback is not supported in this browser.');
+    }
+
+    return () => {
+      cancelled = true;
+      videoEl.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      videoEl.removeEventListener('canplay', handleCanPlay);
+      videoEl.removeEventListener('waiting', handleWaiting);
+      videoEl.removeEventListener('playing', handlePlaying);
+      videoEl.removeEventListener('error', handleError);
+      hls?.destroy();
+      videoEl.removeAttribute('src');
+      videoEl.load();
+    };
+  }, [videoEl, roomCode, partyState.mode, trailerHlsUrl, syncVideoElementToState]);
 
   // Smooth shared clock ticker for movie embed & trailer progress bar
   useEffect(() => {
     const id = window.setInterval(() => {
       const s = stateRef.current;
-      if (s.mode === 'trailer' && videoRef.current && !videoRef.current.paused) {
-        setDisplayPos(videoRef.current.currentTime);
-        if (Number.isFinite(videoRef.current.duration)) {
-          setDurationSec(videoRef.current.duration);
+      const vid = videoElRef.current;
+      if (s.mode === 'trailer' && vid && !vid.paused) {
+        setDisplayPos(vid.currentTime);
+        if (Number.isFinite(vid.duration) && vid.duration > 0) {
+          setDurationSec(vid.duration);
         }
       } else {
         setDisplayPos(
@@ -176,42 +428,28 @@ export const WatchTogetherModal: React.FC<WatchTogetherModalProps> = ({
           )
         );
       }
-    }, 500);
+    }, 400);
     return () => window.clearInterval(id);
   }, [durationSec]);
 
-  const applyRemoteMovieState = useCallback((incoming: MoviePartyState) => {
-    setPartyState(incoming);
-    if (incoming.lastActionText) {
-      setLastAction(incoming.lastActionText);
-    }
-    const targetPos = computeSyncedPosition(
-      incoming.positionSec,
-      incoming.isPlaying,
-      incoming.updatedAt
-    );
-    setDisplayPos(targetPos);
-
-    if (incoming.mode === 'trailer' && videoRef.current) {
-      const video = videoRef.current;
-      isApplyingRemoteRef.current = true;
-      if (Math.abs((video.currentTime || 0) - targetPos) > 1.5) {
-        try {
-          video.currentTime = targetPos;
-        } catch {
-          // ignore seek before ready
-        }
+  const applyRemoteMovieState = useCallback(
+    (incoming: MoviePartyState) => {
+      setPartyState(incoming);
+      if (incoming.lastActionText) {
+        setLastAction(incoming.lastActionText);
       }
-      if (incoming.isPlaying && video.paused) {
-        void video.play().catch(() => {});
-      } else if (!incoming.isPlaying && !video.paused) {
-        video.pause();
+      const targetPos = computeSyncedPosition(
+        incoming.positionSec,
+        incoming.isPlaying,
+        incoming.updatedAt
+      );
+      setDisplayPos(targetPos);
+      if (incoming.mode === 'trailer') {
+        syncVideoElementToState(incoming, true);
       }
-      window.setTimeout(() => {
-        isApplyingRemoteRef.current = false;
-      }, 400);
-    }
-  }, []);
+    },
+    [syncVideoElementToState]
+  );
 
   const broadcastState = useCallback(
     (patch: Partial<MoviePartyState>, actionText?: string) => {
@@ -221,7 +459,8 @@ export const WatchTogetherModal: React.FC<WatchTogetherModalProps> = ({
         updatedAt: Date.now(),
         updatedByUid: selfMember.uid,
         updatedByName: selfMember.displayName,
-        lastActionText: actionText ?? patch.lastActionText ?? stateRef.current.lastActionText,
+        lastActionText:
+          actionText ?? patch.lastActionText ?? stateRef.current.lastActionText,
       };
       setPartyState(next);
       setDisplayPos(next.positionSec);
@@ -293,7 +532,14 @@ export const WatchTogetherModal: React.FC<WatchTogetherModalProps> = ({
         clientRef.current = null;
       }
     };
-  }, [roomCode, selfMember.uid, selfMember.displayName, selfMember.username, selfMember.avatar, applyRemoteMovieState]);
+  }, [
+    roomCode,
+    selfMember.uid,
+    selfMember.displayName,
+    selfMember.username,
+    selfMember.avatar,
+    applyRemoteMovieState,
+  ]);
 
   const handleCreateRoom = () => {
     const code = generateMediaRoomCode('movie');
@@ -312,25 +558,30 @@ export const WatchTogetherModal: React.FC<WatchTogetherModalProps> = ({
   };
 
   const handleSharedPlayPause = () => {
+    const vid = videoElRef.current;
     const willPlay = !partyState.isPlaying;
     const currentPos =
-      partyState.mode === 'trailer' && videoRef.current
-        ? videoRef.current.currentTime
-        : displayPos;
-    if (partyState.mode === 'trailer' && videoRef.current) {
+      partyState.mode === 'trailer' && vid ? vid.currentTime : displayPos;
+
+    if (partyState.mode === 'trailer' && vid) {
       isApplyingRemoteRef.current = true;
       if (willPlay) {
-        void videoRef.current.play().catch(() => {});
+        void vid
+          .play()
+          .then(() => setAutoplayBlocked(false))
+          .catch(() => setAutoplayBlocked(true));
       } else {
-        videoRef.current.pause();
+        vid.pause();
+        setAutoplayBlocked(false);
       }
       window.setTimeout(() => {
         isApplyingRemoteRef.current = false;
       }, 250);
     }
+
     broadcastState(
       { isPlaying: willPlay, positionSec: currentPos },
-      `${selfMember.displayName} ${willPlay ? 'resumed' : 'paused'} at ${formatClock(currentPos)}`
+      `${selfMember.displayName} ${willPlay ? 'played' : 'paused'} at ${formatClock(currentPos)}`
     );
   };
 
@@ -341,9 +592,10 @@ export const WatchTogetherModal: React.FC<WatchTogetherModalProps> = ({
         ? Math.min(durationSec, targetSec)
         : targetSec
     );
-    if (partyState.mode === 'trailer' && videoRef.current) {
+    const vid = videoElRef.current;
+    if (partyState.mode === 'trailer' && vid) {
       try {
-        videoRef.current.currentTime = clamped;
+        vid.currentTime = clamped;
       } catch {
         // ignore seek errors
       }
@@ -352,6 +604,27 @@ export const WatchTogetherModal: React.FC<WatchTogetherModalProps> = ({
       { positionSec: clamped },
       `${selfMember.displayName} jumped to ${formatClock(clamped)}`
     );
+  };
+
+  const handleForceResync = () => {
+    if (partyState.mode === 'trailer') {
+      syncVideoElementToState(stateRef.current, true);
+    } else {
+      setIframeReloadKey((k) => k + 1);
+    }
+    clientRef.current?.sendRequestState();
+  };
+
+  const handleTapToPlaySynced = () => {
+    const vid = videoElRef.current;
+    if (!vid) return;
+    setAutoplayBlocked(false);
+    syncVideoElementToState({ ...stateRef.current, isPlaying: true }, false);
+    void vid.play().catch(() => {
+      vid.muted = true;
+      setIsMuted(true);
+      void vid.play().catch(() => {});
+    });
   };
 
   const handleCopyCode = async () => {
@@ -576,45 +849,90 @@ export const WatchTogetherModal: React.FC<WatchTogetherModalProps> = ({
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden p-4 lg:grid-cols-[1fr_320px]">
           {/* Stage */}
           <div className="flex min-h-0 flex-col gap-3">
-            {/* Mode Switcher */}
+            {/* Mode Switcher + Series Controls */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex rounded-xl border-2 border-[#353D5E] bg-[#141827] p-1">
-                {trailerHlsUrl && (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-xl border-2 border-[#353D5E] bg-[#141827] p-1">
+                  {trailerHlsUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        broadcastState(
+                          { mode: 'trailer', isPlaying: false, positionSec: 0 },
+                          `${selfMember.displayName} switched to Trailer (Live Sync)`
+                        )
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-black ${
+                        partyState.mode === 'trailer'
+                          ? 'bg-[#48E58B] text-[#11131C]'
+                          : 'text-[#CBD3F2] hover:text-white'
+                      }`}
+                    >
+                      <Clapperboard className="h-3.5 w-3.5" />
+                      <span>Trailer (Live Sync)</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() =>
                       broadcastState(
-                        { mode: 'trailer', isPlaying: false, positionSec: 0 },
-                        `${selfMember.displayName} switched to Trailer (full sync)`
+                        { mode: 'movie', isPlaying: false, positionSec: 0 },
+                        `${selfMember.displayName} switched to Full Movie`
                       )
                     }
                     className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-black ${
-                      partyState.mode === 'trailer'
-                        ? 'bg-[#48E58B] text-[#11131C]'
+                      partyState.mode === 'movie'
+                        ? 'bg-[#FDE047] text-[#11131C]'
                         : 'text-[#CBD3F2] hover:text-white'
                     }`}
                   >
-                    <Clapperboard className="h-3.5 w-3.5" />
-                    <span>Trailer (Live Sync)</span>
+                    <Film className="h-3.5 w-3.5" />
+                    <span>Full Movie / Series</span>
                   </button>
+                </div>
+
+                {activeMovie?.type === 'series' && partyState.mode === 'movie' && (
+                  <div className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#353D5E] bg-[#141827] px-2 py-1 text-xs font-bold">
+                    <select
+                      aria-label="Season"
+                      value={partyState.season}
+                      onChange={(e) => {
+                        const s = Number(e.target.value) || 1;
+                        broadcastState(
+                          { season: s, episode: 1, positionSec: 0, isPlaying: false },
+                          `${selfMember.displayName} switched to S${s} E1`
+                        );
+                      }}
+                      className="rounded-lg bg-[#1E2336] px-2 py-1 text-xs font-black text-white focus:outline-none"
+                    >
+                      {availableSeasons.map((s) => (
+                        <option key={s} value={s}>
+                          S{s}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Episode"
+                      value={partyState.episode}
+                      onChange={(e) => {
+                        const ep = Number(e.target.value) || 1;
+                        broadcastState(
+                          { episode: ep, positionSec: 0, isPlaying: false },
+                          `${selfMember.displayName} switched to S${partyState.season} E${ep}`
+                        );
+                      }}
+                      className="rounded-lg bg-[#1E2336] px-2 py-1 text-xs font-black text-white focus:outline-none"
+                    >
+                      {Array.from({ length: Math.max(1, episodeCount) }, (_, i) => i + 1).map(
+                        (ep) => (
+                          <option key={ep} value={ep}>
+                            Ep {ep}
+                          </option>
+                        )
+                      )}
+                    </select>
+                  </div>
                 )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    broadcastState(
-                      { mode: 'movie', isPlaying: false, positionSec: 0 },
-                      `${selfMember.displayName} switched to Full Movie`
-                    )
-                  }
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-black ${
-                    partyState.mode === 'movie'
-                      ? 'bg-[#FDE047] text-[#11131C]'
-                      : 'text-[#CBD3F2] hover:text-white'
-                  }`}
-                >
-                  <Film className="h-3.5 w-3.5" />
-                  <span>Full Movie / Series</span>
-                </button>
               </div>
 
               {lastAction && (
@@ -644,90 +962,197 @@ export const WatchTogetherModal: React.FC<WatchTogetherModalProps> = ({
                   Waiting for someone in the room to select a movie...
                 </div>
               ) : partyState.mode === 'trailer' && trailerHlsUrl ? (
-                <video
-                  ref={videoRef}
-                  playsInline
-                  onPlay={() => {
-                    if (isApplyingRemoteRef.current) return;
-                    broadcastState(
-                      { isPlaying: true, positionSec: videoRef.current?.currentTime || 0 },
-                      `${selfMember.displayName} played`
-                    );
-                  }}
-                  onPause={() => {
-                    if (isApplyingRemoteRef.current) return;
-                    broadcastState(
-                      { isPlaying: false, positionSec: videoRef.current?.currentTime || 0 },
-                      `${selfMember.displayName} paused`
-                    );
-                  }}
-                  className="h-full w-full object-contain"
-                />
-              ) : (
+                <>
+                  <video
+                    ref={setVideoEl}
+                    playsInline
+                    preload="auto"
+                    poster={activeMovie.backdropUrl || activeMovie.posterUrl || undefined}
+                    onPlay={() => {
+                      if (isApplyingRemoteRef.current) return;
+                      broadcastState(
+                        { isPlaying: true, positionSec: videoElRef.current?.currentTime || 0 },
+                        `${selfMember.displayName} played`
+                      );
+                    }}
+                    onPause={() => {
+                      if (isApplyingRemoteRef.current) return;
+                      broadcastState(
+                        { isPlaying: false, positionSec: videoElRef.current?.currentTime || 0 },
+                        `${selfMember.displayName} paused`
+                      );
+                    }}
+                    className="h-full w-full object-contain"
+                  />
+
+                  {/* Loading spinner overlay */}
+                  {trailerLoading && !trailerError && (
+                    <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/50">
+                      <Loader2 className="h-8 w-8 animate-spin text-[#48E58B]" />
+                      <span className="font-mono text-xs font-bold text-white/90">
+                        Loading trailer stream...
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Autoplay blocked click-to-sync overlay */}
+                  {autoplayBlocked && !trailerError && (
+                    <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/55">
+                      <button
+                        type="button"
+                        onClick={handleTapToPlaySynced}
+                        className="ink-btn inline-flex items-center gap-2 rounded-2xl bg-[#48E58B] px-5 py-3 font-display text-sm font-black text-[#11131C]"
+                      >
+                        <Play className="h-5 w-5 fill-current" />
+                        <span>Click to Play &amp; Sync</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Error overlay with quick switch to Full Movie */}
+                  {trailerError && (
+                    <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/85 p-6 text-center">
+                      <p className="max-w-sm text-sm font-bold text-[#FCA5A5]">
+                        {trailerError}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          broadcastState(
+                            { mode: 'movie', isPlaying: false, positionSec: 0 },
+                            `${selfMember.displayName} switched to Full Movie`
+                          )
+                        }
+                        className="ink-btn inline-flex items-center gap-2 rounded-xl bg-[#FDE047] px-4 py-2 font-display text-xs font-black text-[#11131C]"
+                      >
+                        <Film className="h-4 w-4" />
+                        <span>Switch to Full Movie</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Click-center play/pause overlay when paused & ready */}
+                  {trailerReady && !partyState.isPlaying && !trailerLoading && !trailerError && !autoplayBlocked && (
+                    <button
+                      type="button"
+                      onClick={handleSharedPlayPause}
+                      aria-label="Play trailer for everyone"
+                      className="absolute inset-0 z-10 flex items-center justify-center bg-black/25 transition hover:bg-black/35"
+                    >
+                      <span className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[4px_4px_0px_#11131C]">
+                        <Play className="ml-1 h-7 w-7 fill-current" />
+                      </span>
+                    </button>
+                  )}
+                </>
+              ) : embedUrl ? (
                 <iframe
+                  key={`${embedUrl}#${iframeReloadKey}`}
                   title={activeMovie.title}
                   src={embedUrl}
                   allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
                   allowFullScreen
                   className="h-full w-full border-0"
                 />
+              ) : (
+                <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm font-bold text-[#9CA6D1]">
+                  <p>Stream URL unavailable for this title.</p>
+                </div>
               )}
             </div>
 
             {/* Shared Sync Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#353D5E] bg-[#141827] px-4 py-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleSharedSeek(displayPos - 10)}
-                  className="ink-btn flex h-9 items-center gap-1 rounded-xl bg-white/10 px-2.5 text-xs font-extrabold text-white hover:bg-white/20"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>10</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSharedPlayPause}
-                  className="ink-btn flex h-10 w-10 items-center justify-center rounded-xl bg-[#48E58B] text-[#11131C]"
-                >
-                  {partyState.isPlaying ? (
-                    <Pause className="h-4 w-4 fill-current" />
-                  ) : (
-                    <Play className="ml-0.5 h-4 w-4 fill-current" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSharedSeek(displayPos + 10)}
-                  className="ink-btn flex h-9 items-center gap-1 rounded-xl bg-white/10 px-2.5 text-xs font-extrabold text-white hover:bg-white/20"
-                >
-                  <RotateCw className="h-3.5 w-3.5" />
-                  <span>10</span>
-                </button>
-                <span className="ml-1 font-mono text-xs font-bold text-[#FDE047] tabular-nums">
-                  {formatClock(displayPos)}
-                  {partyState.mode === 'trailer' && durationSec > 0
-                    ? ` / ${formatClock(durationSec)}`
-                    : ''}
-                </span>
-                {partyState.mode === 'movie' && (
-                  <span className="hidden font-mono text-[10px] font-bold text-[#9CA6D1] sm:inline">
-                    (Shared timer — keep player in sync with friends)
-                  </span>
-                )}
-              </div>
+            <div className="space-y-2 rounded-2xl border-2 border-[#353D5E] bg-[#141827] px-4 py-2.5">
+              {/* Interactive scrubber bar for Trailer Live Sync */}
+              {partyState.mode === 'trailer' && durationSec > 0 && (
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.floor(durationSec)}
+                    value={Math.min(Math.floor(displayPos), Math.floor(durationSec))}
+                    onChange={(e) => handleSharedSeek(Number(e.target.value))}
+                    className="h-1.5 w-full cursor-pointer accent-[#48E58B]"
+                  />
+                </div>
+              )}
 
-              <div className="flex items-center gap-1.5">
-                {REACTIONS.map((emoji) => (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
-                    key={emoji}
                     type="button"
-                    onClick={() => handleSendReaction(emoji)}
-                    className="ink-btn flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 text-sm hover:bg-white/25"
+                    onClick={() => handleSharedSeek(displayPos - 10)}
+                    className="ink-btn flex h-9 items-center gap-1 rounded-xl bg-white/10 px-2.5 text-xs font-extrabold text-white hover:bg-white/20"
                   >
-                    {emoji}
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>10</span>
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={handleSharedPlayPause}
+                    className="ink-btn flex h-10 w-10 items-center justify-center rounded-xl bg-[#48E58B] text-[#11131C]"
+                  >
+                    {partyState.isPlaying ? (
+                      <Pause className="h-4 w-4 fill-current" />
+                    ) : (
+                      <Play className="ml-0.5 h-4 w-4 fill-current" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSharedSeek(displayPos + 10)}
+                    className="ink-btn flex h-9 items-center gap-1 rounded-xl bg-white/10 px-2.5 text-xs font-extrabold text-white hover:bg-white/20"
+                  >
+                    <RotateCw className="h-3.5 w-3.5" />
+                    <span>10</span>
+                  </button>
+
+                  {partyState.mode === 'trailer' && (
+                    <button
+                      type="button"
+                      onClick={() => setIsMuted((m) => !m)}
+                      title={isMuted ? 'Unmute' : 'Mute'}
+                      className="ink-btn flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20"
+                    >
+                      {isMuted ? <VolumeX className="h-4 w-4 text-[#FCA5A5]" /> : <Volume2 className="h-4 w-4" />}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleForceResync}
+                    title="Resync playback with room"
+                    className="ink-btn flex h-9 items-center gap-1 rounded-xl bg-white/10 px-2.5 text-xs font-extrabold text-white hover:bg-white/20"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Sync</span>
+                  </button>
+
+                  <span className="ml-1 font-mono text-xs font-bold text-[#FDE047] tabular-nums">
+                    {formatClock(displayPos)}
+                    {partyState.mode === 'trailer' && durationSec > 0
+                      ? ` / ${formatClock(durationSec)}`
+                      : ''}
+                  </span>
+                  {partyState.mode === 'movie' && (
+                    <span className="hidden font-mono text-[10px] font-bold text-[#9CA6D1] sm:inline">
+                      (Shared timer — keep player in sync with friends)
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {REACTIONS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => handleSendReaction(emoji)}
+                      className="ink-btn flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 text-sm hover:bg-white/25"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
