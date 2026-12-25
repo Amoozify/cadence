@@ -25,6 +25,12 @@ import {
   computeMutualServers,
 } from '../utils/onboardingValidation';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
+import { NameplateBackdrop } from './NameplateBackdrop';
+import {
+  NAMEPLATES_CHANGED_EVENT,
+  findNameplate,
+  getEquippedNameplateId,
+} from '../utils/nameplates';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
 import { resolveProfileThemeStyle } from '../utils/profileThemes';
 import { ListeningActivityCard } from './ListeningActivityCard';
@@ -105,6 +111,12 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   const [showMutualList, setShowMutualList] = useState(false);
   const [note, setNote] = useState('');
   const [memberFilterTab, setMemberFilterTab] = useState<'all' | 'bots'>('all');
+  const [, setNameplateRev] = useState(0);
+  useEffect(() => {
+    const bump = () => setNameplateRev((n) => n + 1);
+    window.addEventListener(NAMEPLATES_CHANGED_EVENT, bump);
+    return () => window.removeEventListener(NAMEPLATES_CHANGED_EVENT, bump);
+  }, []);
 
   useEffect(() => {
     setMoreOpen(false);
@@ -838,6 +850,11 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   const highestRole = activeServer
                     ? getMemberHighestRole(activeServer, member.uid)
                     : null;
+                  const memberNameplateId =
+                    member.uid === selfUid ? getEquippedNameplateId(selfUid) : null;
+                  const memberNameplate = memberNameplateId
+                    ? findNameplate(memberNameplateId)
+                    : null;
                   return (
                     <li key={member.uid}>
                       <button
@@ -849,25 +866,44 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                           e.stopPropagation();
                           onContextMenuMember(member, e);
                         }}
-                        className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
+                        style={
+                          memberNameplate
+                            ? { borderColor: memberNameplate.borderColor }
+                            : undefined
+                        }
+                        className={`relative flex w-full items-center gap-2.5 overflow-hidden rounded-lg px-2 py-1.5 text-left transition-all ${
+                          memberNameplate
+                            ? 'border shadow-sm hover:brightness-110'
+                            : 'hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]'
+                        }`}
                       >
-                        <DecoratedAvatar
-                          src={member.avatar}
-                          alt={member.displayName}
-                          decorationId={member.avatarDecoration}
-                          sizeClass="h-8 w-8"
-                          imgClassName="border-[1.5px] border-[#11131C] dark:border-[#07090E]"
-                          statusDotClass={STATUS_DOT[member.status]}
-                        />
-                        <span className="min-w-0">
+                        {memberNameplate && (
+                          <NameplateBackdrop nameplateId={memberNameplate.id} />
+                        )}
+                        <span className="relative z-10 shrink-0">
+                          <DecoratedAvatar
+                            src={member.avatar}
+                            alt={member.displayName}
+                            decorationId={member.avatarDecoration}
+                            sizeClass="h-8 w-8"
+                            imgClassName="border-[1.5px] border-[#11131C] dark:border-[#07090E]"
+                            statusDotClass={STATUS_DOT[member.status]}
+                          />
+                        </span>
+                        <span className="relative z-10 min-w-0">
                           <span className="flex items-center gap-1">
                             <span
+                              dir="auto"
                               style={
                                 highestRole && !highestRole.isEveryone
                                   ? { color: highestRole.color }
                                   : undefined
                               }
-                              className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
+                              className={`truncate text-xs font-extrabold ${
+                                memberNameplate
+                                  ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
+                                  : 'text-[#11131C] dark:text-[#F1F4FF]'
+                              }`}
                             >
                               {member.displayName}
                               {member.uid === selfUid ? ' (You)' : ''}
@@ -890,7 +926,14 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                             )}
                           </span>
                           {member.customStatus && (
-                            <span className="block truncate text-[10px] font-medium text-[#4B5270] dark:text-[#8E98C2]">
+                            <span
+                              dir="auto"
+                              className={`block truncate text-[10px] font-medium ${
+                                memberNameplate
+                                  ? 'text-white/85 drop-shadow-[0_1px_1px_rgba(0,0,0,0.85)]'
+                                  : 'text-[#4B5270] dark:text-[#8E98C2]'
+                              }`}
+                            >
                               {member.customStatus}
                             </span>
                           )}

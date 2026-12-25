@@ -53,6 +53,8 @@ import {
 } from '../lib/musicTasteEngine';
 import { MemberPresence } from '../types/voice';
 import { ShareMusicModal } from './ShareMusicModal';
+import { MusicTogetherPanel } from './MusicTogetherPanel';
+import { clearInviteCodeFromUrl, getInviteCodeFromUrl } from '../lib/mediaPartyNet';
 
 interface MusicPlayerViewProps {
   userDisplayName?: string;
@@ -68,7 +70,14 @@ interface MusicPlayerViewProps {
   onToggleMiniPlayer?: () => void;
 }
 
-type DeckTab = 'discover' | 'daily' | 'radio' | 'liked' | 'playlists' | 'queue';
+type DeckTab =
+  | 'discover'
+  | 'daily'
+  | 'radio'
+  | 'liked'
+  | 'playlists'
+  | 'queue'
+  | 'together';
 type ExpandedShelf = 'daily' | 'mix' | 'artist' | null;
 
 const GENRE_FILTERS = [
@@ -238,7 +247,16 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
   const [snap, setSnap] = useState<MusicDeckSnapshot>(() =>
     musicDeckEngine.getSnapshot()
   );
-  const [tab, setTab] = useState<DeckTab>('discover');
+  const [tab, setTab] = useState<DeckTab>(() =>
+    getInviteCodeFromUrl('music') ? 'together' : 'discover'
+  );
+  const [musicPartyInviteCode, setMusicPartyInviteCode] = useState<string | null>(() =>
+    getInviteCodeFromUrl('music')
+  );
+  const [partyStatus, setPartyStatus] = useState<{ active: boolean; count: number }>({
+    active: false,
+    count: 0,
+  });
   const [genre, setGenre] = useState<string>('All');
   const [searchInput, setSearchInput] = useState<string>('');
   const [activeQuery, setActiveQuery] = useState<string>('');
@@ -1311,6 +1329,12 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                   { id: 'liked', label: `Liked (${snap.likedTracks.length})` },
                   { id: 'playlists', label: `Playlists (${snap.playlists.length})` },
                   { id: 'queue', label: `Queue (${snap.queue.length})` },
+                  {
+                    id: 'together',
+                    label: partyStatus.active
+                      ? `Play Together (${partyStatus.count || 1})`
+                      : 'Play Together',
+                  },
                 ] as Array<{ id: DeckTab; label: string }>
               ).map((item) => (
                 <button
@@ -2327,6 +2351,48 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                 </div>
               )}
             </section>
+          )}
+
+          {/* PLAY MUSIC WITH OTHERS TAB */}
+          {tab === 'together' && (
+            <MusicTogetherPanel
+              selfUid={selfUid}
+              userDisplayName={userDisplayName}
+              members={members}
+              friendPeerUids={friendPeerUids}
+              snap={snap}
+              availableTracks={(() => {
+                const seen = new Set<string>();
+                const out: MusicTrack[] = [];
+                const push = (list?: MusicTrack[]) => {
+                  if (!list) return;
+                  for (const t of list) {
+                    if (!t || seen.has(t.id)) continue;
+                    seen.add(t.id);
+                    out.push(t);
+                  }
+                };
+                push(snap.currentTrack ? [snap.currentTrack] : []);
+                push(searchTracks);
+                push(homeData?.trendingTracks);
+                push(extraTrending);
+                push(dailyData?.tracks);
+                push(snap.queue);
+                push(snap.likedTracks);
+                push(RADIO_DECK_TRACKS);
+                return out;
+              })()}
+              initialInviteCode={musicPartyInviteCode}
+              onClearInviteCode={() => {
+                setMusicPartyInviteCode(null);
+                clearInviteCodeFromUrl('music');
+              }}
+              onRoomPresenceChange={(active, count) =>
+                setPartyStatus({ active, count })
+              }
+              onShareTrackToDm={onShareTrackToDm}
+              onOpenDm={onOpenDm}
+            />
           )}
         </div>
       </div>

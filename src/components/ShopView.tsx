@@ -52,6 +52,18 @@ import { LiveAnimalPreview } from './PixelAnimalSprite';
 import { LiveBuddyPreview } from './PixelBuddySprite';
 import { VcoinLogoIcon } from './QuestsView';
 import { VcoinBalanceButton } from './VcoinBalancePopover';
+import { NameplatePreviewBar } from './NameplateBackdrop';
+import {
+  NAMEPLATES,
+  NAMEPLATES_CHANGED_EVENT,
+  NAMEPLATE_CATEGORIES,
+  NameplateCategory,
+  NameplateItem,
+  getEquippedNameplateId,
+  getOwnedNameplateIds,
+  setEquippedNameplateId,
+  unlockNameplateId,
+} from '../utils/nameplates';
 
 const PURCHASE_CONFETTI = [
   { tx: '-115px', ty: '-72px', rot: '-140deg', color: '#48E58B', delay: '0ms', shape: 'rounded-full h-3 w-3' },
@@ -94,8 +106,9 @@ interface ShopViewProps {
   onToggleRightPanel: () => void;
 }
 
-type ShopSection = 'frames' | 'buddies' | 'animals';
+type ShopSection = 'frames' | 'nameplates' | 'buddies' | 'animals';
 type ShopFilterTab = 'All' | DecorationCategory | 'Owned';
+type NameplateFilterTab = 'All' | NameplateCategory | 'Owned';
 type BuddyFilterTab = 'All' | BuddyCategory | 'Owned';
 type AnimalFilterTab = 'All' | AnimalCategory | 'Owned';
 
@@ -139,10 +152,18 @@ export const ShopView: React.FC<ShopViewProps> = ({
 
   const [shopSection, setShopSection] = useState<ShopSection>('frames');
   const [selectedCategory, setSelectedCategory] = useState<ShopFilterTab>('All');
+  const [selectedNameplateCategory, setSelectedNameplateCategory] =
+    useState<NameplateFilterTab>('All');
   const [selectedBuddyCategory, setSelectedBuddyCategory] =
     useState<BuddyFilterTab>('All');
   const [selectedAnimalCategory, setSelectedAnimalCategory] =
     useState<AnimalFilterTab>('All');
+  const [ownedNameplates, setOwnedNameplates] = useState<string[]>(() =>
+    getOwnedNameplateIds(selfMember.uid)
+  );
+  const [equippedNameplate, setEquippedNameplate] = useState<string | null>(() =>
+    getEquippedNameplateId(selfMember.uid)
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [inspectedItem, setInspectedItem] =
     useState<AvatarDecorationItem | null>(null);
@@ -172,6 +193,62 @@ export const ShopView: React.FC<ShopViewProps> = ({
     window.addEventListener(SCREEN_BUDDY_PREFS_EVENT, syncPrefs);
     return () => window.removeEventListener(SCREEN_BUDDY_PREFS_EVENT, syncPrefs);
   }, []);
+
+  useEffect(() => {
+    const syncPlates = () => {
+      setOwnedNameplates(getOwnedNameplateIds(selfMember.uid));
+      setEquippedNameplate(getEquippedNameplateId(selfMember.uid));
+    };
+    syncPlates();
+    window.addEventListener(NAMEPLATES_CHANGED_EVENT, syncPlates);
+    return () => window.removeEventListener(NAMEPLATES_CHANGED_EVENT, syncPlates);
+  }, [selfMember.uid]);
+
+  const ownedNameplateSet = useMemo(
+    () => new Set(ownedNameplates),
+    [ownedNameplates]
+  );
+
+  const filteredNameplates = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return NAMEPLATES.filter((plate) => {
+      if (selectedNameplateCategory === 'Owned' && !ownedNameplateSet.has(plate.id))
+        return false;
+      if (
+        selectedNameplateCategory !== 'All' &&
+        selectedNameplateCategory !== 'Owned' &&
+        plate.category !== selectedNameplateCategory
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        plate.name.toLowerCase().includes(q) ||
+        plate.category.toLowerCase().includes(q)
+      );
+    });
+  }, [selectedNameplateCategory, searchQuery, ownedNameplateSet]);
+
+  const handleNameplateAction = (plate: NameplateItem) => {
+    setErrorMessage(null);
+    if (ownedNameplateSet.has(plate.id)) {
+      if (equippedNameplate === plate.id) {
+        setEquippedNameplateId(selfMember.uid, null);
+        setEquippedNameplate(null);
+        setFeedbackMessage(`Unequipped "${plate.name}".`);
+      } else {
+        setEquippedNameplateId(selfMember.uid, plate.id);
+        setEquippedNameplate(plate.id);
+        setFeedbackMessage(`Equipped "${plate.name}" nameplate! Check your Member List & bottom bar.`);
+      }
+      return;
+    }
+    const nextOwned = unlockNameplateId(selfMember.uid, plate.id);
+    setOwnedNameplates(nextOwned);
+    setEquippedNameplateId(selfMember.uid, plate.id);
+    setEquippedNameplate(plate.id);
+    setFeedbackMessage(`Unlocked & equipped "${plate.name}" nameplate!`);
+  };
 
   useEffect(() => {
     if (!inspectedItem && !inspectedBuddy && !purchaseSuccess && !giftTargetItem)
@@ -645,6 +722,25 @@ export const ShopView: React.FC<ShopViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  setShopSection('nameplates');
+                  setSearchQuery('');
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 font-display text-xs font-extrabold transition-colors whitespace-nowrap ${
+                  shopSection === 'nameplates'
+                    ? 'bg-[#EC4899] text-white shadow-[2px_2px_0px_#11131C]'
+                    : 'text-[#2A304A] hover:bg-white/60 dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'
+                }`}
+              >
+                <span>Nameplates ({NAMEPLATES.length})</span>
+                {equippedNameplate && (
+                  <span className="rounded bg-[#FDE047] px-1.5 py-0.5 font-mono text-[9px] font-black text-[#11131C]">
+                    NEW
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
                   setShopSection('buddies');
                   setSearchQuery('');
                 }}
@@ -712,6 +808,26 @@ export const ShopView: React.FC<ShopViewProps> = ({
                         className={`rounded-xl border-2 px-3 py-1.5 text-xs font-extrabold transition-colors ${
                           active
                             ? 'border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#8B95FF] dark:shadow-[2px_2px_0px_#06070C]'
+                            : 'border-[#11131C]/20 bg-[#ECEEFF] text-[#2A304A] hover:bg-white dark:border-[#323958] dark:bg-[#242A42] dark:text-[#CBD3F2] dark:hover:bg-[#2C3352]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })
+                : shopSection === 'nameplates'
+                ? (['All', ...NAMEPLATE_CATEGORIES, 'Owned'] as const).map((tab) => {
+                    const active = selectedNameplateCategory === tab;
+                    const label =
+                      tab === 'Owned' ? `Owned (${ownedNameplateSet.size})` : tab;
+                    return (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setSelectedNameplateCategory(tab)}
+                        className={`rounded-xl border-2 px-3 py-1.5 text-xs font-extrabold transition-colors ${
+                          active
+                            ? 'border-[#11131C] bg-[#EC4899] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#F472B6] dark:shadow-[2px_2px_0px_#06070C]'
                             : 'border-[#11131C]/20 bg-[#ECEEFF] text-[#2A304A] hover:bg-white dark:border-[#323958] dark:bg-[#242A42] dark:text-[#CBD3F2] dark:hover:bg-[#2C3352]'
                         }`}
                       >
@@ -1156,6 +1272,102 @@ export const ShopView: React.FC<ShopViewProps> = ({
                             )}
                           </button>
                         </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )
+          ) : shopSection === 'nameplates' ? (
+            filteredNameplates.length === 0 ? (
+              <div className="rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-10 text-center shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]">
+                <p className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                  {selectedNameplateCategory === 'Owned'
+                    ? 'You have not unlocked any Nameplates yet'
+                    : 'No Nameplates match your search'}
+                </p>
+                <p className="mt-1 text-xs font-medium text-[#3B4260] dark:text-[#8E98C2]">
+                  Nameplates appear behind your avatar &amp; name in the Member List and bottom user bar.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedNameplateCategory('All');
+                    setSearchQuery('');
+                  }}
+                  className="ink-btn mt-4 rounded-xl bg-[#EC4899] px-4 py-2 text-xs font-extrabold text-white"
+                >
+                  Browse All Nameplates
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 @md:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
+                {filteredNameplates.map((plate) => {
+                  const isOwned = ownedNameplateSet.has(plate.id);
+                  const isEquipped = equippedNameplate === plate.id;
+                  return (
+                    <article
+                      key={plate.id}
+                      className={`group flex flex-col justify-between overflow-hidden rounded-2xl border-2 bg-[#161923] text-white transition-transform duration-150 hover:-translate-y-0.5 ${
+                        isEquipped
+                          ? 'border-[#48E58B] shadow-[4px_4px_0px_#48E58B]'
+                          : 'border-[#11131C] shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:shadow-[4px_4px_0px_#06070C]'
+                      }`}
+                    >
+                      {/* Discord-style preview stack showing the nameplate centered between muted rows */}
+                      <div className="relative flex flex-col justify-center gap-2.5 px-3.5 py-5">
+                        {plate.badgeTag && (
+                          <span className="absolute left-3 top-2.5 rounded-md border border-white/20 bg-black/55 px-2 py-0.5 font-mono text-[9px] font-black tracking-wider text-white uppercase">
+                            {plate.badgeTag}
+                          </span>
+                        )}
+                        {isEquipped && (
+                          <span className="absolute right-3 top-2.5 rounded-md border border-[#11131C] bg-[#48E58B] px-2 py-0.5 font-mono text-[9px] font-black text-[#11131C]">
+                            EQUIPPED
+                          </span>
+                        )}
+                        {/* Placeholder row above */}
+                        <div className="flex items-center gap-2.5 px-2 opacity-30">
+                          <span className="h-6 w-6 rounded-full bg-white/30" />
+                          <span className="h-2.5 w-20 rounded-full bg-white/25" />
+                        </div>
+                        {/* Active live nameplate preview */}
+                        <NameplatePreviewBar
+                          nameplate={plate}
+                          avatarUrl={selfMember.avatar}
+                          label={selfMember.displayName}
+                        />
+                        {/* Placeholder row below */}
+                        <div className="flex items-center gap-2.5 px-2 opacity-30">
+                          <span className="h-6 w-6 rounded-full bg-white/30" />
+                          <span className="h-2.5 w-24 rounded-full bg-white/25" />
+                        </div>
+                      </div>
+
+                      {/* Card Footer */}
+                      <div className="flex items-center justify-between gap-2 border-t-2 border-white/10 bg-[#1C202E] px-4 py-3">
+                        <div className="min-w-0">
+                          <h3 className="truncate font-display text-sm font-extrabold text-white">
+                            {plate.name}
+                          </h3>
+                          <p className="mt-0.5 flex items-center gap-1 font-mono text-[11px] font-bold text-[#FDE047] tabular-nums">
+                            <VcoinLogoIcon className="h-3.5 w-3.5" />
+                            <span>{plate.price.toLocaleString()}</span>
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleNameplateAction(plate)}
+                          className={`ink-btn shrink-0 rounded-xl px-3.5 py-2 text-xs font-extrabold ${
+                            isEquipped
+                              ? 'bg-white text-[#11131C]'
+                              : isOwned
+                              ? 'bg-[#48E58B] text-[#11131C]'
+                              : 'bg-[#EC4899] text-white hover:bg-[#F472B6]'
+                          }`}
+                        >
+                          {isEquipped ? 'Unequip' : isOwned ? 'Equip' : 'Unlock'}
+                        </button>
                       </div>
                     </article>
                   );

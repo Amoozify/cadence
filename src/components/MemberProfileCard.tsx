@@ -560,7 +560,12 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
                 <span
                   key={srv.id}
                   title={srv.name}
-                  className="flex h-6 w-6 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#4B55F6] font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]"
+                  dir="auto"
+                  className={`flex h-6 w-6 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white dark:border-[#07090E] ${
+                    /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(srv.shortCode)
+                      ? 'font-display text-[10px] font-bold leading-none'
+                      : 'font-mono text-[9px] font-extrabold'
+                  }`}
                 >
                   {srv.shortCode}
                 </span>

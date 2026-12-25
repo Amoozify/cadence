@@ -28,6 +28,12 @@ import {
   Volume2,
   Wifi,
 } from 'lucide-react';
+import { NameplateBackdrop } from './NameplateBackdrop';
+import {
+  NAMEPLATES_CHANGED_EVENT,
+  findNameplate,
+  getEquippedNameplateId,
+} from '../utils/nameplates';
 import {
   CenterDestination,
   DiscordServer,
@@ -357,6 +363,19 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   canMoveVoiceMembers = false,
   onMoveVoiceMember,
 }) => {
+  const [equippedNameplateId, setEquippedNameplateId] = useState<string | null>(() =>
+    getEquippedNameplateId(selfMember.uid)
+  );
+  useEffect(() => {
+    const sync = () => setEquippedNameplateId(getEquippedNameplateId(selfMember.uid));
+    sync();
+    window.addEventListener(NAMEPLATES_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(NAMEPLATES_CHANGED_EVENT, sync);
+  }, [selfMember.uid]);
+  const activeDockNameplate = equippedNameplateId
+    ? findNameplate(equippedNameplateId)
+    : null;
+
   type SidebarDragItem =
     | { kind: 'section'; sectionId: string }
     | { kind: 'text'; channelId: string }
@@ -1856,7 +1875,19 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
           />
         )}
 
-        <div className="flex items-center justify-between gap-1.5">
+        <div
+          style={
+            activeDockNameplate
+              ? { borderColor: activeDockNameplate.borderColor }
+              : undefined
+          }
+          className={`relative flex items-center justify-between gap-1.5 overflow-hidden rounded-xl p-1 transition-all ${
+            activeDockNameplate ? 'border shadow-md' : ''
+          }`}
+        >
+          {activeDockNameplate && (
+            <NameplateBackdrop nameplateId={activeDockNameplate.id} />
+          )}
           <button
             type="button"
             data-user-dock-trigger="true"
@@ -1864,7 +1895,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
             aria-label="Open profile menu"
             onClick={() => setIsProfilePopoverOpen((v) => !v)}
             title="Profile & Status"
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-white/10"
+            className="relative z-10 flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-white/10"
           >
             <DecoratedAvatar
               src={selfMember.avatar}
@@ -1894,7 +1925,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
             </div>
           </button>
 
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="relative z-10 flex shrink-0 items-center gap-1">
             <button
               type="button"
               onClick={onToggleMute}

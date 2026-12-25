@@ -421,7 +421,14 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
                 className="h-9 w-9 shrink-0 rounded-xl border-2 border-[#11131C] bg-white object-cover dark:border-[#353D5E] dark:bg-[#242A42]"
               />
             ) : (
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#4B55F6] font-display text-xs font-extrabold text-white dark:border-[#353D5E]">
+              <span
+                dir="auto"
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#4B55F6] font-display text-white dark:border-[#353D5E] ${
+                  /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(draft.shortCode)
+                    ? 'text-sm font-bold tracking-normal leading-none'
+                    : 'text-xs font-extrabold'
+                }`}
+              >
                 {draft.shortCode}
               </span>
             )}
