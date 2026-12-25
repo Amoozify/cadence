@@ -1,14 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowUpDown,
   Bot,
+  Calendar,
   ChevronDown,
   ChevronRight,
+  Clapperboard,
   Gift,
   GripVertical,
   Hash,
   Headphones,
   HeadphoneOff,
   Home,
+  LifeBuoy,
   Lock,
   Mic,
   MicOff,
@@ -28,12 +32,6 @@ import {
   Volume2,
   Wifi,
 } from 'lucide-react';
-import { NameplateBackdrop } from './NameplateBackdrop';
-import {
-  NAMEPLATES_CHANGED_EVENT,
-  findNameplate,
-  getEquippedNameplateId,
-} from '../utils/nameplates';
 import {
   CenterDestination,
   DiscordServer,
@@ -81,6 +79,19 @@ import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, VoskPlusBadge, VoskPlusIcon } from './OwnerBadge';
 import { UserProfilePopover } from './UserProfilePopover';
 import { VcoinLogoIcon } from './QuestsView';
+import { CommunityEventsModal } from './VoiceAndServerWidgets';
+import {
+  getVoiceChannelStatus,
+  subscribeCommunityStore,
+} from '../lib/communityFeaturesStore';
+import { PixelApartmentModal } from './PixelApartmentModal';
+import { TicketHelpDeskModal } from './TicketHelpDeskModal';
+import { RooftopCinemaModal } from './RooftopCinemaModal';
+import { ElevatorWaitingRoomModal } from './ElevatorWaitingRoomModal';
+import {
+  getTicketsForServer,
+  subscribeHangoutStore,
+} from '../lib/hangoutFeaturesStore';
 
 interface ChannelSidebarProps {
   mode: 'home' | 'server';
@@ -363,18 +374,14 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   canMoveVoiceMembers = false,
   onMoveVoiceMember,
 }) => {
-  const [equippedNameplateId, setEquippedNameplateId] = useState<string | null>(() =>
-    getEquippedNameplateId(selfMember.uid)
-  );
-  useEffect(() => {
-    const sync = () => setEquippedNameplateId(getEquippedNameplateId(selfMember.uid));
-    sync();
-    window.addEventListener(NAMEPLATES_CHANGED_EVENT, sync);
-    return () => window.removeEventListener(NAMEPLATES_CHANGED_EVENT, sync);
-  }, [selfMember.uid]);
-  const activeDockNameplate = equippedNameplateId
-    ? findNameplate(equippedNameplateId)
-    : null;
+  const [showEventsModal, setShowEventsModal] = useState(false);
+  const [showApartmentModal, setShowApartmentModal] = useState(false);
+  const [showTicketsModal, setShowTicketsModal] = useState(false);
+  const [showCinemaModal, setShowCinemaModal] = useState(false);
+  const [showElevatorModal, setShowElevatorModal] = useState(false);
+  const [communityTick, setCommunityTick] = useState(0);
+  useEffect(() => subscribeCommunityStore(() => setCommunityTick((n) => n + 1)), []);
+  useEffect(() => subscribeHangoutStore(() => setCommunityTick((n) => n + 1)), []);
 
   type SidebarDragItem =
     | { kind: 'section'; sectionId: string }
@@ -429,41 +436,108 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
       {/* Top Search / Server Header */}
       <div className="border-b-2 border-[#11131C] p-3 dark:border-[#323958]">
         {mode === 'server' && server ? (
-          <div className="flex items-center justify-between gap-2 px-1 py-0.5">
-            <div className="flex min-w-0 items-center gap-2">
-              {server.iconUrl && (
-                <img
-                  src={server.iconUrl}
-                  alt={server.name}
-                  className="h-6 w-6 shrink-0 rounded-md border-[1.5px] border-[#11131C] bg-white object-cover dark:border-[#353D5E] dark:bg-[#242A42]"
-                />
-              )}
-              <h2 className="truncate font-display text-sm font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
-                {server.name}
-              </h2>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                onClick={onOpenInvite}
-                aria-label="Invite People"
-                title="Invite People"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
-              >
-                <UserPlus className="h-3.5 w-3.5" />
-              </button>
-              {(canManageServer || server.id !== DEFAULT_COMMUNITY_SERVER.id) &&
-                onOpenServerSettings && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 px-1 py-0.5">
+              <div className="flex min-w-0 items-center gap-2">
+                {server.iconUrl && (
+                  <img
+                    src={server.iconUrl}
+                    alt={server.name}
+                    className="h-6 w-6 shrink-0 rounded-md border-[1.5px] border-[#11131C] bg-white object-cover dark:border-[#353D5E] dark:bg-[#242A42]"
+                  />
+                )}
+                <h2 className="truncate font-display text-sm font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
+                  {server.name}
+                </h2>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
-                  onClick={onOpenServerSettings}
-                  aria-label="Server Settings"
-                  title="Server Settings"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 hover:bg-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[1.5px_1.5px_0px_#06070C] dark:hover:bg-[#2C3352]"
+                  onClick={onOpenInvite}
+                  aria-label="Invite People"
+                  title="Invite People"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
                 >
-                  <Settings className="h-3.5 w-3.5" />
+                  <UserPlus className="h-3.5 w-3.5" />
                 </button>
-              )}
+                {(canManageServer || server.id !== DEFAULT_COMMUNITY_SERVER.id) &&
+                  onOpenServerSettings && (
+                  <button
+                    type="button"
+                    onClick={onOpenServerSettings}
+                    aria-label="Server Settings"
+                    title="Server Settings"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 hover:bg-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[1.5px_1.5px_0px_#06070C] dark:hover:bg-[#2C3352]"
+                  >
+                    <Settings className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-5 gap-1">
+              <button
+                type="button"
+                onClick={() => setShowApartmentModal(true)}
+                aria-label="Pixel Apartment Hangout"
+                title="Pixel Apartment Hangout"
+                className="flex flex-col items-center justify-center gap-0.5 rounded-lg border-[1.5px] border-[#11131C] bg-[#FF6B9E] py-1 text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
+              >
+                <Home className="h-3.5 w-3.5" />
+                <span className="text-[9px] font-black leading-none">Loft</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCinemaModal(true)}
+                aria-label="Virtual Rooftop Cinema"
+                title="Virtual Rooftop Cinema"
+                className="flex flex-col items-center justify-center gap-0.5 rounded-lg border-[1.5px] border-[#11131C] bg-[#A78BFA] py-1 text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
+              >
+                <Clapperboard className="h-3.5 w-3.5" />
+                <span className="text-[9px] font-black leading-none">Cinema</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowElevatorModal(true)}
+                aria-label="Elevator Music Waiting Room"
+                title="Elevator Music Waiting Room"
+                className="flex flex-col items-center justify-center gap-0.5 rounded-lg border-[1.5px] border-[#11131C] bg-[#FDBA74] py-1 text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
+              >
+                <ArrowUpDown className="h-3.5 w-3.5" />
+                <span className="text-[9px] font-black leading-none">Lobby</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowTicketsModal(true)}
+                aria-label="Ticket & Help Desk"
+                title="Support Tickets & Help Desk"
+                className="relative flex flex-col items-center justify-center gap-0.5 rounded-lg border-[1.5px] border-[#11131C] bg-[#38BDF8] py-1 text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
+              >
+                <LifeBuoy className="h-3.5 w-3.5" />
+                <span className="text-[9px] font-black leading-none">Tickets</span>
+                {(() => {
+                  void communityTick;
+                  const openCount = getTicketsForServer(server.id).filter(
+                    (t) => t.status === 'open' && (canManageServer || t.creatorUid === selfMember.uid)
+                  ).length;
+                  if (openCount === 0) return null;
+                  return (
+                    <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full border border-[#11131C] bg-[#F43F5E] px-0.5 font-mono text-[8px] font-black text-white">
+                      {openCount}
+                    </span>
+                  );
+                })()}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowEventsModal(true)}
+                aria-label="Community Events"
+                title="Community Events Calendar"
+                className="flex flex-col items-center justify-center gap-0.5 rounded-lg border-[1.5px] border-[#11131C] bg-[#FDE047] py-1 text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
+              >
+                <Calendar className="h-3.5 w-3.5" />
+                <span className="text-[9px] font-black leading-none">Events</span>
+              </button>
             </div>
           </div>
         ) : (
@@ -1240,7 +1314,28 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             }`}
                           />
                         )}
-                        <span className="truncate">{vc.name}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate">{vc.name}</span>
+                          {(() => {
+                            void communityTick;
+                            const st = server
+                              ? getVoiceChannelStatus(server.name, vc.name)
+                              : null;
+                            if (!st) return null;
+                            return (
+                              <span
+                                className={`block truncate text-[10px] font-bold leading-tight ${
+                                  isActiveVoiceHighlight
+                                    ? 'text-[#48E58B]'
+                                    : 'text-[#4B55F6] dark:text-[#8B95FF]'
+                                }`}
+                              >
+                                {st.emoji ? `${st.emoji} ` : ''}
+                                {st.text}
+                              </span>
+                            );
+                          })()}
+                        </span>
                         {isSpeakRestricted && (
                           <span
                             title={`Only ${speakSummary} can speak`}
@@ -1875,19 +1970,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
           />
         )}
 
-        <div
-          style={
-            activeDockNameplate
-              ? { borderColor: activeDockNameplate.borderColor }
-              : undefined
-          }
-          className={`relative flex items-center justify-between gap-1.5 overflow-hidden rounded-xl p-1 transition-all ${
-            activeDockNameplate ? 'border-2 border-[#11131C] shadow-[2px_2px_0px_#11131C]' : ''
-          }`}
-        >
-          {activeDockNameplate && (
-            <NameplateBackdrop nameplateId={activeDockNameplate.id} />
-          )}
+        <div className="flex items-center justify-between gap-1.5">
           <button
             type="button"
             data-user-dock-trigger="true"
@@ -1895,7 +1978,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
             aria-label="Open profile menu"
             onClick={() => setIsProfilePopoverOpen((v) => !v)}
             title="Profile & Status"
-            className="relative z-10 flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left transition-colors hover:bg-black/25"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-white/10"
           >
             <DecoratedAvatar
               src={selfMember.avatar}
@@ -1907,11 +1990,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
             />
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-1">
-                <p
-                  className={`min-w-0 truncate text-xs font-bold text-white ${
-                    activeDockNameplate ? 'drop-shadow-[0_1.5px_0px_#11131C]' : ''
-                  }`}
-                >
+                <p className="min-w-0 truncate text-xs font-bold text-white">
                   {selfMember.displayName}
                 </p>
                 <HubRoleBadge role={selfMember.hubRole} isOwner={selfMember.isOwner} size="xs" />
@@ -1923,19 +2002,13 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   </span>
                 )}
               </div>
-              <p
-                className={`truncate text-[10px] font-medium ${
-                  activeDockNameplate
-                    ? 'text-white/95 drop-shadow-[0_1.5px_0px_#11131C]'
-                    : 'text-white/80'
-                }`}
-              >
+              <p className="truncate text-[10px] font-medium text-white/80">
                 {selfMember.customStatus || `@${selfMember.username}`}
               </p>
             </div>
           </button>
 
-          <div className="relative z-10 flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
               onClick={onToggleMute}
@@ -1955,20 +2028,16 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   ? 'Unmute'
                   : 'Mute'
               }
-              className={`relative flex h-7 w-7 items-center justify-center rounded-lg border-2 border-[#11131C] transition-all duration-150 ${
+              className={`relative flex h-7 w-7 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors dark:border-[#07090E] ${
                 selfMember.isMuted || isInChillingChannel
-                  ? 'bg-[#F43F5E] text-white shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 hover:bg-[#FB7185] hover:shadow-[3px_3px_0px_#11131C]'
-                  : activeDockNameplate
-                  ? 'bg-[#181C30] text-white shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 hover:bg-[#48E58B] hover:text-[#11131C] hover:shadow-[3px_3px_0px_#11131C]'
-                  : 'bg-white/15 text-white shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5 hover:bg-[#48E58B] hover:text-[#11131C] hover:shadow-[2.5px_2.5px_0px_#11131C]'
-              } active:translate-x-[1px] active:translate-y-[1px] active:shadow-none ${
-                isInChillingChannel ? 'cursor-not-allowed opacity-90' : ''
-              }`}
+                  ? 'bg-[#F43F5E] text-white'
+                  : 'bg-white/15 text-white hover:bg-white/25'
+              } ${isInChillingChannel ? 'cursor-not-allowed opacity-90' : ''}`}
             >
               {selfMember.isMuted || isInChillingChannel ? (
-                <MicOff className="h-3.5 w-3.5 stroke-[2.4]" />
+                <MicOff className="h-3.5 w-3.5" />
               ) : (
-                <Mic className="h-3.5 w-3.5 stroke-[2.4]" />
+                <Mic className="h-3.5 w-3.5" />
               )}
               {isInChillingChannel && (
                 <Lock className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-[#11131C] p-0.5 text-[#FEF08A]" />
@@ -1980,18 +2049,16 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               aria-label={selfMember.isDeafened ? 'Undeafen' : 'Deafen'}
               aria-pressed={selfMember.isDeafened}
               title={selfMember.isDeafened ? 'Undeafen' : 'Deafen'}
-              className={`flex h-7 w-7 items-center justify-center rounded-lg border-2 border-[#11131C] transition-all duration-150 ${
+              className={`flex h-7 w-7 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors dark:border-[#07090E] ${
                 selfMember.isDeafened
-                  ? 'bg-[#F43F5E] text-white shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 hover:bg-[#FB7185] hover:shadow-[3px_3px_0px_#11131C]'
-                  : activeDockNameplate
-                  ? 'bg-[#181C30] text-white shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 hover:bg-[#38BDF8] hover:text-[#11131C] hover:shadow-[3px_3px_0px_#11131C]'
-                  : 'bg-white/15 text-white shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5 hover:bg-[#38BDF8] hover:text-[#11131C] hover:shadow-[2.5px_2.5px_0px_#11131C]'
-              } active:translate-x-[1px] active:translate-y-[1px] active:shadow-none`}
+                  ? 'bg-[#F43F5E] text-white'
+                  : 'bg-white/15 text-white hover:bg-white/25'
+              }`}
             >
               {selfMember.isDeafened ? (
-                <HeadphoneOff className="h-3.5 w-3.5 stroke-[2.4]" />
+                <HeadphoneOff className="h-3.5 w-3.5" />
               ) : (
-                <Headphones className="h-3.5 w-3.5 stroke-[2.4]" />
+                <Headphones className="h-3.5 w-3.5" />
               )}
             </button>
             <button
@@ -1999,17 +2066,63 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               onClick={onOpenSettings}
               aria-label="User Settings"
               title="User Settings"
-              className={`group flex h-7 w-7 items-center justify-center rounded-lg border-2 border-[#11131C] transition-all duration-150 ${
-                activeDockNameplate
-                  ? 'bg-[#181C30] text-white shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 hover:bg-[#FDE047] hover:text-[#11131C] hover:shadow-[3px_3px_0px_#11131C]'
-                  : 'bg-white/15 text-white shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5 hover:bg-[#FDE047] hover:text-[#11131C] hover:shadow-[2.5px_2.5px_0px_#11131C]'
-              } active:translate-x-[1px] active:translate-y-[1px] active:shadow-none`}
+              className="flex h-7 w-7 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white/15 text-white hover:bg-white/25 dark:border-[#07090E]"
             >
-              <Settings className="h-3.5 w-3.5 stroke-[2.4] transition-transform duration-200 group-hover:rotate-45" />
+              <Settings className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
       </div>
+
+      {showEventsModal && server && (
+        <CommunityEventsModal
+          server={server}
+          selfMember={selfMember}
+          canManageEvents={canManageServer}
+          onJoinChannel={(kind, chId) => {
+            if (kind === 'voice') onJoinVoiceChannel(server.id, chId);
+            else onSelectTextChannel(server.id, chId);
+          }}
+          onClose={() => setShowEventsModal(false)}
+        />
+      )}
+      {showApartmentModal && server && (
+        <PixelApartmentModal
+          server={server}
+          selfMember={selfMember}
+          members={members}
+          onClose={() => setShowApartmentModal(false)}
+        />
+      )}
+      {showTicketsModal && server && (
+        <TicketHelpDeskModal
+          server={server}
+          selfMember={selfMember}
+          canManage={canManageServer}
+          onClose={() => setShowTicketsModal(false)}
+        />
+      )}
+      {showCinemaModal && server && (
+        <RooftopCinemaModal
+          server={server}
+          selfMember={selfMember}
+          members={members}
+          onClose={() => setShowCinemaModal(false)}
+        />
+      )}
+      {showElevatorModal && server && (
+        <ElevatorWaitingRoomModal
+          server={server}
+          selfMember={selfMember}
+          members={members}
+          canHost={canManageServer}
+          onEnterRoom={() => {
+            const vc = server.voiceChannels[0];
+            if (vc) onJoinVoiceChannel(server.id, vc.id);
+          }}
+          onClose={() => setShowElevatorModal(false)}
+        />
+      )}
     </aside>
   );
 };

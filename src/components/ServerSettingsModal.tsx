@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Settings,
   Shield,
+  ShieldAlert,
   Sparkles,
   Trash2,
   Upload,
@@ -38,6 +39,7 @@ import { RolesManagerPanel } from './RolesManagerPanel';
 import { MemberRolesTab } from './MemberRolesTab';
 import { AuditLogPanel } from './AuditLogPanel';
 import { ChannelPermissionsEditor } from './ChannelPermissionsEditor';
+import { AutoModSettingsPanel, WelcomeBotSettingsPanel } from './VoiceAndServerWidgets';
 import { canActorManageAnyRole, evaluateMemberPermissions } from '../lib/rolesEngine';
 
 interface ServerSettingsModalProps {
@@ -65,6 +67,8 @@ type SettingsTab =
   | 'channels'
   | 'members'
   | 'audit'
+  | 'automod'
+  | 'welcome'
   | 'rules';
 
 const SLOWMODE_OPTIONS: Array<{ label: string; seconds: number }> = [
@@ -397,6 +401,18 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
       visible: canViewAuditLog,
     },
     {
+      id: 'automod',
+      label: 'AutoMod',
+      icon: <ShieldAlert className="h-4 w-4" />,
+      visible: canManage,
+    },
+    {
+      id: 'welcome',
+      label: 'Welcome Bot',
+      icon: <Sparkles className="h-4 w-4" />,
+      visible: canManage,
+    },
+    {
       id: 'rules',
       label: 'Slowmode & Stats',
       icon: <Sparkles className="h-4 w-4" />,
@@ -421,14 +437,7 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
                 className="h-9 w-9 shrink-0 rounded-xl border-2 border-[#11131C] bg-white object-cover dark:border-[#353D5E] dark:bg-[#242A42]"
               />
             ) : (
-              <span
-                dir="auto"
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#4B55F6] font-display text-white dark:border-[#353D5E] ${
-                  /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(draft.shortCode)
-                    ? 'text-sm font-bold tracking-normal leading-none'
-                    : 'text-xs font-extrabold'
-                }`}
-              >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#4B55F6] font-display text-xs font-extrabold text-white dark:border-[#353D5E]">
                 {draft.shortCode}
               </span>
             )}
@@ -1286,6 +1295,18 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
                     </p>
                   </div>
                 </div>
+              </div>
+            )}
+
+            {tab === 'automod' && (
+              <div className="mx-auto max-w-3xl">
+                <AutoModSettingsPanel serverId={draft.id} canManage={canManage} />
+              </div>
+            )}
+
+            {tab === 'welcome' && (
+              <div className="mx-auto max-w-3xl">
+                <WelcomeBotSettingsPanel server={draft} canManage={canManage} />
               </div>
             )}
             </div>

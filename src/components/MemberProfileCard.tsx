@@ -24,6 +24,7 @@ import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
 import { resolveProfileThemeStyle } from '../utils/profileThemes';
 import { ListeningActivityCard } from './ListeningActivityCard';
+import { MediaShelfCard } from './HangoutProfileAndVoiceWidgets';
 import { getMemberRoles } from '../lib/rolesEngine';
 
 interface MemberProfileCardProps {
@@ -542,6 +543,13 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
             />
           )}
 
+          <MediaShelfCard
+            userUid={member.uid}
+            editable={isSelf}
+            compact
+            className="mt-3"
+          />
+
           {/* Mutual Servers Bar */}
           <div
             style={
@@ -560,12 +568,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
                 <span
                   key={srv.id}
                   title={srv.name}
-                  dir="auto"
-                  className={`flex h-6 w-6 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white dark:border-[#07090E] ${
-                    /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(srv.shortCode)
-                      ? 'font-display text-[10px] font-bold leading-none'
-                      : 'font-mono text-[9px] font-extrabold'
-                  }`}
+                  className="flex h-6 w-6 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#4B55F6] font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]"
                 >
                   {srv.shortCode}
                 </span>

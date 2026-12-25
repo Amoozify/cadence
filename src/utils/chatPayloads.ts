@@ -17,6 +17,46 @@ export interface ChatAttachment {
   kind: AttachmentKind;
   url: string;
   previewText?: string;
+  spoiler?: boolean;
+}
+
+export interface VoiceNotePayload {
+  id: string;
+  durationSec: number;
+  waveform: number[];
+  url: string;
+  mime: string;
+}
+
+export interface PollOptionPayload {
+  id: string;
+  text: string;
+}
+
+export interface PollPayload {
+  id: string;
+  question: string;
+  options: PollOptionPayload[];
+  multiSelect: boolean;
+  expiresAtMs: number;
+  createdAtMs: number;
+}
+
+export interface ForwardedMetaPayload {
+  originalAuthor: string;
+  originalSource: string;
+  originalMessageId?: string;
+  snippet?: string;
+}
+
+export interface WelcomeCardPayload {
+  serverName: string;
+  title: string;
+  message: string;
+  accentColor: string;
+  tips: string[];
+  memberName?: string;
+  memberAvatar?: string;
 }
 
 export interface VcoinGiftReceiptPayload {
@@ -82,6 +122,10 @@ export interface ParsedRichMessage {
   musicShare: MusicSharePayload | null;
   reelShare: ReelSharePayload | null;
   movieShare: MovieSharePayload | null;
+  voiceNote: VoiceNotePayload | null;
+  poll: PollPayload | null;
+  forwarded: ForwardedMetaPayload | null;
+  welcomeCard: WelcomeCardPayload | null;
   body: string;
   isEdited: boolean;
 }
@@ -96,6 +140,14 @@ const REEL_PREFIX = '[[reel_share:';
 const REEL_SUFFIX = ']]';
 const MOVIE_PREFIX = '[[movie_share:';
 const MOVIE_SUFFIX = ']]';
+const VOICE_NOTE_PREFIX = '[[voice_note:';
+const VOICE_NOTE_SUFFIX = ']]';
+const POLL_PREFIX = '[[poll:';
+const POLL_SUFFIX = ']]';
+const FORWARDED_PREFIX = '[[forwarded:';
+const FORWARDED_SUFFIX = ']]';
+const WELCOME_PREFIX = '[[welcome_card:';
+const WELCOME_SUFFIX = ']]';
 const EDITED_MARKER = '[[edited]]';
 
 const TEXT_EXTENSIONS = new Set([
@@ -568,6 +620,123 @@ function tryParseMovieShareLine(line: string): MovieSharePayload | null {
   return parseMovieShareJson(jsonRaw);
 }
 
+function tryParseJsonLine<T>(
+  line: string,
+  prefix: string,
+  suffix: string,
+  validate: (raw: Record<string, unknown>) => T | null
+): T | null {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith(prefix) || !trimmed.endsWith(suffix)) return null;
+  try {
+    const parsed = JSON.parse(trimmed.slice(prefix.length, -suffix.length));
+    if (!parsed || typeof parsed !== 'object') return null;
+    return validate(parsed as Record<string, unknown>);
+  } catch {
+    return null;
+  }
+}
+
+function validateVoiceNote(raw: Record<string, unknown>): VoiceNotePayload | null {
+  const url = typeof raw.url === 'string' ? raw.url.trim() : '';
+  if (!url) return null;
+  const safeUrl =
+    url.startsWith('https://') ||
+    url.startsWith('http://') ||
+    url.startsWith('data:audio/') ||
+    url.startsWith('blob:')
+      ? url
+      : '';
+  if (!safeUrl) return null;
+  const waveform = Array.isArray(raw.waveform)
+    ? raw.waveform
+        .map((n) => Math.max(0.08, Math.min(1, Number(n) || 0.2)))
+        .slice(0, 64)
+    : [];
+  return {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : `vn_${Date.now()}`,
+    durationSec: Math.max(0.5, Math.min(600, Number(raw.durationSec) || 1)),
+    waveform: waveform.length > 0 ? waveform : [0.2, 0.5, 0.8, 0.4, 0.7, 0.3],
+    url: safeUrl,
+    mime: typeof raw.mime === 'string' && raw.mime.trim() ? raw.mime.trim().slice(0, 60) : 'audio/webm',
+  };
+}
+
+function validatePoll(raw: Record<string, unknown>): PollPayload | null {
+  const id = typeof raw.id === 'string' ? raw.id.trim().slice(0, 80) : '';
+  const question = typeof raw.question === 'string' ? raw.question.trim().slice(0, 220) : '';
+  const rawOpts = Array.isArray(raw.options) ? raw.options : [];
+  const options: PollOptionPayload[] = rawOpts
+    .map((o, idx) => {
+      if (!o || typeof o !== 'object') return null;
+      const obj = o as Record<string, unknown>;
+      const text = typeof obj.text === 'string' ? obj.text.trim().slice(0, 100) : '';
+      if (!text) return null;
+      const optId =
+        typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim().slice(0, 40) : `opt_${idx}`;
+      return { id: optId, text };
+    })
+    .filter((o): o is PollOptionPayload => Boolean(o))
+    .slice(0, 10);
+  if (!id || !question || options.length < 2) return null;
+  const createdAtMs = Number(raw.createdAtMs) || Date.now();
+  const expiresAtMs = Number(raw.expiresAtMs) || createdAtMs + 24 * 60 * 60 * 1000;
+  return {
+    id,
+    question,
+    options,
+    multiSelect: Boolean(raw.multiSelect),
+    expiresAtMs,
+    createdAtMs,
+  };
+}
+
+function validateForwarded(raw: Record<string, unknown>): ForwardedMetaPayload | null {
+  const originalAuthor =
+    typeof raw.originalAuthor === 'string' ? raw.originalAuthor.trim().slice(0, 80) : '';
+  const originalSource =
+    typeof raw.originalSource === 'string' ? raw.originalSource.trim().slice(0, 100) : '';
+  if (!originalAuthor || !originalSource) return null;
+  return {
+    originalAuthor,
+    originalSource,
+    originalMessageId:
+      typeof raw.originalMessageId === 'string'
+        ? raw.originalMessageId.trim().slice(0, 80)
+        : undefined,
+    snippet:
+      typeof raw.snippet === 'string' ? raw.snippet.trim().slice(0, 140) : undefined,
+  };
+}
+
+function validateWelcomeCard(raw: Record<string, unknown>): WelcomeCardPayload | null {
+  const serverName =
+    typeof raw.serverName === 'string' ? raw.serverName.trim().slice(0, 80) : '';
+  const title = typeof raw.title === 'string' ? raw.title.trim().slice(0, 120) : '';
+  const message = typeof raw.message === 'string' ? raw.message.trim().slice(0, 400) : '';
+  if (!serverName || !title) return null;
+  const tips = Array.isArray(raw.tips)
+    ? raw.tips
+        .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+        .map((t) => t.trim().slice(0, 120))
+        .slice(0, 5)
+    : [];
+  return {
+    serverName,
+    title,
+    message,
+    accentColor:
+      typeof raw.accentColor === 'string' && raw.accentColor.trim()
+        ? raw.accentColor.trim().slice(0, 24)
+        : '#4B55F6',
+    tips,
+    memberName:
+      typeof raw.memberName === 'string' ? raw.memberName.trim().slice(0, 60) : undefined,
+    memberAvatar:
+      typeof raw.memberAvatar === 'string' ? sanitizeHttpUrl(raw.memberAvatar) || undefined : undefined,
+  };
+}
+
 export function parseRichMessage(rawContent: string): ParsedRichMessage {
   const normalized = String(rawContent ?? '').replace(/\r\n/g, '\n');
   const { replyTo, body: afterReply } = parseReplyMessage(normalized);
@@ -579,6 +748,10 @@ export function parseRichMessage(rawContent: string): ParsedRichMessage {
   let musicShare: MusicSharePayload | null = null;
   let reelShare: ReelSharePayload | null = null;
   let movieShare: MovieSharePayload | null = null;
+  let voiceNote: VoiceNotePayload | null = null;
+  let poll: PollPayload | null = null;
+  let forwarded: ForwardedMetaPayload | null = null;
+  let welcomeCard: WelcomeCardPayload | null = null;
   let isEdited = false;
 
   for (const line of lines) {
@@ -586,6 +759,31 @@ export function parseRichMessage(rawContent: string): ParsedRichMessage {
       isEdited = true;
       continue;
     }
+
+    const parsedVoice = tryParseJsonLine(line, VOICE_NOTE_PREFIX, VOICE_NOTE_SUFFIX, validateVoiceNote);
+    if (parsedVoice) {
+      voiceNote = parsedVoice;
+      continue;
+    }
+
+    const parsedPoll = tryParseJsonLine(line, POLL_PREFIX, POLL_SUFFIX, validatePoll);
+    if (parsedPoll) {
+      poll = parsedPoll;
+      continue;
+    }
+
+    const parsedFwd = tryParseJsonLine(line, FORWARDED_PREFIX, FORWARDED_SUFFIX, validateForwarded);
+    if (parsedFwd) {
+      forwarded = parsedFwd;
+      continue;
+    }
+
+    const parsedWelcome = tryParseJsonLine(line, WELCOME_PREFIX, WELCOME_SUFFIX, validateWelcomeCard);
+    if (parsedWelcome) {
+      welcomeCard = parsedWelcome;
+      continue;
+    }
+
     const parsedGift = tryParseGiftReceiptLine(line);
     if (parsedGift) {
       giftReceipt = parsedGift;
@@ -677,13 +875,21 @@ export function parseRichMessage(rawContent: string): ParsedRichMessage {
     musicShare,
     reelShare,
     movieShare,
+    voiceNote,
+    poll,
+    forwarded,
+    welcomeCard,
     body:
       collectedAttachments.length > 0 ||
       isEdited ||
       Boolean(giftReceipt) ||
       Boolean(musicShare) ||
       Boolean(reelShare) ||
-      Boolean(movieShare)
+      Boolean(movieShare) ||
+      Boolean(voiceNote) ||
+      Boolean(poll) ||
+      Boolean(forwarded) ||
+      Boolean(welcomeCard)
         ? remainingLines.join('\n').trim()
         : afterReply,
     isEdited,
@@ -697,6 +903,10 @@ export function encodeRichMessage(options: {
   musicShare?: MusicSharePayload | null;
   reelShare?: ReelSharePayload | null;
   movieShare?: MovieSharePayload | null;
+  voiceNote?: VoiceNotePayload | null;
+  poll?: PollPayload | null;
+  forwarded?: ForwardedMetaPayload | null;
+  welcomeCard?: WelcomeCardPayload | null;
   body: string;
   edited?: boolean;
 }): string {
@@ -709,7 +919,11 @@ export function encodeRichMessage(options: {
     !options.giftReceipt &&
     !options.musicShare &&
     !options.reelShare &&
-    !options.movieShare
+    !options.movieShare &&
+    !options.voiceNote &&
+    !options.poll &&
+    !options.forwarded &&
+    !options.welcomeCard
   ) {
     return '';
   }
@@ -733,6 +947,12 @@ export function encodeRichMessage(options: {
         ? `✦ Pulse Drop (@${parsedTarget.reelShare.creatorHandle})`
         : parsedTarget.movieShare
         ? `🎬 ${parsedTarget.movieShare.title}`
+        : parsedTarget.voiceNote
+        ? `🎙 Voice Note (${Math.round(parsedTarget.voiceNote.durationSec)}s)`
+        : parsedTarget.poll
+        ? `📊 Poll: ${parsedTarget.poll.question}`
+        : parsedTarget.welcomeCard
+        ? `👋 ${parsedTarget.welcomeCard.title}`
         : parsedTarget.attachments.length > 0
         ? `[${parsedTarget.attachments[0].name}]`
         : 'Attachment');
@@ -754,6 +974,22 @@ export function encodeRichMessage(options: {
 
   if (options.edited) {
     segments.push(EDITED_MARKER);
+  }
+
+  if (options.forwarded) {
+    segments.push(`${FORWARDED_PREFIX}${JSON.stringify(options.forwarded)}${FORWARDED_SUFFIX}`);
+  }
+
+  if (options.welcomeCard) {
+    segments.push(`${WELCOME_PREFIX}${JSON.stringify(options.welcomeCard)}${WELCOME_SUFFIX}`);
+  }
+
+  if (options.voiceNote) {
+    segments.push(`${VOICE_NOTE_PREFIX}${JSON.stringify(options.voiceNote)}${VOICE_NOTE_SUFFIX}`);
+  }
+
+  if (options.poll) {
+    segments.push(`${POLL_PREFIX}${JSON.stringify(options.poll)}${POLL_SUFFIX}`);
   }
 
   if (options.giftReceipt) {
@@ -801,6 +1037,10 @@ export function rebuildEditedMessageContent(
     musicShare: parsed.musicShare,
     reelShare: parsed.reelShare,
     movieShare: parsed.movieShare,
+    voiceNote: parsed.voiceNote,
+    poll: parsed.poll,
+    forwarded: parsed.forwarded,
+    welcomeCard: parsed.welcomeCard,
     body: nextBody,
     edited: true,
   });
@@ -821,5 +1061,15 @@ export function summarizeMessageForSearch(rawContent: string): string {
   const movieText = parsed.movieShare
     ? `movie series ${parsed.movieShare.title} ${parsed.movieShare.year ?? ''} ${(parsed.movieShare.genres ?? []).join(' ')} ${parsed.movieShare.note ?? ''}`
     : '';
-  return `${stripCustomEmojiTokensForDisplay(parsed.body)} ${attNames} ${giftText} ${musicText} ${reelText} ${movieText}`.trim();
+  const voiceText = parsed.voiceNote ? 'voice note audio message' : '';
+  const pollText = parsed.poll
+    ? `poll ${parsed.poll.question} ${parsed.poll.options.map((o) => o.text).join(' ')}`
+    : '';
+  const fwdText = parsed.forwarded
+    ? `forwarded ${parsed.forwarded.originalAuthor} ${parsed.forwarded.originalSource}`
+    : '';
+  const welcomeText = parsed.welcomeCard
+    ? `welcome ${parsed.welcomeCard.title} ${parsed.welcomeCard.message}`
+    : '';
+  return `${stripCustomEmojiTokensForDisplay(parsed.body)} ${attNames} ${giftText} ${musicText} ${reelText} ${movieText} ${voiceText} ${pollText} ${fwdText} ${welcomeText}`.trim();
 }

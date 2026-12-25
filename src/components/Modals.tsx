@@ -293,172 +293,22 @@ export const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
   );
 };
 
-interface ServerTemplateOption {
-  id: string;
-  label: string;
-  defaultSuffix: string;
-  colorClass: string;
-}
-
-const SERVER_TEMPLATES: ServerTemplateOption[] = [
-  { id: 'gaming', label: 'Gaming', defaultSuffix: 'Gaming Lounge', colorClass: 'bg-[#EEF2FF] dark:bg-[#23273D]' },
-  { id: 'friends', label: 'Friends', defaultSuffix: 'Friends Hangout', colorClass: 'bg-[#FDF2F8] dark:bg-[#2A2236]' },
-  { id: 'study', label: 'Study Group', defaultSuffix: 'Study Group', colorClass: 'bg-[#FEFCE8] dark:bg-[#2A2820]' },
-  { id: 'school', label: 'School Club', defaultSuffix: 'Club Hub', colorClass: 'bg-[#EFF6FF] dark:bg-[#1F273B]' },
-  { id: 'local', label: 'Local Community', defaultSuffix: 'Community', colorClass: 'bg-[#ECFDF5] dark:bg-[#1D2B27]' },
-  { id: 'creators', label: 'Artists & Creators', defaultSuffix: 'Creator Studio', colorClass: 'bg-[#F5F3FF] dark:bg-[#26213B]' },
-];
-
-/** Crisp pixel-art cartoon template icons matching the Voskchat aesthetic */
-const PixelTemplateIcon: React.FC<{ id: string }> = ({ id }) => {
-  switch (id) {
-    case 'custom':
-      return (
-        <svg width="26" height="26" viewBox="0 0 12 12" shapeRendering="crispEdges">
-          <rect x="3" y="1" width="6" height="4" fill="#22C55E" />
-          <rect x="2" y="2" width="8" height="3" fill="#4ADE80" />
-          <rect x="3" y="4" width="6" height="2" fill="#F97316" />
-          <rect x="4" y="6" width="4" height="3" fill="#3B82F6" />
-          <rect x="5" y="9" width="2" height="2" fill="#1E293B" />
-          <rect x="3" y="1" width="6" height="1" fill="#11131C" />
-          <rect x="2" y="5" width="8" height="1" fill="#11131C" />
-        </svg>
-      );
-    case 'gaming':
-      return (
-        <svg width="26" height="26" viewBox="0 0 12 12" shapeRendering="crispEdges">
-          <rect x="2" y="4" width="8" height="4" fill="#6366F1" />
-          <rect x="1" y="5" width="10" height="4" fill="#4F46E5" />
-          <rect x="1" y="8" width="2" height="2" fill="#312E81" />
-          <rect x="9" y="8" width="2" height="2" fill="#312E81" />
-          <rect x="3" y="5" width="1" height="3" fill="#F8FAFC" />
-          <rect x="2" y="6" width="3" height="1" fill="#F8FAFC" />
-          <rect x="8" y="5" width="1" height="1" fill="#FDE047" />
-          <rect x="9" y="6" width="1" height="1" fill="#48E58B" />
-          <rect x="7" y="6" width="1" height="1" fill="#FB7185" />
-          <rect x="8" y="7" width="1" height="1" fill="#38BDF8" />
-        </svg>
-      );
-    case 'friends':
-      return (
-        <svg width="26" height="26" viewBox="0 0 12 12" shapeRendering="crispEdges">
-          <rect x="2" y="2" width="3" height="2" fill="#EC4899" />
-          <rect x="7" y="2" width="3" height="2" fill="#EC4899" />
-          <rect x="1" y="3" width="10" height="3" fill="#F472B6" />
-          <rect x="2" y="6" width="8" height="2" fill="#EC4899" />
-          <rect x="3" y="8" width="6" height="1" fill="#DB2777" />
-          <rect x="4" y="9" width="4" height="1" fill="#DB2777" />
-          <rect x="5" y="10" width="2" height="1" fill="#BE185D" />
-          <rect x="3" y="3" width="1" height="1" fill="#FCE7F3" />
-          <rect x="2" y="4" width="1" height="1" fill="#FFFFFF" />
-        </svg>
-      );
-    case 'study':
-      return (
-        <svg width="26" height="26" viewBox="0 0 12 12" shapeRendering="crispEdges">
-          <rect x="5" y="1" width="2" height="2" fill="#4ADE80" />
-          <rect x="6" y="0" width="2" height="1" fill="#16A34A" />
-          <rect x="2" y="3" width="8" height="6" fill="#FB7185" />
-          <rect x="3" y="2" width="6" height="8" fill="#F43F5E" />
-          <rect x="3" y="3" width="6" height="3" fill="#FDE047" />
-          <rect x="4" y="4" width="1" height="1" fill="#FFFFFF" />
-          <rect x="4" y="9" width="4" height="1" fill="#BE123C" />
-        </svg>
-      );
-    case 'school':
-      return (
-        <svg width="26" height="26" viewBox="0 0 12 12" shapeRendering="crispEdges">
-          <rect x="2" y="1" width="8" height="10" fill="#3B82F6" />
-          <rect x="2" y="1" width="2" height="10" fill="#1D4ED8" />
-          <rect x="4" y="2" width="5" height="2" fill="#DBEAFE" />
-          <rect x="4" y="8" width="6" height="2" fill="#F8FAFC" />
-          <rect x="5" y="5" width="4" height="1" fill="#93C5FD" />
-          <rect x="6" y="9" width="1" height="2" fill="#EF4444" />
-        </svg>
-      );
-    case 'local':
-      return (
-        <svg width="26" height="26" viewBox="0 0 12 12" shapeRendering="crispEdges">
-          <rect x="3" y="1" width="6" height="10" fill="#38BDF8" />
-          <rect x="1" y="3" width="10" height="6" fill="#0EA5E9" />
-          <rect x="2" y="2" width="8" height="8" fill="#0284C7" />
-          <rect x="3" y="3" width="3" height="3" fill="#4ADE80" />
-          <rect x="6" y="6" width="3" height="2" fill="#22C55E" />
-          <rect x="2" y="6" width="2" height="2" fill="#4ADE80" />
-        </svg>
-      );
-    default:
-      return (
-        <svg width="26" height="26" viewBox="0 0 12 12" shapeRendering="crispEdges">
-          <rect x="2" y="2" width="8" height="8" fill="#FDE68A" />
-          <rect x="3" y="1" width="6" height="10" fill="#FCD34D" />
-          <rect x="3" y="3" width="2" height="2" fill="#EF4444" />
-          <rect x="6" y="3" width="2" height="2" fill="#3B82F6" />
-          <rect x="3" y="6" width="2" height="2" fill="#22C55E" />
-          <rect x="7" y="7" width="2" height="2" fill="#1E293B" />
-        </svg>
-      );
-  }
-};
-
 interface CreateServerModalProps {
   onClose: () => void;
-  onCreate: (
-    name: string,
-    options?: { iconUrl?: string; templateId?: string }
-  ) => void;
+  onCreate: (name: string) => void;
   onJoinByInvite: (inviteInput: string) => Promise<string | null>;
-  defaultOwnerName?: string;
 }
 
 export const CreateServerModal: React.FC<CreateServerModalProps> = ({
   onClose,
   onCreate,
   onJoinByInvite,
-  defaultOwnerName = '',
 }) => {
-  const [step, setStep] = useState<'templates' | 'customize' | 'join'>('templates');
-  const [selectedTemplate, setSelectedTemplate] = useState<string>('custom');
+  const [tab, setTab] = useState<'create' | 'join'>('create');
   const [name, setName] = useState('');
-  const [iconUrl, setIconUrl] = useState<string>('');
   const [inviteInput, setInviteInput] = useState('');
   const [error, setError] = useState('');
-  const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState(false);
-  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
-
-  const openCustomize = (templateId: string, suggestedLabel?: string) => {
-    setSelectedTemplate(templateId);
-    setError('');
-    const cleanOwner = defaultOwnerName.trim();
-    if (templateId === 'custom') {
-      setName(cleanOwner ? `${cleanOwner}'s server` : 'My Vosk Server');
-    } else if (suggestedLabel) {
-      setName(cleanOwner ? `${cleanOwner}'s ${suggestedLabel}` : suggestedLabel);
-    }
-    setStep('customize');
-  };
-
-  const handleIconFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setError('Please upload an image file (PNG, JPG, GIF, WebP).');
-      return;
-    }
-    if (file.size > 2.5 * 1024 * 1024) {
-      setError('Icon image must be smaller than 2.5 MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setIconUrl(reader.result);
-        setError('');
-      }
-    };
-    reader.readAsDataURL(file);
-  };
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -467,15 +317,8 @@ export const CreateServerModal: React.FC<CreateServerModalProps> = ({
       setError('Server name must be at least 2 characters.');
       return;
     }
-    setError('');
-    setCreating(true);
-    window.setTimeout(() => {
-      onCreate(trimmed, {
-        iconUrl: iconUrl || undefined,
-        templateId: selectedTemplate,
-      });
-      onClose();
-    }, 620);
+    onCreate(trimmed);
+    onClose();
   };
 
   const handleJoinSubmit = async (e: React.FormEvent) => {
@@ -503,289 +346,142 @@ export const CreateServerModal: React.FC<CreateServerModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="create-server-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#090B14]/65 p-4 backdrop-blur-sm"
-      onClick={() => {
-        if (!creating && !joining) onClose();
-      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#11131C]/55 p-4 backdrop-blur-xs"
     >
-      <div
-        className="ink-card relative w-full max-w-[440px] overflow-hidden rounded-3xl border-[3px] border-[#11131C] bg-white text-[#11131C] shadow-[6px_6px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1E2130] dark:text-[#F1F4FF] dark:shadow-[6px_6px_0px_#05060B]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={creating || joining}
-          aria-label="Close modal"
-          className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] transition-transform hover:scale-105 disabled:opacity-50 dark:border-[#353D5E] dark:bg-[#2A2E44] dark:text-[#CBD3F2]"
-        >
-          <X className="h-4 w-4 stroke-[2.5]" />
-        </button>
+      <div className="ink-card w-full max-w-md rounded-2xl bg-[#DCE0FF] p-6 dark:bg-[#1E2336]">
+        <div className="flex items-center justify-between">
+          <h2
+            id="create-server-title"
+            className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]"
+          >
+            {tab === 'create' ? 'Create a Private Server' : 'Join a Server'}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
-        {/* STEP 1: TEMPLATES */}
-        {step === 'templates' && (
-          <div className="flex flex-col">
-            <div className="px-6 pt-6 pb-3 text-center">
-              <h2
-                id="create-server-title"
-                className="font-display text-2xl font-black tracking-tight text-[#11131C] dark:text-white"
+        <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-1 dark:border-[#323958] dark:bg-[#151928]">
+          <button
+            type="button"
+            onClick={() => {
+              setTab('create');
+              setError('');
+            }}
+            className={`rounded-lg py-2 text-xs font-extrabold transition-colors ${
+              tab === 'create'
+                ? 'border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white dark:border-[#07090E]'
+                : 'text-[#3B4260] hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:text-[#F1F4FF]'
+            }`}
+          >
+            Create New
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTab('join');
+              setError('');
+            }}
+            className={`rounded-lg py-2 text-xs font-extrabold transition-colors ${
+              tab === 'join'
+                ? 'border-[1.5px] border-[#11131C] bg-[#4B55F6] text-white dark:border-[#07090E]'
+                : 'text-[#3B4260] hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:text-[#F1F4FF]'
+            }`}
+          >
+            Join by Invite
+          </button>
+        </div>
+
+        {tab === 'create' ? (
+          <form onSubmit={handleCreateSubmit} className="mt-5 space-y-4">
+            <p className="text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
+              New servers are private to you until you share the invite link with
+              friends.
+            </p>
+            <div>
+              <label
+                htmlFor="srv-name-input"
+                className="mb-1.5 block text-xs font-bold text-[#11131C] dark:text-[#E5EAFF]"
               >
-                Create Your Server
-              </h2>
-              <p className="mt-1.5 text-xs font-semibold leading-relaxed text-[#4B5270] dark:text-[#9CA6C9]">
-                Your server is where you and your friends hang out. Make yours and
-                start talking.
-              </p>
-            </div>
-
-            <div className="max-h-[54vh] space-y-2.5 overflow-y-auto px-5 pb-4">
-              {/* Create My Own */}
-              <button
-                type="button"
-                onClick={() => openCustomize('custom')}
-                className="ink-btn flex w-full items-center justify-between gap-3 rounded-2xl border-2 border-[#11131C] bg-[#F4F5FF] px-4 py-3 text-left transition-colors hover:bg-[#ECEEFF] dark:border-[#353D5E] dark:bg-[#25293B] dark:hover:bg-[#2E3349]"
-              >
-                <span className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#48E58B]/30">
-                    <PixelTemplateIcon id="custom" />
-                  </span>
-                  <span className="font-display text-sm font-black">Create My Own</span>
-                </span>
-                <span className="font-mono text-lg font-black opacity-60">›</span>
-              </button>
-
-              <p className="pt-2 pl-1 font-mono text-[10px] font-black tracking-wider text-[#4B5270] uppercase dark:text-[#9CA6C9]">
-                Start from a template
-              </p>
-
-              <div className="space-y-2">
-                {SERVER_TEMPLATES.map((tpl) => (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    onClick={() => openCustomize(tpl.id, tpl.defaultSuffix)}
-                    className={`ink-btn flex w-full items-center justify-between gap-3 rounded-2xl border-2 border-[#11131C] px-4 py-2.5 text-left transition-transform hover:-translate-y-0.5 dark:border-[#353D5E] ${tpl.colorClass}`}
-                  >
-                    <span className="flex items-center gap-3">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#11131C] bg-white/80 dark:bg-[#161925]">
-                        <PixelTemplateIcon id={tpl.id} />
-                      </span>
-                      <span className="font-display text-sm font-extrabold">
-                        {tpl.label}
-                      </span>
-                    </span>
-                    <span className="font-mono text-lg font-black opacity-60">›</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="border-t-2 border-[#11131C]/15 bg-[#ECEEFF] px-5 py-4 text-center dark:border-[#353D5E] dark:bg-[#171A27]">
-              <p className="font-display text-sm font-black">
-                Have an invite already?
-              </p>
-              <button
-                type="button"
-                onClick={() => {
+                Server Name
+              </label>
+              <input
+                id="srv-name-input"
+                type="text"
+                autoFocus
+                maxLength={ACCOUNT_LIMITS.SERVER_NAME_MAX}
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
                   setError('');
-                  setStep('join');
                 }}
-                className="ink-btn mt-2.5 w-full rounded-xl bg-[#4B55F6] py-2.5 font-display text-xs font-black text-white hover:bg-[#5B64FF]"
-              >
-                Join a Server
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* STEP 2: CUSTOMIZE YOUR SERVER */}
-        {step === 'customize' && (
-          <form onSubmit={handleCreateSubmit} className="flex flex-col">
-            <div className="px-6 pt-6 pb-2 text-center">
-              <h2
-                id="create-server-title"
-                className="font-display text-2xl font-black tracking-tight text-[#11131C] dark:text-white"
-              >
-                Customize Your Server
-              </h2>
-              <p className="mt-1.5 text-xs font-semibold leading-relaxed text-[#4B5270] dark:text-[#9CA6C9]">
-                Give your new server a personality with a name and an icon. You can
-                always change it later.
-              </p>
+                placeholder="Gaming Squad"
+                className="h-10 w-full rounded-lg border-2 border-[#11131C] bg-white px-3.5 text-sm font-medium text-[#11131C] shadow-[2px_2px_0px_#11131C] focus:outline-none dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2] dark:shadow-[2px_2px_0px_#06070C]"
+              />
+              {error && <p className="mt-1.5 text-xs font-bold text-[#E11D48] dark:text-[#FB7185]">{error}</p>}
             </div>
 
-            <div className="space-y-5 px-6 py-4">
-              {/* Dashed Circular Upload Picker */}
-              <div className="flex flex-col items-center">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleIconFile}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="group relative flex h-24 w-24 items-center justify-center rounded-full border-[3px] border-dashed border-[#4B55F6]/70 bg-[#F4F5FF] transition-transform hover:scale-105 dark:border-[#8B95FF]/70 dark:bg-[#171A27]"
-                >
-                  {iconUrl ? (
-                    <img
-                      src={iconUrl}
-                      alt="Server icon preview"
-                      className="h-full w-full rounded-full border-2 border-[#11131C] object-cover"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center gap-1 text-[#4B5270] dark:text-[#CBD3F2]">
-                      <svg width="26" height="22" viewBox="0 0 13 11" shapeRendering="crispEdges">
-                        <rect x="4" y="0" width="5" height="2" fill="currentColor" />
-                        <rect x="1" y="2" width="11" height="8" rx="1" fill="currentColor" />
-                        <rect x="4" y="4" width="5" height="4" fill="#1E2130" />
-                        <rect x="5" y="5" width="3" height="2" fill="#9CA6C9" />
-                      </svg>
-                      <span className="font-mono text-[10px] font-black uppercase">
-                        Upload
-                      </span>
-                    </div>
-                  )}
-                  <span className="absolute -right-0.5 -top-0.5 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#11131C] bg-[#4B55F6] font-display text-base font-black text-white shadow-[1.5px_1.5px_0px_#11131C]">
-                    +
-                  </span>
-                </button>
-                {iconUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setIconUrl('')}
-                    className="mt-2 font-mono text-[10px] font-bold text-[#F43F5E] hover:underline"
-                  >
-                    Remove icon
-                  </button>
-                )}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="srv-name-input"
-                  className="mb-1.5 block font-mono text-[11px] font-black tracking-wider text-[#11131C] uppercase dark:text-[#E5EAFF]"
-                >
-                  Server Name <span className="text-[#F43F5E]">*</span>
-                </label>
-                <input
-                  id="srv-name-input"
-                  type="text"
-                  dir="auto"
-                  autoFocus
-                  disabled={creating}
-                  maxLength={ACCOUNT_LIMITS.SERVER_NAME_MAX}
-                  value={name}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    setError('');
-                  }}
-                  placeholder="My Awesome Server"
-                  className="h-11 w-full rounded-xl border-2 border-[#4B55F6] bg-white px-3.5 text-sm font-bold text-[#11131C] shadow-[2px_2px_0px_#11131C] focus:outline-none focus:ring-2 focus:ring-[#4B55F6]/40 disabled:opacity-60 dark:border-[#6366F1] dark:bg-[#131622] dark:text-white dark:shadow-[2px_2px_0px_#06070C]"
-                />
-                {error && (
-                  <p className="mt-1.5 text-xs font-bold text-[#E11D48] dark:text-[#FB7185]">
-                    {error}
-                  </p>
-                )}
-                <p className="mt-2 text-[11px] font-medium text-[#4B5270] dark:text-[#8E98C2]">
-                  By creating a server, you agree to keep it friendly and awesome.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between border-t-2 border-[#11131C]/15 bg-[#ECEEFF] px-6 py-4 dark:border-[#353D5E] dark:bg-[#171A27]">
+            <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                disabled={creating}
-                onClick={() => {
-                  setError('');
-                  setStep('templates');
-                }}
-                className="font-display text-xs font-black text-[#4B5270] hover:text-[#11131C] disabled:opacity-40 dark:text-[#CBD3F2] dark:hover:text-white"
+                onClick={onClose}
+                className="ink-btn rounded-lg bg-[#ECEEFF] px-4 py-2 text-xs font-bold text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]"
               >
-                Back
+                Cancel
               </button>
               <button
                 type="submit"
-                disabled={creating}
-                className="ink-btn inline-flex h-10 min-w-[104px] items-center justify-center rounded-xl bg-[#4B55F6] px-6 font-display text-xs font-black text-white hover:bg-[#5B64FF] disabled:opacity-90"
+                className="ink-btn rounded-lg bg-[#48E58B] px-4 py-2 text-xs font-extrabold text-[#11131C]"
               >
-                {creating ? (
-                  <span className="flex items-center gap-1" aria-label="Creating server">
-                    <span className="h-2 w-2 animate-bounce rounded-full bg-white [animation-delay:-0.2s]" />
-                    <span className="h-2 w-2 animate-bounce rounded-full bg-white [animation-delay:-0.1s]" />
-                    <span className="h-2 w-2 animate-bounce rounded-full bg-white" />
-                  </span>
-                ) : (
-                  'Create'
-                )}
+                Create Server
               </button>
             </div>
           </form>
-        )}
-
-        {/* JOIN BY INVITE VIEW */}
-        {step === 'join' && (
-          <form onSubmit={(e) => void handleJoinSubmit(e)} className="flex flex-col">
-            <div className="px-6 pt-6 pb-2 text-center">
-              <h2
-                id="create-server-title"
-                className="font-display text-2xl font-black tracking-tight text-[#11131C] dark:text-white"
+        ) : (
+          <form onSubmit={(e) => void handleJoinSubmit(e)} className="mt-5 space-y-4">
+            <p className="text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
+              Enter an invite link or code shared by a friend to join their
+              server.
+            </p>
+            <div>
+              <label
+                htmlFor="srv-invite-input"
+                className="mb-1.5 block text-xs font-bold text-[#11131C] dark:text-[#E5EAFF]"
               >
-                Join a Server
-              </h2>
-              <p className="mt-1.5 text-xs font-semibold text-[#4B5270] dark:text-[#9CA6C9]">
-                Enter an invite link or code below to join an existing server.
-              </p>
+                Invite Link or Code
+              </label>
+              <input
+                id="srv-invite-input"
+                type="text"
+                autoFocus
+                value={inviteInput}
+                onChange={(e) => {
+                  setInviteInput(e.target.value);
+                  setError('');
+                }}
+                placeholder="e.g. k7m2x9p4 or https://.../?invite=k7m2x9p4"
+                className="h-10 w-full rounded-lg border-2 border-[#11131C] bg-white px-3.5 font-mono text-xs font-bold text-[#11131C] shadow-[2px_2px_0px_#11131C] focus:outline-none dark:border-[#353D5E] dark:bg-[#151928] dark:text-[#F1F4FF] dark:placeholder:text-[#8E98C2] dark:shadow-[2px_2px_0px_#06070C]"
+              />
+              {error && <p className="mt-1.5 text-xs font-bold text-[#E11D48] dark:text-[#FB7185]">{error}</p>}
             </div>
 
-            <div className="space-y-4 px-6 py-4">
-              <div>
-                <label
-                  htmlFor="srv-invite-input"
-                  className="mb-1.5 block font-mono text-[11px] font-black tracking-wider text-[#11131C] uppercase dark:text-[#E5EAFF]"
-                >
-                  Invite Link or Code <span className="text-[#F43F5E]">*</span>
-                </label>
-                <input
-                  id="srv-invite-input"
-                  type="text"
-                  autoFocus
-                  value={inviteInput}
-                  onChange={(e) => {
-                    setInviteInput(e.target.value);
-                    setError('');
-                  }}
-                  placeholder="e.g. k7m2x9p4 or https://.../?invite=k7m2x9p4"
-                  className="h-11 w-full rounded-xl border-2 border-[#4B55F6] bg-white px-3.5 font-mono text-xs font-bold text-[#11131C] shadow-[2px_2px_0px_#11131C] focus:outline-none dark:border-[#6366F1] dark:bg-[#131622] dark:text-white dark:shadow-[2px_2px_0px_#06070C]"
-                />
-                {error && (
-                  <p className="mt-1.5 text-xs font-bold text-[#E11D48] dark:text-[#FB7185]">
-                    {error}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between border-t-2 border-[#11131C]/15 bg-[#ECEEFF] px-6 py-4 dark:border-[#353D5E] dark:bg-[#171A27]">
+            <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                disabled={joining}
-                onClick={() => {
-                  setError('');
-                  setStep('templates');
-                }}
-                className="font-display text-xs font-black text-[#4B5270] hover:text-[#11131C] dark:text-[#CBD3F2] dark:hover:text-white"
+                onClick={onClose}
+                className="ink-btn rounded-lg bg-[#ECEEFF] px-4 py-2 text-xs font-bold text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]"
               >
-                Back
+                Cancel
               </button>
               <button
                 type="submit"
                 disabled={joining}
-                className="ink-btn inline-flex h-10 min-w-[116px] items-center justify-center rounded-xl bg-[#48E58B] px-5 font-display text-xs font-black text-[#11131C] disabled:opacity-75"
+                className="ink-btn rounded-lg bg-[#48E58B] px-4 py-2 text-xs font-extrabold text-[#11131C] disabled:opacity-60"
               >
                 {joining ? 'Joining...' : 'Join Server'}
               </button>

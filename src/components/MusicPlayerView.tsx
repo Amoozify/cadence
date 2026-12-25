@@ -16,7 +16,6 @@ import {
   Play,
   Plus,
   Radio,
-  RefreshCw,
   Repeat,
   Repeat1,
   Search,
@@ -54,8 +53,6 @@ import {
 } from '../lib/musicTasteEngine';
 import { MemberPresence } from '../types/voice';
 import { ShareMusicModal } from './ShareMusicModal';
-import { MusicTogetherPanel } from './MusicTogetherPanel';
-import { clearInviteCodeFromUrl, getInviteCodeFromUrl } from '../lib/mediaPartyNet';
 
 interface MusicPlayerViewProps {
   userDisplayName?: string;
@@ -71,14 +68,7 @@ interface MusicPlayerViewProps {
   onToggleMiniPlayer?: () => void;
 }
 
-type DeckTab =
-  | 'discover'
-  | 'daily'
-  | 'radio'
-  | 'liked'
-  | 'playlists'
-  | 'queue'
-  | 'together';
+type DeckTab = 'discover' | 'daily' | 'radio' | 'liked' | 'playlists' | 'queue';
 type ExpandedShelf = 'daily' | 'mix' | 'artist' | null;
 
 const GENRE_FILTERS = [
@@ -248,16 +238,7 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
   const [snap, setSnap] = useState<MusicDeckSnapshot>(() =>
     musicDeckEngine.getSnapshot()
   );
-  const [tab, setTab] = useState<DeckTab>(() =>
-    getInviteCodeFromUrl('music') ? 'together' : 'discover'
-  );
-  const [musicPartyInviteCode, setMusicPartyInviteCode] = useState<string | null>(() =>
-    getInviteCodeFromUrl('music')
-  );
-  const [partyStatus, setPartyStatus] = useState<{ active: boolean; count: number }>({
-    active: false,
-    count: 0,
-  });
+  const [tab, setTab] = useState<DeckTab>('discover');
   const [genre, setGenre] = useState<string>('All');
   const [searchInput, setSearchInput] = useState<string>('');
   const [activeQuery, setActiveQuery] = useState<string>('');
@@ -269,7 +250,6 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
   const [tasteProfile, setTasteProfile] = useState<MusicTasteProfile>(() =>
     musicTasteEngine.getProfile()
   );
-  const [mixRefreshNonce, setMixRefreshNonce] = useState<number>(0);
   const [dailyData, setDailyData] = useState<MusicDailyData | null>(null);
   const [dailyLoading, setDailyLoading] = useState<boolean>(false);
   const [expandedShelf, setExpandedShelf] = useState<ExpandedShelf>(null);
@@ -302,10 +282,6 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
   useEffect(() => {
     return musicDeckEngine.subscribe(setSnap);
   }, []);
-
-  useEffect(() => {
-    musicTasteEngine.setScope(selfUid);
-  }, [selfUid]);
 
   useEffect(() => {
     return musicTasteEngine.subscribe(setTasteProfile);
@@ -479,22 +455,9 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
         homeData?.topMixes ?? [],
         homeData?.favoriteArtists ?? [],
         allCatalogPool,
-        tasteProfile,
-        {
-          userSeed: selfUid || userDisplayName,
-          refreshNonce: mixRefreshNonce,
-          likedTracks: snap.likedTracks,
-        }
+        tasteProfile
       ),
-    [
-      homeData,
-      allCatalogPool,
-      tasteProfile,
-      selfUid,
-      userDisplayName,
-      mixRefreshNonce,
-      snap.likedTracks,
-    ]
+    [homeData, allCatalogPool, tasteProfile]
   );
 
   const handleLoadMoreRandom = async () => {
@@ -1348,12 +1311,6 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                   { id: 'liked', label: `Liked (${snap.likedTracks.length})` },
                   { id: 'playlists', label: `Playlists (${snap.playlists.length})` },
                   { id: 'queue', label: `Queue (${snap.queue.length})` },
-                  {
-                    id: 'together',
-                    label: partyStatus.active
-                      ? `Play Together (${partyStatus.count || 1})`
-                      : 'Play Together',
-                  },
                 ] as Array<{ id: DeckTab; label: string }>
               ).map((item) => (
                 <button
@@ -1619,29 +1576,18 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                             {userDisplayName}
                           </h2>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setMixRefreshNonce((n) => n + 1)}
-                            className="inline-flex items-center gap-1 rounded-lg border-[1.5px] border-[#11131C] bg-white px-2.5 py-1 text-[11px] font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 active:translate-y-0 dark:border-[#353D5E] dark:bg-[#1E2338] dark:text-[#F1F4FF]"
-                            title="Generate a fresh set of mixes for your vibe"
-                          >
-                            <RefreshCw className="h-3 w-3" />
-                            <span>Refresh</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedShelf((cur) =>
-                                cur === 'daily' ? null : 'daily'
-                              )
-                            }
-                            className="inline-flex items-center gap-0.5 text-xs font-extrabold text-[#4B5270] hover:text-[#11131C] dark:text-[#9CA6D1] dark:hover:text-white"
-                          >
-                            <span>{expandedShelf === 'daily' ? 'Show less' : 'Show all'}</span>
-                            <ChevronRight className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedShelf((cur) =>
+                              cur === 'daily' ? null : 'daily'
+                            )
+                          }
+                          className="inline-flex items-center gap-0.5 text-xs font-extrabold text-[#4B5270] hover:text-[#11131C] dark:text-[#9CA6D1] dark:hover:text-white"
+                        >
+                          <span>{expandedShelf === 'daily' ? 'Show less' : 'Show all'}</span>
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                       {homeLoading ? (
                         renderShelfSkeleton()
@@ -2381,48 +2327,6 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                 </div>
               )}
             </section>
-          )}
-
-          {/* PLAY MUSIC WITH OTHERS TAB */}
-          {tab === 'together' && (
-            <MusicTogetherPanel
-              selfUid={selfUid}
-              userDisplayName={userDisplayName}
-              members={members}
-              friendPeerUids={friendPeerUids}
-              snap={snap}
-              availableTracks={(() => {
-                const seen = new Set<string>();
-                const out: MusicTrack[] = [];
-                const push = (list?: MusicTrack[]) => {
-                  if (!list) return;
-                  for (const t of list) {
-                    if (!t || seen.has(t.id)) continue;
-                    seen.add(t.id);
-                    out.push(t);
-                  }
-                };
-                push(snap.currentTrack ? [snap.currentTrack] : []);
-                push(searchTracks);
-                push(homeData?.trendingTracks);
-                push(extraTrending);
-                push(dailyData?.tracks);
-                push(snap.queue);
-                push(snap.likedTracks);
-                push(RADIO_DECK_TRACKS);
-                return out;
-              })()}
-              initialInviteCode={musicPartyInviteCode}
-              onClearInviteCode={() => {
-                setMusicPartyInviteCode(null);
-                clearInviteCodeFromUrl('music');
-              }}
-              onRoomPresenceChange={(active, count) =>
-                setPartyStatus({ active, count })
-              }
-              onShareTrackToDm={onShareTrackToDm}
-              onOpenDm={onOpenDm}
-            />
           )}
         </div>
       </div>

@@ -22,7 +22,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { MemberPresence } from '../types/voice';
+import { DiscordServer, MemberPresence } from '../types/voice';
 import {
   PulseStory,
   formatRelativeTime,
@@ -35,6 +35,12 @@ import { parseCustomEmojiToken } from '../utils/chatPayloads';
 import { EmojiGifPicker } from './EmojiGifPicker';
 import { VerifiedBadge } from './OwnerBadge';
 import { TwemojiText } from './Twemoji';
+import {
+  StoryStickerComposerBar,
+  StoryStickerData,
+  StoryStickerOverlay,
+  saveStickersForStory,
+} from './PulseStudioWidgets';
 
 const STORY_BG_PRESETS = [
   'linear-gradient(135deg, #4B55F6 0%, #C026D3 55%, #FF6B9E 100%)',
@@ -92,8 +98,10 @@ interface PulseStoriesBarProps {
   likedStoryIds: string[];
   followedHandles: string[];
   blockedHandles: string[];
+  servers?: DiscordServer[];
   onOpenDm: (peerUid: string) => void;
   onOpenProfileByHandle: (handle: string, member?: MemberPresence | null) => void;
+  onOpenServer?: (serverId: string) => void;
   floatingOnDesktop?: boolean;
 }
 
@@ -105,8 +113,10 @@ export const PulseStoriesBar: React.FC<PulseStoriesBarProps> = ({
   likedStoryIds,
   followedHandles,
   blockedHandles,
+  servers = [],
   onOpenDm,
   onOpenProfileByHandle,
+  onOpenServer,
   floatingOnDesktop = false,
 }) => {
   const selfHandle = useMemo(
@@ -133,6 +143,7 @@ export const PulseStoriesBar: React.FC<PulseStoriesBarProps> = ({
   const [storyError, setStoryError] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [uploadedSuccess, setUploadedSuccess] = useState(false);
+  const [pendingStickers, setPendingStickers] = useState<StoryStickerData[]>([]);
 
   const hasVoskPlus =
     selfMember.voskPlusTier === 'basic' || selfMember.voskPlusTier === 'plus';
@@ -334,6 +345,7 @@ export const PulseStoriesBar: React.FC<PulseStoriesBarProps> = ({
     setStoryPickerTab(null);
     setStoryError('');
     setUploadedSuccess(false);
+    setPendingStickers([]);
     setMode('media');
   };
 
@@ -428,7 +440,7 @@ export const PulseStoriesBar: React.FC<PulseStoriesBarProps> = ({
         await new Promise((resolve) => window.setTimeout(resolve, 1100 - elapsed));
       }
 
-      pulseStore.publishStory({
+      const createdStory = pulseStore.publishStory({
         authorUid: selfMember.uid,
         authorHandle: selfHandle,
         authorName: selfMember.displayName,
@@ -438,6 +450,10 @@ export const PulseStoriesBar: React.FC<PulseStoriesBarProps> = ({
         caption: combinedStoryCaption || undefined,
         backgroundGradient: mode === 'text' ? storyBg : undefined,
       });
+      if (pendingStickers.length > 0 && createdStory?.id) {
+        saveStickersForStory(createdStory.id, pendingStickers);
+      }
+      setPendingStickers([]);
 
       setStoryPickerTab(null);
       setUploadedSuccess(true);
@@ -975,6 +991,12 @@ export const PulseStoriesBar: React.FC<PulseStoriesBarProps> = ({
                     />
                   </div>
 
+                  <StoryStickerComposerBar
+                    servers={servers}
+                    stickers={pendingStickers}
+                    onChange={setPendingStickers}
+                  />
+
                   {storyPickerTab && (
                     <div className="flex justify-center pt-1">
                       <div className="max-w-full overflow-hidden rounded-2xl border-2 border-[#11131C] shadow-[4px_4px_0px_#06070C]">
@@ -1267,6 +1289,13 @@ export const PulseStoriesBar: React.FC<PulseStoriesBarProps> = ({
                   </div>
                 </div>
               )}
+
+              <StoryStickerOverlay
+                storyKey={activeStory.id}
+                selfUid={selfMember.uid}
+                selfName={selfMember.displayName}
+                onJoinServer={onOpenServer}
+              />
 
               {/* Floating Gradient Footer Overlay: Caption + Reply Input + Heart + Replies */}
               <div

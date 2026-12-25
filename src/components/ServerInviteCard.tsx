@@ -115,14 +115,7 @@ export const ServerInviteCard: React.FC<ServerInviteCardProps> = ({
                 className="h-full w-full object-cover"
               />
             ) : (
-              <span
-                dir="auto"
-                className={`font-display text-white ${
-                  /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(shortCode)
-                    ? 'text-xl font-bold tracking-normal leading-none'
-                    : 'text-lg font-black tracking-tight'
-                }`}
-              >
+              <span className="font-display text-lg font-black tracking-tight text-white">
                 {shortCode}
               </span>
             )}

@@ -251,11 +251,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                   unreadCount > 0 ? ` (${unreadCount} unread)` : ''
                 }`}
                 aria-current={isActive ? 'page' : undefined}
-                className={`ink-btn relative flex h-11 w-11 items-center justify-center font-display focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${
-                  /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(srv.shortCode)
-                    ? 'text-[14px] font-bold tracking-normal leading-none'
-                    : 'text-xs font-extrabold tracking-tight'
-                } ${
+                className={`ink-btn relative flex h-11 w-11 items-center justify-center font-display text-xs font-extrabold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${
                   srv.iconUrl
                     ? 'bg-white text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
                     : colorClass
@@ -274,16 +270,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                     />
                   </span>
                 ) : (
-                  <span
-                    dir="auto"
-                    className={
-                      /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(srv.shortCode)
-                        ? 'px-0.5 leading-none'
-                        : undefined
-                    }
-                  >
-                    {srv.shortCode}
-                  </span>
+                  <span>{srv.shortCode}</span>
                 )}
                 {unreadCount > 0 && (
                   <span

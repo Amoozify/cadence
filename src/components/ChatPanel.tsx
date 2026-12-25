@@ -1,7 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AtSign,
+  BarChart3,
   Bot,
+  Clock,
   CornerUpLeft,
   Download,
   Eye,
@@ -10,6 +12,7 @@ import {
   FileCode2,
   FileText,
   Film,
+  Forward,
   Gift,
   Hash,
   Loader2,
@@ -27,10 +30,12 @@ import {
   Plus,
   Search,
   SendHorizontal,
+  ShieldAlert,
   Smile,
   SmilePlus,
   Trash2,
   UserCircle2,
+  Users,
   Video,
   VideoOff,
   X,
@@ -80,6 +85,39 @@ import {
   extractEmbedUrlsFromText,
 } from './LinkEmbedCard';
 import { ServerInviteCard } from './ServerInviteCard';
+import {
+  CodeBlockCard,
+  CreatePollModal,
+  ForwardMessageModal,
+  ForwardedBadge,
+  PinnedMessagesDrawer,
+  PollCard,
+  ScheduledMessagesModal,
+  SpoilerMediaWrap,
+  SpoilerText,
+  VoiceNotePlayer,
+  VoiceNoteRecorder,
+  WelcomeCardBanner,
+  parseCodeAndSpoilers,
+} from './ChatRichWidgets';
+import { GroupDmCallModal } from './VoiceAndServerWidgets';
+import {
+  GroupCallRoom,
+  checkAutoModMessage,
+  createGroupCallRoom,
+  endGroupCallRoom,
+  getScheduledMessages,
+  removeScheduledMessage,
+  subscribeCommunityStore,
+} from '../lib/communityFeaturesStore';
+import {
+  TypingPersonalityBadge,
+  TypingPersonalityPicker,
+} from './HangoutProfileAndVoiceWidgets';
+import {
+  getTypingPersonality,
+  subscribeHangoutStore,
+} from '../lib/hangoutFeaturesStore';
 
 export interface DisplayMessage {
   id: string;
@@ -151,8 +189,6 @@ interface ChatPanelProps {
   onOpenMusicPlayer?: () => void;
   onOpenExplore?: (reelId?: string) => void;
   onOpenMovie?: (movie: MovieSharePayload) => void;
-  onOpenServerInvite?: () => void;
-  onOpenServerSettings?: () => void;
 }
 
 const SLASH_MUSIC_BOTS: Array<{
@@ -495,19 +531,21 @@ const AttachmentCard: React.FC<{
               className="block max-w-full focus:outline-none"
               aria-label={`View ${att.name}`}
             >
-              <img
-                src={activeSrc}
-                alt={att.name}
-                referrerPolicy="no-referrer"
-                onError={() => {
-                  if (mediaStage === 'proxy') {
-                    setMediaStage('direct');
-                  } else {
-                    setMediaStage('failed');
-                  }
-                }}
-                className="max-h-72 min-h-[112px] max-w-[320px] min-w-[180px] cursor-zoom-in bg-[#1E2235] object-contain sm:max-w-[380px]"
-              />
+              <SpoilerMediaWrap spoiler={att.spoiler}>
+                <img
+                  src={activeSrc}
+                  alt={att.name}
+                  referrerPolicy="no-referrer"
+                  onError={() => {
+                    if (mediaStage === 'proxy') {
+                      setMediaStage('direct');
+                    } else {
+                      setMediaStage('failed');
+                    }
+                  }}
+                  className="max-h-72 min-h-[112px] max-w-[320px] min-w-[180px] cursor-zoom-in bg-[#1E2235] object-contain sm:max-w-[380px]"
+                />
+              </SpoilerMediaWrap>
             </button>
           )}
           {att.kind === 'gif' && (
@@ -551,13 +589,15 @@ const AttachmentCard: React.FC<{
             <Download className="h-3.5 w-3.5" />
           </button>
         </div>
-        <video
-          src={att.url}
-          controls
-          playsInline
-          preload="metadata"
-          className="max-h-72 w-full bg-black"
-        />
+        <SpoilerMediaWrap spoiler={att.spoiler}>
+          <video
+            src={att.url}
+            controls
+            playsInline
+            preload="metadata"
+            className="max-h-72 w-full bg-black"
+          />
+        </SpoilerMediaWrap>
       </div>
     );
   }
@@ -707,8 +747,6 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onOpenMusicPlayer,
   onOpenExplore,
   onOpenMovie,
-  onOpenServerInvite,
-  onOpenServerSettings,
 }) => {
   const [draft, setDraft] = useState('');
   const [caretPos, setCaretPos] = useState<number>(0);
@@ -757,6 +795,63 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [joiningInviteCode, setJoiningInviteCode] = useState<string | null>(
     null
   );
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [showPollModal, setShowPollModal] = useState(false);
+  const [forwardTarget, setForwardTarget] = useState<DisplayMessage | null>(null);
+  const [showPinnedDrawer, setShowPinnedDrawer] = useState(false);
+  const [showScheduledModal, setShowScheduledModal] = useState(false);
+  const [activeGroupCall, setActiveGroupCall] = useState<GroupCallRoom | null>(null);
+  const [groupCallMuted, setGroupCallMuted] = useState(false);
+  const [groupCallDeafened, setGroupCallDeafened] = useState(false);
+  const [automodNotice, setAutomodNotice] = useState<{
+    kind: 'block' | 'warn' | 'timeout';
+    text: string;
+  } | null>(null);
+  const [forwardToast, setForwardToast] = useState<string | null>(null);
+  const [communityTick, setCommunityTick] = useState(0);
+
+  useEffect(() => subscribeCommunityStore(() => setCommunityTick((n) => n + 1)), []);
+  useEffect(() => subscribeHangoutStore(() => setCommunityTick((n) => n + 1)), []);
+
+  const scheduledForCurrent = useMemo(() => {
+    void communityTick;
+    return getScheduledMessages().filter((item) => {
+      if (mode === 'dm') {
+        return item.targetType === 'dm' && item.peerUid === peer?.uid;
+      }
+      return (
+        item.targetType === 'channel' &&
+        item.serverId === activeServer?.id &&
+        item.channelId === (conversationKey ?? title)
+      );
+    });
+  }, [communityTick, mode, peer?.uid, activeServer?.id, conversationKey, title]);
+
+  const onSendMessageRef = useRef(onSendMessage);
+  onSendMessageRef.current = onSendMessage;
+
+  useEffect(() => {
+    const checkDue = () => {
+      const now = Date.now();
+      const due = getScheduledMessages().filter((item) => {
+        if (item.sendAtMs > now) return false;
+        if (mode === 'dm') {
+          return item.targetType === 'dm' && item.peerUid === peer?.uid;
+        }
+        return (
+          item.targetType === 'channel' &&
+          item.serverId === activeServer?.id &&
+          item.channelId === (conversationKey ?? title)
+        );
+      });
+      for (const item of due) {
+        onSendMessageRef.current(item.body);
+        removeScheduledMessage(item.id);
+      }
+    };
+    const timer = window.setInterval(checkDue, 10000);
+    return () => window.clearInterval(timer);
+  }, [mode, peer?.uid, activeServer?.id, conversationKey, title]);
   const [inviteJoinStatus, setInviteJoinStatus] = useState<
     Record<string, string>
   >({});
@@ -2002,6 +2097,27 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       return;
     }
 
+    if (mode === 'channel' && activeServer?.id && draft.trim()) {
+      const modRes = checkAutoModMessage(
+        activeServer.id,
+        selfUid,
+        selfUsername || 'Member',
+        draft.trim()
+      );
+      if (!modRes.allowed) {
+        setAutomodNotice({
+          kind: modRes.action ?? 'block',
+          text: modRes.reason || 'Message blocked by server AutoMod rules.',
+        });
+        return;
+      }
+      if (modRes.action === 'warn' && modRes.reason) {
+        setAutomodNotice({ kind: 'warn', text: `AutoMod Warning: ${modRes.reason}` });
+      } else {
+        setAutomodNotice(null);
+      }
+    }
+
     const payload = encodeRichMessage({
       replyTo: replyingTo
         ? {
@@ -2295,25 +2411,46 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => setShowPinnedOnly((v) => !v)}
-                  aria-label="Toggle pinned messages"
-                  aria-pressed={showPinnedOnly}
-                  title="Pinned Messages"
-                  className={`ink-btn relative flex h-8 w-8 items-center justify-center rounded-lg ${
-                    showPinnedOnly
-                      ? 'bg-[#4B55F6] text-white'
-                      : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
-                  }`}
+                  onClick={() => {
+                    const participants = peer?.uid ? [peer.uid] : [];
+                    const room = createGroupCallRoom(
+                      `Group Call · ${peer?.displayName || title}`,
+                      selfUid,
+                      participants,
+                      'voice'
+                    );
+                    setActiveGroupCall(room);
+                    setGroupCallMuted(false);
+                    setGroupCallDeafened(false);
+                  }}
+                  aria-label="Start Group Voice or Video Call"
+                  title="Group DM Call"
+                  className="ink-btn flex h-8 w-8 items-center justify-center rounded-lg bg-[#ECEEFF] text-[#11131C] hover:bg-[#48E58B] dark:bg-[#242A42] dark:text-[#F1F4FF]"
                 >
-                  <Pin className="h-4 w-4" />
-                  {pinnedIds.length > 0 && (
-                    <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]">
-                      {pinnedIds.length}
-                    </span>
-                  )}
+                  <Users className="h-4 w-4" />
                 </button>
               </>
             )}
+
+            <button
+              type="button"
+              onClick={() => setShowPinnedDrawer((v) => !v)}
+              aria-label="Open pinned messages drawer"
+              aria-pressed={showPinnedDrawer}
+              title="Pinned Messages History"
+              className={`ink-btn relative flex h-8 w-8 items-center justify-center rounded-lg ${
+                showPinnedDrawer || showPinnedOnly
+                  ? 'bg-[#4B55F6] text-white'
+                  : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
+              }`}
+            >
+              <Pin className="h-4 w-4" />
+              {pinnedIds.length > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]">
+                  {pinnedIds.length}
+                </span>
+              )}
+            </button>
 
             <HeaderNotificationBell />
 
@@ -2523,163 +2660,6 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   .
                 </p>
               </>
-            ) : mode === 'channel' && !showPinnedOnly && !searchQuery && activeServer ? (
-              <div className="mx-auto w-full max-w-md px-2 text-left">
-                <div className="text-center">
-                  <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#4B55F6] shadow-[4px_4px_0px_#11131C]">
-                    {activeServer.iconUrl ? (
-                      <img
-                        src={activeServer.iconUrl}
-                        alt={activeServer.name}
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <span
-                        dir="auto"
-                        className="font-display text-lg font-extrabold text-white"
-                      >
-                        {activeServer.shortCode || activeServer.name.slice(0, 2).toUpperCase()}
-                      </span>
-                    )}
-                  </div>
-                  <p className="font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                    Welcome to{' '}
-                    <span dir="auto" className="text-[#4B55F6] dark:text-[#8B95FF]">
-                      {activeServer.name}
-                    </span>
-                  </p>
-                  <p className="mx-auto mt-1 max-w-sm text-xs font-medium text-[#4B5270] dark:text-[#9CA6D1]">
-                    This is the start of{' '}
-                    <span className="font-mono font-bold text-[#11131C] dark:text-[#F1F4FF]">
-                      #{title}
-                    </span>
-                    . Follow these quick steps to bring your server to life.
-                  </p>
-                </div>
-
-                <div className="mt-4 space-y-2">
-                  {[
-                    {
-                      id: 'invite',
-                      label: 'Invite your friends',
-                      sub: 'Share an instant invite link with your crew',
-                      bg: 'bg-[#EEF2FF] hover:bg-[#E0E7FF] dark:bg-[#1E2338] dark:hover:bg-[#272E49]',
-                      icon: (
-                        <svg viewBox="0 0 16 16" shapeRendering="crispEdges" className="h-6 w-6 shrink-0">
-                          <rect x="4" y="2" width="6" height="6" fill="#5865F2" />
-                          <rect x="3" y="3" width="8" height="4" fill="#7983F5" />
-                          <rect x="2" y="9" width="10" height="5" fill="#4752C4" />
-                          <rect x="3" y="10" width="8" height="3" fill="#5865F2" />
-                          <rect x="12" y="4" width="2" height="6" fill="#22C55E" />
-                          <rect x="10" y="6" width="6" height="2" fill="#22C55E" />
-                          <rect x="4" y="2" width="6" height="1" fill="#11131C" />
-                          <rect x="2" y="13" width="10" height="1" fill="#11131C" />
-                        </svg>
-                      ),
-                      onClick: () => onOpenServerInvite?.(),
-                    },
-                    {
-                      id: 'icon',
-                      label: 'Personalize your server with an icon',
-                      sub: 'Upload artwork or tweak your server branding',
-                      bg: 'bg-[#FFFBEB] hover:bg-[#FEF3C7] dark:bg-[#1E2338] dark:hover:bg-[#272E49]',
-                      icon: (
-                        <svg viewBox="0 0 16 16" shapeRendering="crispEdges" className="h-6 w-6 shrink-0">
-                          <rect x="2" y="4" width="12" height="9" fill="#FACC15" />
-                          <rect x="5" y="2" width="6" height="2" fill="#EAB308" />
-                          <rect x="6" y="6" width="4" height="4" fill="#11131C" />
-                          <rect x="7" y="7" width="2" height="2" fill="#38BDF8" />
-                          <rect x="11" y="5" width="2" height="1" fill="#F43F5E" />
-                          <rect x="2" y="12" width="12" height="1" fill="#11131C" />
-                        </svg>
-                      ),
-                      onClick: () => onOpenServerSettings?.(),
-                    },
-                    {
-                      id: 'msg',
-                      label: 'Send your first message',
-                      sub: 'Break the ice in #' + title,
-                      bg: 'bg-[#ECFDF5] hover:bg-[#D1FAE5] dark:bg-[#1E2338] dark:hover:bg-[#272E49]',
-                      icon: (
-                        <svg viewBox="0 0 16 16" shapeRendering="crispEdges" className="h-6 w-6 shrink-0">
-                          <rect x="2" y="2" width="12" height="9" fill="#48E58B" />
-                          <rect x="4" y="5" width="8" height="1" fill="#11131C" />
-                          <rect x="4" y="7" width="5" height="1" fill="#11131C" />
-                          <rect x="4" y="11" width="3" height="2" fill="#22C55E" />
-                          <rect x="4" y="13" width="2" height="1" fill="#11131C" />
-                          <rect x="2" y="2" width="12" height="1" fill="#11131C" />
-                          <rect x="2" y="10" width="12" height="1" fill="#11131C" />
-                        </svg>
-                      ),
-                      onClick: () => {
-                        inputRef.current?.focus();
-                      },
-                    },
-                    {
-                      id: 'bot',
-                      label: 'Add your first app / Music Bot',
-                      sub: 'Play music together or try /play in chat',
-                      bg: 'bg-[#FDF2F8] hover:bg-[#FCE7F3] dark:bg-[#1E2338] dark:hover:bg-[#272E49]',
-                      icon: (
-                        <svg viewBox="0 0 16 16" shapeRendering="crispEdges" className="h-6 w-6 shrink-0">
-                          <rect x="6" y="2" width="7" height="2" fill="#EC4899" />
-                          <rect x="6" y="2" width="2" height="9" fill="#DB2777" />
-                          <rect x="11" y="2" width="2" height="8" fill="#DB2777" />
-                          <rect x="3" y="9" width="5" height="4" fill="#F472B6" />
-                          <rect x="8" y="8" width="5" height="4" fill="#F472B6" />
-                          <rect x="4" y="10" width="2" height="2" fill="#11131C" />
-                          <rect x="9" y="9" width="2" height="2" fill="#11131C" />
-                        </svg>
-                      ),
-                      onClick: () => {
-                        if (onOpenMusicPlayer) {
-                          onOpenMusicPlayer();
-                        } else {
-                          inputRef.current?.focus();
-                        }
-                      },
-                    },
-                    {
-                      id: 'roles',
-                      label: 'Set up roles & permissions',
-                      sub: 'Customize ranks, colors & channel access',
-                      bg: 'bg-[#F5F3FF] hover:bg-[#EDE9FE] dark:bg-[#1E2338] dark:hover:bg-[#272E49]',
-                      icon: (
-                        <svg viewBox="0 0 16 16" shapeRendering="crispEdges" className="h-6 w-6 shrink-0">
-                          <rect x="3" y="2" width="10" height="2" fill="#A855F7" />
-                          <rect x="2" y="4" width="12" height="5" fill="#9333EA" />
-                          <rect x="4" y="9" width="8" height="3" fill="#7E22CE" />
-                          <rect x="6" y="12" width="4" height="2" fill="#581C87" />
-                          <rect x="6" y="5" width="4" height="3" fill="#FDE047" />
-                        </svg>
-                      ),
-                      onClick: () => onOpenServerSettings?.(),
-                    },
-                  ].map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={item.onClick}
-                      className={`group flex w-full items-center gap-3 rounded-xl border-2 border-[#11131C] px-3.5 py-2.5 text-left shadow-[3px_3px_0px_#11131C] transition-all hover:-translate-y-0.5 hover:shadow-[4px_4px_0px_#11131C] active:translate-y-0 active:shadow-[1px_1px_0px_#11131C] ${item.bg}`}
-                    >
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:bg-[#151828]">
-                        {item.icon}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                          {item.label}
-                        </span>
-                        <span className="block truncate text-[11px] font-semibold text-[#4B5270] dark:text-[#9CA6D1]">
-                          {item.sub}
-                        </span>
-                      </span>
-                      <span className="font-mono text-sm font-black text-[#4B5270] transition-transform group-hover:translate-x-0.5 group-hover:text-[#11131C] dark:text-[#9CA6D1] dark:group-hover:text-white">
-                        ›
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
             ) : (
               <>
                 <p className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
@@ -2976,10 +2956,65 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         </form>
                       ) : (
                         <>
+                          {parsed.forwarded && (
+                            <ForwardedBadge meta={parsed.forwarded} />
+                          )}
+
                           {parsed.body && (
-                            <p className="text-left text-sm leading-relaxed font-medium text-[#1F2437] break-words whitespace-pre-wrap dark:text-[#E5EAFF]">
-                              <span dir="auto">{renderMessageText(parsed.body)}</span>
-                            </p>
+                            <div className="space-y-1.5 text-left text-sm leading-relaxed font-medium text-[#1F2437] break-words dark:text-[#E5EAFF]">
+                              {(() => {
+                                const segs = parseCodeAndSpoilers(parsed.body);
+                                const hasBlock = segs.some((s) => s.type === 'codeblock');
+                                if (!hasBlock && !segs.some((s) => s.type === 'spoiler')) {
+                                  return (
+                                    <p className="whitespace-pre-wrap">
+                                      <span dir="auto">{renderMessageText(parsed.body)}</span>
+                                    </p>
+                                  );
+                                }
+                                return segs.map((seg, sIdx) => {
+                                  if (seg.type === 'codeblock') {
+                                    return (
+                                      <CodeBlockCard
+                                        key={sIdx}
+                                        code={seg.code}
+                                        language={seg.language}
+                                      />
+                                    );
+                                  }
+                                  if (seg.type === 'spoiler') {
+                                    return (
+                                      <SpoilerText key={sIdx}>
+                                        {renderMessageText(seg.content)}
+                                      </SpoilerText>
+                                    );
+                                  }
+                                  return (
+                                    <span key={sIdx} dir="auto" className="whitespace-pre-wrap">
+                                      {renderMessageText(seg.content)}
+                                    </span>
+                                  );
+                                });
+                              })()}
+                            </div>
+                          )}
+
+                          {parsed.voiceNote && (
+                            <div className="mt-1.5">
+                              <VoiceNotePlayer voiceNote={parsed.voiceNote} />
+                            </div>
+                          )}
+
+                          {parsed.poll && (
+                            <div className="mt-1.5">
+                              <PollCard poll={parsed.poll} selfUid={selfUid} />
+                            </div>
+                          )}
+
+                          {parsed.welcomeCard && (
+                            <div className="mt-1.5">
+                              <WelcomeCardBanner card={parsed.welcomeCard} />
+                            </div>
                           )}
 
                           {parsed.giftReceipt && (
@@ -3285,6 +3320,16 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         <Pin className="h-3.5 w-3.5" />
                       </button>
 
+                      <button
+                        type="button"
+                        onClick={() => setForwardTarget(msg)}
+                        aria-label="Forward message"
+                        title="Forward Message"
+                        className="flex h-7 w-7 items-center justify-center rounded-md text-[#11131C] hover:bg-[#DCE0FF] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
+                      >
+                        <Forward className="h-3.5 w-3.5" />
+                      </button>
+
                       {onToggleReaction && (
                         <button
                           type="button"
@@ -3308,7 +3353,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         !(parsed.giftReceipt && !parsed.body) &&
                         !(parsed.musicShare && !parsed.body) &&
                         !(parsed.reelShare && !parsed.body) &&
-                        !(parsed.movieShare && !parsed.body) && (
+                        !(parsed.movieShare && !parsed.body) &&
+                        !(parsed.voiceNote && !parsed.body) &&
+                        !(parsed.poll && !parsed.body) &&
+                        !(parsed.welcomeCard && !parsed.body) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -3723,6 +3771,35 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </div>
         )}
 
+        {automodNotice && (
+          <div className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border-2 border-[#11131C] bg-[#FEF08A] px-3 py-1.5 text-xs font-bold text-[#11131C] dark:border-[#FACC15] dark:bg-[#3B2F0E] dark:text-[#FEF9C3]">
+            <span className="flex items-center gap-1.5">
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+              <span>{automodNotice.text}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setAutomodNotice(null)}
+              aria-label="Dismiss AutoMod notice"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {forwardToast && (
+          <div className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-3 py-1.5 text-xs font-extrabold text-[#11131C]">
+            <span>{forwardToast}</span>
+            <button
+              type="button"
+              onClick={() => setForwardToast(null)}
+              aria-label="Dismiss notice"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {replyingTo && (
           <div className="mb-1.5 flex items-center justify-between gap-2 rounded-t-xl border-2 border-b-0 border-[#11131C] bg-[#ECEEFF] px-3 py-1.5 text-xs dark:border-[#353D5E] dark:bg-[#242A42]">
             <div className="flex min-w-0 items-center gap-1.5">
@@ -3774,11 +3851,36 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 >
                   <X className="h-3 w-3" />
                 </button>
+                {(att.kind === 'image' || att.kind === 'gif' || att.kind === 'video') && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPendingAttachments((prev) =>
+                        prev.map((item) =>
+                          item.id === att.id
+                            ? { ...item, spoiler: !item.spoiler }
+                            : item
+                        )
+                      )
+                    }
+                    title={att.spoiler ? 'Remove Spoiler Blur' : 'Mark as Spoiler'}
+                    aria-label={att.spoiler ? 'Remove spoiler' : 'Mark as spoiler'}
+                    className={`absolute left-1 top-1 z-10 flex h-5 items-center gap-0.5 rounded-full border border-[#11131C] px-1.5 font-mono text-[8px] font-extrabold ${
+                      att.spoiler
+                        ? 'bg-[#11131C] text-[#FDE047]'
+                        : 'bg-white/90 text-[#11131C]'
+                    }`}
+                  >
+                    {att.spoiler ? <EyeOff className="h-2.5 w-2.5" /> : <Eye className="h-2.5 w-2.5" />}
+                  </button>
+                )}
                 {att.kind === 'image' || att.kind === 'gif' ? (
                   <img
                     src={att.url}
                     alt={att.name}
-                    className="h-20 w-full rounded-lg bg-[#11131C] object-cover"
+                    className={`h-20 w-full rounded-lg bg-[#11131C] object-cover ${
+                      att.spoiler ? 'blur-md brightness-75' : ''
+                    }`}
                   />
                 ) : (
                   <div className="flex h-20 w-full flex-col items-center justify-center rounded-lg bg-[#DCE0FF] text-[#11131C] dark:bg-[#111522] dark:text-[#F1F4FF]">
@@ -3976,6 +4078,29 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               </div>
             </div>
           </div>
+        ) : isRecordingVoice ? (
+          <VoiceNoteRecorder
+            onSend={(voiceNote) => {
+              const payload = encodeRichMessage({
+                replyTo: replyingTo
+                  ? {
+                      id: replyingTo.id,
+                      authorName: replyingTo.authorName,
+                      content: replyingTo.content,
+                    }
+                  : null,
+                voiceNote,
+                body: '',
+              });
+              if (payload) {
+                shouldAutoScrollRef.current = true;
+                onSendMessage(payload);
+              }
+              setReplyingTo(null);
+              setIsRecordingVoice(false);
+            }}
+            onCancel={() => setIsRecordingVoice(false)}
+          />
         ) : (
         <div className="flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white p-1.5 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#151928] dark:shadow-[2px_2px_0px_#06070C]">
           {/* + Attach File (Any Format: Photo, Video, GIF, TXT, PDF, ZIP, etc.) */}
@@ -4236,6 +4361,50 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             GIF
           </button>
 
+          {/* Voice Note Recorder Button */}
+          {!disableInputReason && (
+            <button
+              type="button"
+              onClick={() => setIsRecordingVoice(true)}
+              aria-label="Record voice note"
+              title="Record Voice Note"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] hover:bg-[#F43F5E] hover:text-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]"
+            >
+              <Mic className="h-4 w-4" />
+            </button>
+          )}
+
+          {/* Create Live Poll Button */}
+          {!disableInputReason && (
+            <button
+              type="button"
+              onClick={() => setShowPollModal(true)}
+              aria-label="Create poll"
+              title="Create Live Poll"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] hover:bg-[#4B55F6] hover:text-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] sm:flex"
+            >
+              <BarChart3 className="h-4 w-4" />
+            </button>
+          )}
+
+          {/* Schedule Message Button */}
+          {!disableInputReason && (
+            <button
+              type="button"
+              onClick={() => setShowScheduledModal(true)}
+              aria-label="Schedule message"
+              title="Schedule Message"
+              className="relative hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] hover:bg-[#FDE047] hover:text-[#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] sm:flex"
+            >
+              <Clock className="h-4 w-4" />
+              {scheduledForCurrent.length > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-[#11131C] bg-[#4B55F6] px-1 font-mono text-[9px] font-extrabold text-white">
+                  {scheduledForCurrent.length}
+                </span>
+              )}
+            </button>
+          )}
+
           {/* Complete Discord Emoji Pack Drawer Button */}
           <button
             type="button"
@@ -4275,14 +4444,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         >
           {activeTypingUsers.length > 0 && (
             <div className="flex min-w-0 items-center gap-2 text-[11px] font-medium text-[#3B4260] dark:text-[#B8C1E6]">
-              <span
-                aria-hidden="true"
-                className="inline-flex shrink-0 items-center gap-[3px] rounded-full border border-[#11131C]/20 bg-white/85 px-1.5 py-1 dark:border-[#353D5E] dark:bg-[#151928]"
-              >
-                <span className="vosk-typing-dot-1 h-1.5 w-1.5 rounded-full bg-[#4B55F6] dark:bg-[#48E58B]" />
-                <span className="vosk-typing-dot-2 h-1.5 w-1.5 rounded-full bg-[#4B55F6] dark:bg-[#48E58B]" />
-                <span className="vosk-typing-dot-3 h-1.5 w-1.5 rounded-full bg-[#4B55F6] dark:bg-[#48E58B]" />
-              </span>
+              {(() => {
+                void communityTick;
+                return <TypingPersonalityBadge personality={getTypingPersonality()} />;
+              })()}
               <p className="truncate leading-tight">
                 {activeTypingUsers.length === 1 ? (
                   <>
@@ -4323,6 +4488,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               </p>
             </div>
           )}
+          <TypingPersonalityPicker />
         </div>
       </form>
 
@@ -4469,6 +4635,139 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             />
           </div>
         </div>
+      )}
+      {showPollModal && (
+        <CreatePollModal
+          onClose={() => setShowPollModal(false)}
+          onCreate={(poll) => {
+            const payload = encodeRichMessage({
+              replyTo: null,
+              poll,
+              body: '',
+            });
+            if (payload) {
+              shouldAutoScrollRef.current = true;
+              onSendMessage(payload);
+            }
+            setShowPollModal(false);
+          }}
+        />
+      )}
+
+      {forwardTarget && (
+        <ForwardMessageModal
+          sourceLabel={mode === 'dm' ? `@${dmDisplayLabel}` : `#${title}`}
+          authorName={forwardTarget.authorName}
+          messageContent={forwardTarget.content}
+          servers={servers ?? (activeServer ? [activeServer] : [])}
+          dmPeers={allMembers.filter((m) => m.uid !== selfUid)}
+          onClose={() => setForwardTarget(null)}
+          onForward={(target, note) => {
+            const parsedFwd = parseRichMessage(forwardTarget.content);
+            const payload = encodeRichMessage({
+              replyTo: null,
+              forwarded: {
+                originalAuthor: forwardTarget.authorName,
+                originalSource: mode === 'dm' ? `@${dmDisplayLabel}` : `#${title}`,
+                originalMessageId: forwardTarget.id,
+                snippet: summarizeMessageForSearch(forwardTarget.content).slice(0, 120),
+              },
+              attachments: parsedFwd.attachments,
+              body: note.trim() ? `${note.trim()}\n${parsedFwd.body}` : parsedFwd.body,
+            });
+            if (payload) {
+              const targetLabel =
+                target.kind === 'dm'
+                  ? allMembers.find((m) => m.uid === target.peerUid)?.displayName || 'DM'
+                  : `#${servers?.flatMap((s) => s.textChannels).find((c) => c.id === target.channelId)?.name || 'channel'}`;
+              onSendMessage(payload);
+              setForwardToast(`Forwarded with attribution (tagged for ${targetLabel}).`);
+              window.setTimeout(() => setForwardToast(null), 2800);
+            }
+            setForwardTarget(null);
+          }}
+        />
+      )}
+
+      {showPinnedDrawer && (
+        <PinnedMessagesDrawer
+          title={mode === 'dm' ? `@${dmDisplayLabel}` : `#${title}`}
+          pinnedMessages={messages
+            .filter((m) => pinnedIds.includes(m.id))
+            .map((m) => ({
+              id: m.id,
+              authorName: m.authorName,
+              authorAvatar: m.authorAvatar,
+              content: summarizeMessageForSearch(m.content),
+              timestampLabel: m.timestampLabel,
+            }))}
+          onJumpToMessage={(msgId) => {
+            setShowPinnedDrawer(false);
+            setShowPinnedOnly(false);
+            setSearchQuery('');
+            window.requestAnimationFrame(() => {
+              const node = messageRowRefs.current[msgId];
+              if (node) {
+                node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }
+              setHighlightedMsgId(msgId);
+              window.setTimeout(
+                () => setHighlightedMsgId((cur) => (cur === msgId ? null : cur)),
+                2200
+              );
+            });
+          }}
+          onUnpin={(msgId) => togglePinMessage(msgId)}
+          onClose={() => setShowPinnedDrawer(false)}
+        />
+      )}
+
+      {showScheduledModal && (
+        <ScheduledMessagesModal
+          targetType={mode}
+          serverId={activeServer?.id}
+          channelId={conversationKey ?? title}
+          peerUid={peer?.uid}
+          targetLabel={mode === 'dm' ? `@${dmDisplayLabel}` : `#${title}`}
+          initialBody={draft.trim()}
+          onSendNow={(item) => {
+            onSendMessage(item.body);
+            removeScheduledMessage(item.id);
+          }}
+          onClose={() => setShowScheduledModal(false)}
+        />
+      )}
+
+      {activeGroupCall && (
+        <GroupDmCallModal
+          room={activeGroupCall}
+          selfMember={
+            allMembers.find((m) => m.uid === selfUid) ?? {
+              uid: selfUid,
+              displayName: selfUsername || 'You',
+              username: selfUsername || 'you',
+              avatar: '',
+              status: 'online',
+              customStatus: '',
+              isDirectoryListed: false,
+              activeVoiceServerId: '',
+              activeVoiceChannelId: '',
+              isMuted: groupCallMuted,
+              isDeafened: groupCallDeafened,
+              isSharingScreen: false,
+            }
+          }
+          members={allMembers}
+          friendPeerUids={allMembers.filter((m) => m.uid !== selfUid).map((m) => m.uid)}
+          isMuted={groupCallMuted}
+          isDeafened={groupCallDeafened}
+          onToggleMute={() => setGroupCallMuted((m) => !m)}
+          onToggleDeafen={() => setGroupCallDeafened((d) => !d)}
+          onEndCall={() => {
+            endGroupCallRoom(activeGroupCall.id);
+            setActiveGroupCall(null);
+          }}
+        />
       )}
     </section>
   );

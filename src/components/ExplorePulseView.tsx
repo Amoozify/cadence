@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   Bookmark,
   Check,
   ChevronDown,
   ChevronUp,
   Clock,
   Disc3,
+  FileEdit,
   Film,
   Flame,
   Hash,
@@ -20,11 +22,13 @@ import {
   Plus,
   Radio,
   Repeat2,
+  Scissors,
   Search,
   Send,
   Settings,
   Sparkles,
   Trash2,
+  TrendingUp,
   Upload,
   UserCheck,
   UserPlus,
@@ -59,6 +63,15 @@ import { PulseStoriesBar } from './PulseStoriesBar';
 import { PulseUserSearchModal } from './PulseUserSearchModal';
 import { PulseSettingsModal } from './PulseSettingsModal';
 import { ReelsIcon } from './ReelsIcon';
+import {
+  PulseCreatorAnalyticsModal,
+  PulseDiscoveryModal,
+  PulseDraftItem,
+  PulseDraftsModal,
+  PulseVideoTrimmerModal,
+  VideoEditSettings,
+  savePulseDraft,
+} from './PulseStudioWidgets';
 
 interface ExplorePulseViewProps {
   servers: DiscordServer[];
@@ -295,6 +308,13 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
   const [createError, setCreateError] = useState('');
   const [isPublishing, setIsPublishing] = useState(false);
   const [dropUploadSuccess, setDropUploadSuccess] = useState(false);
+  const [isDiscoveryOpen, setIsDiscoveryOpen] = useState(false);
+  const [isDraftsOpen, setIsDraftsOpen] = useState(false);
+  const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);
+  const [isTrimmerOpen, setIsTrimmerOpen] = useState(false);
+  const [videoEdit, setVideoEdit] = useState<VideoEditSettings | null>(null);
+  const [discoveryFilter, setDiscoveryFilter] = useState<{ label: string; query: string } | null>(null);
+  const [draftSavedToast, setDraftSavedToast] = useState(false);
 
   const selfHandle = useMemo(
     () => slugHandle(selfMember.username || selfMember.displayName),
@@ -470,25 +490,39 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
       return true;
     });
 
-    if (activeTab === 'for_you') return deduped;
-    if (activeTab === 'sound') return deduped.filter((d) => d.kind === 'sound');
-    if (activeTab === 'clip') return deduped.filter((d) => d.kind === 'clip');
-    if (activeTab === 'server') {
+    let scoped: PulseDrop[];
+    if (activeTab === 'for_you') scoped = deduped;
+    else if (activeTab === 'sound') scoped = deduped.filter((d) => d.kind === 'sound');
+    else if (activeTab === 'clip') scoped = deduped.filter((d) => d.kind === 'clip');
+    else if (activeTab === 'server') {
       const serverDrops = buildServerPulseDrops(servers, members, selfMember.uid);
       const fromFeed = deduped.filter((d) => d.kind === 'server');
       const sSeen = new Set<string>();
-      return [...serverDrops, ...fromFeed].filter((d) => {
+      scoped = [...serverDrops, ...fromFeed].filter((d) => {
         if (sSeen.has(d.id)) return false;
         sSeen.add(d.id);
         return true;
       });
-    }
-    if (activeTab === 'saved') {
+    } else if (activeTab === 'saved') {
       const savedSet = new Set(snap.savedIds);
-      return deduped.filter((d) => savedSet.has(d.id));
+      scoped = deduped.filter((d) => savedSet.has(d.id));
+    } else {
+      scoped = snap.userDrops;
     }
-    return snap.userDrops;
-  }, [activeTab, feedDrops, snap.userDrops, snap.savedIds, servers, members, selfMember.uid, selfHandle]);
+
+    if (discoveryFilter?.query) {
+      const q = discoveryFilter.query.toLowerCase();
+      return scoped.filter(
+        (d) =>
+          (d.caption || '').toLowerCase().includes(q) ||
+          (d.locationOrTag || '').toLowerCase().includes(q) ||
+          (d.hashtags || []).some((h) => h.toLowerCase().includes(q)) ||
+          (d.musicTrack?.title || '').toLowerCase().includes(q) ||
+          (d.musicTrack?.artist || '').toLowerCase().includes(q)
+      );
+    }
+    return scoped;
+  }, [activeTab, discoveryFilter, feedDrops, snap.userDrops, snap.savedIds, servers, members, selfMember.uid, selfHandle]);
 
   const clampedActiveIndex =
     visibleDrops.length === 0 ? 0 : Math.min(activeIndex, visibleDrops.length - 1);
@@ -923,6 +957,7 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
       setCreateCaption('');
       setCreateLocation('');
       setCreateHashtags('#VoskPulse #CreatorDrop');
+      setVideoEdit(null);
       pendingJumpDropIdRef.current = created.id;
       setActiveTab((prev) => (prev === 'drops' ? 'drops' : 'for_you'));
       setIsPaused(false);
@@ -1027,8 +1062,42 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
           })}
         </div>
 
-        {/* Right Header Controls: Search Users + Settings + Bell + My Profile + Drop */}
+        {/* Right Header Controls: Trends + Drafts + Analytics + Search + Settings + Bell + My Profile + Drop */}
         <div className="order-2 ml-auto flex shrink-0 items-center gap-1.5 sm:order-3 sm:ml-0 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => setIsDiscoveryOpen(true)}
+            title="Trending Hashtags, Sounds & Places"
+            aria-label="Open Trends & Discovery"
+            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl border-2 border-[#11131C] shadow-[0_1px_0_rgba(255,255,255,0.14)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none sm:h-9 sm:w-9 ${
+              discoveryFilter
+                ? 'bg-[#48E58B] text-[#11131C]'
+                : 'bg-[#1E2338] text-[#48E58B] hover:border-[#48E58B]'
+            }`}
+          >
+            <TrendingUp className="h-4 w-4 stroke-[2.5]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsDraftsOpen(true)}
+            title="Drafts & Scheduled Drops"
+            aria-label="Open Drafts"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#1E2338] text-[#CBD3F2] shadow-[0_1px_0_rgba(255,255,255,0.14)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#4B55F6] hover:text-white active:translate-x-[1px] active:translate-y-[1px] active:shadow-none sm:h-9 sm:w-9"
+          >
+            <FileEdit className="h-4 w-4 stroke-[2.5]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsAnalyticsOpen(true)}
+            title="Creator Analytics Dashboard"
+            aria-label="Open Creator Analytics"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#1E2338] text-[#FF6B9E] shadow-[0_1px_0_rgba(255,255,255,0.14)_inset,2px_2px_0px_#06070C] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#FF6B9E] hover:text-white active:translate-x-[1px] active:translate-y-[1px] active:shadow-none sm:h-9 sm:w-9"
+          >
+            <BarChart3 className="h-4 w-4 stroke-[2.5]" />
+          </button>
+
           <button
             type="button"
             onClick={() => setIsUserSearchOpen(true)}
@@ -1093,6 +1162,23 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
         </div>
       </header>
 
+      {discoveryFilter && (
+        <div className="relative z-20 flex items-center justify-center gap-2 border-b border-[#2B314E] bg-[#16192A]/95 px-3 py-1.5">
+          <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#11131C] bg-[#48E58B] px-3 py-0.5 font-mono text-[10px] font-black text-[#11131C]">
+            <TrendingUp className="h-3 w-3" />
+            <span>Filtering: {discoveryFilter.label}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setDiscoveryFilter(null)}
+            className="inline-flex items-center gap-1 rounded-full border border-[#2B314E] bg-[#1E2338] px-2 py-0.5 text-[10px] font-bold text-[#CBD3F2] hover:text-white"
+          >
+            <X className="h-3 w-3" />
+            <span>Clear</span>
+          </button>
+        </div>
+      )}
+
       {/* Instagram-style Stories Bar */}
       <PulseStoriesBar
         selfMember={selfMember}
@@ -1102,8 +1188,10 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
         likedStoryIds={snap.likedStoryIds ?? []}
         followedHandles={snap.followedHandles}
         blockedHandles={snap.blockedHandles ?? []}
+        servers={servers}
         floatingOnDesktop
         onOpenDm={onOpenDm}
+        onOpenServer={onOpenServer}
         onOpenProfileByHandle={(handle, matched) =>
           setProfileTarget({
             handle,
@@ -2495,6 +2583,13 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                       controls
                       muted
                       playsInline
+                      style={
+                        videoEdit
+                          ? {
+                              filter: `brightness(${videoEdit.brightness}%) contrast(${videoEdit.contrast}%) saturate(${videoEdit.saturate}%)`,
+                            }
+                          : undefined
+                      }
                       className="max-h-56 w-full rounded-xl object-contain"
                     />
                   ) : (
@@ -2516,6 +2611,30 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
                   </div>
                 )}
               </label>
+
+              {createPreviewUrl && createFile?.type.startsWith('video/') && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#2B314E] bg-[#16192A] px-3 py-2">
+                  <div className="text-[11px] font-bold text-[#CBD3F2]">
+                    {videoEdit ? (
+                      <span>
+                        Edited: {videoEdit.preset} · {videoEdit.aspect} ·{' '}
+                        {videoEdit.trimStartSec.toFixed(1)}s–{videoEdit.trimEndSec.toFixed(1)}s
+                        {videoEdit.musicTrackTitle ? ` · 🎵 ${videoEdit.musicTrackTitle}` : ''}
+                      </span>
+                    ) : (
+                      <span>Crop, trim, adjust filters & add a music overlay.</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsTrimmerOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border-2 border-[#11131C] bg-[#FDE047] px-2.5 py-1 text-[11px] font-extrabold text-[#11131C] shadow-[2px_2px_0px_#06070C]"
+                  >
+                    <Scissors className="h-3.5 w-3.5" />
+                    <span>Trim & Filters</span>
+                  </button>
+                </div>
+              )}
 
               <div>
                 <label className="mb-1 block font-mono text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
@@ -2566,23 +2685,43 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-2 border-t-2 border-[#252A42] bg-[#101320] px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-[#252A42] bg-[#101320] px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
               <button
                 type="button"
-                disabled={isPublishing}
-                onClick={() => setIsCreateOpen(false)}
-                className="rounded-xl border-2 border-[#2B314E] bg-[#1A1E30] px-3.5 py-2 text-xs font-extrabold text-[#CBD3F2]"
+                disabled={isPublishing || !createCaption.trim()}
+                onClick={() => {
+                  savePulseDraft({
+                    caption: createCaption.trim(),
+                    hashtags: createHashtags.trim() || '#VoskPulse',
+                    location: createLocation.trim(),
+                    kind: createFile?.type.startsWith('video/') ? 'clip' : 'user_drop',
+                  });
+                  setDraftSavedToast(true);
+                  window.setTimeout(() => setDraftSavedToast(false), 1800);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#2B314E] bg-[#1E2338] px-3 py-2 text-xs font-extrabold text-[#FDE047] hover:border-[#FDE047] disabled:opacity-50"
               >
-                Cancel
+                <FileEdit className="h-3.5 w-3.5" />
+                <span>{draftSavedToast ? 'Saved!' : 'Save Draft'}</span>
               </button>
-              <button
-                type="submit"
-                disabled={isPublishing}
-                className="ink-btn inline-flex items-center gap-1.5 rounded-xl bg-[#48E58B] px-4 py-2 text-xs font-extrabold text-[#11131C] disabled:opacity-60"
-              >
-                {isPublishing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                <span>{isPublishing ? 'Publishing...' : 'Publish Drop'}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isPublishing}
+                  onClick={() => setIsCreateOpen(false)}
+                  className="rounded-xl border-2 border-[#2B314E] bg-[#1A1E30] px-3.5 py-2 text-xs font-extrabold text-[#CBD3F2]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isPublishing}
+                  className="ink-btn inline-flex items-center gap-1.5 rounded-xl bg-[#48E58B] px-4 py-2 text-xs font-extrabold text-[#11131C] disabled:opacity-60"
+                >
+                  {isPublishing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>{isPublishing ? 'Publishing...' : 'Publish Drop'}</span>
+                </button>
+              </div>
             </div>
           </form>
           )}
@@ -2658,6 +2797,55 @@ export const ExplorePulseView: React.FC<ExplorePulseViewProps> = ({
           });
         }}
       />
+      {/* Pulse Trends & Discovery Modal */}
+      {isDiscoveryOpen && (
+        <PulseDiscoveryModal
+          drops={[...snap.userDrops, ...feedDrops]}
+          onSelectFilter={(label, query) => {
+            setDiscoveryFilter({ label, query });
+            setActiveTab('for_you');
+            setIsDiscoveryOpen(false);
+          }}
+          onClose={() => setIsDiscoveryOpen(false)}
+        />
+      )}
+
+      {/* Pulse Drafts & Scheduled Drops Modal */}
+      {isDraftsOpen && (
+        <PulseDraftsModal
+          onRestoreDraft={(draft: PulseDraftItem) => {
+            setCreateCaption(draft.caption);
+            setCreateHashtags(draft.hashtags);
+            setCreateLocation(draft.location || '');
+            setIsDraftsOpen(false);
+            setDropUploadSuccess(false);
+            setIsCreateOpen(true);
+          }}
+          onClose={() => setIsDraftsOpen(false)}
+        />
+      )}
+
+      {/* Pulse Creator Analytics Dashboard */}
+      {isAnalyticsOpen && (
+        <PulseCreatorAnalyticsModal
+          selfHandle={selfHandle}
+          drops={[...snap.userDrops, ...feedDrops]}
+          followersCount={pulseStore.getFollowers(selfHandle).length}
+          onClose={() => setIsAnalyticsOpen(false)}
+        />
+      )}
+
+      {/* In-App Short Video Trimmer & Filters */}
+      {isTrimmerOpen && createPreviewUrl && (
+        <PulseVideoTrimmerModal
+          videoUrl={createPreviewUrl}
+          onApply={(settings) => {
+            setVideoEdit(settings);
+            setIsTrimmerOpen(false);
+          }}
+          onClose={() => setIsTrimmerOpen(false)}
+        />
+      )}
     </div>
   );
 };

@@ -31,7 +31,6 @@ interface TasteState {
   followedKeys: string[];
   recentSearches: Array<{ term: string; atMs: number }>;
   recentTracks: MusicTrack[];
-  skippedTrackIds: string[];
   totalSignals: number;
   totalCompleted: number;
   totalSkips: number;
@@ -69,7 +68,6 @@ export interface MusicTasteProfile {
   followedKeys: Set<string>;
   recentSearches: string[];
   recentTracks: MusicTrack[];
-  skippedTrackIds: string[];
 }
 
 const ACCENT_PALETTE = [
@@ -90,7 +88,6 @@ function emptyState(): TasteState {
     followedKeys: [],
     recentSearches: [],
     recentTracks: [],
-    skippedTrackIds: [],
     totalSignals: 0,
     totalCompleted: 0,
     totalSkips: 0,
@@ -115,15 +112,10 @@ function hashAccent(key: string): string {
   return ACCENT_PALETTE[Math.abs(h) % ACCENT_PALETTE.length];
 }
 
-function storageKeyForScope(scope: string): string {
-  const clean = scope.trim();
-  return clean ? `${TASTE_KEY}:${clean}` : TASTE_KEY;
-}
-
-function loadState(scope = ''): TasteState {
+function loadState(): TasteState {
   if (typeof window === 'undefined') return emptyState();
   try {
-    const raw = window.localStorage.getItem(storageKeyForScope(scope));
+    const raw = window.localStorage.getItem(TASTE_KEY);
     if (!raw) return emptyState();
     const parsed = JSON.parse(raw) as Partial<TasteState>;
     return {
@@ -132,9 +124,6 @@ function loadState(scope = ''): TasteState {
       followedKeys: Array.isArray(parsed.followedKeys) ? parsed.followedKeys : [],
       recentSearches: Array.isArray(parsed.recentSearches) ? parsed.recentSearches : [],
       recentTracks: Array.isArray(parsed.recentTracks) ? parsed.recentTracks : [],
-      skippedTrackIds: Array.isArray(parsed.skippedTrackIds)
-        ? parsed.skippedTrackIds.filter((id): id is string => typeof id === 'string')
-        : [],
       totalSignals: Number(parsed.totalSignals) || 0,
       totalCompleted: Number(parsed.totalCompleted) || 0,
       totalSkips: Number(parsed.totalSkips) || 0,
@@ -144,31 +133,21 @@ function loadState(scope = ''): TasteState {
   }
 }
 
-function saveState(state: TasteState, scope = '') {
+function saveState(state: TasteState) {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(storageKeyForScope(scope), JSON.stringify(state));
+    window.localStorage.setItem(TASTE_KEY, JSON.stringify(state));
   } catch {
     // Ignore storage quota errors
   }
 }
 
 class MusicTasteEngine {
-  private scope = '';
-  private state: TasteState = loadState('');
+  private state: TasteState = loadState();
   private listeners = new Set<(profile: MusicTasteProfile) => void>();
 
-  setScope(scope: string) {
-    const nextScope = scope.trim();
-    if (nextScope === this.scope) return;
-    this.scope = nextScope;
-    this.state = loadState(this.scope);
-    const profile = this.getProfile();
-    this.listeners.forEach((cb) => cb(profile));
-  }
-
   private emit() {
-    saveState(this.state, this.scope);
+    saveState(this.state);
     const profile = this.getProfile();
     this.listeners.forEach((cb) => cb(profile));
   }
@@ -297,12 +276,7 @@ class MusicTasteEngine {
     const gDelta = level === 'completed' ? 3 : 1.5;
     if (artist) artist.score += aDelta;
     if (genre) genre.score += gDelta;
-    if (level === 'completed') {
-      this.state.totalCompleted += 1;
-      this.state.skippedTrackIds = this.state.skippedTrackIds.filter(
-        (id) => id !== track.id
-      );
-    }
+    if (level === 'completed') this.state.totalCompleted += 1;
     this.state.totalSignals += 1;
     this.emit();
   }
@@ -314,10 +288,6 @@ class MusicTasteEngine {
     const genre = this.ensureGenre(track.genre, nowMs);
     if (artist) artist.score = Math.max(0, artist.score - 0.8);
     if (genre) genre.score = Math.max(0, genre.score - 0.5);
-    this.state.skippedTrackIds = [
-      track.id,
-      ...this.state.skippedTrackIds.filter((id) => id !== track.id),
-    ].slice(0, 60);
     this.state.totalSkips += 1;
     this.emit();
   }
@@ -336,9 +306,6 @@ class MusicTasteEngine {
       genre.likes = Math.max(0, genre.likes + (liked ? 1 : -1));
     }
     if (liked) {
-      this.state.skippedTrackIds = this.state.skippedTrackIds.filter(
-        (id) => id !== track.id
-      );
       this.rememberRecentTrack(track);
       this.state.totalSignals += 2;
     }
@@ -498,7 +465,6 @@ class MusicTasteEngine {
       followedKeys: followedSet,
       recentSearches: this.state.recentSearches.map((s) => s.term),
       recentTracks: this.state.recentTracks,
-      skippedTrackIds: [...this.state.skippedTrackIds],
     };
   }
 }
@@ -530,350 +496,59 @@ function matchScoreForMix(mix: MusicMixCard, profile: MusicTasteProfile): number
   return score;
 }
 
-export interface PersonalizeMixOptions {
-  userSeed?: string;
-  refreshNonce?: number;
-  likedTracks?: MusicTrack[];
-  now?: Date;
-}
-
-function hashString(input: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < input.length; i += 1) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function seededShuffle<T>(items: T[], rng: () => number): T[] {
-  const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rng() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
-function getTimeBucket(now: Date): { key: string; label: string } {
-  const h = now.getHours();
-  if (h >= 5 && h < 12) return { key: 'morning', label: 'Morning Boost' };
-  if (h >= 12 && h < 17) return { key: 'midday', label: 'Midday Flow' };
-  if (h >= 17 && h < 22) return { key: 'evening', label: 'Evening Vibe' };
-  return { key: 'night', label: 'Late Night Chill' };
-}
-
-function summarizeArtists(tracks: MusicTrack[], fallbackLabel: string): string {
-  const names: string[] = [];
-  const seen = new Set<string>();
-  for (const t of tracks) {
-    const a = t.artist?.trim();
-    if (!a) continue;
-    const k = normalizeKey(a);
-    if (seen.has(k)) continue;
-    seen.add(k);
-    names.push(a);
-    if (names.length >= 3) break;
-  }
-  if (names.length === 0) return fallbackLabel;
-  if (names.length === 1) return `${names[0]} & ${fallbackLabel}`;
-  return `${names.join(', ')} & more`;
-}
-
-function pickUniqueCover(
-  tracks: MusicTrack[],
-  usedCovers: Set<string>,
-  fallbackCover = ''
-): string {
-  for (const t of tracks) {
-    if (t.artworkUrl && !usedCovers.has(t.artworkUrl)) {
-      usedCovers.add(t.artworkUrl);
-      return t.artworkUrl;
-    }
-  }
-  const firstArt = tracks.find((t) => t.artworkUrl)?.artworkUrl || fallbackCover;
-  if (firstArt) usedCovers.add(firstArt);
-  return firstArt;
-}
-
-function dedupeTracks(list: MusicTrack[], excludedIds: Set<string>): MusicTrack[] {
-  const out: MusicTrack[] = [];
-  const seen = new Set<string>();
-  for (const t of list) {
-    if (!t || !t.id || t.isLive || seen.has(t.id) || excludedIds.has(t.id)) continue;
-    seen.add(t.id);
-    out.push(t);
-  }
-  return out;
-}
-
 export function buildPersonalizedShelves(
   baseDaily: MusicMixCard[],
   baseTopMixes: MusicMixCard[],
   baseArtists: MusicMixCard[],
   allPoolTracks: MusicTrack[],
-  profile: MusicTasteProfile,
-  options: PersonalizeMixOptions = {}
+  profile: MusicTasteProfile
 ): {
   dailyMixes: MusicMixCard[];
   topMixes: MusicMixCard[];
   favoriteArtists: MusicMixCard[];
 } {
-  const now = options.now ?? new Date();
-  const dateKey = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-${String(now.getUTCDate()).padStart(2, '0')}`;
-  const timeBucket = getTimeBucket(now);
-  const userSeed = (options.userSeed || 'guest').trim().toLowerCase();
-  const refreshNonce = Number(options.refreshNonce) || 0;
-  const masterSeed = hashString(
-    `${userSeed}::${dateKey}::${timeBucket.key}::${refreshNonce}`
-  );
-  const rng = mulberry32(masterSeed);
-
-  const skippedSet = new Set(profile.skippedTrackIds ?? []);
-  const likedTracks = options.likedTracks ?? [];
-
-  // Combine full catalog pool cleanly (excluding skipped tracks unless pool collapses)
-  const rawCombinedPool: MusicTrack[] = [
-    ...likedTracks,
-    ...profile.recentTracks,
-    ...allPoolTracks,
-    ...baseDaily.flatMap((m) => m.tracks),
-    ...baseTopMixes.flatMap((m) => m.tracks),
-    ...baseArtists.flatMap((m) => m.tracks),
-  ];
-  let cleanPool = dedupeTracks(rawCombinedPool, skippedSet);
-  if (cleanPool.length < 8) {
-    cleanPool = dedupeTracks(rawCombinedPool, new Set());
+  if (!profile.hasTasteData) {
+    return {
+      dailyMixes: baseDaily,
+      topMixes: baseTopMixes,
+      favoriteArtists: baseArtists,
+    };
   }
 
-  // Group tracks by normalized genre for dynamic mix crafting
-  const genreBuckets = new Map<string, { label: string; tracks: MusicTrack[] }>();
-  for (const t of cleanPool) {
-    const label = t.genre?.trim();
-    if (!label || label.toLowerCase() === 'all' || label.toLowerCase() === 'radio') {
-      continue;
-    }
-    const key = normalizeKey(label);
-    const existing = genreBuckets.get(key);
-    if (existing) {
-      existing.tracks.push(t);
-    } else {
-      genreBuckets.set(key, { label, tracks: [t] });
-    }
-  }
-
-  const usedCovers = new Set<string>();
-  const leadTrackIds = new Set<string>();
-  const dynamicDaily: MusicMixCard[] = [];
-
-  const pushDailyCard = (
-    id: string,
-    title: string,
-    subtitle: string,
-    query: string,
-    candidateTracks: MusicTrack[],
-    accent: string,
-    fallbackCover = ''
-  ) => {
-    const nonSkipped = dedupeTracks(candidateTracks, skippedSet);
-    const source = nonSkipped.length >= 2 ? nonSkipped : dedupeTracks(candidateTracks, new Set());
-    if (source.length === 0) return;
-
-    // Prefer tracks that aren't already leading another Daily Mix so cards look distinct
-    const freshFirst = source.filter((t) => !leadTrackIds.has(t.id));
-    const ordered = [...freshFirst, ...source.filter((t) => leadTrackIds.has(t.id))].slice(0, 14);
-    if (ordered[0]) leadTrackIds.add(ordered[0].id);
-
-    const coverUrl = pickUniqueCover(ordered, usedCovers, fallbackCover);
-    dynamicDaily.push({
-      id,
-      number: String(dynamicDaily.length + 1).padStart(2, '0'),
-      title,
-      subtitle,
-      accent,
-      coverUrl,
-      query,
-      kind: 'daily',
-      tracks: ordered,
+  // 1. Personalize & rank Daily Mixes by user taste score
+  const rankedDaily = [...baseDaily]
+    .map((mix, idx) => ({
+      mix,
+      idx,
+      score: matchScoreForMix(mix, profile),
+    }))
+    .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.idx - b.idx))
+    .map((entry, newIdx) => {
+      const topMatch = profile.topGenres.find(
+        (g) =>
+          entry.mix.query.toLowerCase().includes(g.key) ||
+          entry.mix.tracks.some((t) => normalizeKey(t.genre) === g.key)
+      );
+      return {
+        ...entry.mix,
+        number: String(newIdx + 1).padStart(2, '0'),
+        subtitle:
+          entry.score > 2 && topMatch
+            ? `${topMatch.genre} · ${topMatch.sharePct}% of your vibe`
+            : entry.mix.subtitle,
+      };
     });
-  };
 
-  // 1A. Personalized Taste Mixes when user has listening / like / follow / search signals
-  if (profile.hasTasteData) {
-    // Card: Time-of-day personal blend (liked + recent + taste-matched pool)
-    const anchorSeeds = seededShuffle(
-      dedupeTracks([...likedTracks, ...profile.recentTracks], skippedSet),
-      mulberry32(hashString(`${masterSeed}:repeat`))
-    );
-    if (anchorSeeds.length >= 2) {
-      const topGenreKey = profile.topGenres[0]?.key;
-      const relatedPool = topGenreKey
-        ? seededShuffle(
-            genreBuckets.get(topGenreKey)?.tracks ?? [],
-            mulberry32(hashString(`${masterSeed}:repeat_rel`))
-          )
-        : seededShuffle(cleanPool, mulberry32(hashString(`${masterSeed}:repeat_any`)));
-      const blend = dedupeTracks([...anchorSeeds.slice(0, 6), ...relatedPool], skippedSet);
-      pushDailyCard(
-        `daily_personal_vibe_${refreshNonce}`,
-        timeBucket.label,
-        summarizeArtists(blend, profile.topGenres[0]?.genre || 'Your Vibe'),
-        profile.topGenres[0]?.genre || 'For You',
-        blend,
-        ACCENT_PALETTE[masterSeed % ACCENT_PALETTE.length]
-      );
-    }
-
-    // Card: Top Artist Radio(s)
-    const rotatedArtists = seededShuffle(
-      profile.topArtists.slice(0, 4),
-      mulberry32(hashString(`${masterSeed}:artists`))
-    );
-    if (rotatedArtists.length > 0) {
-      const lead = rotatedArtists[0];
-      const artistPool = cleanPool.filter((t) =>
-        rotatedArtists.some((a) => normalizeKey(t.artist) === a.key)
-      );
-      const secondaryGenre = lead.tracks[0]?.genre
-        ? genreBuckets.get(normalizeKey(lead.tracks[0].genre))?.tracks ?? []
-        : [];
-      const mixTracks = [
-        ...seededShuffle(
-          dedupeTracks([...lead.tracks, ...artistPool], skippedSet),
-          mulberry32(hashString(`${masterSeed}:art_mix`))
-        ),
-        ...seededShuffle(secondaryGenre, mulberry32(hashString(`${masterSeed}:art_rel`))),
-      ];
-      pushDailyCard(
-        `daily_artist_${lead.key.replace(/[^a-z0-9]+/g, '_')}_${refreshNonce}`,
-        `${lead.name} Radio`,
-        `${lead.name} & similar sounds`,
-        lead.name,
-        mixTracks,
-        lead.accent || ACCENT_PALETTE[(masterSeed + 1) % ACCENT_PALETTE.length],
-        lead.coverUrl
-      );
-    }
-
-    // Card: Top Genre Mixes (up to 2)
-    const rotatedGenres = seededShuffle(
-      profile.topGenres.slice(0, 4),
-      mulberry32(hashString(`${masterSeed}:genres`))
-    );
-    for (const g of rotatedGenres.slice(0, 2)) {
-      if (dynamicDaily.length >= 4) break;
-      const gTracks = seededShuffle(
-        genreBuckets.get(g.key)?.tracks ?? [],
-        mulberry32(hashString(`${masterSeed}:g_${g.key}`))
-      );
-      if (gTracks.length < 2) continue;
-      pushDailyCard(
-        `daily_genre_${g.key.replace(/[^a-z0-9]+/g, '_')}_${refreshNonce}`,
-        `${g.genre} Mix`,
-        `${g.genre} · ${g.sharePct}% of your vibe`,
-        g.genre,
-        gTracks,
-        hashAccent(`${g.key}:${refreshNonce}`)
-      );
-    }
-
-    // Card: Discovery Radar (fresh genres/tracks user hasn't overplayed)
-    const topGenreSet = new Set(profile.topGenres.slice(0, 2).map((g) => g.key));
-    const recentIdSet = new Set(profile.recentTracks.slice(0, 12).map((t) => t.id));
-    const freshPool = cleanPool.filter(
-      (t) => !topGenreSet.has(normalizeKey(t.genre)) && !recentIdSet.has(t.id)
-    );
-    if (freshPool.length >= 3 && dynamicDaily.length < 6) {
-      const discovery = seededShuffle(
-        freshPool,
-        mulberry32(hashString(`${masterSeed}:discover`))
-      );
-      pushDailyCard(
-        `daily_discovery_${refreshNonce}`,
-        'Fresh Radar',
-        summarizeArtists(discovery, 'New Discovery'),
-        'Discovery',
-        discovery,
-        ACCENT_PALETTE[(masterSeed + 3) % ACCENT_PALETTE.length]
-      );
-    }
-  }
-
-  // 1B. Seeded Genre & Artist Mixes (ensures EVERY user gets unique mixes even with 0 plays!)
-  const shuffledBaseDaily = seededShuffle(
-    baseDaily,
-    mulberry32(hashString(`${masterSeed}:base_daily`))
-  ).sort((a, b) => {
-    if (!profile.hasTasteData) return 0;
-    return matchScoreForMix(b, profile) - matchScoreForMix(a, profile);
-  });
-
-  const shuffledGenres = seededShuffle(
-    Array.from(genreBuckets.entries()).filter(([, b]) => b.tracks.length >= 2),
-    mulberry32(hashString(`${masterSeed}:all_genres`))
-  );
-
-  // Fill up to 6 Daily Mixes with dynamically shuffled genre clusters first (varied per user!)
-  for (let i = 0; i < shuffledGenres.length && dynamicDaily.length < 6; i += 1) {
-    const [gKey, bucket] = shuffledGenres[i];
-    if (dynamicDaily.some((m) => normalizeKey(m.query) === gKey)) continue;
-    const shuffledTracks = seededShuffle(
-      bucket.tracks,
-      mulberry32(hashString(`${masterSeed}:cluster_${gKey}`))
-    );
-    const labelPrefix =
-      dynamicDaily.length === 0 ? `${timeBucket.label} · ` : '';
-    pushDailyCard(
-      `daily_seed_${gKey.replace(/[^a-z0-9]+/g, '_')}_${refreshNonce}`,
-      `${labelPrefix}${bucket.label}`,
-      summarizeArtists(shuffledTracks, bucket.label),
-      bucket.label,
-      shuffledTracks,
-      ACCENT_PALETTE[(masterSeed + dynamicDaily.length) % ACCENT_PALETTE.length]
-    );
-  }
-
-  // Backfill any remaining slots from shuffled baseDaily with shuffled tracks & unique covers
-  for (let i = 0; i < shuffledBaseDaily.length && dynamicDaily.length < 6; i += 1) {
-    const mix = shuffledBaseDaily[i];
-    if (dynamicDaily.some((m) => m.id === mix.id)) continue;
-    const mixTracks = seededShuffle(
-      mix.tracks,
-      mulberry32(hashString(`${masterSeed}:bd_${mix.id}`))
-    );
-    pushDailyCard(
-      mix.id,
-      mix.title,
-      summarizeArtists(mixTracks, mix.query || mix.subtitle),
-      mix.query,
-      mixTracks,
-      mix.accent || ACCENT_PALETTE[(masterSeed + i) % ACCENT_PALETTE.length],
-      mix.coverUrl
-    );
-  }
-
-  // 2. Build personalized Top Mixes (and seeded shuffle for new users)
+  // 2. Build personalized Top Mixes from user's top genres & artists + matched catalog mixes
   const customMixes: MusicMixCard[] = [];
   const usedTrackIds = new Set<string>();
 
-  const recentAndLiked = dedupeTracks([...likedTracks, ...profile.recentTracks], skippedSet);
-  if (recentAndLiked.length >= 2) {
-    const rec = recentAndLiked.slice(0, 14);
+  if (profile.recentTracks.length >= 2) {
+    const rec = profile.recentTracks.slice(0, 14);
     customMixes.push({
       id: 'personal_recent',
       title: 'Jump Back In',
-      subtitle: `Your ${rec.length} most recently loved & played songs`,
+      subtitle: `Your ${rec.length} most recently played full songs`,
       accent: '#48E58B',
       coverUrl: rec.find((t) => t.artworkUrl)?.artworkUrl || '',
       query: 'recent',
@@ -883,12 +558,11 @@ export function buildPersonalizedShelves(
   }
 
   for (const g of profile.topGenres.slice(0, 2)) {
-    const matching = seededShuffle(
-      cleanPool.filter((t) => normalizeKey(t.genre) === g.key && !usedTrackIds.has(t.id)),
-      mulberry32(hashString(`${masterSeed}:topmix_${g.key}`))
+    const matching = allPoolTracks.filter(
+      (t) => normalizeKey(t.genre) === g.key && !usedTrackIds.has(t.id)
     );
     const artistTracks = profile.recentTracks.filter(
-      (t) => normalizeKey(t.genre) === g.key && !skippedSet.has(t.id)
+      (t) => normalizeKey(t.genre) === g.key
     );
     const combined: MusicTrack[] = [];
     const seen = new Set<string>();
@@ -913,22 +587,11 @@ export function buildPersonalizedShelves(
     }
   }
 
-  const rankedBaseMixes = seededShuffle(
-    baseTopMixes,
-    mulberry32(hashString(`${masterSeed}:base_topmixes`))
-  )
+  const rankedBaseMixes = [...baseTopMixes]
     .map((mix, idx) => ({
-      mix: {
-        ...mix,
-        tracks: seededShuffle(
-          dedupeTracks(mix.tracks, skippedSet).length >= 2
-            ? dedupeTracks(mix.tracks, skippedSet)
-            : mix.tracks,
-          mulberry32(hashString(`${masterSeed}:tm_${mix.id}`))
-        ),
-      },
+      mix,
       idx,
-      score: profile.hasTasteData ? matchScoreForMix(mix, profile) : 0,
+      score: matchScoreForMix(mix, profile),
     }))
     .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.idx - b.idx))
     .map((entry) => entry.mix);
@@ -939,7 +602,7 @@ export function buildPersonalizedShelves(
     ...rankedBaseMixes.filter((m) => !seenMixIds.has(m.id)),
   ].slice(0, 8);
 
-  // 3. Build REAL Favorite Artists strictly from user's taste (or seeded shuffle for new users)
+  // 3. Build REAL Favorite Artists strictly from user's taste (followed / liked / shared / played)
   const baseArtistByKey = new Map<string, MusicMixCard>();
   for (const a of baseArtists) {
     baseArtistByKey.set(normalizeKey(a.title), a);
@@ -967,25 +630,17 @@ export function buildPersonalizedShelves(
         title: official?.title || a.name,
         subtitle: bits.join(' · ') || 'Artist',
         accent: official?.accent || a.accent || '#48E58B',
-        coverUrl:
-          official?.coverUrl ||
-          a.coverUrl ||
-          mergedTracks.find((t) => t.artworkUrl)?.artworkUrl ||
-          '',
+        coverUrl: official?.coverUrl || a.coverUrl || mergedTracks.find((t) => t.artworkUrl)?.artworkUrl || '',
         query: a.name,
         kind: 'artist' as const,
-        tracks:
-          mergedTracks.length > 0 ? mergedTracks.slice(0, 14) : official?.tracks || [],
+        tracks: mergedTracks.length > 0 ? mergedTracks.slice(0, 14) : official?.tracks || [],
       };
     })
     .filter((card) => card.tracks.length > 0);
 
-  const fallbackArtists = seededShuffle(baseArtists, rng);
-
   return {
-    dailyMixes: dynamicDaily.length > 0 ? dynamicDaily : shuffledBaseDaily,
+    dailyMixes: rankedDaily,
     topMixes: mergedTopMixes,
-    favoriteArtists:
-      personalArtistCards.length > 0 ? personalArtistCards : fallbackArtists,
+    favoriteArtists: personalArtistCards.length > 0 ? personalArtistCards : baseArtists,
   };
 }

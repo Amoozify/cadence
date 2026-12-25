@@ -8,11 +8,13 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Disc3,
   Eye,
   EyeOff,
   Headphones,
   HeadphoneOff,
   Keyboard,
+  LayoutGrid,
   Lock,
   LogOut,
   Maximize2,
@@ -27,8 +29,11 @@ import {
   PanelRight,
   PhoneOff,
   Settings,
+  Sliders,
+  SmilePlus,
   Users,
   Volume2,
+  Wand2,
 } from 'lucide-react';
 import { MemberPresence } from '../types/voice';
 import { LofiPlayerState } from '../utils/lofiPlayer';
@@ -45,6 +50,26 @@ import {
   StreamViewersBadge,
   useStreamQualityStats,
 } from './StreamOverlays';
+import {
+  AudioProcessingModal,
+  VoiceStatusEditorModal,
+} from './VoiceAndServerWidgets';
+import {
+  getVoiceChannelStatus,
+  setVoiceChannelStatus,
+  subscribeCommunityStore,
+} from '../lib/communityFeaturesStore';
+import {
+  VideoReactionBar,
+  VideoReactionBurst,
+  VideoReactionBurstsLayer,
+  VoiceChangerModal,
+} from './HangoutProfileAndVoiceWidgets';
+import {
+  getVoiceChangerPrefs,
+  subscribeHangoutStore,
+} from '../lib/hangoutFeaturesStore';
+import { DjCueDeckModal } from './DjCueDeckModal';
 
 export interface RemoteScreenShareItem {
   uid: string;
@@ -472,14 +497,44 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
 }) => {
   const [showMemberTilesWhileSharing, setShowMemberTilesWhileSharing] =
     useState(false);
+  const [showVoiceChanger, setShowVoiceChanger] = useState(false);
+  const [showDjDeck, setShowDjDeck] = useState(false);
+  const [watchGridMode, setWatchGridMode] = useState(false);
+  const [reactionBursts, setReactionBursts] = useState<VideoReactionBurst[]>([]);
+  const [fxTick, setFxTick] = useState(0);
+
+  useEffect(() => subscribeHangoutStore(() => setFxTick((n) => n + 1)), []);
+
+  const triggerVideoBurst = (preset: { label: string; isWord: boolean; bg?: string }) => {
+    const id = `burst_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const burst: VideoReactionBurst = {
+      id,
+      label: preset.label,
+      isWord: preset.isWord,
+      bg: preset.bg,
+      leftPct: 16 + Math.round(Math.random() * 68),
+    };
+    setReactionBursts((prev) => [...prev.slice(-14), burst]);
+    window.setTimeout(() => {
+      setReactionBursts((prev) => prev.filter((b) => b.id !== id));
+    }, 2350);
+  };
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [copiedDiagnostics, setCopiedDiagnostics] = useState(false);
   const [hiddenStreamUids, setHiddenStreamUids] = useState<string[]>([]);
   const [openDockMenu, setOpenDockMenu] = useState<
     'mic' | 'more' | 'soundboard' | null
   >(null);
+  const [showAudioModal, setShowAudioModal] = useState(false);
+  const [showStatusModal, setShowStatusModal] = useState(false);
+  const [, setCommunityTick] = useState(0);
   const dockRef = useRef<HTMLDivElement | null>(null);
   const isRestrictedMute = isChillingChannel || Boolean(speakRestrictedReason);
+
+  useEffect(() => subscribeCommunityStore(() => setCommunityTick((n) => n + 1)), []);
+  const roomStatusKey = `${serverName}::${channelName}`;
+  const activeRoomStatus = getVoiceChannelStatus(serverName, channelName);
+  void roomStatusKey;
 
   useEffect(() => {
     if (!openDockMenu) return;
@@ -635,6 +690,68 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
             <span className="hidden sm:inline">Show Chat</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => setShowStatusModal(true)}
+            title="Set voice channel status"
+            className="ink-btn flex h-8 items-center gap-1 rounded-lg bg-[#ECEEFF] px-2 text-xs font-bold text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]"
+          >
+            <SmilePlus className="h-3.5 w-3.5 text-[#4B55F6] dark:text-[#8B95FF]" />
+            <span className="hidden md:inline">Status</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setWatchGridMode((v) => !v)}
+            title="Toggle Multi-Camera Watch Grid (PiP side-by-side)"
+            aria-pressed={watchGridMode}
+            className={`ink-btn flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-bold ${
+              watchGridMode
+                ? 'bg-[#48E58B] text-[#11131C]'
+                : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
+            }`}
+          >
+            <LayoutGrid className="h-3.5 w-3.5" />
+            <span className="hidden lg:inline">Watch Grid</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowVoiceChanger(true)}
+            title="Fun Voice Changer Filters"
+            className={`ink-btn flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-bold ${
+              (() => {
+                void fxTick;
+                return getVoiceChangerPrefs().enabled;
+              })()
+                ? 'bg-[#FF6B9E] text-[#11131C]'
+                : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
+            }`}
+          >
+            <Wand2 className="h-3.5 w-3.5" />
+            <span className="hidden lg:inline">Voice FX</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowDjDeck(true)}
+            title="Live DJ Cue Deck (preview next track in headphones)"
+            className="ink-btn flex h-8 items-center gap-1 rounded-lg bg-[#FDE047] px-2 text-xs font-bold text-[#11131C]"
+          >
+            <Disc3 className="h-3.5 w-3.5" />
+            <span className="hidden lg:inline">DJ Cue</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowAudioModal(true)}
+            title="Audio processing, mic loopback & user volumes"
+            className="ink-btn flex h-8 items-center gap-1 rounded-lg bg-[#ECEEFF] px-2 text-xs font-bold text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]"
+          >
+            <Sliders className="h-3.5 w-3.5 text-[#48E58B]" />
+            <span className="hidden md:inline">Audio</span>
+          </button>
+
           <HeaderNotificationBell />
 
           <button
@@ -655,6 +772,20 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
 
       {/* Voice Call Grid + Live Screen Share */}
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 sm:p-5">
+        {activeRoomStatus && (
+          <button
+            type="button"
+            onClick={() => setShowStatusModal(true)}
+            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-2 border-[#11131C] bg-[#EEF0FF] px-3.5 py-2 text-left shadow-[2px_2px_0_#11131C] transition hover:bg-white dark:border-[#353D5E] dark:bg-[#191E31] dark:hover:bg-[#232A48]"
+          >
+            <span className="flex items-center gap-2 text-xs font-extrabold text-[#11131C] dark:text-white">
+              <span className="text-base">{activeRoomStatus.emoji}</span>
+              <span>{activeRoomStatus.text}</span>
+            </span>
+            <span className="text-[10px] font-bold text-[#64748B]">Edit</span>
+          </button>
+        )}
+
         {showDiagnostics && voiceDiagnostics && (
           <div className="ink-card rounded-xl bg-white p-3 font-mono text-[11px] text-[#11131C] dark:bg-[#191E30] dark:text-[#E5EAFF]">
             <div className="mb-2 flex items-center justify-between gap-2">
@@ -936,32 +1067,89 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           </div>
         )}
 
-        {/* Live Screen Shares (Self & Visible Remote Peers) */}
-        {isSharingScreen && screenStream && (
-          <ScreenShareVideoCard
-            title="You are sharing your screen"
-            stream={screenStream}
-            viewers={selfStreamViewers}
-            onInspectMember={onInspectMember}
-          />
+        {/* Live Screen Shares + Multi-Camera Watch Grid (PiP Side-by-Side) + Reaction Bursts */}
+        {hasVisibleScreenShare && (
+          <div className="flex flex-col gap-2">
+            <div
+              className={
+                watchGridMode
+                  ? 'grid grid-cols-1 gap-3 lg:grid-cols-[1fr_240px]'
+                  : 'flex flex-col gap-3'
+              }
+            >
+              <div className="relative flex flex-col gap-3 overflow-hidden rounded-2xl">
+                {isSharingScreen && screenStream && (
+                  <ScreenShareVideoCard
+                    title="You are sharing your screen"
+                    stream={screenStream}
+                    viewers={selfStreamViewers}
+                    onInspectMember={onInspectMember}
+                  />
+                )}
+
+                {visibleRemoteShares.map((share) => (
+                  <ScreenShareVideoCard
+                    key={share.uid}
+                    peerUid={share.uid}
+                    title={`${share.displayName}'s Screen`}
+                    stream={share.stream}
+                    relayFrameUrl={share.relayFrameUrl}
+                    subscribeRelayFrame={subscribeRelayFrame}
+                    subscribeRelayStats={subscribeRelayStats}
+                    getVideoStats={getVideoStats}
+                    onP2pVideoLive={onP2pVideoLive}
+                    viewers={share.viewers ?? []}
+                    onInspectMember={onInspectMember}
+                    onStopWatching={() => handleHideStream(share.uid)}
+                  />
+                ))}
+
+                <VideoReactionBurstsLayer bursts={reactionBursts} />
+              </div>
+
+              {watchGridMode && (
+                <aside className="flex flex-row gap-2 overflow-x-auto lg:flex-col lg:overflow-y-auto">
+                  {connectedMembers.slice(0, 6).map((m) => {
+                    const isSelf = m.uid === selfUid;
+                    const speaking = isSelf ? selfSpeaking : Boolean(speakingUids[m.uid]);
+                    return (
+                      <button
+                        key={m.uid}
+                        type="button"
+                        onClick={() => onInspectMember?.(m)}
+                        className={`flex min-w-[130px] flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-[#11131C] bg-white p-3 shadow-[2px_2px_0_#11131C] dark:border-[#353D5E] dark:bg-[#191E31] ${
+                          speaking ? 'ring-2 ring-[#48E58B]' : ''
+                        }`}
+                      >
+                        <DecoratedAvatar
+                          src={m.avatar}
+                          alt={m.displayName}
+                          decorationId={m.isBot ? null : m.avatarDecoration}
+                          sizeClass="h-12 w-12"
+                          isSpeaking={speaking}
+                          imgClassName="border-2 border-[#11131C] bg-white"
+                        />
+                        <span className="max-w-full truncate text-xs font-extrabold text-[#11131C] dark:text-white">
+                          {m.displayName}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </aside>
+              )}
+            </div>
+
+            <div className="flex justify-center">
+              <VideoReactionBar onBurst={triggerVideoBurst} />
+            </div>
+          </div>
         )}
 
-        {visibleRemoteShares.map((share) => (
-          <ScreenShareVideoCard
-            key={share.uid}
-            peerUid={share.uid}
-            title={`${share.displayName}'s Screen`}
-            stream={share.stream}
-            relayFrameUrl={share.relayFrameUrl}
-            subscribeRelayFrame={subscribeRelayFrame}
-            subscribeRelayStats={subscribeRelayStats}
-            getVideoStats={getVideoStats}
-            onP2pVideoLive={onP2pVideoLive}
-            viewers={share.viewers ?? []}
-            onInspectMember={onInspectMember}
-            onStopWatching={() => handleHideStream(share.uid)}
-          />
-        ))}
+        {!hasVisibleScreenShare && reactionBursts.length > 0 && (
+          <div className="pointer-events-none fixed inset-0 z-40">
+            <VideoReactionBurstsLayer bursts={reactionBursts} />
+          </div>
+        )}
 
         {/* Compact Speaker Badges bar while screen sharing so users see who is talking (and can Watch hidden streams) without hiding the main screen */}
         {hasVisibleScreenShare && (
@@ -1654,6 +1842,44 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
           </button>
         </div>
       </div>
+
+      {showAudioModal && (
+        <AudioProcessingModal
+          connectedMembers={connectedMembers}
+          selfUid={selfUid}
+          onClose={() => setShowAudioModal(false)}
+        />
+      )}
+
+      {showStatusModal && (
+        <VoiceStatusEditorModal
+          channelName={channelName}
+          initialEmoji={activeRoomStatus?.emoji}
+          initialText={activeRoomStatus?.text}
+          onSave={(emoji, text) => {
+            const me = connectedMembers.find((m) => m.uid === selfUid);
+            setVoiceChannelStatus(serverName, channelName, {
+              emoji,
+              text,
+              updatedBy: me?.displayName || 'Member',
+              updatedAtMs: Date.now(),
+            });
+          }}
+          onClear={() => setVoiceChannelStatus(serverName, channelName, null)}
+          onClose={() => setShowStatusModal(false)}
+        />
+      )}
+
+      {showVoiceChanger && (
+        <VoiceChangerModal onClose={() => setShowVoiceChanger(false)} />
+      )}
+
+      {showDjDeck && (
+        <DjCueDeckModal
+          roomName={channelName}
+          onClose={() => setShowDjDeck(false)}
+        />
+      )}
     </div>
   );
 };

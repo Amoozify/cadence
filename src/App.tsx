@@ -8611,79 +8611,29 @@ export default function App() {
     }
   };
 
-  const handleCreateServer = (
-    name: string,
-    options?: { iconUrl?: string; templateId?: string }
-  ) => {
+  const handleCreateServer = (name: string) => {
     const clean = name.trim().slice(0, ACCOUNT_LIMITS.SERVER_NAME_MAX);
     const words = clean.split(/\s+/).filter(Boolean);
     const shortCode =
       words.length >= 2
         ? `${words[0][0]}${words[1][0]}`.toUpperCase()
         : clean.slice(0, 2).toUpperCase();
-    const now = Date.now();
-    const id = `srv-${now}`;
+    const id = `srv-${Date.now()}`;
     const inviteCode = generateInviteCode().toLowerCase();
-    const tpl = options?.templateId || 'custom';
-    const textChannels =
-      tpl === 'gaming'
-        ? [
-            { id: `tc-${now}-1`, name: 'general', topic: `${clean} general chat` },
-            { id: `tc-${now}-2`, name: 'lfg-squad', topic: 'Find teammates & queue up' },
-            { id: `tc-${now}-3`, name: 'clips-highlights', topic: 'Drop your best plays' },
-          ]
-        : tpl === 'friends'
-        ? [
-            { id: `tc-${now}-1`, name: 'general', topic: `${clean} hangout chat` },
-            { id: `tc-${now}-2`, name: 'memes', topic: 'Memes, GIFs & chaos' },
-          ]
-        : tpl === 'study'
-        ? [
-            { id: `tc-${now}-1`, name: 'general', topic: `${clean} study chat` },
-            { id: `tc-${now}-2`, name: 'resources', topic: 'Notes, links & guides' },
-            { id: `tc-${now}-3`, name: 'homework-help', topic: 'Ask questions anytime' },
-          ]
-        : tpl === 'school'
-        ? [
-            { id: `tc-${now}-1`, name: 'general', topic: `${clean} club chat` },
-            { id: `tc-${now}-2`, name: 'announcements', topic: 'Club news & updates' },
-          ]
-        : tpl === 'creators'
-        ? [
-            { id: `tc-${now}-1`, name: 'general', topic: `${clean} studio chat` },
-            { id: `tc-${now}-2`, name: 'showcase', topic: 'Share your latest creations' },
-          ]
-        : tpl === 'local'
-        ? [
-            { id: `tc-${now}-1`, name: 'general', topic: `${clean} community chat` },
-            { id: `tc-${now}-2`, name: 'events', topic: 'Local meetups & plans' },
-          ]
-        : [
-            { id: `tc-${now}`, name: 'general', topic: `${clean} general chat` },
-          ];
-    const voiceChannels =
-      tpl === 'gaming'
-        ? [
-            { id: `vc-${now}-1`, name: 'Lobby', kind: 'voice' as const },
-            { id: `vc-${now}-2`, name: 'Squad Room', kind: 'voice' as const },
-          ]
-        : tpl === 'study'
-        ? [{ id: `vc-${now}-1`, name: 'Study Room', kind: 'voice' as const }]
-        : tpl === 'friends'
-        ? [{ id: `vc-${now}-1`, name: 'Hangout', kind: 'voice' as const }]
-        : [{ id: `vc-${now}`, name: 'General', kind: 'voice' as const }];
-
     const newSrv: DiscordServer = {
       id,
       ownerId: selfUid,
       name: clean,
       shortCode,
-      ...(options?.iconUrl ? { iconUrl: options.iconUrl } : {}),
       isPublic: false,
       inviteCode,
       memberIds: [selfUid],
-      textChannels,
-      voiceChannels,
+      textChannels: [
+        { id: `tc-${Date.now()}`, name: 'general', topic: `${clean} general chat` },
+      ],
+      voiceChannels: [
+        { id: `vc-${Date.now()}`, name: 'General', kind: 'voice' },
+      ],
     };
 
     setServers((prev) => [...prev, newSrv]);
@@ -11735,12 +11685,6 @@ export default function App() {
             isTyping
           )
         }
-        onOpenMusicPlayer={() => {
-          setNavMode('home');
-          setDestination({ kind: 'music' });
-        }}
-        onOpenServerInvite={() => setIsInviteModalOpen(true)}
-        onOpenServerSettings={() => setIsServerSettingsOpen(true)}
         onOpenExplore={(reelId) => {
           setFocusedPulseId(reelId ?? null);
           setNavMode('home');
@@ -12373,7 +12317,6 @@ export default function App() {
           onClose={() => setIsCreateServerOpen(false)}
           onCreate={handleCreateServer}
           onJoinByInvite={handleJoinServerByInvite}
-          defaultOwnerName={selfMember.displayName}
         />
       )}
 
