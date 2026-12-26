@@ -504,21 +504,21 @@ class PulseStore {
     }
   }
 
-  subscribe(cb: () => void): () => void {
+  subscribe = (cb: () => void): (() => void) => {
     this.listeners.add(cb);
     return () => {
       this.listeners.delete(cb);
     };
-  }
+  };
 
   private emit(): void {
     persistState(this.state);
     this.listeners.forEach((cb) => cb());
   }
 
-  getSnapshot(): StoredPulseState {
+  getSnapshot = (): StoredPulseState => {
     return this.state;
-  }
+  };
 
   isLiked(id: string): boolean {
     return this.state.likedIds.includes(id);
