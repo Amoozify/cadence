@@ -77,6 +77,7 @@ import {
   PartyHudState,
 } from '../lib/voskPartyModes';
 import { RpHudState } from '../lib/voskCityRpMode';
+import { TimeOfDayId } from '../lib/voskWorldEnvironment';
 import { VoskCityRpHud } from './VoskCityRpHud';
 
 type WorldPhase = 'loading' | 'lobby' | 'world';
@@ -238,6 +239,7 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
   const [partyHud, setPartyHud] = useState<PartyHudState | null>(null);
   const [rpHud, setRpHud] = useState<RpHudState | null>(null);
   const [isRpPhoneOpen, setIsRpPhoneOpen] = useState(false);
+  const [timeOfDay, setTimeOfDay] = useState<TimeOfDayId>('golden');
   const [npcSpeech, setNpcSpeech] = useState<Record<string, string>>({});
   const [telemetry, setTelemetry] = useState<WorldTelemetry>(DEFAULT_TELEMETRY);
   const [activeOverlayFeature, setActiveOverlayFeature] = useState<WorldOverlayFeatureId | null>(null);
@@ -1325,7 +1327,7 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
         </>
       )}
 
-      {/* VOSK CITY RP HUD (Cartoon GTA-Style Open World!) */}
+      {/* VOSK CITY RP HUD */}
       {phase === 'world' && activeGameMode === 'cityrp' && rpHud && !activeOverlayFeature && !isLockerOpen && (
         <VoskCityRpHud
           hud={rpHud}
@@ -1338,6 +1340,14 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
           onSpawnVehicle={(kind) => controllerRef.current?.rpSpawnVehicle(kind)}
           onSetWaypoint={(id) => controllerRef.current?.rpSetWaypoint(id)}
           onBribePolice={() => controllerRef.current?.rpBribePolice()}
+          onBankAction={(action, amount) => controllerRef.current?.rpBankAction(action, amount)}
+          onVehicleMod={(mod, colorHex) => controllerRef.current?.rpVehicleMod(mod, colorHex)}
+          onRefuel={() => controllerRef.current?.rpRefuel()}
+          onSetTimeOfDay={(tod) => {
+            setTimeOfDay(tod);
+            controllerRef.current?.setTimeOfDay(tod);
+          }}
+          onToggleFog={() => controllerRef.current?.rpToggleFog()}
           onHonk={() => controllerRef.current?.rpHonk()}
           onToggleSiren={() => controllerRef.current?.rpToggleSiren()}
           onOpenModes={() => setIsModePickerOpen(true)}
@@ -1480,22 +1490,23 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
           <div className="pointer-events-auto absolute top-16 left-4 z-30 flex flex-col items-start gap-1.5">
             <div className="relative h-28 w-28 overflow-hidden rounded-full border-2 border-[#38BDF8]/70 bg-[#0B1024]/92 shadow-2xl">
               <svg viewBox="0 0 112 112" className="h-full w-full">
-                {/* Expanded Inner Ring (r=64) & Outer Expressway (r=118) */}
-                <circle cx="56" cy="56" r={(64 / (WORLD_PLAYABLE_RADIUS + 8)) * 48} fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="2.8" />
-                <circle cx="56" cy="56" r={(118 / (WORLD_PLAYABLE_RADIUS + 8)) * 48} fill="none" stroke="rgba(229,169,60,0.34)" strokeWidth="2.8" />
-                <line x1="56" y1="10" x2="56" y2="102" stroke="rgba(255,255,255,0.16)" strokeWidth="2.2" />
-                <line x1="10" y1="56" x2="102" y2="56" stroke="rgba(255,255,255,0.16)" strokeWidth="2.2" />
-                <line x1="22" y1="22" x2="90" y2="90" stroke="rgba(255,255,255,0.12)" strokeWidth="1.8" />
-                <line x1="90" y1="22" x2="22" y2="90" stroke="rgba(255,255,255,0.12)" strokeWidth="1.8" />
-                {/* Emerald Lake (-94, -72, r=28) */}
-                <circle cx={mapCoord(-94)} cy={mapCoord(-72)} r={(28 / (WORLD_PLAYABLE_RADIUS + 8)) * 48} fill="rgba(43,109,130,0.75)" />
+                {/* 3-ring highway network (r=76, r=148, r=218) */}
+                <circle cx="56" cy="56" r={(76 / (WORLD_PLAYABLE_RADIUS + 8)) * 48} fill="none" stroke="rgba(255,255,255,0.24)" strokeWidth="2.4" />
+                <circle cx="56" cy="56" r={(148 / (WORLD_PLAYABLE_RADIUS + 8)) * 48} fill="none" stroke="rgba(229,169,60,0.34)" strokeWidth="2.4" />
+                <circle cx="56" cy="56" r={(218 / (WORLD_PLAYABLE_RADIUS + 8)) * 48} fill="none" stroke="rgba(148,163,184,0.28)" strokeWidth="2.2" />
+                <line x1="56" y1="10" x2="56" y2="102" stroke="rgba(255,255,255,0.16)" strokeWidth="2.0" />
+                <line x1="10" y1="56" x2="102" y2="56" stroke="rgba(255,255,255,0.16)" strokeWidth="2.0" />
+                <line x1="22" y1="22" x2="90" y2="90" stroke="rgba(255,255,255,0.11)" strokeWidth="1.6" />
+                <line x1="90" y1="22" x2="22" y2="90" stroke="rgba(255,255,255,0.11)" strokeWidth="1.6" />
+                {/* Emerald Lake (-112, -86, r=34) */}
+                <circle cx={mapCoord(-112)} cy={mapCoord(-86)} r={(34 / (WORLD_PLAYABLE_RADIUS + 8)) * 48} fill="rgba(34,116,144,0.82)" />
                 {/* Blips: Stars, Cars, VR Zones, Remote Players */}
                 {telemetry.blips.map((b, i) => (
                   <circle
                     key={i}
                     cx={mapCoord(b.x)}
                     cy={mapCoord(b.z)}
-                    r={b.kind === 'zone' ? 3.2 : b.kind === 'car' ? 2.6 : b.kind === 'remote' ? 2.8 : 1.9}
+                    r={b.kind === 'zone' ? 3.0 : b.kind === 'car' ? 2.4 : b.kind === 'remote' ? 2.6 : 1.8}
                     fill={b.color}
                   />
                 ))}
@@ -1505,12 +1516,36 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
                 </g>
               </svg>
             </div>
-            <div className="flex items-center gap-2 rounded-xl bg-[#0E1328]/88 px-2.5 py-1 font-mono text-[10px] font-bold text-white ring-1 ring-white/15">
+            <div className="flex items-center gap-2 rounded-xl bg-[#0b0f17]/86 px-2.5 py-1 font-mono text-[10px] font-bold text-white border border-white/12">
               <Star className="h-3 w-3 fill-[#FACC15] text-[#FACC15]" />
               <span>{telemetry.starsCollected}/{telemetry.totalStars}</span>
               <span className="text-white/30">·</span>
               <Flame className="h-3 w-3 text-[#4ADE80]" />
               <span>{telemetry.ringsCleared}/{telemetry.totalRings}</span>
+            </div>
+            <div className="flex items-center gap-0.5 rounded-lg border border-white/12 bg-[#0b0f17]/84 p-0.5">
+              {(
+                [
+                  ['day', 'Day'],
+                  ['golden', 'Gold'],
+                  ['sunset', 'Dusk'],
+                  ['night', 'Night'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setTimeOfDay(id);
+                    controllerRef.current?.setTimeOfDay(id);
+                  }}
+                  className={`rounded-md px-1.5 py-0.5 font-mono text-[9px] font-semibold transition-colors ${
+                    timeOfDay === id ? 'bg-amber-400/90 text-[#0b0f17]' : 'text-white/65 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
 
