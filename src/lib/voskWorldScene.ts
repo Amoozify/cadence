@@ -352,6 +352,7 @@ export interface VoskWorldController {
   rpRefuel: () => void;
   rpToggleFog: () => void;
   setTimeOfDay: (tod: TimeOfDayId) => void;
+  setLobbyCameraMode: (mode: 'cover' | 'lobby', autoOrbit?: boolean) => void;
   updateRemotePlayer: (packet: WorldPlayerStatePacket) => void;
   removeRemotePlayer: (uid: string) => void;
   resetCamera: () => void;
@@ -889,7 +890,7 @@ export function createVoskWorldScene(
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.96;
+  renderer.toneMappingExposure = 1.06;
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = !isSoftwareGl;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1859,9 +1860,16 @@ export function createVoskWorldScene(
   };
 
   const handleKeyUp = (e: KeyboardEvent) => pressedKeys.delete(e.code);
+  let lobbyDragActive = false;
+  let lobbyLastX = 0;
   const handlePointerDown = (e: PointerEvent) => {
-    if (currentMode !== 'world' || cameraFocus !== 'default') return;
     if (e.button !== 0) return;
+    if (currentMode === 'lobby') {
+      lobbyDragActive = true;
+      lobbyLastX = e.clientX;
+      return;
+    }
+    if (currentMode !== 'world' || cameraFocus !== 'default') return;
     // Try pointer lock for seamless infinite 360° look (gracefully falls back to free hover-look in iframes)
     if (e.pointerType === 'mouse' && document.pointerLockElement !== renderer.domElement) {
       try {
@@ -1884,6 +1892,14 @@ export function createVoskWorldScene(
     }
   };
   const handlePointerMove = (e: PointerEvent) => {
+    if (currentMode === 'lobby') {
+      if (lobbyDragActive) {
+        const dx = THREE.MathUtils.clamp(e.clientX - lobbyLastX, -60, 60);
+        lobbyLastX = e.clientX;
+        lobby.setOrbitYawDelta?.(dx * 0.005);
+      }
+      return;
+    }
     if (currentMode !== 'world' || cameraFocus !== 'default') {
       hasHoverPos = false;
       return;
@@ -1913,8 +1929,10 @@ export function createVoskWorldScene(
   };
   const handlePointerLeave = () => {
     hasHoverPos = false;
+    lobbyDragActive = false;
   };
   const handlePointerUp = (e: PointerEvent) => {
+    lobbyDragActive = false;
     if (activePointerId === e.pointerId) resetPointerDrag();
   };
   const handleWheel = (e: WheelEvent) => {
@@ -1922,6 +1940,7 @@ export function createVoskWorldScene(
     camDistance = THREE.MathUtils.clamp(camDistance + e.deltaY * 0.01, 7.8, 22);
   };
   const handleBlur = () => {
+    lobbyDragActive = false;
     resetPointerDrag();
     pressedKeys.clear();
   };
@@ -3033,6 +3052,9 @@ export function createVoskWorldScene(
     },
     setTimeOfDay: (tod) => {
       applyTimeOfDay(tod);
+    },
+    setLobbyCameraMode: (mode, autoOrbit = true) => {
+      lobby.setCameraMode?.(mode, autoOrbit);
     },
     updateRemotePlayer: (packet) => {
       // Ignore world movement packets if player is still in the separate lobby room

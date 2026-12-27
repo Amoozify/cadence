@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   Car,
   Check,
+  ChevronDown,
+  ChevronUp,
   Coins,
   Compass,
   Copy,
@@ -22,6 +24,8 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  Pause,
+  Play,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -80,7 +84,7 @@ import { RpHudState } from '../lib/voskCityRpMode';
 import { TimeOfDayId } from '../lib/voskWorldEnvironment';
 import { VoskCityRpHud } from './VoskCityRpHud';
 
-type WorldPhase = 'loading' | 'lobby' | 'world';
+type WorldPhase = 'loading' | 'cover' | 'lobby' | 'world';
 
 export type WorldOverlayFeatureId =
   | 'friends'
@@ -252,6 +256,8 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
   const [isEmoteOpen, setIsEmoteOpen] = useState(false);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [isLobbyPanelOpen, setIsLobbyPanelOpen] = useState(false);
+  const [lobbyDockCollapsed, setLobbyDockCollapsed] = useState(false);
+  const [autoTrailer, setAutoTrailer] = useState(true);
   const [copiedKey, setCopiedKey] = useState<'code' | 'link' | null>(null);
   const [invitedUids, setInvitedUids] = useState<Record<string, boolean>>({});
   const [chatInput, setChatInput] = useState('');
@@ -355,8 +361,8 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
     const progTimer = window.setInterval(() => setLoadingProgress((p) => Math.min(100, p + 22)), 200);
     const doneTimer = window.setTimeout(() => {
       setLoadingProgress(100);
-      setPhase('lobby');
-    }, 1350);
+      setPhase('cover');
+    }, 850);
     return () => {
       window.clearInterval(tipTimer);
       window.clearInterval(progTimer);
@@ -583,7 +589,8 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
 
   useEffect(() => {
     controllerRef.current?.setMode(phase === 'world' ? 'world' : 'lobby');
-  }, [phase]);
+    controllerRef.current?.setLobbyCameraMode(phase === 'cover' ? 'cover' : 'lobby', autoTrailer);
+  }, [phase, autoTrailer]);
   useEffect(() => {
     controllerRef.current?.setSelfSpeaking(effectiveSelfSpeaking);
   }, [effectiveSelfSpeaking]);
@@ -881,11 +888,13 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
   };
 
   const nameplatePlayers = useMemo(() => {
-    if (phase === 'lobby') {
+    if (phase === 'lobby' || phase === 'cover') {
       return orderedLobbyMembers.map((m, idx) => ({
         uid: m.uid,
         displayName: m.displayName,
         username: m.username,
+        avatar: m.avatar,
+        outfitLabel: (WORLD_OUTFITS.find((o) => o.id === m.outfitId)?.label ?? 'Explorer'),
         speaking: m.uid === selfMember.uid ? effectiveSelfSpeaking : (m.isSpeaking || Boolean(speakingUids[m.uid])) && !m.isMuted,
         isMuted: m.uid === selfMember.uid ? !isWorldMicActive : m.isMuted,
         isReady: m.isReady,
@@ -898,6 +907,8 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
         uid: selfMember.uid,
         displayName: selfMember.displayName,
         username: selfMember.username,
+        avatar: selfMember.avatar,
+        outfitLabel: (WORLD_OUTFITS.find((o) => o.id === outfitId)?.label ?? 'Explorer'),
         speaking: effectiveSelfSpeaking,
         isMuted: !isWorldMicActive,
         isReady,
@@ -910,6 +921,8 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
         uid,
         displayName: st.displayName,
         username: st.username,
+        avatar: st.avatar ?? '',
+        outfitLabel: (WORLD_OUTFITS.find((o) => o.id === st.outfitId)?.label ?? 'Explorer'),
         speaking: (st.speaking || Boolean(speakingUids[uid])) && !st.isMuted,
         isMuted: st.isMuted,
         isReady: true,
@@ -918,7 +931,7 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
       });
     }
     return list;
-  }, [phase, orderedLobbyMembers, selfMember, effectiveSelfSpeaking, isWorldMicActive, isReady, isHost, hostUid, remoteStates, speakingUids]);
+  }, [phase, orderedLobbyMembers, selfMember, outfitId, effectiveSelfSpeaking, isWorldMicActive, isReady, isHost, hostUid, remoteStates, speakingUids]);
 
   const handleTopTabClick = (tabId: 'play' | 'locker' | WorldOverlayFeatureId) => {
     if (tabId === 'play') {
@@ -1053,7 +1066,7 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
         </div>
       )}
 
-      {/* Floating [+] Invite Slot Markers over Empty Lobby Pedestals (wrapper owns translate3d so hover NEVER shifts/glitches!) */}
+      {/* Floating [+] Invite Slot Markers over Empty Lobby Pedestals (hidden when showing cover) */}
       {phase === 'lobby' && (
         <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
           {[0, 1, 2, 3].map((idx) => (
@@ -1069,17 +1082,17 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
                 type="button"
                 onClick={() => setIsInviteModalOpen(true)}
                 aria-label="Invite friend to lobby pedestal"
-                className="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-white/65 bg-[#141A33]/82 text-white shadow-xl transition-[background-color,border-color,color,transform] duration-150 hover:scale-110 hover:border-white hover:bg-[#38BDF8] hover:text-[#0F172A] active:scale-95"
+                className="flex h-10 w-10 items-center justify-center rounded-xl border-2 border-[#1c140e] bg-[#241912]/80 text-[#f5e6c8] shadow-[2px_2px_0_#1c140e] transition-transform duration-150 hover:scale-110 hover:bg-[#f5c76e] hover:text-[#1c140e] active:scale-95"
               >
-                <Plus className="h-5 w-5 stroke-[2.8]" />
+                <Plus className="h-5 w-5 stroke-[2.6]" />
               </button>
             </div>
           ))}
         </div>
       )}
 
-      {/* Overhead 3D Player Nameplates with Crown, @username, Live Voice Icon & Ready */}
-      {phase !== 'loading' && (
+      {/* Overhead 3D Player Nameplates (Dustdown-inspired warm dark pill with avatar & READY badge!) */}
+      {(phase === 'lobby' || phase === 'world') && (
         <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
           {nameplatePlayers.map((p) => {
             const bubble = chatBubbles[p.uid];
@@ -1108,24 +1121,51 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
                     </span>
                   </div>
                 )}
-                <span className="font-mono text-[10px] font-bold text-white/90" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.9)' }}>
-                  @{p.username}
-                </span>
-                <div className="flex items-center gap-1.5 rounded-lg bg-[#0E1328]/90 px-2.5 py-0.5 text-white ring-1 ring-white/20 shadow-lg">
-                  {p.isHost && <Crown className="h-3.5 w-3.5 shrink-0 fill-[#FACC15] text-[#F59E0B]" />}
-                  <span className="max-w-[120px] truncate font-display text-xs font-extrabold">{p.displayName}</span>
-                  <span
-                    className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${
-                      p.speaking ? 'bg-[#22C55E] text-[#11131C]' : p.isMuted ? 'bg-[#F43F5E] text-white' : 'bg-[#38BDF8] text-[#11131C]'
-                    }`}
-                  >
-                    {p.isMuted && !p.speaking ? <MicOff className="h-2.5 w-2.5 stroke-[2.5]" /> : <Mic className="h-2.5 w-2.5 stroke-[2.5]" />}
-                  </span>
-                </div>
-                {phase === 'lobby' && (
-                  <span className={`font-display text-[11px] font-extrabold ${p.isReady ? 'text-[#4ADE80]' : 'text-[#FB7185]'}`} style={{ textShadow: '0 1px 4px rgba(0,0,0,0.95)' }}>
-                    {p.isReady ? 'Ready' : 'Not Ready'}
-                  </span>
+                {phase === 'lobby' ? (
+                  <div className="flex flex-col items-center">
+                    <div className="flex items-center gap-2 rounded-xl border-2 border-[#1c140e] bg-[#241912]/92 px-2.5 py-1.5 text-[#fff4dc] shadow-[0_4px_12px_rgba(0,0,0,0.35)]">
+                      {p.avatar ? (
+                        <img src={p.avatar} alt={p.displayName} className="h-6 w-6 shrink-0 rounded-full border border-[#f5c76e]/50 object-cover" />
+                      ) : (
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#3d2b1c] font-display text-[10px] font-black text-[#f5c76e]">
+                          {p.displayName.slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                      <div className="leading-tight">
+                        <div className="flex items-center gap-1.5">
+                          <span className="max-w-[105px] truncate font-display text-xs font-black text-[#fff6e5]">
+                            {p.displayName}
+                          </span>
+                          {p.isReady && (
+                            <span className="rounded bg-[#48E58B] px-1 py-0.5 text-[9px] font-black uppercase text-[#11131C]">
+                              Ready
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[9px] font-extrabold uppercase tracking-wider text-[#f5c76e]">
+                          {p.outfitLabel}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="-mt-1.5 h-2.5 w-2.5 rotate-45 border-r-2 border-b-2 border-[#1c140e] bg-[#241912]/92" />
+                  </div>
+                ) : (
+                  <>
+                    <span className="font-mono text-[10px] font-bold text-white/90" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.9)' }}>
+                      @{p.username}
+                    </span>
+                    <div className="flex items-center gap-1.5 rounded-lg bg-[#0E1328]/90 px-2.5 py-0.5 text-white ring-1 ring-white/20 shadow-lg">
+                      {p.isHost && <Crown className="h-3.5 w-3.5 shrink-0 fill-[#FACC15] text-[#F59E0B]" />}
+                      <span className="max-w-[120px] truncate font-display text-xs font-extrabold">{p.displayName}</span>
+                      <span
+                        className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${
+                          p.speaking ? 'bg-[#22C55E] text-[#11131C]' : p.isMuted ? 'bg-[#F43F5E] text-white' : 'bg-[#38BDF8] text-[#11131C]'
+                        }`}
+                      >
+                        {p.isMuted && !p.speaking ? <MicOff className="h-2.5 w-2.5 stroke-[2.5]" /> : <Mic className="h-2.5 w-2.5 stroke-[2.5]" />}
+                      </span>
+                    </div>
+                  </>
                 )}
               </div>
             );
@@ -1148,8 +1188,181 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
         </div>
       )}
 
-      {/* Shared Fortnite-Style Floating Top Nav Tabs */}
-      {phase !== 'loading' && (
+      {/* PHASE 2: Cinematic Dustdown-Style Cover Landing over LIVE sunlit 3D Vosk Plaza! */}
+      {phase === 'cover' && (
+        <div className="pointer-events-none absolute inset-0 z-30 flex flex-col justify-between p-4 sm:p-6">
+          {/* Subtle readability vignette on left/bottom without darkening the sunlit center sky & town */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(90deg, rgba(16,18,22,0.78) 0%, rgba(16,18,22,0.34) 44%, rgba(16,18,22,0.06) 72%, rgba(16,18,22,0.22) 100%)',
+            }}
+          />
+
+          {/* Top Bar */}
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {onOpenMobileSidebar && (
+                <button
+                  type="button"
+                  onClick={onOpenMobileSidebar}
+                  className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-xl border-2 border-[#1c140e] bg-[#f5e6c8] text-[#1c140e] shadow-[2px_2px_0_#1c140e] lg:hidden"
+                >
+                  <Menu className="h-5 w-5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setPhase('lobby')}
+                className="pointer-events-auto inline-flex items-center gap-2 rounded-full border-2 border-[#1c140e] bg-[#f5e6c8] px-4 py-1.5 font-display text-xs font-black text-[#1c140e] shadow-[2px_2px_0_#1c140e] hover:bg-[#ffe8b3]"
+              >
+                <Compass className="h-3.5 w-3.5" />
+                <span>3D Lobby</span>
+              </button>
+            </div>
+
+            <div className="pointer-events-auto flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAutoTrailer((v) => !v)}
+                className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#12161c]/88 px-3 py-1.5 font-mono text-[10px] font-bold tracking-wider text-emerald-300"
+              >
+                <span>{autoTrailer ? 'AUTO TRAILER' : 'CAMERA PAUSED'}</span>
+                {autoTrailer ? <Pause className="h-3 w-3 text-white/80" /> : <Play className="h-3 w-3 text-white/80" />}
+              </button>
+              <button
+                type="button"
+                onClick={handleWorldMicClick}
+                aria-label={isWorldMicActive ? 'Mute mic' : 'Enable mic'}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-[#12161c]/88 text-white hover:bg-[#1e2630]"
+              >
+                {isWorldMicActive ? <Mic className="h-4 w-4 text-emerald-300" /> : <MicOff className="h-4 w-4 text-white/75" />}
+              </button>
+            </div>
+          </div>
+
+          {/* Bottom Split: Hero Title & CTAs Left, Structured Spec Card Right */}
+          <div className="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+            <div className="pointer-events-auto max-w-xl">
+              <h1
+                className="font-display text-5xl font-black tracking-tight text-white sm:text-6xl"
+                style={{ textShadow: '0 4px 20px rgba(0,0,0,0.45)' }}
+              >
+                VOSK WORLD
+              </h1>
+              <p className="mt-1.5 font-display text-base font-extrabold text-[#f5e6c8] sm:text-lg" style={{ textShadow: '0 2px 10px rgba(0,0,0,0.4)' }}>
+                Sunlit Open World · Los Vosk City RP · Party Modes
+              </p>
+
+              {/* Action Row matching Dustdown 3D's clean cover hierarchy */}
+              <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setPhase('lobby')}
+                  className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-[#1c140e] bg-[#f5c76e] px-6 font-display text-sm font-black text-[#1c140e] shadow-[0_4px_0_#1c140e] transition-transform hover:bg-[#ffe094] active:translate-y-0.5"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  <span>Play World</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsLockerOpen(true)}
+                  className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#1c140e] bg-[#241912]/90 text-[#f5e6c8] shadow-[0_4px_0_#1c140e] hover:bg-[#3a281d]"
+                  title="Locker"
+                >
+                  <Shirt className="h-4 w-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsInviteModalOpen(true)}
+                  className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-[#1c140e] bg-[#38bdf8] px-5 font-display text-sm font-black text-[#0f172a] shadow-[0_4px_0_#1c140e] hover:bg-[#7dd3fc]"
+                >
+                  <Send className="h-4 w-4" />
+                  <span>Invite Squad</span>
+                </button>
+
+                <form onSubmit={handleJoinCustomCode} className="flex items-center gap-1.5">
+                  <input
+                    value={joinCodeInput}
+                    onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                    placeholder="ROOM VSK-..."
+                    maxLength={12}
+                    className="h-11 w-32 rounded-full border-2 border-white/20 bg-[#12161c]/88 px-3.5 font-mono text-xs font-bold uppercase text-white placeholder:text-white/45 focus:border-[#f5c76e] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="h-11 rounded-full border-2 border-[#1c140e] bg-[#f5e6c8] px-4 font-display text-xs font-black text-[#1c140e] shadow-[0_4px_0_#1c140e] hover:bg-white"
+                  >
+                    Join
+                  </button>
+                </form>
+              </div>
+
+              {/* Meta Row */}
+              <div className="mt-4 flex flex-wrap items-center gap-2.5 text-xs font-bold text-white/90">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#f5c76e] px-2.5 py-0.5 font-mono text-[11px] font-black text-[#1c140e]">
+                  <Star className="h-3 w-3 fill-current" /> 4.9
+                </span>
+                <span>2026</span>
+                <span className="text-white/40">·</span>
+                <span>Open World</span>
+                <span className="text-white/40">·</span>
+                <span>Squad 1–{lobbySettings.maxPlayers}</span>
+              </div>
+
+              <p className="mt-3 max-w-lg text-sm leading-relaxed font-semibold text-white/92" style={{ textShadow: '0 1px 8px rgba(0,0,0,0.45)' }}>
+                Gather your squad on the sunlit main street of Vosk Plaza. Choose your mode — Vosk Valley open world, Los Vosk City RP, Fall Vosk, or Stunt Rally — customize your hero, and launch together in full 3D.
+              </p>
+            </div>
+
+            {/* Right Spec Card matching Dustdown 3D's bottom-right card */}
+            <div className="pointer-events-auto w-full max-w-[290px] rounded-2xl border border-white/15 bg-[#12161e]/90 p-4 text-xs text-white shadow-2xl">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 border-b border-white/8 pb-2">
+                  <span className="text-white/55">Selected Map</span>
+                  <span className="font-display font-black text-white">
+                    {GAME_MODES.find((g) => g.id === activeGameMode)?.title ?? 'Vosk Valley'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 border-b border-white/8 pb-2">
+                  <span className="text-white/55">Room Code</span>
+                  <span className="font-mono font-bold text-[#f5c76e]">{roomCode}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 border-b border-white/8 pb-2">
+                  <span className="text-white/55">Squad Size</span>
+                  <span className="font-semibold text-white">1–{lobbySettings.maxPlayers} Players + Bots</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 border-b border-white/8 pb-2">
+                  <span className="text-white/55">Controls</span>
+                  <span className="font-mono text-[11px] font-semibold text-white/90">WASD · F · Space · E</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 border-b border-white/8 pb-2">
+                  <span className="text-white/55">Player Level</span>
+                  <span className="font-mono font-bold text-[#f5c76e]">LVL {playerLevel}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-white/55">Status</span>
+                  <span className="font-bold text-emerald-400">
+                    {connStatus === 'connected' ? '3D Multiplayer Live' : 'Ready to Launch'}
+                  </span>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap justify-end gap-1.5 font-mono text-[9px] font-bold text-white/65 uppercase">
+                <span className="rounded border border-white/15 bg-white/5 px-2 py-0.5">Sunlit 3D</span>
+                <span className="rounded border border-white/15 bg-white/5 px-2 py-0.5">60 FPS</span>
+                <span className="rounded border border-white/15 bg-white/5 px-2 py-0.5">Instant Play</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Shared Top Nav Tabs (shown in active 'world' phase only so cover & lobby stay crisp like Dustdown 3D!) */}
+      {phase === 'world' && (
         <div className="pointer-events-none absolute top-3 right-3 left-3 z-30 flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             {onOpenMobileSidebar && (
@@ -1219,110 +1432,183 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
         </div>
       )}
 
-      {/* LOBBY PHASE: Fortnite-style Corner Controls */}
+      {/* PHASE 3: DUSTDOWN-STYLE SUNLIT 3D LOBBY HUD (Minimal Top Bar + Unified Collapsible Bottom Control Dock!) */}
       {phase === 'lobby' && !activeOverlayFeature && !isLockerOpen && (
         <>
-          <div className="pointer-events-auto absolute top-16 left-3.5 z-30 w-[238px] rounded-2xl bg-[#0E1328]/92 p-3 text-white ring-1 ring-white/15 shadow-xl">
-            <div className="flex items-center justify-between">
-              <span className="font-display text-xs font-black text-[#38BDF8]">{lobbySettings.lobbyTitle.toUpperCase()}</span>
-              <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white/80">
-                {connStatus === 'connected' ? 'LIVE' : connStatus === 'connecting' ? 'SYNC' : 'LOCAL'}
-              </span>
-            </div>
-            <div className="mt-1.5 flex items-center justify-between">
-              <button type="button" onClick={() => handleCopy('code', roomCode)} className="inline-flex items-center gap-1 font-mono text-xs font-extrabold hover:text-[#FDE047]">
-                {roomCode}
-                {copiedKey === 'code' ? <Check className="h-3.5 w-3.5 text-[#4ADE80]" /> : <Copy className="h-3 w-3 text-white/60" />}
-              </button>
-              <span className="font-mono text-[11px] text-white/75 tabular-nums">{totalCount}/{lobbySettings.maxPlayers} · {readyCount}/{totalCount} Ready</span>
-            </div>
-            <div className="mt-2 flex gap-1.5">
-              <button type="button" onClick={() => setIsInviteModalOpen(true)} className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-[#4B55F6] py-1.5 font-display text-[11px] font-extrabold">
-                <UserPlus className="h-3 w-3" /> Invite
-              </button>
-              <button type="button" onClick={() => setIsLobbyPanelOpen((v) => !v)} className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 font-display text-[11px] font-extrabold">
-                <Users className="h-3 w-3" /> Manage
-              </button>
-            </div>
-          </div>
-
-          <div className="pointer-events-none absolute right-4 bottom-20 z-30 flex flex-col gap-2">
-            <div className="flex h-14 w-14 flex-col items-center justify-center rounded-2xl bg-[#0E1328]/90 text-white ring-1 ring-white/20">
-              <span className="font-mono text-[9px] text-white/60">LVL</span>
-              <span className="font-display text-lg font-black leading-none tabular-nums">{playerLevel}</span>
-            </div>
-            <div className="flex h-12 w-14 flex-col items-center justify-center rounded-2xl bg-[#0E1328]/90 text-white ring-1 ring-[#FACC15]/35">
-              <Flame className="h-4 w-4 text-[#FB923C]" />
-              <span className="font-mono text-[10px] font-extrabold tabular-nums">{dailyStreak}d</span>
-            </div>
-          </div>
-
-          <div className="pointer-events-auto absolute bottom-5 left-4 z-30 w-[258px] rounded-2xl border border-white/15 bg-[#101621]/95 p-3.5 text-white shadow-2xl">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h2 className="font-display text-lg font-black tracking-wide text-white">
-                  {GAME_MODES.find((g) => g.id === activeGameMode)?.title ?? 'VOSK VALLEY'}
-                </h2>
-                <p className="text-[11px] font-medium text-white/60">
-                  {totalCount > 1 ? `Squad Hangar · ${totalCount} players` : 'Solo Hangar · Ready to deploy'}
-                </p>
+          {/* Clean Top Bar (Zero left/right side cards cluttering the sunlit town street!) */}
+          <div className="pointer-events-auto absolute inset-x-0 top-0 z-30 flex flex-wrap items-center justify-between gap-2 p-3 sm:p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2 rounded-xl border-2 border-[#1c140e] bg-[#241912]/90 px-3 py-1.5 text-[#fff4dc] shadow-[2px_2px_0_#1c140e]">
+                <span className="font-display text-sm font-black tracking-wide text-[#f5c76e] uppercase">
+                  Vosk World
+                </span>
+                <span className="text-[#8a6f52]">·</span>
+                <span className="font-mono text-xs font-black tracking-wider">{roomCode}</span>
+                <span className="rounded bg-[#3b2b1e] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#d8c4a4] uppercase">
+                  {connStatus === 'connected' ? 'Live' : connStatus === 'connecting' ? 'Sync' : 'Local'}
+                </span>
               </div>
+
+              <button
+                type="button"
+                onClick={() => handleCopy('code', roomCode)}
+                className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#1c140e] bg-[#f5e6c8] px-3 py-1.5 font-display text-xs font-black text-[#1c140e] shadow-[2px_2px_0_#1c140e] hover:bg-[#ffe7a8]"
+              >
+                {copiedKey === 'code' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>{copiedKey === 'code' ? 'Copied' : 'Copy Code'}</span>
+              </button>
+
+              <form onSubmit={handleJoinCustomCode} className="hidden items-center gap-1.5 sm:flex">
+                <input
+                  value={joinCodeInput}
+                  onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                  placeholder="Join VSK-..."
+                  maxLength={12}
+                  className="h-8 w-28 rounded-xl border-2 border-[#1c140e] bg-[#241912]/90 px-2.5 font-mono text-xs font-black uppercase text-[#fff4dc] placeholder:text-[#a89074] focus:border-[#f5c76e] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="h-8 rounded-xl border-2 border-[#1c140e] bg-[#d9a441] px-2.5 font-display text-xs font-black text-[#1c140e] shadow-[2px_2px_0_#1c140e] hover:bg-[#ecc060]"
+                >
+                  Join
+                </button>
+              </form>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsLockerOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#1c140e] bg-[#f5e6c8] px-3 py-1.5 font-display text-xs font-black text-[#1c140e] shadow-[2px_2px_0_#1c140e] hover:bg-[#ffe7a8]"
+              >
+                <Shirt className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Locker</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsLobbyPanelOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#1c140e] bg-[#241912]/90 px-3 py-1.5 font-display text-xs font-black text-[#fff4dc] shadow-[2px_2px_0_#1c140e] hover:bg-[#3a2a1e]"
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{totalCount}/{lobbySettings.maxPlayers}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsInviteModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#1c140e] bg-[#38BDF8] px-3 py-1.5 font-display text-xs font-black text-[#11131C] shadow-[2px_2px_0_#1c140e] hover:bg-[#7DD3FC]"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Invite Friends</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleWorldMicClick}
+                aria-label={isWorldMicActive ? 'Mute mic' : 'Enable mic'}
+                className={`flex h-8 w-8 items-center justify-center rounded-xl border-2 border-[#1c140e] shadow-[2px_2px_0_#1c140e] ${
+                  isWorldMicActive ? 'bg-[#48E58B] text-[#11131C]' : 'bg-[#241912]/90 text-[#fff4dc]'
+                }`}
+              >
+                {isWorldMicActive ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
+              </button>
+
               {isHost && (
                 <button
                   type="button"
                   onClick={handleTogglePrivacy}
                   title="Toggle Lobby Privacy"
-                  className="rounded-lg border border-white/15 bg-white/8 px-2 py-1 text-[10px] font-bold text-white/85 hover:bg-white/15"
+                  className="flex h-8 w-8 items-center justify-center rounded-xl border-2 border-[#1c140e] bg-[#241912]/90 text-[#fff4dc] shadow-[2px_2px_0_#1c140e]"
                 >
                   {lobbySettings.isPrivate ? <Lock className="h-3.5 w-3.5 text-amber-400" /> : <Globe className="h-3.5 w-3.5 text-emerald-400" />}
                 </button>
               )}
-            </div>
 
-            <button
-              type="button"
-              onClick={() => setIsModePickerOpen(true)}
-              className="mt-2.5 flex w-full items-center justify-between rounded-xl border border-white/12 bg-white/6 px-3 py-2 text-left text-xs font-bold text-white/90 hover:bg-white/12"
-            >
-              <span className="truncate">Map: {GAME_MODES.find((g) => g.id === activeGameMode)?.title ?? 'Vosk Valley'}</span>
-              <span className="font-mono text-[10px] text-amber-300">CHANGE</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsReady((v) => !v)}
-              className={`mt-2.5 flex h-10 w-full items-center justify-center gap-2 rounded-xl border font-display text-xs font-black tracking-wider transition-colors ${
-                isReady
-                  ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
-                  : 'border-white/20 bg-white/10 text-white hover:bg-white/18'
-              }`}
-            >
-              {isReady && <Check className="h-4 w-4 stroke-[2.8]" />}
-              {isReady ? 'READY — CLICK TO UNREADY' : 'READY UP'}
-            </button>
-
-            {isHost ? (
               <button
                 type="button"
-                onClick={handleStartWorld}
-                disabled={!canStart}
-                className={`mt-2 flex h-12 w-full items-center justify-center rounded-xl font-display text-sm font-black tracking-wider transition-all ${
-                  canStart
-                    ? 'bg-emerald-400 text-[#0c1410] shadow-lg hover:bg-emerald-300 active:scale-[0.99]'
-                    : 'cursor-not-allowed border border-white/10 bg-white/8 text-white/45'
-                }`}
+                onClick={() => setPhase('cover')}
+                aria-label="Back to cover"
+                className="flex h-8 w-8 items-center justify-center rounded-xl border-2 border-[#1c140e] bg-[#b8422a] text-white shadow-[2px_2px_0_#1c140e] hover:bg-[#d15238]"
               >
-                {canStart ? 'START GAME' : `WAITING (${readyCount}/${totalCount} READY)`}
+                <X className="h-4 w-4" />
               </button>
-            ) : (
-              <div className="mt-2 flex h-12 w-full items-center justify-center rounded-xl border border-white/10 bg-white/6 px-3 text-center text-[11px] font-semibold text-white/75">
-                {allReady
-                  ? 'Everyone ready — waiting for party leader...'
-                  : isReady
-                    ? `Waiting for squad (${readyCount}/${totalCount} ready)`
-                    : 'Press Ready Up so leader can start'}
+            </div>
+          </div>
+
+          {/* Unified Collapsible Bottom Control Dock (100% unobstructed sunlit town street!) */}
+          <div
+            className={`pointer-events-auto absolute bottom-4 left-1/2 z-30 flex w-[min(940px,95vw)] -translate-x-1/2 flex-col items-center transition-transform duration-200 ${
+              lobbyDockCollapsed ? 'translate-y-[calc(100%-34px)]' : 'translate-y-0'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setLobbyDockCollapsed((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-t-xl border-x-2 border-t-2 border-[#1c140e] bg-[#241912]/95 px-3 py-1 font-mono text-[10px] font-black tracking-wider text-[#f5c76e] uppercase"
+            >
+              {lobbyDockCollapsed ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              <span>{lobbyDockCollapsed ? 'Show Controls' : 'Hide Controls'}</span>
+            </button>
+
+            <div className="flex w-full flex-col gap-3 rounded-2xl border-2 border-[#1c140e] bg-[#241912]/95 p-3 shadow-[0_10px_28px_rgba(0,0,0,0.45)] sm:flex-row sm:items-center sm:justify-between">
+              {/* Map / Mode Selection Cards */}
+              <div className="grid flex-1 grid-cols-2 gap-2 sm:grid-cols-4">
+                {GAME_MODES.slice(0, 4).map((m) => {
+                  const active = activeGameMode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setActiveGameMode(m.id)}
+                      className={`flex flex-col items-start rounded-xl border-2 px-2.5 py-2 text-left transition-all ${
+                        active
+                          ? 'border-[#f5c76e] bg-[#3d291c] text-white shadow-[2px_2px_0_#000]'
+                          : 'border-[#3d2c20] bg-[#1a120d] text-[#d8c4a4] hover:border-[#8a6f52]'
+                      }`}
+                    >
+                      <div className="flex w-full items-center justify-between gap-1">
+                        <span className="truncate font-display text-xs font-black">{m.title}</span>
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/40" style={{ background: m.gradient }} />
+                      </div>
+                      <span className="mt-0.5 truncate text-[10px] font-bold text-[#c2a882]">{m.badge}</span>
+                    </button>
+                  );
+                })}
               </div>
-            )}
+
+              {/* Ready & Start World Buttons */}
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsReady((v) => !v)}
+                  className={`inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border-2 border-[#1c140e] px-4 font-display text-xs font-black shadow-[2px_2px_0_#000] ${
+                    isReady
+                      ? 'bg-[#48E58B] text-[#11131C]'
+                      : 'bg-[#e6d5b8] text-[#1c140e] hover:bg-[#fff0cc]'
+                  }`}
+                >
+                  <Check className="h-4 w-4 stroke-[3]" />
+                  <span>{isReady ? 'Ready' : 'Ready Up'}</span>
+                </button>
+
+                {isHost ? (
+                  <button
+                    type="button"
+                    onClick={handleStartWorld}
+                    disabled={!canStart}
+                    className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border-2 border-[#1c140e] bg-[#f5c76e] px-5 font-display text-sm font-black text-[#1c140e] shadow-[2px_2px_0_#000] hover:bg-[#ffe094] disabled:cursor-not-allowed disabled:opacity-55"
+                  >
+                    <Play className="h-4 w-4 fill-current" />
+                    <span>{canStart ? 'Start World' : `${readyCount}/${totalCount} Ready`}</span>
+                  </button>
+                ) : (
+                  <div className="inline-flex h-11 items-center justify-center rounded-xl border-2 border-[#3d2c20] bg-[#1a120d] px-4 font-mono text-[10px] font-bold text-[#f5e6c8]">
+                    {allReady ? 'Waiting for Host' : `${readyCount}/${totalCount} Ready`}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </>
       )}
@@ -1721,25 +2007,15 @@ export const VoskWorldView: React.FC<VoskWorldViewProps> = ({
         </div>
       )}
 
-      {/* Bottom-Right Fortnite Pill Bar */}
-      {phase !== 'loading' && !activeOverlayFeature && (
+      {/* Bottom-Right Pill Bar (world phase only so sunlit lobby stays ultra-clean!) */}
+      {phase === 'world' && !activeOverlayFeature && (
         <div className="pointer-events-auto absolute right-4 bottom-4 z-30 flex items-center gap-2">
-          {phase === 'lobby' && (
-            <button type="button" onClick={handleWorldMicClick} className={`flex h-10 items-center gap-1.5 rounded-full px-3.5 font-display text-xs font-black ${isWorldMicActive ? 'bg-[#4ADE80] text-[#11131C]' : 'bg-[#0E1328]/90 text-white ring-1 ring-white/25'}`}>
-              {isWorldMicActive ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
-              <span>{isWorldMicActive ? 'MIC' : 'MUTED'}</span>
-            </button>
-          )}
-          {phase === 'world' && (
-            <>
-              <button type="button" onClick={() => controllerRef.current?.resetCamera()} className="flex h-10 w-10 items-center justify-center rounded-full bg-[#0E1328]/90 text-white ring-1 ring-white/20">
-                <RotateCcw className="h-4 w-4" />
-              </button>
-              <button type="button" onClick={handleReturnToLobby} className="flex h-10 items-center rounded-full bg-[#0E1328]/90 px-4 font-display text-xs font-black text-white ring-1 ring-white/20">
-                LOBBY
-              </button>
-            </>
-          )}
+          <button type="button" onClick={() => controllerRef.current?.resetCamera()} className="flex h-10 w-10 items-center justify-center rounded-full bg-[#0E1328]/90 text-white ring-1 ring-white/20">
+            <RotateCcw className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={handleReturnToLobby} className="flex h-10 items-center rounded-full bg-[#0E1328]/90 px-4 font-display text-xs font-black text-white ring-1 ring-white/20">
+            LOBBY
+          </button>
           <button type="button" onClick={() => { setIsEmoteOpen(false); setIsChatOpen((v) => !v); }} className={`flex h-10 items-center gap-1.5 rounded-full px-4 font-display text-xs font-black ring-1 ${isChatOpen ? 'bg-white text-[#11131C] ring-white' : 'bg-[#0E1328]/90 text-white ring-white/20'}`}>
             <MessageSquare className="h-3.5 w-3.5" /> CHAT
           </button>
