@@ -72,12 +72,17 @@ import {
 } from '../lib/musicDeckEngine';
 import { VillaSpatialSpeaker } from '../lib/spatialSpeaker';
 import { AmbientSoundId, VillaAmbienceEngine } from '../lib/villaAmbience';
-import { ServerWorldNetClient } from '../lib/serverWorldNet';
+import {
+  ServerWorldNetClient,
+  ServerWorldTvFramePacket,
+} from '../lib/serverWorldNet';
+import { uploadWorldMediaToR2 } from '../lib/supabaseStorage';
 import {
   BAR_DRINKS,
   MIXER_INGREDIENTS,
   ServerWorldDesign,
   ServerWorldFurniture,
+  ServerWorldTvState,
   TRUTH_OR_DARE_PROMPTS,
   VILLA_TRIVIA,
   WORLD_ACCENT_PRESETS,
@@ -345,6 +350,20 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   const lastNetSendAtRef = useRef(0);
   const lastNetSigRef = useRef('');
   const lastDesignStampRef = useRef(0);
+  const designRevRef = useRef(0);
+  const speakerRevRef = useRef(0);
+  const weatherRef = useRef<WorldWeather>('clear');
+  const remoteVideoUrlRef = useRef<string>('');
+  const seekSyncTimerRef = useRef<number | null>(null);
+  const relaySessionIdRef = useRef<string>('');
+  const relayStopRef = useRef<(() => void) | null>(null);
+  const remoteFrameCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const remoteFrameCtxRef = useRef<CanvasRenderingContext2D | null>(null);
+  const remoteFrameImgRef = useRef<HTMLImageElement | null>(null);
+  const remoteFrameBusyRef = useRef<boolean>(false);
+  const remoteStreamIdRef = useRef<string>('');
+  const remoteAudioCtxRef = useRef<AudioContext | null>(null);
+  const remoteAudioNextTimeRef = useRef<number>(0);
   const embedWrapRef = useRef<HTMLDivElement | null>(null);
   const theaterExpandedRef = useRef(false);
   const bubbleTimerRef = useRef<number | null>(null);
@@ -464,6 +483,9 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   const [selfBubble, setSelfBubble] = useState<string | undefined>(undefined);
   const [selfReaction, setSelfReaction] = useState<string | undefined>(undefined);
 
+  const videoMutedRef = useRef(videoMuted);
+  videoMutedRef.current = videoMuted;
+  weatherRef.current = weather;
   const designRef = useRef(design);
   designRef.current = design;
   const selfBubbleRef = useRef(selfBubble);
@@ -507,19 +529,22 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   const commitDesign = useCallback(
     (updater: (prev: ServerWorldDesign) => ServerWorldDesign, broadcast = true) => {
       setDesign((prev) => {
-        const next = updater(prev);
+        const rawNext = updater(prev);
+        const rev = broadcast ? ++designRevRef.current : (rawNext.tvState.rev ?? designRevRef.current);
+        const stamp = Date.now();
+        const next: ServerWorldDesign = {
+          ...rawNext,
+          tvState: {
+            ...rawNext.tvState,
+            rev,
+            updatedAt: stamp,
+          },
+        };
         saveServerWorldDesign(server.id, next);
         controllerRef.current?.updateDesign(next);
         if (broadcast) {
-          const stamp = Date.now();
           lastDesignStampRef.current = stamp;
-          netRef.current?.sendDesign(
-            {
-              ...next,
-              tvState: { ...next.tvState, updatedAt: stamp },
-            },
-            stamp
-          );
+          netRef.current?.sendDesign(next, stamp);
         }
         return next;
       });
@@ -534,6 +559,332 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
       hlsRef.current = null;
     }
   }, []);
+
+  const stopRelay = useCallback(() => {
+    if (relayStopRef.current) {
+      relayStopRef.current();
+      relayStopRef.current = null;
+    }
+    relaySessionIdRef.current = '';
+  }, []);
+
+  const stopRemoteFrameReceiver = useCallback(() => {
+    remoteStreamIdRef.current = '';
+    remoteAudioNextTimeRef.current = 0;
+    remoteFrameBusyRef.current = false;
+  }, []);
+
+  const stopVideoPlayback = useCallback(() => {
+    stopRelay();
+    stopRemoteFrameReceiver();
+    destroyHls();
+    needsStartResetRef.current = false;
+    remoteVideoUrlRef.current = '';
+    const video = videoRef.current;
+    if (video) {
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    }
+    if (fileUrlRef.current) {
+      URL.revokeObjectURL(fileUrlRef.current);
+      fileUrlRef.current = null;
+    }
+    controllerRef.current?.attachVideoElement(null);
+    setVideoPlaying(false);
+    setVideoCurrentTime(0);
+    setVideoDuration(0);
+    setVideoError(null);
+  }, [destroyHls, stopRelay, stopRemoteFrameReceiver]);
+
+  const startBlobFrameRelay = useCallback(
+    (video: HTMLVideoElement, relayId: string) => {
+      stopRelay();
+      relaySessionIdRef.current = relayId;
+
+      const relayCanvas = document.createElement('canvas');
+      relayCanvas.width = 480;
+      relayCanvas.height = 270;
+      const relayCtx = relayCanvas.getContext('2d');
+      let stopped = false;
+      let seq = 0;
+      const pcmQueue: Int16Array[] = [];
+      let audioCtx: AudioContext | null = null;
+      let audioProc: ScriptProcessorNode | null = null;
+      let audioSrc: MediaStreamAudioSourceNode | null = null;
+      let audioMuteGain: GainNode | null = null;
+
+      try {
+        const capVideo = video as HTMLVideoElement & {
+          captureStream?: () => MediaStream;
+          mozCaptureStream?: () => MediaStream;
+        };
+        const stream = capVideo.captureStream?.() || capVideo.mozCaptureStream?.();
+        if (stream && stream.getAudioTracks().length > 0) {
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+          if (AudioCtx) {
+            audioCtx = new AudioCtx({ sampleRate: 12000 });
+            audioSrc = audioCtx.createMediaStreamSource(stream);
+            audioProc = audioCtx.createScriptProcessor(2048, 1, 1);
+            audioMuteGain = audioCtx.createGain();
+            audioMuteGain.gain.value = 0;
+            audioProc.onaudioprocess = (ev) => {
+              if (stopped || video.paused) return;
+              const input = ev.inputBuffer.getChannelData(0);
+              const out = new Int16Array(input.length);
+              for (let i = 0; i < input.length; i++) {
+                const s = Math.max(-1, Math.min(1, input[i]));
+                out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+              }
+              if (pcmQueue.length < 6) {
+                pcmQueue.push(out);
+              }
+            };
+            audioSrc.connect(audioProc);
+            audioProc.connect(audioMuteGain);
+            audioMuteGain.connect(audioCtx.destination);
+          }
+        }
+      } catch {
+        // captureStream unavailable; video frames will still stream cleanly
+      }
+
+      const timer = window.setInterval(() => {
+        if (stopped || relaySessionIdRef.current !== relayId || !relayCtx) return;
+        const client = netRef.current;
+        if (!client || video.readyState < 2) return;
+        if (video.paused && seq > 0) return;
+
+        try {
+          relayCtx.drawImage(video, 0, 0, relayCanvas.width, relayCanvas.height);
+          let imageDataUrl = relayCanvas.toDataURL('image/webp', 0.56);
+          if (!imageDataUrl.startsWith('data:image/webp')) {
+            imageDataUrl = relayCanvas.toDataURL('image/jpeg', 0.56);
+          }
+
+          let audioPcmB64: string | undefined;
+          if (pcmQueue.length > 0) {
+            let totalSamples = 0;
+            for (const c of pcmQueue) totalSamples += c.length;
+            const merged = new Int16Array(totalSamples);
+            let offset = 0;
+            for (const c of pcmQueue) {
+              merged.set(c, offset);
+              offset += c.length;
+            }
+            pcmQueue.length = 0;
+            const bytes = new Uint8Array(merged.buffer);
+            let bin = '';
+            for (let i = 0; i < bytes.length; i += 0x8000) {
+              bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+            }
+            audioPcmB64 = btoa(bin);
+          }
+
+          client.sendTvFrame({
+            streamId: relayId,
+            imageDataUrl,
+            audioPcmB64,
+            audioSampleRate: audioCtx?.sampleRate ?? 12000,
+            currentTimeSec: video.currentTime || 0,
+            durationSec: Number.isFinite(video.duration) ? video.duration : 0,
+            seq: ++seq,
+          });
+        } catch {
+          // ignore tainted/transient frame read errors
+        }
+      }, 125);
+
+      relayStopRef.current = () => {
+        stopped = true;
+        window.clearInterval(timer);
+        pcmQueue.length = 0;
+        try {
+          audioProc?.disconnect();
+          audioSrc?.disconnect();
+          audioMuteGain?.disconnect();
+          if (audioCtx && audioCtx.state !== 'closed') {
+            void audioCtx.close().catch(() => undefined);
+          }
+        } catch {
+          // ignore audio cleanup error
+        }
+      };
+    },
+    [stopRelay]
+  );
+
+  const ensureRemoteFrameCanvas = useCallback((title?: string) => {
+    if (!remoteFrameCanvasRef.current) {
+      const c = document.createElement('canvas');
+      c.width = 480;
+      c.height = 270;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#0c0717';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.fillStyle = '#c4b5fd';
+        ctx.font = 'bold 20px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(title || 'Receiving Shared Video...', c.width / 2, c.height / 2);
+      }
+      remoteFrameCanvasRef.current = c;
+      remoteFrameCtxRef.current = ctx;
+    }
+    return remoteFrameCanvasRef.current;
+  }, []);
+
+  const loadRemoteVideoOnWall = useCallback(
+    async (tv: ServerWorldTvState, senderNowMs?: number) => {
+      const video = videoRef.current;
+      if (!video) return;
+
+      // Case B: Sender is live-streaming a local file via WebSocket frames + PCM audio
+      if (!tv.url && tv.isBlobStream) {
+        stopRelay();
+        destroyHls();
+        remoteVideoUrlRef.current = '';
+        video.pause();
+        video.removeAttribute('src');
+        if (fileUrlRef.current) {
+          URL.revokeObjectURL(fileUrlRef.current);
+          fileUrlRef.current = null;
+        }
+        const canvas = ensureRemoteFrameCanvas(tv.title);
+        remoteStreamIdRef.current = tv.streamOwnerUid || 'stream';
+        setTheaterExpanded(false);
+        setVideoError(null);
+        setVideoPlaying(tv.isPlaying);
+        controllerRef.current?.attachCanvasSource(canvas, tv.title);
+        controllerRef.current?.markCanvasSourceUpdated();
+        return;
+      }
+
+      if (!tv.url) return;
+
+      stopRelay();
+      stopRemoteFrameReceiver();
+
+      const clockSkewMs = senderNowMs ? Date.now() - senderNowMs : 0;
+      const updatedMs = (tv.playbackUpdatedAtMs ?? tv.updatedAt ?? Date.now()) + clockSkewMs;
+      const elapsedSec = tv.isPlaying ? Math.max(0, (Date.now() - updatedMs) / 1000) : 0;
+      let targetTime = Math.max(0, (tv.playbackTimeSec ?? 0) + elapsedSec);
+
+      // Already loaded this exact video URL -> sync play/pause and seek without reloading
+      if (remoteVideoUrlRef.current === tv.url && (video.src || hlsRef.current)) {
+        const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+        if (dur > 0 && targetTime > dur) targetTime = targetTime % dur;
+        if (Math.abs((video.currentTime || 0) - targetTime) > 1.25) {
+          try {
+            video.currentTime = targetTime;
+            setVideoCurrentTime(targetTime);
+          } catch {
+            // ignore before seekable
+          }
+        }
+        if (tv.isPlaying && video.paused) {
+          try {
+            await video.play();
+          } catch {
+            video.muted = true;
+            setVideoMuted(true);
+            await video.play().catch(() => undefined);
+          }
+        } else if (!tv.isPlaying && !video.paused) {
+          video.pause();
+        }
+        setVideoPlaying(tv.isPlaying);
+        controllerRef.current?.attachVideoElement(video, tv.title);
+        return;
+      }
+
+      // Load new remote video stream onto the 3D screen
+      destroyHls();
+      if (fileUrlRef.current) {
+        URL.revokeObjectURL(fileUrlRef.current);
+        fileUrlRef.current = null;
+      }
+      setVideoError(null);
+      setTheaterExpanded(false);
+      needsStartResetRef.current = false;
+      remoteVideoUrlRef.current = tv.url;
+      video.pause();
+      video.muted = videoMutedRef.current;
+      video.loop = true;
+
+      const looksLikeHls = /\.m3u8(\?|$)/i.test(tv.url) || tv.url.includes('mode=trailer_hls');
+      try {
+        if (looksLikeHls && Hls.isSupported()) {
+          await new Promise<void>((resolve, reject) => {
+            const hls = new Hls({
+              enableWorker: true,
+              maxBufferLength: 20,
+              startPosition: targetTime,
+              autoStartLoad: true,
+            });
+            hlsRef.current = hls;
+            let settled = false;
+            hls.on(Hls.Events.MANIFEST_PARSED, () => {
+              if (!settled) {
+                settled = true;
+                resolve();
+              }
+            });
+            hls.on(Hls.Events.ERROR, (_ev, data) => {
+              if (data.fatal && !settled) {
+                settled = true;
+                hls.destroy();
+                if (hlsRef.current === hls) hlsRef.current = null;
+                reject(new Error('Remote stream failed'));
+              }
+            });
+            hls.loadSource(tv.url);
+            hls.attachMedia(video);
+          });
+        } else {
+          video.src = tv.url;
+        }
+
+        if (remoteVideoUrlRef.current !== tv.url) return;
+
+        if (targetTime > 0.4) {
+          try {
+            const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+            video.currentTime = dur > 0 ? targetTime % dur : targetTime;
+          } catch {
+            // will sync when playable
+          }
+        }
+
+        if (tv.isPlaying) {
+          try {
+            await video.play();
+          } catch {
+            video.muted = true;
+            setVideoMuted(true);
+            await video.play();
+            showNotice('Muted for autoplay — tap volume to unmute', '🔇');
+          }
+        }
+        setVideoCurrentTime(video.currentTime || targetTime);
+        if (Number.isFinite(video.duration) && video.duration > 0) {
+          setVideoDuration(video.duration);
+        }
+        controllerRef.current?.attachVideoElement(video, tv.title);
+        setVideoPlaying(tv.isPlaying);
+        showNotice(`Cinema synced: ${tv.title}`, '🎬');
+      } catch {
+        if (remoteVideoUrlRef.current === tv.url) {
+          remoteVideoUrlRef.current = '';
+          setVideoError('Could not load shared video stream.');
+          setVideoPlaying(false);
+        }
+      }
+    },
+    [destroyHls, ensureRemoteFrameCanvas, showNotice, stopRelay, stopRemoteFrameReceiver]
+  );
 
   // Real cross-browser & cross-device multiplayer room sync (WebSocket hub + BroadcastChannel mirror)
   useEffect(() => {
@@ -571,27 +922,137 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
           if (lastSelfStateRef.current) {
             client.sendPeerState(lastSelfStateRef.current);
           }
-          if (lastDesignStampRef.current > 0 || designRef.current.tvState.mode === 'embed') {
-            client.sendDesign(designRef.current, lastDesignStampRef.current || 1);
+          const curDesign = designRef.current;
+          if (lastDesignStampRef.current > 0 || curDesign.tvState.mode !== 'idle') {
+            const tv = curDesign.tvState;
+            const liveTimeSec =
+              tv.mode === 'video' && videoRef.current
+                ? videoRef.current.currentTime || tv.playbackTimeSec || 0
+                : tv.playbackTimeSec;
+            client.sendDesign(
+              {
+                ...curDesign,
+                tvState: {
+                  ...tv,
+                  playbackTimeSec: liveTimeSec,
+                  playbackUpdatedAtMs: Date.now(),
+                },
+              },
+              lastDesignStampRef.current || Date.now()
+            );
           }
-          if (speakerStateRef.current?.isPlaying) {
-            client.sendSpeaker(speakerStateRef.current);
+          const curSpeaker = speakerStateRef.current;
+          if (curSpeaker && !curSpeaker.streamUrl.startsWith('blob:')) {
+            client.sendSpeaker(curSpeaker);
+          }
+          if (weatherRef.current !== 'clear') {
+            client.sendWeather(weatherRef.current);
           }
         },
-        onDesignUpdate: (incomingDesign, _senderUid, updatedAt) => {
-          if (updatedAt < lastDesignStampRef.current) return;
-          lastDesignStampRef.current = updatedAt;
+        onDesignUpdate: (incomingDesign, _senderUid, updatedAt, senderNowMs) => {
+          const clockSkewMs = senderNowMs ? Date.now() - senderNowMs : 0;
+          const adjustedStamp = Math.min(Date.now() + 2000, updatedAt + clockSkewMs);
+          if (
+            lastDesignStampRef.current > 0 &&
+            adjustedStamp + 600 < lastDesignStampRef.current
+          ) {
+            return;
+          }
+          lastDesignStampRef.current = adjustedStamp;
+          designRevRef.current = Math.max(
+            designRevRef.current,
+            incomingDesign.tvState?.rev ?? 0
+          );
           setDesign(incomingDesign);
           saveServerWorldDesign(server.id, incomingDesign);
           controllerRef.current?.updateDesign(incomingDesign);
-          if (incomingDesign.tvState.mode !== 'video') {
-            controllerRef.current?.attachVideoElement(null);
-            setVideoPlaying(false);
+          if (incomingDesign.tvState.mode === 'video') {
+            void loadRemoteVideoOnWall(incomingDesign.tvState, senderNowMs);
+          } else {
+            stopVideoPlayback();
+          }
+        },
+        onTvFrame: (packet: ServerWorldTvFramePacket) => {
+          const tv = designRef.current.tvState;
+          if (tv.mode !== 'video' || tv.url) return;
+
+          if (typeof packet.currentTimeSec === 'number') {
+            setVideoCurrentTime(packet.currentTimeSec);
+          }
+          if (typeof packet.durationSec === 'number' && packet.durationSec > 0) {
+            setVideoDuration(packet.durationSec);
+          }
+
+          if (!remoteFrameBusyRef.current) {
+            remoteFrameBusyRef.current = true;
+            const canvas = ensureRemoteFrameCanvas(tv.title);
+            const ctx = remoteFrameCtxRef.current;
+            if (!remoteFrameImgRef.current) {
+              remoteFrameImgRef.current = new Image();
+            }
+            const img = remoteFrameImgRef.current;
+            img.onload = () => {
+              remoteFrameBusyRef.current = false;
+              if (ctx) {
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                controllerRef.current?.markCanvasSourceUpdated();
+              }
+            };
+            img.onerror = () => {
+              remoteFrameBusyRef.current = false;
+            };
+            img.src = packet.imageDataUrl;
+          }
+
+          if (packet.audioPcmB64 && !videoMutedRef.current) {
+            try {
+              const AudioCtx =
+                window.AudioContext ||
+                (window as unknown as { webkitAudioContext?: typeof AudioContext })
+                  .webkitAudioContext;
+              if (!AudioCtx) return;
+              if (!remoteAudioCtxRef.current || remoteAudioCtxRef.current.state === 'closed') {
+                remoteAudioCtxRef.current = new AudioCtx();
+                remoteAudioNextTimeRef.current = 0;
+              }
+              const actx = remoteAudioCtxRef.current;
+              if (actx.state === 'suspended') {
+                void actx.resume().catch(() => undefined);
+              }
+              const bin = atob(packet.audioPcmB64);
+              const bytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              const pcm = new Int16Array(bytes.buffer);
+              if (pcm.length > 0) {
+                const sampleRate = packet.audioSampleRate || 12000;
+                const buf = actx.createBuffer(1, pcm.length, sampleRate);
+                const ch = buf.getChannelData(0);
+                for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 0x8000;
+                const src = actx.createBufferSource();
+                src.buffer = buf;
+                src.connect(actx.destination);
+                const nowAudio = actx.currentTime;
+                if (
+                  remoteAudioNextTimeRef.current < nowAudio ||
+                  remoteAudioNextTimeRef.current - nowAudio > 0.35
+                ) {
+                  remoteAudioNextTimeRef.current = nowAudio + 0.04;
+                }
+                src.start(remoteAudioNextTimeRef.current);
+                remoteAudioNextTimeRef.current += buf.duration;
+              }
+            } catch {
+              // ignore transient PCM decode/play errors
+            }
           }
         },
         onSpeakerUpdate: (incoming) => {
           const cur = speakerStateRef.current;
-          if (cur && incoming.updatedAt < cur.updatedAt) return;
+          const skewMs = incoming.senderNowMs ? Date.now() - incoming.senderNowMs : 0;
+          const incomingAdjUpdated = incoming.updatedAt + skewMs;
+          if (cur && incomingAdjUpdated + 800 < cur.updatedAt) return;
+
+          speakerRevRef.current = Math.max(speakerRevRef.current, incoming.rev ?? 0);
           setSpeakerState(incoming);
           const eng = speakerEngineRef.current;
           if (!eng) return;
@@ -599,9 +1060,13 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
             eng.stop();
             return;
           }
+          if (cur && cur.streamUrl === incoming.streamUrl && eng.isPlaying()) {
+            return;
+          }
+          const startedLocalMs = incoming.startedAtMs + skewMs;
           const elapsedSec = incoming.isLive
             ? 0
-            : Math.max(0, (Date.now() - incoming.startedAtMs) / 1000);
+            : Math.max(0, (Date.now() - startedLocalMs) / 1000);
           void eng.playTrack(
             {
               id: incoming.trackId,
@@ -806,15 +1271,19 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
             reactionAtMs: selfReactionRef.current ? now : 0,
           };
           lastSelfStateRef.current = packet;
-          const sig = `${Math.round(state.x * 50)}:${Math.round(state.z * 50)}:${Math.round(
-            state.rotY * 20
-          )}:${state.isSitting ? 1 : 0}:${state.isMoving ? 1 : 0}:${packet.isSpeaking ? 1 : 0}:${
+          const sig = `${Math.round(state.x * 50)}:${Math.round((state.y ?? 0) * 50)}:${Math.round(
+            state.z * 50
+          )}:${Math.round(state.rotY * 20)}:${Math.round((state.jumpY ?? 0) * 50)}:${
+            state.isSitting ? 1 : 0
+          }:${state.isMoving ? 1 : 0}:${packet.isSpeaking ? 1 : 0}:${
             packet.isDancing ? 1 : 0
-          }:${packet.isSipping ? 1 : 0}:${packet.isTyping ? 1 : 0}:${packet.isSwimming ? 1 : 0}:${
-            packet.petId ?? ''
-          }:${packet.auraId ?? ''}:${packet.characterId ?? ''}:${packet.outfitColor ?? ''}:${
-            packet.hairColor ?? ''
-          }:${packet.heldDrinkEmoji ?? ''}:${packet.drinkEffect ?? ''}:${packet.bubbleText ?? ''}:${
+          }:${packet.isSipping ? 1 : 0}:${state.isWaving ? 1 : 0}:${state.isCheers ? 1 : 0}:${
+            packet.isTyping ? 1 : 0
+          }:${packet.isSwimming ? 1 : 0}:${packet.petId ?? ''}:${packet.auraId ?? ''}:${
+            packet.characterId ?? ''
+          }:${packet.outfitColor ?? ''}:${packet.hairColor ?? ''}:${
+            packet.heldDrinkEmoji ?? ''
+          }:${packet.drinkEffect ?? ''}:${packet.bubbleText ?? ''}:${
             packet.reactionEmoji ?? ''
           }`;
           if (sig !== lastNetSigRef.current || now - lastNetSendAtRef.current >= 1800) {
@@ -832,7 +1301,17 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
 
     return () => {
       ro.disconnect();
+      stopRelay();
+      stopRemoteFrameReceiver();
       destroyHls();
+      if (seekSyncTimerRef.current) {
+        window.clearTimeout(seekSyncTimerRef.current);
+        seekSyncTimerRef.current = null;
+      }
+      if (remoteAudioCtxRef.current && remoteAudioCtxRef.current.state !== 'closed') {
+        void remoteAudioCtxRef.current.close().catch(() => undefined);
+        remoteAudioCtxRef.current = null;
+      }
       controller.dispose();
       controllerRef.current = null;
       if (fileUrlRef.current) {
@@ -966,6 +1445,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         isLive: track.isLive,
         startedAtMs: now,
         updatedAt: now,
+        rev: ++speakerRevRef.current,
       };
       setSpeakerState(next);
       if (track.broadcast !== false) {
@@ -981,10 +1461,15 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     const cur = speakerStateRef.current;
     if (!engine || !cur) return;
     const nowPlaying = engine.togglePlayPause();
+    const now = Date.now();
     const next: WorldSpeakerState = {
       ...cur,
       isPlaying: nowPlaying,
-      updatedAt: Date.now(),
+      startedAtMs: nowPlaying
+        ? now - Math.round((engine.getCurrentTime() || 0) * 1000)
+        : cur.startedAtMs,
+      updatedAt: now,
+      rev: ++speakerRevRef.current,
     };
     setSpeakerState(next);
     if (!cur.streamUrl.startsWith('blob:')) {
@@ -1000,6 +1485,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         ...cur,
         isPlaying: false,
         updatedAt: Date.now(),
+        rev: ++speakerRevRef.current,
       });
     }
     setSpeakerState(null);
@@ -1010,15 +1496,51 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     if (speakerUrlRef.current) URL.revokeObjectURL(speakerUrlRef.current);
-    const url = URL.createObjectURL(file);
-    speakerUrlRef.current = url;
+    const localBlobUrl = URL.createObjectURL(file);
+    speakerUrlRef.current = localBlobUrl;
+    const trackId = `local_${Date.now()}`;
+    const trackTitle = file.name.replace(/\.[^.]+$/, '');
     void handlePlaySpeakerTrack({
-      id: `local_${Date.now()}`,
-      title: file.name.replace(/\.[^.]+$/, ''),
-      artist: 'Local Audio',
-      streamUrl: url,
+      id: trackId,
+      title: trackTitle,
+      artist: `${selfMember.displayName}'s Audio`,
+      streamUrl: localBlobUrl,
       isLive: false,
       broadcast: false,
+    }).then(async () => {
+      let sharedUrl = '';
+      try {
+        sharedUrl = await uploadWorldMediaToR2(file);
+      } catch {
+        if (file.size <= 450 * 1024) {
+          sharedUrl = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () =>
+              resolve(typeof reader.result === 'string' ? reader.result : '');
+            reader.onerror = () => resolve('');
+            reader.readAsDataURL(file);
+          });
+        }
+      }
+      if (!sharedUrl || speakerStateRef.current?.trackId !== trackId) return;
+      const now = Date.now();
+      const elapsedMs = Math.round((speakerEngineRef.current?.getCurrentTime() || 0) * 1000);
+      const synced: WorldSpeakerState = {
+        ...(speakerStateRef.current ?? {
+          isPlaying: true,
+          trackId,
+          title: trackTitle,
+          artist: `${selfMember.displayName}'s Audio`,
+          isLive: false,
+        }),
+        streamUrl: sharedUrl,
+        startedAtMs: now - elapsedMs,
+        updatedAt: now,
+        rev: ++speakerRevRef.current,
+      };
+      setSpeakerState(synced);
+      netRef.current?.sendSpeaker(synced);
+      showNotice(`Synced audio to everyone: ${trackTitle}`, '🔊');
     });
     e.target.value = '';
   };
@@ -1131,14 +1653,34 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     return `${mins}:${String(rem).padStart(2, '0')}`;
   };
 
-  const handleSeekVideo = useCallback((nextSeconds: number) => {
-    const video = videoRef.current;
-    if (!video) return;
-    const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : videoDuration;
-    const clamped = Math.max(0, dur > 0 ? Math.min(dur, nextSeconds) : nextSeconds);
-    video.currentTime = clamped;
-    setVideoCurrentTime(clamped);
-  }, [videoDuration]);
+  const handleSeekVideo = useCallback(
+    (nextSeconds: number) => {
+      const video = videoRef.current;
+      if (!video) return;
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : videoDuration;
+      const clamped = Math.max(0, dur > 0 ? Math.min(dur, nextSeconds) : nextSeconds);
+      video.currentTime = clamped;
+      setVideoCurrentTime(clamped);
+      if (seekSyncTimerRef.current) window.clearTimeout(seekSyncTimerRef.current);
+      seekSyncTimerRef.current = window.setTimeout(() => {
+        seekSyncTimerRef.current = null;
+        if (designRef.current.tvState.mode !== 'video') return;
+        const v = videoRef.current;
+        const t = v ? v.currentTime || clamped : clamped;
+        const playing = v ? !v.paused : true;
+        commitDesign((d) => ({
+          ...d,
+          tvState: {
+            ...d.tvState,
+            isPlaying: playing,
+            playbackTimeSec: t,
+            playbackUpdatedAtMs: Date.now(),
+          },
+        }));
+      }, 180);
+    },
+    [commitDesign, videoDuration]
+  );
 
   const skipVideoBy = useCallback(
     (delta: number) => {
@@ -1155,34 +1697,40 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     if (v.paused) {
       void v.play();
       setVideoPlaying(true);
+      if (designRef.current.tvState.mode === 'video') {
+        commitDesign((d) => ({
+          ...d,
+          tvState: {
+            ...d.tvState,
+            isPlaying: true,
+            playbackTimeSec: v.currentTime || 0,
+            playbackUpdatedAtMs: Date.now(),
+          },
+        }));
+      }
     } else {
       v.pause();
       setVideoPlaying(false);
+      if (designRef.current.tvState.mode === 'video') {
+        commitDesign((d) => ({
+          ...d,
+          tvState: {
+            ...d.tvState,
+            isPlaying: false,
+            playbackTimeSec: v.currentTime || 0,
+            playbackUpdatedAtMs: Date.now(),
+          },
+        }));
+      }
     }
-  }, []);
-
-  const stopVideoPlayback = useCallback(() => {
-    destroyHls();
-    needsStartResetRef.current = false;
-    const video = videoRef.current;
-    if (video) {
-      video.pause();
-      video.removeAttribute('src');
-      video.load();
-    }
-    if (fileUrlRef.current) {
-      URL.revokeObjectURL(fileUrlRef.current);
-      fileUrlRef.current = null;
-    }
-    controllerRef.current?.attachVideoElement(null);
-    setVideoPlaying(false);
-    setVideoCurrentTime(0);
-    setVideoDuration(0);
-    setVideoError(null);
-  }, [destroyHls]);
+  }, [commitDesign]);
 
   const playStreamOnWall = useCallback(
-    async (src: string, title: string, opts?: { isBlob?: boolean; isHls?: boolean }) => {
+    async (
+      src: string,
+      title: string,
+      opts?: { isBlob?: boolean; isHls?: boolean; localFile?: File }
+    ) => {
       const video = videoRef.current;
       if (!video) return;
       setVideoError(null);
@@ -1190,7 +1738,10 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
       setVideoDuration(0);
       setTheaterExpanded(false);
       needsStartResetRef.current = true;
+      stopRelay();
+      stopRemoteFrameReceiver();
       destroyHls();
+      remoteVideoUrlRef.current = '';
 
       if (!opts?.isBlob && fileUrlRef.current) {
         URL.revokeObjectURL(fileUrlRef.current);
@@ -1254,6 +1805,14 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         controllerRef.current?.attachVideoElement(video, title);
         controllerRef.current?.focusCameraPreset('cinema');
         setVideoPlaying(true);
+
+        const relayId = opts?.isBlob
+          ? `stream_${selfMember.uid}_${Date.now().toString(36)}`
+          : '';
+        if (opts?.isBlob) {
+          startBlobFrameRelay(video, relayId);
+        }
+
         commitDesign((d) => ({
           ...d,
           lightingMood: 'cinema',
@@ -1262,12 +1821,42 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
             mode: 'video',
             title,
             url: opts?.isBlob ? '' : src,
+            isBlobStream: Boolean(opts?.isBlob),
+            streamOwnerUid: opts?.isBlob ? selfMember.uid : undefined,
+            playbackTimeSec: 0,
+            playbackUpdatedAtMs: Date.now(),
             tmdbId: undefined,
             mediaId: undefined,
             isPlaying: true,
           },
         }));
         showNotice(`Now playing from 0:00: ${title}`, '🎬');
+
+        if (opts?.isBlob && opts.localFile) {
+          uploadWorldMediaToR2(opts.localFile)
+            .then((r2Url) => {
+              if (!r2Url || relaySessionIdRef.current !== relayId) return;
+              stopRelay();
+              commitDesign((d) => ({
+                ...d,
+                tvState: {
+                  ...d.tvState,
+                  mode: 'video',
+                  title,
+                  url: r2Url,
+                  isBlobStream: false,
+                  streamOwnerUid: undefined,
+                  playbackTimeSec: video.currentTime || 0,
+                  playbackUpdatedAtMs: Date.now(),
+                  isPlaying: !video.paused,
+                },
+              }));
+              showNotice(`HD video synced for everyone: ${title}`, '✨');
+            })
+            .catch(() => {
+              // Keep live WebSocket frame+audio relay running seamlessly if R2 is unavailable
+            });
+        }
       } catch {
         needsStartResetRef.current = false;
         setVideoError('Could not play that video stream. Try another title or an MP4/WebM file.');
@@ -1275,7 +1864,16 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         setVideoPlaying(false);
       }
     },
-    [commitDesign, destroyHls, showNotice, videoMuted]
+    [
+      commitDesign,
+      destroyHls,
+      selfMember.uid,
+      showNotice,
+      startBlobFrameRelay,
+      stopRelay,
+      stopRemoteFrameReceiver,
+      videoMuted,
+    ]
   );
 
   const handleSelectMovie = async (item: MovieSummary) => {
@@ -1388,7 +1986,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     if (fileUrlRef.current) URL.revokeObjectURL(fileUrlRef.current);
     const url = URL.createObjectURL(file);
     fileUrlRef.current = url;
-    void playStreamOnWall(url, file.name, { isBlob: true });
+    void playStreamOnWall(url, file.name, { isBlob: true, localFile: file });
     e.target.value = '';
   };
 
@@ -1896,148 +2494,151 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         )}
       </div>
 
-      {/* Top-Left Minimal Room Badge */}
-      <div className="pointer-events-auto absolute left-3 top-3 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={onClose}
-          title="Leave Room"
-          className="vosk-press flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-[#140d21]/92 text-white hover:bg-[#23163b]"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </button>
-
-        <div className="rounded-xl border border-white/15 bg-[#140d21]/92 px-3 py-1.5">
-          <div className="text-xs font-extrabold leading-tight text-white">{server.name}</div>
-          <div className="text-[10px] font-semibold text-[#c4b5fd]">Grand Luxury Villa &amp; Pool</div>
-        </div>
-
-        <div className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#140d21]/92 px-2.5 py-2 text-xs font-bold text-white/90">
-          <Users className="h-3.5 w-3.5 text-[#c4b5fd]" />
-          <span className="tabular-nums">{peerCount}</span>
-        </div>
-      </div>
-
-      {/* Top-Center Zone Jump Bar */}
-      {!dockCollapsed && (
-        <div className="pointer-events-auto absolute left-1/2 top-3 hidden -translate-x-1/2 items-center gap-1 rounded-2xl border border-white/15 bg-[#140d21]/90 p-1 shadow-xl lg:flex">
-          <Compass className="ml-1.5 mr-0.5 h-3.5 w-3.5 text-[#c4b5fd]" />
-          {WORLD_ZONES.map((z) => (
-            <button
-              key={z.id}
-              type="button"
-              onClick={() => handleZoneJump(z.id)}
-              className={`vosk-press rounded-xl px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                activeZone === z.id
-                  ? 'bg-[#7c3aed] text-white'
-                  : 'text-white/75 hover:bg-white/10 hover:text-white'
-              }`}
-            >
-              {z.label}
-            </button>
-          ))}
-        </div>
-      )}
-
       {/* Camera Snapshot White Flash Overlay */}
       {photoFlash && (
         <div className="pointer-events-none fixed inset-0 z-[10000] bg-white/85 transition-opacity duration-150" />
       )}
 
-      {/* Top-Right Camera, Quality, Photo, Minimap, Fullscreen + FPS + Mini Speaker Pill */}
-      <div className="pointer-events-auto absolute right-3 top-3 flex flex-col items-end gap-2">
-        <div className="flex items-center gap-1.5">
-          <div className="hidden rounded-xl border border-white/10 bg-[#140d21]/88 px-2 py-1.5 font-mono text-[10px] font-bold text-white/75 sm:block tabular-nums">
-            {fps} FPS
+      {/* Top HUD Bar: Left Room Badge, Center Zone Bar, Right Controls (responsive flex so nothing overlaps) */}
+      <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start justify-between gap-2">
+        {/* Top-Left Minimal Room Badge */}
+        <div className="pointer-events-auto flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            title="Leave Room"
+            className="vosk-press flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-[#140d21]/92 text-white hover:bg-[#23163b]"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+
+          <div className="rounded-xl border border-white/15 bg-[#140d21]/92 px-3 py-1.5">
+            <div className="text-xs font-extrabold leading-tight text-white">{server.name}</div>
+            <div className="text-[10px] font-semibold text-[#c4b5fd]">Grand Luxury Villa &amp; Pool</div>
           </div>
-          <button
-            type="button"
-            onClick={handleCycleCameraMode}
-            title="Cycle Camera Mode (Third / First / Drone · P)"
-            className="vosk-press flex h-9 items-center gap-1 rounded-xl border border-white/15 bg-[#140d21]/92 px-2.5 text-[10px] font-bold uppercase text-white/90 hover:bg-[#23163b]"
-          >
-            <Eye className="h-3.5 w-3.5 text-[#c4b5fd]" />
-            <span className="hidden sm:inline">{cameraMode}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleCycleQuality}
-            title="Cycle Graphics Quality (Ultra / Balanced / Lite)"
-            className="vosk-press hidden h-9 items-center gap-1 rounded-xl border border-white/15 bg-[#140d21]/92 px-2.5 text-[10px] font-bold uppercase text-white/85 hover:bg-[#23163b] md:flex"
-          >
-            <Sliders className="h-3.5 w-3.5 text-[#c4b5fd]" />
-            <span>{quality}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowMinimap((v) => !v)}
-            title="Toggle Live Mini-Map Radar"
-            className={`vosk-press flex h-9 w-9 items-center justify-center rounded-xl border ${
-              showMinimap
-                ? 'border-[#c4b5fd] bg-[#5b21b6] text-white'
-                : 'border-white/15 bg-[#140d21]/92 text-white hover:bg-[#23163b]'
-            }`}
-          >
-            <MapPin className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleCapturePhoto}
-            title="Take Snapshot Photo (PNG)"
-            className="vosk-press flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-[#140d21]/92 text-white hover:bg-[#23163b]"
-          >
-            <Camera className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleToggleFullscreen}
-            title="Toggle Fullscreen"
-            className="vosk-press flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-[#140d21]/92 text-white hover:bg-[#23163b]"
-          >
-            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-          </button>
+
+          <div className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#140d21]/92 px-2.5 py-2 text-xs font-bold text-white/90">
+            <Users className="h-3.5 w-3.5 text-[#c4b5fd]" />
+            <span className="tabular-nums">{peerCount}</span>
+          </div>
         </div>
 
-        {speakerState && (
-          <div className="flex max-w-[240px] items-center gap-2 rounded-xl border border-[#c4b5fd]/30 bg-[#140d21]/92 px-2.5 py-1.5 shadow-lg">
-            <button
-              type="button"
-              onClick={() => setActiveDrawer('speaker')}
-              className="flex min-w-0 flex-1 items-center gap-2 text-left"
-              title="Open 3D Villa Speaker"
-            >
-              <Disc3
-                className={`h-4 w-4 shrink-0 text-[#c4b5fd] ${
-                  speakerState.isPlaying ? 'animate-spin' : ''
+        {/* Top-Center Zone Jump Bar */}
+        {!dockCollapsed && (
+          <div className="pointer-events-auto hidden min-w-0 items-center gap-1 overflow-x-auto rounded-2xl border border-white/15 bg-[#140d21]/90 p-1 shadow-xl lg:flex">
+            <Compass className="ml-1.5 mr-0.5 h-3.5 w-3.5 shrink-0 text-[#c4b5fd]" />
+            {WORLD_ZONES.map((z) => (
+              <button
+                key={z.id}
+                type="button"
+                onClick={() => handleZoneJump(z.id)}
+                className={`vosk-press shrink-0 whitespace-nowrap rounded-xl px-2 py-1 text-[11px] font-bold transition-colors ${
+                  activeZone === z.id
+                    ? 'bg-[#7c3aed] text-white'
+                    : 'text-white/75 hover:bg-white/10 hover:text-white'
                 }`}
-              />
-              <span className="min-w-0 leading-tight">
-                <span className="block truncate text-[11px] font-bold text-white">
-                  {speakerState.title}
-                </span>
-                <span className="block truncate text-[9px] font-medium text-[#a78bfa]">
-                  {speaker3DEnabled
-                    ? speakerIsOutdoors
-                      ? '3D · Poolside muffled'
-                      : '3D · Hall reverb'
-                    : 'Stereo flat'}
-                </span>
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={handleToggleSpeakerPlayPause}
-              title={speakerState.isPlaying ? 'Pause music' : 'Play music'}
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white/10 text-white hover:bg-white/20"
-            >
-              {speakerState.isPlaying ? (
-                <Pause className="h-3 w-3" />
-              ) : (
-                <Play className="h-3 w-3" />
-              )}
-            </button>
+              >
+                {z.label}
+              </button>
+            ))}
           </div>
         )}
+
+        {/* Top-Right Camera, Quality, Photo, Minimap, Fullscreen + FPS + Mini Speaker Pill */}
+        <div className="pointer-events-auto flex shrink-0 flex-col items-end gap-2">
+          <div className="flex items-center gap-1.5">
+            <div className="hidden rounded-xl border border-white/10 bg-[#140d21]/88 px-2 py-1.5 font-mono text-[10px] font-bold text-white/75 sm:block tabular-nums">
+              {fps} FPS
+            </div>
+            <button
+              type="button"
+              onClick={handleCycleCameraMode}
+              title="Cycle Camera Mode (Third / First / Drone · P)"
+              className="vosk-press flex h-9 items-center gap-1 rounded-xl border border-white/15 bg-[#140d21]/92 px-2.5 text-[10px] font-bold uppercase text-white/90 hover:bg-[#23163b]"
+            >
+              <Eye className="h-3.5 w-3.5 text-[#c4b5fd]" />
+              <span className="hidden sm:inline">{cameraMode}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleCycleQuality}
+              title="Cycle Graphics Quality (Ultra / Balanced / Lite)"
+              className="vosk-press hidden h-9 items-center gap-1 rounded-xl border border-white/15 bg-[#140d21]/92 px-2.5 text-[10px] font-bold uppercase text-white/85 hover:bg-[#23163b] md:flex"
+            >
+              <Sliders className="h-3.5 w-3.5 text-[#c4b5fd]" />
+              <span>{quality}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowMinimap((v) => !v)}
+              title="Toggle Live Mini-Map Radar"
+              className={`vosk-press flex h-9 w-9 items-center justify-center rounded-xl border ${
+                showMinimap
+                  ? 'border-[#c4b5fd] bg-[#5b21b6] text-white'
+                  : 'border-white/15 bg-[#140d21]/92 text-white hover:bg-[#23163b]'
+              }`}
+            >
+              <MapPin className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleCapturePhoto}
+              title="Take Snapshot Photo (PNG)"
+              className="vosk-press flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-[#140d21]/92 text-white hover:bg-[#23163b]"
+            >
+              <Camera className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              title="Toggle Fullscreen"
+              className="vosk-press flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-[#140d21]/92 text-white hover:bg-[#23163b]"
+            >
+              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            </button>
+          </div>
+
+          {speakerState && (
+            <div className="flex max-w-[240px] items-center gap-2 rounded-xl border border-[#c4b5fd]/30 bg-[#140d21]/92 px-2.5 py-1.5 shadow-lg">
+              <button
+                type="button"
+                onClick={() => setActiveDrawer('speaker')}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                title="Open 3D Villa Speaker"
+              >
+                <Disc3
+                  className={`h-4 w-4 shrink-0 text-[#c4b5fd] ${
+                    speakerState.isPlaying ? 'animate-spin' : ''
+                  }`}
+                />
+                <span className="min-w-0 leading-tight">
+                  <span className="block truncate text-[11px] font-bold text-white">
+                    {speakerState.title}
+                  </span>
+                  <span className="block truncate text-[9px] font-medium text-[#a78bfa]">
+                    {speaker3DEnabled
+                      ? speakerIsOutdoors
+                        ? '3D · Poolside muffled'
+                        : '3D · Hall reverb'
+                      : 'Stereo flat'}
+                  </span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleSpeakerPlayPause}
+                title={speakerState.isPlaying ? 'Pause music' : 'Play music'}
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white/10 text-white hover:bg-white/20"
+              >
+                {speakerState.isPlaying ? (
+                  <Pause className="h-3 w-3" />
+                ) : (
+                  <Play className="h-3 w-3" />
+                )}
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Transient Interaction Notice Toast */}

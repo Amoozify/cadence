@@ -276,6 +276,22 @@ export async function uploadPulseMediaToR2(
   );
 }
 
+/**
+ * Upload 3D Villa Cinema video or 3D Speaker audio file to Cloudflare R2
+ * so every peer in the room can watch/listen with full seek & spatial audio.
+ */
+export async function uploadWorldMediaToR2(file: File): Promise<string> {
+  if (file.size > STORAGE_MAX_BYTES) {
+    throw new Error(`"${file.name}" exceeds the 50 MB shared upload limit.`);
+  }
+  return uploadToCloudflareR2Strict(
+    file,
+    file.name,
+    file.type || 'application/octet-stream',
+    'chat'
+  );
+}
+
 async function compressProfileImage(
   file: File,
   kind: 'avatar' | 'banner' | 'server'

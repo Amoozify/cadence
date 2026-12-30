@@ -31,13 +31,17 @@ export interface ServerWorldSelfState {
   uid: string;
   displayName: string;
   x: number;
+  y?: number;
   z: number;
   rotY: number;
+  jumpY?: number;
   isSitting: boolean;
   isMoving: boolean;
   isSpeaking: boolean;
   isDancing?: boolean;
   isSipping?: boolean;
+  isWaving?: boolean;
+  isCheers?: boolean;
   heldDrinkEmoji?: string;
   heldDrinkColor?: string;
   drinkEffect?: WorldDrinkEffect;
@@ -76,6 +80,8 @@ export interface ServerWorldController {
   triggerCheers: () => void;
   triggerDance: () => void;
   attachVideoElement: (video: HTMLVideoElement | null, movieTitle?: string) => void;
+  attachCanvasSource: (canvas: HTMLCanvasElement | null, movieTitle?: string) => void;
+  markCanvasSourceUpdated: () => void;
   syncRemotePeers: (peers: WorldRemotePeerState[]) => void;
   focusCameraPreset: (preset: 'follow' | 'cinema' | 'yard' | 'overview') => void;
   goToZone: (zone: WorldZoneId) => void;
@@ -152,6 +158,11 @@ interface AvatarRig {
   danceTimer: number;
   isDancing: boolean;
   isSipping: boolean;
+  isWaving: boolean;
+  isCheers: boolean;
+  isSwimming: boolean;
+  isRemote: boolean;
+  remoteJumpY: number;
   targetX: number;
   targetZ: number;
   targetY: number;
@@ -342,23 +353,6 @@ function clampWorldPosition(
     } else if (prevZ >= HALL_HALF_D + 0.3 && z < HALL_HALF_D + 0.45) {
       z = HALL_HALF_D + 0.45;
     }
-  }
-
-  // Keep out of swimming pool deep water
-  const poolMinX = POOL_CENTER_X - POOL_W / 2 - 0.25;
-  const poolMaxX = POOL_CENTER_X + POOL_W / 2 + 0.25;
-  const poolMinZ = POOL_CENTER_Z - POOL_D / 2 - 0.25;
-  const poolMaxZ = POOL_CENTER_Z + POOL_D / 2 + 0.25;
-  if (x > poolMinX && x < poolMaxX && z > poolMinZ && z < poolMaxZ) {
-    const dl = Math.abs(x - poolMinX);
-    const dr = Math.abs(poolMaxX - x);
-    const dt = Math.abs(z - poolMinZ);
-    const db = Math.abs(poolMaxZ - z);
-    const m = Math.min(dl, dr, dt, db);
-    if (m === dl) x = poolMinX;
-    else if (m === dr) x = poolMaxX;
-    else if (m === dt) z = poolMinZ;
-    else z = poolMaxZ;
   }
 
   // Keep out of center firepit stone ring
@@ -1159,6 +1153,11 @@ function createChibiAvatar(
     danceTimer: 0,
     isDancing: false,
     isSipping: false,
+    isWaving: false,
+    isCheers: false,
+    isSwimming: false,
+    isRemote: false,
+    remoteJumpY: 0,
     targetX: 0,
     targetZ: 4.5,
     targetY: 0,
@@ -2060,6 +2059,7 @@ export function createServerWorldScene(
   screenCanvasTex.colorSpace = THREE.SRGBColorSpace;
   screenCanvasTex.anisotropy = maxAniso;
   let activeVideoTex: THREE.VideoTexture | null = null;
+  let activeCanvasTex: THREE.CanvasTexture | null = null;
 
   const screenFrame = new THREE.Mesh(
     new THREE.BoxGeometry(13.6, 7.7, 0.22),
@@ -3749,12 +3749,15 @@ export function createServerWorldScene(
   let elapsed = 0;
 
   const updateAvatarRig = (rig: AvatarRig, dt: number) => {
-    rig.root.position.x = THREE.MathUtils.damp(rig.root.position.x, rig.targetX, 11, dt);
-    rig.root.position.z = THREE.MathUtils.damp(rig.root.position.z, rig.targetZ, 11, dt);
+    const posLambda = rig.isRemote ? 7.5 : 12;
+    rig.root.position.x = THREE.MathUtils.damp(rig.root.position.x, rig.targetX, posLambda, dt);
+    rig.root.position.z = THREE.MathUtils.damp(rig.root.position.z, rig.targetZ, posLambda, dt);
     rig.root.position.y = THREE.MathUtils.damp(rig.root.position.y, rig.targetY, 12, dt);
 
-    // Jump arc physics
-    if (rig.jumpY > 0 || rig.jumpVel > 0) {
+    // Jump arc physics (local physics or smooth remote jumpY)
+    if (rig.isRemote) {
+      rig.jumpY = THREE.MathUtils.damp(rig.jumpY, rig.remoteJumpY, 16, dt);
+    } else if (rig.jumpY > 0 || rig.jumpVel > 0) {
       rig.jumpVel -= 15.5 * dt;
       rig.jumpY += rig.jumpVel * dt;
       if (rig.jumpY <= 0) {
@@ -3796,7 +3799,11 @@ export function createServerWorldScene(
     }
 
     rig.sitBlend = THREE.MathUtils.damp(rig.sitBlend, rig.isSitting ? 1 : 0, 10, dt);
-    rig.bodyGroup.position.y = rig.jumpY + rig.sitBlend * targetSeatLift;
+    const swimOffsetY =
+      rig.isRemote && rig.isSwimming && !rig.isSitting
+        ? -0.35 + Math.sin(elapsed * 4.2) * 0.08
+        : 0;
+    rig.bodyGroup.position.y = rig.jumpY + rig.sitBlend * targetSeatLift + swimOffsetY;
     rig.bodyGroup.rotation.x = THREE.MathUtils.damp(
       rig.bodyGroup.rotation.x,
       rig.isSitting ? backrestLean : 0,
@@ -3850,11 +3857,13 @@ export function createServerWorldScene(
     } else if (rig.isDancing) {
       rig.bodyGroup.rotation.y += dt * 4.0;
       rig.bodyGroup.position.y += Math.abs(Math.sin(elapsed * 9.5)) * 0.15;
+      rig.leftArm.rotation.z = 2.2 + Math.sin(elapsed * 12) * 0.4;
+      rig.rightArm.rotation.z = -2.2 - Math.sin(elapsed * 12) * 0.4;
     } else {
       rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, 0, 10, dt);
     }
 
-    if (rig.drinkEffect === 'tipsy' && (rig.drinkEffectTimer > 0 || rig !== selfRig)) {
+    if (rig.drinkEffect === 'tipsy' && (rig.drinkEffectTimer > 0 || rig.isRemote)) {
       rig.bodyGroup.rotation.z = Math.sin(elapsed * 3.8) * 0.11;
     } else {
       rig.bodyGroup.rotation.z = THREE.MathUtils.damp(rig.bodyGroup.rotation.z, 0, 8, dt);
@@ -3865,12 +3874,15 @@ export function createServerWorldScene(
       rig.isSipping = rig.sipTimer > 0;
       rig.rightArm.rotation.x = -1.65;
       rig.rightArm.rotation.z = -0.35;
-    } else if (rig.cheersTimer > 0) {
-      rig.cheersTimer = Math.max(0, rig.cheersTimer - dt);
+    } else if (rig.isSipping) {
+      rig.rightArm.rotation.x = -1.65;
+      rig.rightArm.rotation.z = -0.35;
+    } else if (rig.cheersTimer > 0 || rig.isCheers) {
+      if (rig.cheersTimer > 0) rig.cheersTimer = Math.max(0, rig.cheersTimer - dt);
       rig.rightArm.rotation.x = -2.35;
       rig.rightArm.rotation.z = -0.32 + Math.sin(elapsed * 14) * 0.18;
-    } else if (rig.waveTimer > 0) {
-      rig.waveTimer = Math.max(0, rig.waveTimer - dt);
+    } else if (rig.waveTimer > 0 || rig.isWaving) {
+      if (rig.waveTimer > 0) rig.waveTimer = Math.max(0, rig.waveTimer - dt);
       rig.rightArm.rotation.z = -2.3 + Math.sin(elapsed * 16) * 0.35;
       rig.rightArm.rotation.x = 0.2;
     } else if (!rig.isDancing) {
@@ -3984,11 +3996,17 @@ export function createServerWorldScene(
           selfRig.targetZ + (dz / d) * step,
           selfRig.targetY
         );
-        selfRig.targetX = nx;
-        selfRig.targetZ = nz;
-        selfRig.targetY = resolveFloorHeight(nx, nz, selfRig.targetY);
-        selfRig.targetRotY = Math.atan2(dx, dz);
-        selfRig.isMoving = true;
+        const moved = Math.hypot(nx - selfRig.targetX, nz - selfRig.targetZ);
+        if (moved < 0.004) {
+          walkGoal = null;
+          selfRig.isMoving = false;
+        } else {
+          selfRig.targetX = nx;
+          selfRig.targetZ = nz;
+          selfRig.targetY = resolveFloorHeight(nx, nz, selfRig.targetY);
+          selfRig.targetRotY = Math.atan2(dx, dz);
+          selfRig.isMoving = true;
+        }
       } else {
         walkGoal = null;
         selfRig.isMoving = false;
@@ -4161,7 +4179,7 @@ export function createServerWorldScene(
     dustPoints.rotation.y = elapsed * 0.012;
 
     screenAccum += dt;
-    if (!activeVideoTex && screenAccum >= 0.05) {
+    if (!activeVideoTex && !activeCanvasTex && screenAccum >= 0.05) {
       screenAccum = 0;
       drawScreenCanvas(screenCtx, screenCanvas.width, screenCanvas.height, elapsed, serverName, design);
       screenCanvasTex.needsUpdate = true;
@@ -4337,19 +4355,23 @@ export function createServerWorldScene(
         isOutdoors,
       });
     }
-    if (netEmitAccum >= 0.14) {
+    if (netEmitAccum >= 0.1) {
       netEmitAccum = 0;
       callbacks.onSelfMove?.({
         uid: selfMeta.uid,
         displayName: selfMeta.displayName,
         x: selfRig.targetX,
+        y: selfRig.targetY,
         z: selfRig.targetZ,
         rotY: selfRig.targetRotY,
+        jumpY: selfRig.jumpY,
         isSitting: selfRig.isSitting,
         isMoving: selfRig.isMoving,
         isSpeaking: selfRig.isSpeaking,
         isDancing: selfRig.isDancing,
         isSipping: selfRig.isSipping,
+        isWaving: selfRig.waveTimer > 0,
+        isCheers: selfRig.cheersTimer > 0,
         petId: selfPetId,
         auraId: selfAuraId,
         isSwimming: selfIsSwimming,
@@ -4455,6 +4477,10 @@ export function createServerWorldScene(
     triggerCheers,
     triggerDance,
     attachVideoElement: (video, movieTitle) => {
+      if (activeCanvasTex) {
+        activeCanvasTex.dispose();
+        activeCanvasTex = null;
+      }
       if (activeVideoTex) {
         activeVideoTex.dispose();
         activeVideoTex = null;
@@ -4472,12 +4498,44 @@ export function createServerWorldScene(
       }
       screenDisplayMat.needsUpdate = true;
     },
+    attachCanvasSource: (canvas, movieTitle) => {
+      if (activeVideoTex) {
+        activeVideoTex.dispose();
+        activeVideoTex = null;
+      }
+      if (activeCanvasTex) {
+        activeCanvasTex.dispose();
+        activeCanvasTex = null;
+      }
+      if (canvas) {
+        const ct = new THREE.CanvasTexture(canvas);
+        ct.colorSpace = THREE.SRGBColorSpace;
+        ct.anisotropy = maxAniso;
+        activeCanvasTex = ct;
+        screenDisplayMat.map = ct;
+      } else {
+        screenDisplayMat.map = screenCanvasTex;
+      }
+      if (movieTitle) {
+        design = { ...design, tvState: { ...design.tvState, title: movieTitle } };
+      }
+      screenDisplayMat.needsUpdate = true;
+    },
+    markCanvasSourceUpdated: () => {
+      if (activeCanvasTex) {
+        activeCanvasTex.needsUpdate = true;
+      }
+    },
     syncRemotePeers: (peers) => {
       const seen = new Set<string>();
       for (const p of peers) {
         if (p.uid === selfMeta.uid) continue;
         seen.add(p.uid);
         let rig = remoteRigs.get(p.uid);
+        const targetPy =
+          typeof p.y === 'number' && Number.isFinite(p.y)
+            ? p.y
+            : resolveFloorHeight(p.x, p.z, rig?.targetY ?? 0);
         if (!rig) {
           rig = createChibiAvatar(
             p.displayName,
@@ -4485,20 +4543,33 @@ export function createServerWorldScene(
             p.hairColor || '#1d1d2b',
             contactShadowTex
           );
-          const py = resolveFloorHeight(p.x, p.z, 0);
-          rig.root.position.set(p.x, py, p.z);
-          rig.targetY = py;
+          rig.isRemote = true;
+          rig.root.position.set(p.x, targetPy, p.z);
+          rig.root.rotation.y = p.rotY;
+          rig.targetX = p.x;
+          rig.targetZ = p.z;
+          rig.targetY = targetPy;
           scene.add(rig.root);
           remoteRigs.set(p.uid, rig);
+        } else if (
+          Math.hypot(p.x - rig.root.position.x, p.z - rig.root.position.z) > 9.0 ||
+          Math.abs(targetPy - rig.root.position.y) > 2.2
+        ) {
+          // Intentional zone jump / teleport: snap cleanly instead of streaking across rooms
+          rig.root.position.set(p.x, targetPy, p.z);
         }
         rig.displayName = p.displayName;
         rig.targetX = p.x;
         rig.targetZ = p.z;
-        rig.targetY = resolveFloorHeight(p.x, p.z, rig.targetY);
+        rig.targetY = targetPy;
         rig.targetRotY = p.rotY;
+        rig.remoteJumpY = typeof p.jumpY === 'number' ? Math.max(0, p.jumpY) : 0;
         rig.isSitting = p.isSitting;
         rig.isMoving = p.isMoving;
         rig.isSpeaking = Boolean(p.isSpeaking);
+        rig.isSwimming = Boolean(p.isSwimming);
+        rig.isWaving = Boolean(p.isWaving);
+        rig.isCheers = Boolean(p.isCheers);
         if (p.characterId && p.characterId !== rig.characterId) {
           applyCharacterToRig(rig, getWorldCharacter(p.characterId), false);
         }
@@ -4580,6 +4651,8 @@ export function createServerWorldScene(
       selfRig.targetX = z.x;
       selfRig.targetZ = z.z;
       selfRig.targetY = z.y;
+      selfRig.root.position.x = z.x;
+      selfRig.root.position.z = z.z;
       selfRig.root.position.y = z.y;
       selfRig.targetRotY = z.rotY;
       orbitYaw = z.yaw;
@@ -4622,6 +4695,7 @@ export function createServerWorldScene(
       contactShadowTex.dispose();
       screenCanvasTex.dispose();
       activeVideoTex?.dispose();
+      activeCanvasTex?.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

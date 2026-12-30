@@ -23,11 +23,28 @@ export interface ServerWorldChatPacket {
   ts: number;
 }
 
+export interface ServerWorldTvFramePacket {
+  uid: string;
+  streamId: string;
+  imageDataUrl: string;
+  audioPcmB64?: string;
+  audioSampleRate?: number;
+  currentTimeSec?: number;
+  durationSec?: number;
+  seq: number;
+}
+
 export interface ServerWorldNetCallbacks {
   onStatusChange?: (status: 'connecting' | 'connected' | 'offline') => void;
   onPeerState?: (uid: string, state: WorldRemotePeerState) => void;
   onPeerLeave?: (uid: string) => void;
-  onDesignUpdate?: (design: ServerWorldDesign, senderUid: string, updatedAt: number) => void;
+  onDesignUpdate?: (
+    design: ServerWorldDesign,
+    senderUid: string,
+    updatedAt: number,
+    senderNowMs: number
+  ) => void;
+  onTvFrame?: (packet: ServerWorldTvFramePacket) => void;
   onSpeakerUpdate?: (speaker: WorldSpeakerState, senderUid: string) => void;
   onPartyEvent?: (event: WorldPartyEvent, senderUid: string) => void;
   onWeatherUpdate?: (weather: WorldWeather, senderUid: string) => void;
@@ -54,17 +71,23 @@ export class ServerWorldNetClient {
   private readonly bcName: string;
   private readonly selfMeta: ServerWorldPeerMeta;
   private readonly callbacks: ServerWorldNetCallbacks;
+  private readonly sessionId: string;
 
   private ws: WebSocket | null = null;
   private bc: BroadcastChannel | null = null;
   private closedByUser = false;
   private refCounter = 1;
+  private peerSeqCounter = 0;
   private endpointIdx = 0;
   private heartbeatTimer: number | null = null;
   private reconnectTimer: number | null = null;
   private lastHelloSentAt = 0;
   private readonly activePresenceUids = new Set<string>();
   private readonly pendingLeaveTimers = new Map<string, number>();
+  private readonly peerOrderByUid = new Map<
+    string,
+    { sessionId: string; seq: number; updatedAtMs: number }
+  >();
 
   constructor(
     serverId: string,
@@ -76,6 +99,7 @@ export class ServerWorldNetClient {
     this.bcName = `vosk_world_${serverId}`;
     this.selfMeta = selfMeta;
     this.callbacks = callbacks;
+    this.sessionId = `sw-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   }
 
   public connect(): void {
@@ -87,7 +111,10 @@ export class ServerWorldNetClient {
   public disconnect(): void {
     this.closedByUser = true;
     this.clearTimers();
-    this.sendBroadcast('world:leave', { uid: this.selfMeta.uid });
+    this.sendBroadcast('world:leave', {
+      uid: this.selfMeta.uid,
+      sessionId: this.sessionId,
+    });
     if (this.bc) {
       try {
         this.bc.close();
@@ -120,9 +147,16 @@ export class ServerWorldNetClient {
   }
 
   public sendPeerState(state: Omit<WorldRemotePeerState, 'updatedAtMs'>): void {
+    const seq = ++this.peerSeqCounter;
     this.sendBroadcast('world:peer', {
       uid: this.selfMeta.uid,
-      state,
+      sessionId: this.sessionId,
+      seq,
+      state: {
+        ...state,
+        sessionId: this.sessionId,
+        seq,
+      },
     });
   }
 
@@ -131,13 +165,27 @@ export class ServerWorldNetClient {
       uid: this.selfMeta.uid,
       design,
       updatedAt,
+      senderNowMs: Date.now(),
+    });
+  }
+
+  public sendTvFrame(packet: Omit<ServerWorldTvFramePacket, 'uid'>): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN && this.ws.bufferedAmount > 160 * 1024) {
+      return;
+    }
+    this.sendBroadcast('world:tvframe', {
+      ...packet,
+      uid: this.selfMeta.uid,
     });
   }
 
   public sendSpeaker(speaker: WorldSpeakerState): void {
     this.sendBroadcast('world:speaker', {
       uid: this.selfMeta.uid,
-      speaker,
+      speaker: {
+        ...speaker,
+        senderNowMs: Date.now(),
+      },
     });
   }
 
@@ -244,6 +292,7 @@ export class ServerWorldNetClient {
             payload: {
               uid: this.selfMeta.uid,
               displayName: this.selfMeta.displayName,
+              sessionId: this.sessionId,
               joinedAt: Date.now(),
             },
           },
@@ -312,6 +361,7 @@ export class ServerWorldNetClient {
     const timerId = window.setTimeout(() => {
       this.pendingLeaveTimers.delete(uid);
       if (this.closedByUser || this.activePresenceUids.has(uid)) return;
+      this.peerOrderByUid.delete(uid);
       this.callbacks.onPeerLeave?.(uid);
     }, 5000);
     this.pendingLeaveTimers.set(uid, timerId);
@@ -413,19 +463,61 @@ export class ServerWorldNetClient {
       if (!uid || uid === this.selfMeta.uid) return;
       const state = data.state as Omit<WorldRemotePeerState, 'updatedAtMs'> | undefined;
       if (!state || typeof state.x !== 'number' || typeof state.z !== 'number') return;
+
+      const now = Date.now();
+      const incomingSession =
+        typeof data.sessionId === 'string'
+          ? data.sessionId
+          : typeof state.sessionId === 'string'
+          ? state.sessionId
+          : '';
+      const incomingSeq =
+        typeof data.seq === 'number'
+          ? data.seq
+          : typeof state.seq === 'number'
+          ? state.seq
+          : 0;
+
+      const prevOrder = this.peerOrderByUid.get(uid);
+      if (prevOrder && incomingSession) {
+        if (prevOrder.sessionId === incomingSession) {
+          // Drop stale or re-ordered packets from the exact same peer session
+          if (incomingSeq > 0 && incomingSeq <= prevOrder.seq) {
+            return;
+          }
+        } else if (now - prevOrder.updatedAtMs < 3500) {
+          // Another background tab/stale socket with same uid is firing while primary session is live
+          return;
+        }
+      }
+      if (incomingSession) {
+        this.peerOrderByUid.set(uid, {
+          sessionId: incomingSession,
+          seq: incomingSeq,
+          updatedAtMs: now,
+        });
+      }
+
       this.cancelPendingLeave(uid);
       this.callbacks.onPeerState?.(uid, {
         ...state,
         uid,
         displayName: state.displayName || 'Friend',
-        updatedAtMs: Date.now(),
+        updatedAtMs: now,
       });
       return;
     }
     if (event === 'world:leave') {
       if (uid && uid !== this.selfMeta.uid) {
+        const leaveSession = typeof data.sessionId === 'string' ? data.sessionId : '';
+        const prevOrder = this.peerOrderByUid.get(uid);
+        if (leaveSession && prevOrder && prevOrder.sessionId !== leaveSession) {
+          // Ignore leave from an old replaced tab/socket
+          return;
+        }
         this.activePresenceUids.delete(uid);
         this.cancelPendingLeave(uid);
+        this.peerOrderByUid.delete(uid);
         this.callbacks.onPeerLeave?.(uid);
       }
       return;
@@ -441,7 +533,25 @@ export class ServerWorldNetClient {
       const design = data.design as ServerWorldDesign | undefined;
       if (!design) return;
       const updatedAt = typeof data.updatedAt === 'number' ? data.updatedAt : Date.now();
-      this.callbacks.onDesignUpdate?.(design, uid, updatedAt);
+      const senderNowMs = typeof data.senderNowMs === 'number' ? data.senderNowMs : updatedAt;
+      this.callbacks.onDesignUpdate?.(design, uid, updatedAt, senderNowMs);
+      return;
+    }
+    if (event === 'world:tvframe') {
+      if (!uid || uid === this.selfMeta.uid) return;
+      const imageDataUrl = typeof data.imageDataUrl === 'string' ? data.imageDataUrl : '';
+      const streamId = typeof data.streamId === 'string' ? data.streamId : '';
+      if (!imageDataUrl || !streamId) return;
+      this.callbacks.onTvFrame?.({
+        uid,
+        streamId,
+        imageDataUrl,
+        audioPcmB64: typeof data.audioPcmB64 === 'string' ? data.audioPcmB64 : undefined,
+        audioSampleRate: typeof data.audioSampleRate === 'number' ? data.audioSampleRate : undefined,
+        currentTimeSec: typeof data.currentTimeSec === 'number' ? data.currentTimeSec : undefined,
+        durationSec: typeof data.durationSec === 'number' ? data.durationSec : undefined,
+        seq: typeof data.seq === 'number' ? data.seq : 0,
+      });
       return;
     }
     if (event === 'world:speaker') {

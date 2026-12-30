@@ -226,19 +226,61 @@ function sanitizeContentType(
 
 async function verifySupabaseBearerToken(
   authHeader: string | null
-): Promise<{ userId: string } | null> {
+): Promise<{ userId: string } | { status: 401 | 503; error: string }> {
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return null;
+    return { status: 401, error: 'Authentication required.' };
   }
   const token = authHeader.slice('Bearer '.length).trim();
   if (!token || token.length < 20) {
-    return null;
+    return { status: 401, error: 'Authentication required.' };
   }
 
   const cacheKey = crypto.createHash('sha256').update(token).digest('hex');
   const cached = jwtVerifyCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return { userId: cached.userId };
+  }
+
+  const jwtSecret = process.env.SUPABASE_JWT_SECRET?.trim() || '';
+  if (jwtSecret) {
+    try {
+      const parts = token.split('.');
+      if (parts.length === 3) {
+        const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')) as {
+          alg?: string;
+        };
+        if (header?.alg === 'HS256') {
+          const expectedSig = crypto
+            .createHmac('sha256', jwtSecret)
+            .update(`${parts[0]}.${parts[1]}`, 'utf8')
+            .digest();
+          const providedSig = Buffer.from(parts[2], 'base64url');
+          if (
+            expectedSig.length === providedSig.length &&
+            crypto.timingSafeEqual(expectedSig, providedSig)
+          ) {
+            const claims = JSON.parse(
+              Buffer.from(parts[1], 'base64url').toString('utf8')
+            ) as { sub?: unknown; exp?: unknown };
+            const nowSec = Math.floor(Date.now() / 1000);
+            if (typeof claims.exp === 'number' && claims.exp <= nowSec) {
+              return { status: 401, error: 'Session expired. Please sign in again.' };
+            }
+            if (typeof claims.sub === 'string' && claims.sub.trim()) {
+              const userId = claims.sub.trim();
+              const expMs =
+                typeof claims.exp === 'number'
+                  ? Math.min(claims.exp * 1000, Date.now() + JWT_CACHE_TTL_MS)
+                  : Date.now() + JWT_CACHE_TTL_MS;
+              jwtVerifyCache.set(cacheKey, { userId, expiresAt: expMs });
+              return { userId };
+            }
+          }
+        }
+      }
+    } catch {
+      // Fall through to remote verification
+    }
   }
 
   const supabaseUrl = (
@@ -256,10 +298,18 @@ async function verifySupabaseBearerToken(
       },
       signal: AbortSignal.timeout(8000),
     });
-    if (!res.ok) return null;
+    if (res.status === 429 || res.status >= 500) {
+      return {
+        status: 503,
+        error: 'Auth verification temporarily rate-limited. Try again in a moment.',
+      };
+    }
+    if (!res.ok) {
+      return { status: 401, error: 'Authentication required.' };
+    }
     const data = (await res.json()) as { id?: unknown };
     if (typeof data.id !== 'string' || !data.id.trim()) {
-      return null;
+      return { status: 401, error: 'Authentication required.' };
     }
     const userId = data.id.trim();
     if (jwtVerifyCache.size >= 500) {
@@ -272,7 +322,7 @@ async function verifySupabaseBearerToken(
     });
     return { userId };
   } catch {
-    return null;
+    return { status: 503, error: 'Authentication check timed out.' };
   }
 }
 
@@ -288,8 +338,8 @@ export async function POST(request: Request): Promise<Response> {
   const authUser = await verifySupabaseBearerToken(
     request.headers.get('authorization')
   );
-  if (!authUser) {
-    return Response.json({ error: 'Authentication required.' }, { status: 401 });
+  if ('error' in authUser) {
+    return Response.json({ error: authUser.error }, { status: authUser.status });
   }
 
   let body: {

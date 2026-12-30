@@ -318,6 +318,11 @@ export interface ServerWorldTvState {
   title: string;
   url: string;
   isPlaying: boolean;
+  playbackTimeSec?: number;
+  playbackUpdatedAtMs?: number;
+  isBlobStream?: boolean;
+  streamOwnerUid?: string;
+  rev?: number;
   mediaId?: string;
   tmdbId?: string;
   mediaType?: 'movie' | 'series';
@@ -502,8 +507,10 @@ export interface WorldRemotePeerState {
   uid: string;
   displayName: string;
   x: number;
+  y?: number;
   z: number;
   rotY: number;
+  jumpY?: number;
   isSitting: boolean;
   isMoving: boolean;
   isSpeaking?: boolean;
@@ -515,6 +522,8 @@ export interface WorldRemotePeerState {
   drinkEffect?: WorldDrinkEffect;
   isDancing?: boolean;
   isSipping?: boolean;
+  isWaving?: boolean;
+  isCheers?: boolean;
   petId?: WorldPetId;
   auraId?: WorldAuraId;
   isTyping?: boolean;
@@ -523,6 +532,8 @@ export interface WorldRemotePeerState {
   bubbleAtMs?: number;
   reactionEmoji?: string;
   reactionAtMs?: number;
+  seq?: number;
+  sessionId?: string;
   updatedAtMs: number;
 }
 
@@ -549,6 +560,8 @@ export interface WorldSpeakerState {
   isLive?: boolean;
   startedAtMs: number;
   updatedAt: number;
+  rev?: number;
+  senderNowMs?: number;
 }
 
 export type WorldWeather = 'clear' | 'rain' | 'snow' | 'sunset' | 'sakura';
