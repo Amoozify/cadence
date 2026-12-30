@@ -5,10 +5,13 @@ import {
   ServerWorldDesign,
   WORLD_FLOOR_PRESETS,
   WorldAvatarProjection,
+  WorldCharacterPreset,
+  WorldDrinkEffect,
   WorldLightingMood,
   WorldRemotePeerState,
   WorldScreenQuad,
   WorldZoneId,
+  getWorldCharacter,
 } from './serverWorldRoom';
 
 export interface ServerWorldSelfState {
@@ -20,6 +23,11 @@ export interface ServerWorldSelfState {
   isSitting: boolean;
   isMoving: boolean;
   isSpeaking: boolean;
+  isDancing?: boolean;
+  isSipping?: boolean;
+  heldDrinkEmoji?: string;
+  heldDrinkColor?: string;
+  drinkEffect?: WorldDrinkEffect;
   bubbleText?: string;
   reactionEmoji?: string;
 }
@@ -29,10 +37,16 @@ export interface ServerWorldController {
   setSelfSpeaking: (speaking: boolean) => void;
   setSelfBubble: (text: string | undefined) => void;
   setSelfReaction: (emoji: string | undefined) => void;
+  setSelfCharacter: (characterId: string) => void;
+  setSelfDrink: (drink: { emoji: string; color: string; effect: WorldDrinkEffect } | null) => void;
+  setNpcBubble: (text: string | undefined) => void;
   setFreeLookEnabled: (enabled: boolean) => void;
   toggleSit: () => boolean;
   triggerJump: () => void;
   triggerWave: () => void;
+  triggerSip: () => void;
+  triggerCheers: () => void;
+  triggerDance: () => void;
   attachVideoElement: (video: HTMLVideoElement | null, movieTitle?: string) => void;
   syncRemotePeers: (peers: WorldRemotePeerState[]) => void;
   focusCameraPreset: (preset: 'follow' | 'cinema' | 'yard' | 'overview') => void;
@@ -48,6 +62,8 @@ export interface ServerWorldCallbacks {
   onFps?: (fps: number) => void;
   onHoverHint?: (hint: string | null) => void;
   onOpenCinema?: () => void;
+  onOpenBar?: () => void;
+  onOpenLocker?: () => void;
   onCycleMood?: (next: WorldLightingMood) => void;
   onInteractNotice?: (text: string, emoji?: string) => void;
   onScreenQuad?: (quad: WorldScreenQuad) => void;
@@ -73,6 +89,10 @@ interface AvatarRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
   headGroup: THREE.Group;
+  hairGroup: THREE.Group;
+  accessoryGroup: THREE.Group;
+  drinkGroup: THREE.Group;
+  drinkLiquidMat: THREE.MeshStandardMaterial;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
   leftLeg: THREE.Group;
@@ -80,14 +100,27 @@ interface AvatarRig {
   leftEye: THREE.Mesh;
   rightEye: THREE.Mesh;
   speakingRing: THREE.Mesh;
+  skinMat: THREE.MeshStandardMaterial;
   outfitMat: THREE.MeshStandardMaterial;
+  shortsMat: THREE.MeshStandardMaterial;
+  shoeMat: THREE.MeshStandardMaterial;
   hairMat: THREE.MeshStandardMaterial;
+  characterId: string;
+  heldDrinkEmoji?: string;
+  heldDrinkColor?: string;
+  drinkEffect: WorldDrinkEffect;
+  drinkEffectTimer: number;
   blinkTimer: number;
   walkPhase: number;
   sitBlend: number;
   jumpY: number;
   jumpVel: number;
   waveTimer: number;
+  sipTimer: number;
+  cheersTimer: number;
+  danceTimer: number;
+  isDancing: boolean;
+  isSipping: boolean;
   targetX: number;
   targetZ: number;
   targetY: number;
@@ -189,14 +222,15 @@ const ZONE_SPAWNS: Record<
   WorldZoneId,
   { x: number; z: number; y: number; rotY: number; yaw: number; pitch: number; dist: number }
 > = {
-  hall: { x: 0, z: 4.5, y: 0, rotY: Math.PI, yaw: 0.24, pitch: 0.28, dist: 10.5 },
-  cinema: { x: 0, z: -1.4, y: 0, rotY: Math.PI, yaw: 0, pitch: 0.14, dist: 8.8 },
-  mezzanine: { x: -1.4, z: 9.8, y: MEZZ_Y, rotY: Math.PI, yaw: 0.12, pitch: 0.18, dist: 7.4 },
-  kitchen: { x: 10.2, z: -5.8, y: 0, rotY: Math.PI / 2, yaw: -1.05, pitch: 0.24, dist: 7.6 },
-  reading: { x: -11.2, z: -3.2, y: 0, rotY: -Math.PI / 2, yaw: 1.05, pitch: 0.24, dist: 7.2 },
-  games: { x: -9.8, z: 7.6, y: 0, rotY: -Math.PI / 2, yaw: 0.9, pitch: 0.3, dist: 7.4 },
-  yard: { x: 0, z: 22.0, y: 0, rotY: 0, yaw: 0.32, pitch: 0.34, dist: 12.2 },
-  firepit: { x: FIRE_X, z: FIRE_Z - 4.6, y: 0, rotY: 0, yaw: -0.35, pitch: 0.3, dist: 7.6 },
+  hall: { x: 0, z: 4.5, y: 0, rotY: Math.PI, yaw: 0.22, pitch: 0.22, dist: 5.8 },
+  cinema: { x: 0, z: -1.4, y: 0, rotY: Math.PI, yaw: 0, pitch: 0.12, dist: 6.4 },
+  mezzanine: { x: -1.4, z: 9.8, y: MEZZ_Y, rotY: Math.PI, yaw: 0.12, pitch: 0.16, dist: 5.2 },
+  kitchen: { x: 10.6, z: -5.8, y: 0, rotY: Math.PI / 2, yaw: -1.15, pitch: 0.2, dist: 5.2 },
+  bar: { x: 11.4, z: -5.8, y: 0, rotY: Math.PI / 2, yaw: -1.25, pitch: 0.18, dist: 4.8 },
+  reading: { x: -11.2, z: -3.2, y: 0, rotY: -Math.PI / 2, yaw: 1.05, pitch: 0.2, dist: 5.0 },
+  games: { x: -9.8, z: 7.6, y: 0, rotY: -Math.PI / 2, yaw: 0.9, pitch: 0.24, dist: 5.4 },
+  yard: { x: 0, z: 22.0, y: 0, rotY: 0, yaw: 0.3, pitch: 0.26, dist: 7.6 },
+  firepit: { x: FIRE_X, z: FIRE_Z - 4.6, y: 0, rotY: 0, yaw: -0.35, pitch: 0.22, dist: 5.4 },
 };
 
 // Reusable math helpers outside render loop
@@ -996,32 +1030,40 @@ function createChibiAvatar(
   rightEar.position.set(0.37, -0.02, 0);
   headGroup.add(leftEar, rightEar);
 
-  const hairCap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.418, 26, 20, 0, Math.PI * 2, 0, Math.PI * 0.62),
-    hairMat
+  const hairGroup = new THREE.Group();
+  headGroup.add(hairGroup);
+
+  const accessoryGroup = new THREE.Group();
+  headGroup.add(accessoryGroup);
+
+  // Held 3D drink cup attached to right hand
+  const drinkGroup = new THREE.Group();
+  drinkGroup.position.set(0.06, -0.32, 0.1);
+  const cupGlassMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    transparent: true,
+    opacity: 0.45,
+    roughness: 0.12,
+    metalness: 0.2,
+  });
+  const drinkLiquidMat = new THREE.MeshStandardMaterial({
+    color: 0xfb923c,
+    emissive: 0xfb923c,
+    emissiveIntensity: 0.35,
+    roughness: 0.18,
+  });
+  const cupMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.056, 0.18, 12), cupGlassMat);
+  const liquidMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.048, 0.13, 12), drinkLiquidMat);
+  liquidMesh.position.y = -0.015;
+  const straw = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.01, 0.01, 0.18, 6),
+    new THREE.MeshBasicMaterial({ color: 0xffffff })
   );
-  hairCap.position.set(0, 0.05, -0.03);
-  hairCap.rotation.x = -0.15;
-  hairCap.castShadow = true;
-  headGroup.add(hairCap);
-
-  const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.375, 22, 18), hairMat);
-  hairBack.position.set(0, 0.02, -0.13);
-  hairBack.scale.set(1.06, 0.96, 0.92);
-  hairBack.castShadow = true;
-  headGroup.add(hairBack);
-
-  const tuftGeo = new THREE.SphereGeometry(0.145, 16, 12);
-  const tuft1 = new THREE.Mesh(tuftGeo, hairMat);
-  tuft1.position.set(-0.14, 0.36, 0.04);
-  tuft1.scale.set(1.1, 0.72, 1.0);
-  const tuft2 = new THREE.Mesh(tuftGeo, hairMat);
-  tuft2.position.set(0.11, 0.38, 0.0);
-  tuft2.scale.set(1.2, 0.78, 1.1);
-  const bang = new THREE.Mesh(tuftGeo, hairMat);
-  bang.position.set(-0.02, 0.25, 0.29);
-  bang.scale.set(1.6, 0.62, 0.55);
-  headGroup.add(tuft1, tuft2, bang);
+  straw.position.set(0.025, 0.1, 0);
+  straw.rotation.z = -0.22;
+  drinkGroup.add(cupMesh, liquidMesh, straw);
+  drinkGroup.visible = false;
+  rightArm.add(drinkGroup);
 
   const eyeMat = new THREE.MeshStandardMaterial({ color: 0x1a1326, roughness: 0.12, metalness: 0.25 });
   const sparkleMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -1052,10 +1094,14 @@ function createChibiAvatar(
   rBlush.rotation.y = 0.45;
   headGroup.add(lBlush, rBlush);
 
-  return {
+  const rig: AvatarRig = {
     root,
     bodyGroup,
     headGroup,
+    hairGroup,
+    accessoryGroup,
+    drinkGroup,
+    drinkLiquidMat,
     leftArm,
     rightArm,
     leftLeg,
@@ -1063,14 +1109,25 @@ function createChibiAvatar(
     leftEye,
     rightEye,
     speakingRing,
+    skinMat,
     outfitMat,
+    shortsMat,
+    shoeMat,
     hairMat,
+    characterId: 'luna',
+    drinkEffect: 'none',
+    drinkEffectTimer: 0,
     blinkTimer: 2 + Math.random() * 2.5,
     walkPhase: 0,
     sitBlend: 0,
     jumpY: 0,
     jumpVel: 0,
     waveTimer: 0,
+    sipTimer: 0,
+    cheersTimer: 0,
+    danceTimer: 0,
+    isDancing: false,
+    isSipping: false,
     targetX: 0,
     targetZ: 4.5,
     targetY: 0,
@@ -1080,6 +1137,199 @@ function createChibiAvatar(
     isSpeaking: false,
     displayName,
   };
+  applyCharacterToRig(rig, getWorldCharacter('luna'), true);
+  return rig;
+}
+
+function clearGroupChildren(group: THREE.Group) {
+  while (group.children.length > 0) {
+    const child = group.children[0];
+    group.remove(child);
+    if ((child as THREE.Mesh).geometry) {
+      (child as THREE.Mesh).geometry.dispose();
+    }
+  }
+}
+
+function applyCharacterToRig(
+  rig: AvatarRig,
+  preset: WorldCharacterPreset,
+  applyColors = true
+) {
+  rig.characterId = preset.id;
+  if (applyColors) {
+    rig.outfitMat.color.set(preset.outfitHex);
+    rig.hairMat.color.set(preset.hairHex);
+  }
+  rig.skinMat.color.set(preset.skinHex);
+  rig.shortsMat.color.set(preset.pantsHex);
+  rig.shoeMat.color.set(preset.shoeHex);
+
+  // Rebuild hairstyle cleanly
+  clearGroupChildren(rig.hairGroup);
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.416, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.6),
+    rig.hairMat
+  );
+  hairCap.position.set(0, 0.05, -0.03);
+  hairCap.rotation.x = -0.15;
+  hairCap.castShadow = true;
+  rig.hairGroup.add(hairCap);
+
+  const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.37, 18, 14), rig.hairMat);
+  hairBack.position.set(0, 0.02, -0.13);
+  hairBack.scale.set(1.06, 0.96, 0.92);
+  rig.hairGroup.add(hairBack);
+
+  const hs = preset.hairStyle;
+  if (hs === 'long') {
+    const lCurt = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.56, 0.24), rig.hairMat);
+    lCurt.position.set(-0.32, -0.18, -0.08);
+    const rCurt = lCurt.clone();
+    rCurt.position.x = 0.32;
+    const backFlow = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.62, 0.24), rig.hairMat);
+    backFlow.position.set(0, -0.2, -0.26);
+    rig.hairGroup.add(lCurt, rCurt, backFlow);
+  } else if (hs === 'bun') {
+    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 12), rig.hairMat);
+    bun.position.set(0, 0.44, -0.2);
+    rig.hairGroup.add(bun);
+  } else if (hs === 'spiky') {
+    for (let i = 0; i < 5; i++) {
+      const sp = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.26, 8), rig.hairMat);
+      sp.position.set((i - 2) * 0.13, 0.42 + (i === 2 ? 0.06 : 0), 0.05 - Math.abs(i - 2) * 0.06);
+      sp.rotation.z = -(i - 2) * 0.22;
+      rig.hairGroup.add(sp);
+    }
+  } else if (hs === 'bob') {
+    const bobL = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 12), rig.hairMat);
+    bobL.scale.set(0.65, 1.35, 1.0);
+    bobL.position.set(-0.34, -0.08, -0.02);
+    const bobR = bobL.clone();
+    bobR.position.x = 0.34;
+    rig.hairGroup.add(bobL, bobR);
+  } else if (hs === 'afro') {
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.49, 18, 14), rig.hairMat);
+    puff.position.set(0, 0.16, -0.06);
+    rig.hairGroup.add(puff);
+  } else if (hs === 'ponytail') {
+    const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.32, 8, 12), rig.hairMat);
+    tail.position.set(0, 0.06, -0.46);
+    tail.rotation.x = 0.48;
+    rig.hairGroup.add(tail);
+  } else if (hs === 'mohawk') {
+    for (let i = 0; i < 4; i++) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.24, 0.16), rig.hairMat);
+      fin.position.set(0, 0.42 - i * 0.04, 0.14 - i * 0.16);
+      fin.rotation.x = -0.3;
+      rig.hairGroup.add(fin);
+    }
+  } else if (hs === 'curly') {
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      const curl = new THREE.Mesh(new THREE.SphereGeometry(0.135, 10, 10), rig.hairMat);
+      curl.position.set(Math.sin(a) * 0.26, 0.33, Math.cos(a) * 0.22 - 0.04);
+      rig.hairGroup.add(curl);
+    }
+  } else if (hs === 'swoop') {
+    const bang = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), rig.hairMat);
+    bang.position.set(-0.08, 0.28, 0.26);
+    bang.scale.set(1.5, 0.56, 0.65);
+    bang.rotation.z = 0.18;
+    rig.hairGroup.add(bang);
+  } else {
+    // sleek side part
+    const sleek = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), rig.hairMat);
+    sleek.position.set(0.12, 0.28, 0.27);
+    sleek.scale.set(1.5, 0.5, 0.55);
+    rig.hairGroup.add(sleek);
+  }
+
+  // Rebuild accessory cleanly
+  clearGroupChildren(rig.accessoryGroup);
+  const acc = preset.accessory;
+  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.28, metalness: 0.72 });
+  if (acc === 'glasses') {
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.3, metalness: 0.7 });
+    const lRing = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.012, 8, 18), rimMat);
+    lRing.position.set(-0.135, -0.02, 0.39);
+    const rRing = lRing.clone();
+    rRing.position.x = 0.135;
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.015, 0.015), rimMat);
+    bridge.position.set(0, -0.02, 0.39);
+    rig.accessoryGroup.add(lRing, rRing, bridge);
+  } else if (acc === 'shades') {
+    const lLens = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.095, 0.04), darkMetal);
+    lLens.position.set(-0.135, -0.01, 0.385);
+    const rLens = lLens.clone();
+    rLens.position.x = 0.135;
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.024, 0.03), darkMetal);
+    bar.position.set(0, 0.025, 0.385);
+    rig.accessoryGroup.add(lLens, rLens, bar);
+  } else if (acc === 'headphones') {
+    const hpMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.25, metalness: 0.65 });
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.032, 8, 24, Math.PI), darkMetal);
+    band.position.y = 0.04;
+    const lCup = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 14), hpMat);
+    lCup.rotation.z = Math.PI / 2;
+    lCup.position.set(-0.42, 0.0, 0);
+    const rCup = lCup.clone();
+    rCup.position.x = 0.42;
+    rig.accessoryGroup.add(band, lCup, rCup);
+  } else if (acc === 'cap') {
+    const capMat = new THREE.MeshStandardMaterial({ color: preset.outfitHex, roughness: 0.55 });
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.43, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.46), capMat);
+    dome.position.y = 0.09;
+    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.038, 0.34), capMat);
+    brim.position.set(0, 0.14, 0.38);
+    rig.accessoryGroup.add(dome, brim);
+  } else if (acc === 'beanie') {
+    const bMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.85 });
+    const hat = new THREE.Mesh(new THREE.SphereGeometry(0.435, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), bMat);
+    hat.position.y = 0.09;
+    const pom = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 10), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+    pom.position.set(0, 0.5, -0.06);
+    rig.accessoryGroup.add(hat, pom);
+  } else if (acc === 'crown') {
+    const gold = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xd97706, emissiveIntensity: 0.25, roughness: 0.22, metalness: 0.85 });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.1, 14), gold);
+    base.position.y = 0.46;
+    rig.accessoryGroup.add(base);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const pt = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.14, 6), gold);
+      pt.position.set(Math.sin(a) * 0.19, 0.56, Math.cos(a) * 0.19);
+      rig.accessoryGroup.add(pt);
+    }
+  } else if (acc === 'cat_ears') {
+    const earOuter = new THREE.MeshStandardMaterial({ color: preset.hairHex, roughness: 0.6 });
+    const earInner = new THREE.MeshBasicMaterial({ color: 0xf472b6 });
+    [-1, 1].forEach((s) => {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.24, 6), earOuter);
+      cone.position.set(s * 0.24, 0.42, 0.06);
+      cone.rotation.z = -s * 0.28;
+      const inner = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.14, 6), earInner);
+      inner.position.set(s * 0.24, 0.4, 0.095);
+      inner.rotation.z = -s * 0.28;
+      rig.accessoryGroup.add(cone, inner);
+    });
+  } else if (acc === 'bow') {
+    const bowMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.45 });
+    const lLoop = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), bowMat);
+    lLoop.scale.set(1.3, 0.78, 0.5);
+    lLoop.position.set(-0.1, 0.43, 0.12);
+    const rLoop = lLoop.clone();
+    rLoop.position.x = 0.1;
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), bowMat);
+    knot.position.set(0, 0.43, 0.14);
+    rig.accessoryGroup.add(lLoop, rLoop, knot);
+  } else if (acc === 'halo') {
+    const haloMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.025, 10, 28), haloMat);
+    halo.rotation.x = Math.PI / 2;
+    halo.position.set(0, 0.62, 0);
+    rig.accessoryGroup.add(halo);
+  }
 }
 
 function createPottedPlant(scale = 1): THREE.Group {
@@ -1842,7 +2092,7 @@ export function createServerWorldScene(
   interactables.push({
     object: sofaBuilt.group,
     label: 'Click to sit on Front Sofa',
-    action: () => moveToSeat(SEATS[1]),
+    action: () => moveToSeatGroup(SEATS.slice(0, 5)),
   });
 
   // Second plush cinema sofa row facing the giant screen
@@ -1853,7 +2103,7 @@ export function createServerWorldScene(
   interactables.push({
     object: rearSofa,
     label: 'Click to sit on Rear Cinema Sofa',
-    action: () => moveToSeat(SEATS[6]),
+    action: () => moveToSeatGroup(SEATS.slice(5, 8)),
   });
 
   // Coffee table in front of sectional with Popcorn Bucket + Glowing Candle
@@ -2003,12 +2253,12 @@ export function createServerWorldScene(
   interactables.push({
     object: balcSofaL,
     label: 'Click to sit on VIP Balcony Sofa',
-    action: () => moveToSeat(SEATS[17]),
+    action: () => moveToSeatGroup(SEATS.slice(17, 19)),
   });
   interactables.push({
     object: balcSofaR,
     label: 'Click to sit on VIP Balcony Sofa',
-    action: () => moveToSeat(SEATS[19]),
+    action: () => moveToSeatGroup(SEATS.slice(19, 21)),
   });
 
   // Grand 16-step Walnut/Marble Staircase climbing smoothly to East side of Balcony
@@ -2296,9 +2546,124 @@ export function createServerWorldScene(
     snackGroup.add(sPost, sSeat);
     interactables.push({
       object: sSeat,
-      label: 'Click to sit at Kitchen Bar',
+      label: 'Click to sit at Bar',
       action: () => moveToSeat(SEATS[12 + idx]),
     });
+  });
+
+  // Illuminated Back-Bar Bottle Shelves behind Marco the Bartender
+  const bottleColors = [0xfb923c, 0x34d399, 0xc084fc, 0xfde047, 0x38bdf8, 0xf472b6, 0xfacc15];
+  const shelfBar = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.05, 4.6),
+    new THREE.MeshStandardMaterial({ color: 0x261a14, roughness: 0.4 })
+  );
+  shelfBar.position.set(17.25, 1.85, -5.8);
+  const shelfGlow = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 0.04, 4.4),
+    new THREE.MeshBasicMaterial({ color: 0xfde68a })
+  );
+  shelfGlow.position.set(17.12, 1.88, -5.8);
+  snackGroup.add(shelfBar, shelfGlow);
+  bottleColors.forEach((col, i) => {
+    const bottle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.075, 0.085, 0.34, 10),
+      new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.22, roughness: 0.18 })
+    );
+    bottle.position.set(17.22, 2.04, -7.4 + i * 0.52);
+    const neck = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.03, 0.05, 0.14, 8),
+      new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.3 })
+    );
+    neck.position.set(17.22, 2.26, -7.4 + i * 0.52);
+    snackGroup.add(bottle, neck);
+  });
+
+  // Clickable Neon Bar Counter surface opens Marco's Bar Menu
+  const barOrderZone = new THREE.Mesh(
+    new THREE.BoxGeometry(1.5, 0.24, 5.4),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 })
+  );
+  barOrderZone.position.set(13.95, 1.16, -5.8);
+  snackGroup.add(barOrderZone);
+  interactables.push({
+    object: barOrderZone,
+    label: 'Click to order drinks from Marco',
+    action: () => callbacks.onOpenBar?.(),
+  });
+
+  // Shared soft contact shadow texture for NPC + Player avatars
+  const contactShadowTex = createContactShadowTexture();
+
+  // NPC Bartender "Marco" standing behind the Marble Bar
+  const marcoRig = createChibiAvatar('Marco · Bartender', '#1e1b2e', '#2b1b17', contactShadowTex);
+  applyCharacterToRig(marcoRig, {
+    id: 'marco',
+    name: 'Marco',
+    tagline: 'Head Bartender',
+    emoji: '🍸',
+    outfitHex: '#1f2937',
+    hairHex: '#2b1b17',
+    skinHex: '#e6b18f',
+    pantsHex: '#0f172a',
+    shoeHex: '#111827',
+    hairStyle: 'swoop',
+    accessory: 'none',
+  });
+  // Crisp crimson bow tie + golden shaker for Marco
+  const bowTie = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.07, 0.06),
+    new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.4 })
+  );
+  bowTie.position.set(0, 0.88, 0.23);
+  const apron = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, 0.36, 0.05),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.8 })
+  );
+  apron.position.set(0, 0.58, 0.22);
+  const shaker = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.06, 0.05, 0.22, 12),
+    new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.2, metalness: 0.88 })
+  );
+  shaker.position.set(0.06, -0.3, 0.1);
+  marcoRig.bodyGroup.add(bowTie, apron);
+  marcoRig.rightArm.add(shaker);
+  marcoRig.root.position.set(15.35, 0, -5.8);
+  marcoRig.targetX = 15.35;
+  marcoRig.targetZ = -5.8;
+  marcoRig.targetY = 0;
+  marcoRig.targetRotY = -Math.PI / 2;
+  marcoRig.bubbleText = 'Welcome! Click me for drinks 🍸';
+  scene.add(marcoRig.root);
+  interactables.push({
+    object: marcoRig.root,
+    label: 'Click Marco to buy drinks & cocktails',
+    action: () => callbacks.onOpenBar?.(),
+  });
+
+  // Glowing 3D Style Locker / Wardrobe beside the Lounge
+  const lockerGroup = new THREE.Group();
+  const lockerBody = new THREE.Mesh(
+    new THREE.BoxGeometry(1.1, 2.55, 2.1),
+    new THREE.MeshStandardMaterial({ color: 0x261a3b, roughness: 0.42, metalness: 0.35 })
+  );
+  lockerBody.position.set(-16.2, 1.275, 4.2);
+  lockerBody.castShadow = true;
+  const lockerMirror = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 2.05, 1.55),
+    new THREE.MeshStandardMaterial({ color: 0xc4b5fd, emissive: 0x7c3aed, emissiveIntensity: 0.28, roughness: 0.1, metalness: 0.85 })
+  );
+  lockerMirror.position.set(-15.63, 1.32, 4.2);
+  const lockerTrim = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.08, 2.18),
+    new THREE.MeshBasicMaterial({ color: 0xa855f7 })
+  );
+  lockerTrim.position.set(-15.64, 2.55, 4.2);
+  lockerGroup.add(lockerBody, lockerMirror, lockerTrim);
+  scene.add(lockerGroup);
+  interactables.push({
+    object: lockerGroup,
+    label: 'Click Locker to change character (10 styles)',
+    action: () => callbacks.onOpenLocker?.(),
   });
 
   // 4 Warm Globe Pendants hanging over Kitchen Island
@@ -2671,7 +3036,6 @@ export function createServerWorldScene(
   let walkGoal: { x: number; z: number } | null = null;
 
   // Self & Remote Chibi Avatars
-  const contactShadowTex = createContactShadowTexture();
   const selfRig = createChibiAvatar(
     selfMeta.displayName,
     design.avatarOutfit,
@@ -2687,14 +3051,64 @@ export function createServerWorldScene(
 
   const remoteRigs = new Map<string, AvatarRig>();
 
+  const isSeatOccupied = (seat: SeatSpot): boolean => {
+    const fwdOffset = seat.kind === 'sofa' ? 0.16 : seat.kind === 'armchair' ? 0.12 : 0;
+    const seatWorldX = seat.x + Math.sin(seat.rotY) * fwdOffset;
+    const seatWorldZ = seat.z + Math.cos(seat.rotY) * fwdOffset;
+    for (const rig of remoteRigs.values()) {
+      if (!rig.isSitting) continue;
+      if (Math.abs(rig.targetY - seat.floorY) > 1.2) continue;
+      if (Math.hypot(rig.targetX - seatWorldX, rig.targetZ - seatWorldZ) < 0.85) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const pickAvailableSeat = (candidates: SeatSpot[]): SeatSpot | null => {
+    let best: SeatSpot | null = null;
+    let bestDist = Infinity;
+    for (const s of candidates) {
+      if (s.kind === 'armchair' && !design.furniture.armchairs) continue;
+      if (isSeatOccupied(s)) continue;
+      const d = Math.hypot(selfRig.targetX - s.x, selfRig.targetZ - s.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = s;
+      }
+    }
+    return best;
+  };
+
+  const moveToSeatGroup = (candidates: SeatSpot[]) => {
+    const free = pickAvailableSeat(candidates);
+    if (!free) {
+      callbacks.onInteractNotice?.('All seats here are taken!', '🪑');
+      return;
+    }
+    moveToSeat(free);
+  };
+
   const moveToSeat = (seat: SeatSpot) => {
+    let chosen = seat;
+    if (isSeatOccupied(chosen)) {
+      const sameFloorGroup = SEATS.filter(
+        (s) => s.kind === chosen.kind && Math.abs(s.floorY - chosen.floorY) < 0.5 && s.label === chosen.label
+      );
+      const alternative = pickAvailableSeat(sameFloorGroup);
+      if (!alternative) {
+        callbacks.onInteractNotice?.('That seat is already taken!', '🪑');
+        return;
+      }
+      chosen = alternative;
+    }
     walkGoal = null;
     selfRig.isSitting = true;
-    const fwdOffset = seat.kind === 'sofa' ? 0.16 : seat.kind === 'armchair' ? 0.12 : 0;
-    selfRig.targetX = seat.x + Math.sin(seat.rotY) * fwdOffset;
-    selfRig.targetZ = seat.z + Math.cos(seat.rotY) * fwdOffset;
-    selfRig.targetY = seat.floorY;
-    selfRig.targetRotY = seat.rotY;
+    const fwdOffset = chosen.kind === 'sofa' ? 0.16 : chosen.kind === 'armchair' ? 0.12 : 0;
+    selfRig.targetX = chosen.x + Math.sin(chosen.rotY) * fwdOffset;
+    selfRig.targetZ = chosen.z + Math.cos(chosen.rotY) * fwdOffset;
+    selfRig.targetY = chosen.floorY;
+    selfRig.targetRotY = chosen.rotY;
     callbacks.onNearSeatChange(true, true);
   };
 
@@ -2791,6 +3205,9 @@ export function createServerWorldScene(
     sofaBuilt.fabricMat.color.set(design.sofaColor);
     tvGlowLight.color.set(design.accentColor);
     screenLedMat.color.set(design.accentColor);
+    if (design.characterId && design.characterId !== selfRig.characterId) {
+      applyCharacterToRig(selfRig, getWorldCharacter(design.characterId), false);
+    }
     selfRig.outfitMat.color.set(design.avatarOutfit);
     selfRig.hairMat.color.set(design.avatarHair);
 
@@ -2809,10 +3226,10 @@ export function createServerWorldScene(
 
   applyDesign(design);
 
-  // Orbit & Free-Look camera state
-  let orbitYaw = 0.24;
-  let orbitPitch = 0.28;
-  let orbitDist = 10.5;
+  // Orbit & Free-Look camera state (closer framing so characters & drinks pop!)
+  let orbitYaw = 0.22;
+  let orbitPitch = 0.22;
+  let orbitDist = 5.8;
   let camPreset: 'follow' | 'cinema' | 'yard' | 'overview' = 'follow';
   let freeLookEnabled = false;
   let hasFreeAnchor = false;
@@ -2837,6 +3254,9 @@ export function createServerWorldScene(
     if (e.code === 'KeyE') toggleSit();
     else if (e.code === 'Space') triggerJump();
     else if (e.code === 'KeyQ') triggerWave();
+    else if (e.code === 'KeyF') triggerSip();
+    else if (e.code === 'KeyC') triggerCheers();
+    else if (e.code === 'KeyG') triggerDance();
   };
   const onKeyUp = (e: KeyboardEvent) => {
     codes.delete(e.code);
@@ -2973,7 +3393,7 @@ export function createServerWorldScene(
   };
 
   const onWheel = (e: WheelEvent) => {
-    orbitDist = Math.max(3.2, Math.min(28.0, orbitDist + e.deltaY * 0.008));
+    orbitDist = Math.max(2.4, Math.min(22.0, orbitDist + e.deltaY * 0.008));
   };
 
   renderer.domElement.addEventListener('pointerdown', onPointerDown);
@@ -2986,10 +3406,11 @@ export function createServerWorldScene(
 
   const findNearestSeat = (x: number, z: number, y: number): SeatSpot | null => {
     let best: SeatSpot | null = null;
-    let bestDist = 2.2;
+    let bestDist = 2.6;
     for (const s of SEATS) {
       if (s.kind === 'armchair' && !design.furniture.armchairs) continue;
       if (Math.abs(s.floorY - y) > 1.4) continue;
+      if (isSeatOccupied(s)) continue;
       const d = Math.hypot(x - s.x, z - s.z);
       if (d < bestDist) {
         bestDist = d;
@@ -3026,12 +3447,33 @@ export function createServerWorldScene(
   const triggerJump = () => {
     if (selfRig.isSitting) selfRig.isSitting = false;
     if (selfRig.jumpY <= 0.02) {
-      selfRig.jumpVel = 5.4;
+      selfRig.jumpVel =
+        selfRig.drinkEffect === 'bounce' && selfRig.drinkEffectTimer > 0 ? 7.8 : 5.4;
     }
   };
 
   const triggerWave = () => {
     selfRig.waveTimer = 1.6;
+  };
+
+  const triggerSip = () => {
+    if (!selfRig.heldDrinkEmoji) {
+      callbacks.onInteractNotice?.('Visit Marco at the bar to grab a drink!', '🍸');
+      return;
+    }
+    selfRig.sipTimer = 1.25;
+    selfRig.isSipping = true;
+    callbacks.onInteractNotice?.(`Sipping ${selfRig.heldDrinkEmoji}`, selfRig.heldDrinkEmoji);
+  };
+
+  const triggerCheers = () => {
+    selfRig.cheersTimer = 1.9;
+    callbacks.onInteractNotice?.('Cheers! 🥂', '🥂');
+  };
+
+  const triggerDance = () => {
+    selfRig.danceTimer = selfRig.danceTimer > 0.1 ? 0 : 4.5;
+    selfRig.isDancing = selfRig.danceTimer > 0.1;
   };
 
   let disposed = false;
@@ -3130,17 +3572,54 @@ export function createServerWorldScene(
       rig.bodyGroup.position.y += Math.sin(elapsed * 2.5) * 0.018;
     }
 
-    if (rig.waveTimer > 0) {
+    if (rig.drinkEffectTimer > 0) {
+      rig.drinkEffectTimer = Math.max(0, rig.drinkEffectTimer - dt);
+      if (rig.drinkEffectTimer === 0) rig.drinkEffect = 'none';
+    }
+
+    if (rig.danceTimer > 0) {
+      rig.danceTimer = Math.max(0, rig.danceTimer - dt);
+      rig.isDancing = rig.danceTimer > 0;
+      rig.bodyGroup.rotation.y += dt * 4.5;
+      rig.bodyGroup.position.y += Math.abs(Math.sin(elapsed * 9.5)) * 0.16;
+      rig.leftArm.rotation.z = 2.2 + Math.sin(elapsed * 12) * 0.4;
+      rig.rightArm.rotation.z = -2.2 - Math.sin(elapsed * 12) * 0.4;
+    } else if (rig.isDancing) {
+      rig.bodyGroup.rotation.y += dt * 4.0;
+      rig.bodyGroup.position.y += Math.abs(Math.sin(elapsed * 9.5)) * 0.15;
+    } else {
+      rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, 0, 10, dt);
+    }
+
+    if (rig.drinkEffect === 'tipsy' && (rig.drinkEffectTimer > 0 || rig !== selfRig)) {
+      rig.bodyGroup.rotation.z = Math.sin(elapsed * 3.8) * 0.11;
+    } else {
+      rig.bodyGroup.rotation.z = THREE.MathUtils.damp(rig.bodyGroup.rotation.z, 0, 8, dt);
+    }
+
+    if (rig.sipTimer > 0) {
+      rig.sipTimer = Math.max(0, rig.sipTimer - dt);
+      rig.isSipping = rig.sipTimer > 0;
+      rig.rightArm.rotation.x = -1.65;
+      rig.rightArm.rotation.z = -0.35;
+    } else if (rig.cheersTimer > 0) {
+      rig.cheersTimer = Math.max(0, rig.cheersTimer - dt);
+      rig.rightArm.rotation.x = -2.35;
+      rig.rightArm.rotation.z = -0.32 + Math.sin(elapsed * 14) * 0.18;
+    } else if (rig.waveTimer > 0) {
       rig.waveTimer = Math.max(0, rig.waveTimer - dt);
       rig.rightArm.rotation.z = -2.3 + Math.sin(elapsed * 16) * 0.35;
       rig.rightArm.rotation.x = 0.2;
-    } else {
+    } else if (!rig.isDancing) {
       rig.rightArm.rotation.z = THREE.MathUtils.damp(
         rig.rightArm.rotation.z,
         rig.isSitting ? -0.14 : 0,
         10,
         dt
       );
+      if (rig.heldDrinkEmoji && !rig.isMoving) {
+        rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -0.78, 10, dt);
+      }
     }
 
     rig.blinkTimer -= dt;
@@ -3205,7 +3684,8 @@ export function createServerWorldScene(
     if (codes.has('KeyA') || codes.has('ArrowLeft')) moveX -= 1;
     if (codes.has('KeyD') || codes.has('ArrowRight')) moveX += 1;
 
-    const speed = 5.4;
+    const speed =
+      selfRig.drinkEffect === 'speed' && selfRig.drinkEffectTimer > 0 ? 7.8 : 5.4;
     if (moveX !== 0 || moveZ !== 0) {
       walkGoal = null;
       if (selfRig.isSitting) selfRig.isSitting = false;
@@ -3270,6 +3750,20 @@ export function createServerWorldScene(
     }
 
     updateAvatarRig(selfRig, dt);
+    // Living NPC Bartender Marco turns gently toward visitors & shakes cocktail
+    const md = Math.hypot(selfRig.root.position.x - marcoRig.targetX, selfRig.root.position.z - marcoRig.targetZ);
+    if (md < 9) {
+      marcoRig.targetRotY = Math.atan2(
+        selfRig.root.position.x - marcoRig.targetX,
+        selfRig.root.position.z - marcoRig.targetZ
+      );
+      marcoRig.rightArm.rotation.x = -1.2 + Math.sin(elapsed * 9) * 0.28;
+      marcoRig.rightArm.rotation.z = -0.25;
+    } else {
+      marcoRig.targetRotY = -Math.PI / 2;
+      marcoRig.rightArm.rotation.x = THREE.MathUtils.damp(marcoRig.rightArm.rotation.x, -0.35, 8, dt);
+    }
+    updateAvatarRig(marcoRig, dt);
     remoteRigs.forEach((rig) => updateAvatarRig(rig, dt));
 
     // Animated Theater Curtains slide cleanly outside the giant unobstructed screen
@@ -3334,17 +3828,21 @@ export function createServerWorldScene(
       const rz = selfRig.root.position.z;
       const outside = rz > HALL_HALF_D - 0.5;
       const cx = rx + Math.sin(orbitYaw) * Math.cos(orbitPitch) * orbitDist;
-      const cy = ry + 1.85 + Math.sin(orbitPitch) * orbitDist;
+      const cy = ry + 1.52 + Math.sin(orbitPitch) * orbitDist;
       const cz = rz + Math.cos(orbitYaw) * Math.cos(orbitPitch) * orbitDist;
+      const tipsySway =
+        selfRig.drinkEffect === 'tipsy' && selfRig.drinkEffectTimer > 0
+          ? Math.sin(elapsed * 2.8) * 0.28
+          : 0;
       const minBoundX = outside ? -YARD_HALF_W + 1.0 : -HALL_HALF_W + 0.9;
       const maxBoundX = outside ? YARD_HALF_W - 1.0 : HALL_HALF_W - 0.9;
       const maxZ = outside ? 48.0 : 41.0;
       _targetCamPos.set(
-        Math.max(minBoundX, Math.min(maxBoundX, cx)),
-        Math.max(1.2, Math.min(outside ? 18.0 : HALL_H - 0.55, cy)),
+        Math.max(minBoundX, Math.min(maxBoundX, cx + tipsySway)),
+        Math.max(1.15, Math.min(outside ? 18.0 : HALL_H - 0.55, cy)),
         Math.max(-HALL_HALF_D + 0.9, Math.min(maxZ, cz))
       );
-      _targetLook.set(rx, ry + 1.35 + selfRig.jumpY * 0.4, rz);
+      _targetLook.set(rx, ry + 1.18 + selfRig.jumpY * 0.4, rz);
     }
 
     camera.position.x = THREE.MathUtils.damp(camera.position.x, _targetCamPos.x, 7.5, dt);
@@ -3380,6 +3878,7 @@ export function createServerWorldScene(
       });
     };
     pushProj(selfMeta.uid, selfRig, true);
+    pushProj('npc_marco_bartender', marcoRig, false);
     remoteRigs.forEach((rig, uid) => pushProj(uid, rig, false));
     callbacks.onProjections(projections);
 
@@ -3432,6 +3931,11 @@ export function createServerWorldScene(
         isSitting: selfRig.isSitting,
         isMoving: selfRig.isMoving,
         isSpeaking: selfRig.isSpeaking,
+        isDancing: selfRig.isDancing,
+        isSipping: selfRig.isSipping,
+        heldDrinkEmoji: selfRig.heldDrinkEmoji,
+        heldDrinkColor: selfRig.heldDrinkColor,
+        drinkEffect: selfRig.drinkEffect,
         bubbleText: selfRig.bubbleText,
         reactionEmoji: selfRig.reactionEmoji,
       });
@@ -3457,10 +3961,37 @@ export function createServerWorldScene(
     setSelfReaction: (emoji) => {
       selfRig.reactionEmoji = emoji;
     },
+    setSelfCharacter: (characterId) => {
+      applyCharacterToRig(selfRig, getWorldCharacter(characterId), true);
+    },
+    setSelfDrink: (drink) => {
+      if (!drink) {
+        selfRig.heldDrinkEmoji = undefined;
+        selfRig.heldDrinkColor = undefined;
+        selfRig.drinkEffect = 'none';
+        selfRig.drinkEffectTimer = 0;
+        selfRig.drinkGroup.visible = false;
+        return;
+      }
+      selfRig.heldDrinkEmoji = drink.emoji;
+      selfRig.heldDrinkColor = drink.color;
+      selfRig.drinkLiquidMat.color.set(drink.color);
+      selfRig.drinkLiquidMat.emissive.set(drink.color);
+      selfRig.drinkGroup.visible = true;
+      selfRig.drinkEffect = drink.effect;
+      selfRig.drinkEffectTimer = drink.effect === 'none' ? 0 : 22;
+      selfRig.sipTimer = 1.25;
+    },
+    setNpcBubble: (text) => {
+      marcoRig.bubbleText = text;
+    },
     setFreeLookEnabled,
     toggleSit,
     triggerJump,
     triggerWave,
+    triggerSip,
+    triggerCheers,
+    triggerDance,
     attachVideoElement: (video, movieTitle) => {
       if (activeVideoTex) {
         activeVideoTex.dispose();
@@ -3506,8 +4037,20 @@ export function createServerWorldScene(
         rig.isSitting = p.isSitting;
         rig.isMoving = p.isMoving;
         rig.isSpeaking = Boolean(p.isSpeaking);
+        if (p.characterId && p.characterId !== rig.characterId) {
+          applyCharacterToRig(rig, getWorldCharacter(p.characterId), false);
+        }
         if (p.outfitColor) rig.outfitMat.color.set(p.outfitColor);
         if (p.hairColor) rig.hairMat.color.set(p.hairColor);
+        rig.heldDrinkEmoji = p.heldDrinkEmoji;
+        rig.drinkGroup.visible = Boolean(p.heldDrinkEmoji);
+        if (p.heldDrinkColor) {
+          rig.drinkLiquidMat.color.set(p.heldDrinkColor);
+          rig.drinkLiquidMat.emissive.set(p.heldDrinkColor);
+        }
+        rig.drinkEffect = p.drinkEffect ?? 'none';
+        rig.isDancing = Boolean(p.isDancing);
+        rig.isSipping = Boolean(p.isSipping);
         rig.bubbleText =
           p.bubbleText && p.bubbleAtMs && Date.now() - p.bubbleAtMs < 6500 ? p.bubbleText : undefined;
         rig.reactionEmoji =

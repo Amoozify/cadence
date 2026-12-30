@@ -5,10 +5,300 @@ export type WorldZoneId =
   | 'cinema'
   | 'mezzanine'
   | 'kitchen'
+  | 'bar'
   | 'reading'
   | 'games'
   | 'yard'
   | 'firepit';
+
+export type WorldHairStyle =
+  | 'swoop'
+  | 'bun'
+  | 'spiky'
+  | 'bob'
+  | 'afro'
+  | 'ponytail'
+  | 'mohawk'
+  | 'curly'
+  | 'sleek'
+  | 'long';
+
+export type WorldAccessory =
+  | 'none'
+  | 'glasses'
+  | 'shades'
+  | 'headphones'
+  | 'cap'
+  | 'beanie'
+  | 'crown'
+  | 'cat_ears'
+  | 'bow'
+  | 'halo';
+
+export type WorldDrinkEffect = 'none' | 'tipsy' | 'speed' | 'bounce' | 'sparkle';
+
+export interface WorldCharacterPreset {
+  id: string;
+  name: string;
+  tagline: string;
+  emoji: string;
+  outfitHex: string;
+  hairHex: string;
+  skinHex: string;
+  pantsHex: string;
+  shoeHex: string;
+  hairStyle: WorldHairStyle;
+  accessory: WorldAccessory;
+}
+
+export interface WorldBarDrink {
+  id: string;
+  name: string;
+  emoji: string;
+  price: number;
+  color: string;
+  effect: WorldDrinkEffect;
+  effectLabel: string;
+  description: string;
+  marcoLine: string;
+  toastText: string;
+}
+
+export const WORLD_CHARACTERS: WorldCharacterPreset[] = [
+  {
+    id: 'luna',
+    name: 'Luna',
+    tagline: 'Cozy Cat-Ear Hoodie',
+    emoji: '🐱',
+    outfitHex: '#7c3aed',
+    hairHex: '#3b1d5e',
+    skinHex: '#f6cfb6',
+    pantsHex: '#1f2937',
+    shoeHex: '#a855f7',
+    hairStyle: 'long',
+    accessory: 'cat_ears',
+  },
+  {
+    id: 'kai',
+    name: 'Kai',
+    tagline: 'Teal Streetwear Cap',
+    emoji: '🧢',
+    outfitHex: '#0d9488',
+    hairHex: '#1d1d2b',
+    skinHex: '#e8b490',
+    pantsHex: '#1e293b',
+    shoeHex: '#2dd4bf',
+    hairStyle: 'spiky',
+    accessory: 'cap',
+  },
+  {
+    id: 'maya',
+    name: 'Maya',
+    tagline: 'Studio Glasses Chic',
+    emoji: '👓',
+    outfitHex: '#e11d48',
+    hairHex: '#5a3222',
+    skinHex: '#f1c2a0',
+    pantsHex: '#312e81',
+    shoeHex: '#fb7185',
+    hairStyle: 'bun',
+    accessory: 'glasses',
+  },
+  {
+    id: 'leo',
+    name: 'Leo',
+    tagline: 'Golden Retro Shades',
+    emoji: '🕶️',
+    outfitHex: '#d97706',
+    hairHex: '#3e2723',
+    skinHex: '#c68a63',
+    pantsHex: '#1e293b',
+    shoeHex: '#fbbf24',
+    hairStyle: 'curly',
+    accessory: 'shades',
+  },
+  {
+    id: 'nova',
+    name: 'Nova',
+    tagline: 'Lo-Fi Beats DJ',
+    emoji: '🎧',
+    outfitHex: '#4f46e5',
+    hairHex: '#0f172a',
+    skinHex: '#f6cfb6',
+    pantsHex: '#1e1b4b',
+    shoeHex: '#818cf8',
+    hairStyle: 'bob',
+    accessory: 'headphones',
+  },
+  {
+    id: 'zara',
+    name: 'Zara',
+    tagline: 'Velvet Bow Idol',
+    emoji: '🎀',
+    outfitHex: '#db2777',
+    hairHex: '#b85c52',
+    skinHex: '#e9b997',
+    pantsHex: '#3f1d38',
+    shoeHex: '#f472b6',
+    hairStyle: 'ponytail',
+    accessory: 'bow',
+  },
+  {
+    id: 'milo',
+    name: 'Milo',
+    tagline: 'Mint Skater Beanie',
+    emoji: '🛹',
+    outfitHex: '#059669',
+    hairHex: '#d6ab66',
+    skinHex: '#f6d4bc',
+    pantsHex: '#334155',
+    shoeHex: '#34d399',
+    hairStyle: 'swoop',
+    accessory: 'beanie',
+  },
+  {
+    id: 'kora',
+    name: 'Kora',
+    tagline: 'Royal Villa Crown',
+    emoji: '👑',
+    outfitHex: '#be123c',
+    hairHex: '#18181b',
+    skinHex: '#8d5524',
+    pantsHex: '#1f2937',
+    shoeHex: '#facc15',
+    hairStyle: 'afro',
+    accessory: 'crown',
+  },
+  {
+    id: 'arlo',
+    name: 'Arlo',
+    tagline: 'Cloud Halo Punk',
+    emoji: '😇',
+    outfitHex: '#475569',
+    hairHex: '#e2e8f0',
+    skinHex: '#f3c8ad',
+    pantsHex: '#0f172a',
+    shoeHex: '#fde047',
+    hairStyle: 'mohawk',
+    accessory: 'halo',
+  },
+  {
+    id: 'sora',
+    name: 'Sora',
+    tagline: 'Ocean Breeze Ace',
+    emoji: '🌊',
+    outfitHex: '#0284c7',
+    hairHex: '#9b72cf',
+    skinHex: '#e2ae88',
+    pantsHex: '#0c4a6e',
+    shoeHex: '#38bdf8',
+    hairStyle: 'sleek',
+    accessory: 'none',
+  },
+];
+
+export function getWorldCharacter(id?: string): WorldCharacterPreset {
+  return WORLD_CHARACTERS.find((c) => c.id === id) ?? WORLD_CHARACTERS[0];
+}
+
+export const BAR_DRINKS: WorldBarDrink[] = [
+  {
+    id: 'sunset_cocktail',
+    name: 'Sunset Cocktail',
+    emoji: '🍹',
+    price: 25,
+    color: '#fb923c',
+    effect: 'sparkle',
+    effectLabel: 'Golden Sparkle',
+    description: 'Citrus passion fruit with a fiery rim.',
+    marcoLine: 'Fresh off the shaker! Enjoy the villa sunset.',
+    toastText: 'Cheers! Sunset vibes 🍹',
+  },
+  {
+    id: 'neon_mojito',
+    name: 'Neon Mojito',
+    emoji: '🍸',
+    price: 20,
+    color: '#34d399',
+    effect: 'speed',
+    effectLabel: 'Speed Boost',
+    description: 'Crisp mint & lime that makes you zoom!',
+    marcoLine: 'Watch out — that mint kicks in fast!',
+    toastText: 'Zipping around on Neon Mojito! 🍸',
+  },
+  {
+    id: 'galaxy_shot',
+    name: 'Galaxy Shot',
+    emoji: '🥃',
+    price: 30,
+    color: '#c084fc',
+    effect: 'tipsy',
+    effectLabel: 'Tipsy Sway',
+    description: 'Shimmering purple Nebula pour. Wobble warning!',
+    marcoLine: 'Whoa, bold order! Walk straight back to the sofa!',
+    toastText: 'Whoa the room is spinning! 🥃',
+  },
+  {
+    id: 'golden_champagne',
+    name: 'Golden Champagne',
+    emoji: '🥂',
+    price: 45,
+    color: '#fde047',
+    effect: 'sparkle',
+    effectLabel: 'VIP Toast',
+    description: 'Top-shelf bubbly for celebrating with the squad.',
+    marcoLine: 'Pop the cork! VIP treatment on the house side!',
+    toastText: 'VIP toast to everyone here! 🥂',
+  },
+  {
+    id: 'espresso_martini',
+    name: 'Espresso Martini',
+    emoji: '☕',
+    price: 25,
+    color: '#92400e',
+    effect: 'bounce',
+    effectLabel: 'Super Jump',
+    description: 'Double shot espresso — leap to the ceiling!',
+    marcoLine: 'Extra foam, extra jump! Try pressing Space!',
+    toastText: 'Wide awake & bouncing! ☕',
+  },
+  {
+    id: 'berry_mocktail',
+    name: 'Berry Mocktail',
+    emoji: '🥤',
+    price: 15,
+    color: '#f472b6',
+    effect: 'sparkle',
+    effectLabel: 'Sweet Glow',
+    description: 'Alcohol-free wild berry fizz with crushed ice.',
+    marcoLine: 'Zero proof, 100% villa charm.',
+    toastText: 'Sweet berry fizz! 🥤',
+  },
+  {
+    id: 'frosty_draft',
+    name: 'Frosty Draft',
+    emoji: '🍺',
+    price: 18,
+    color: '#facc15',
+    effect: 'tipsy',
+    effectLabel: 'Chill Wobble',
+    description: 'Ice-cold frothy mug straight from the tap.',
+    marcoLine: 'Served ice cold — cheers, friend!',
+    toastText: 'Cheers from the bar! 🍺',
+  },
+  {
+    id: 'spicy_popcorn',
+    name: 'Cinema Popcorn',
+    emoji: '🍿',
+    price: 12,
+    color: '#fbbf24',
+    effect: 'none',
+    effectLabel: 'Movie Snack',
+    description: 'Warm buttered bucket perfect for movie night.',
+    marcoLine: 'Grab a seat at the giant screen!',
+    toastText: 'Movie night snack time! 🍿',
+  },
+];
 
 export interface ServerWorldFurniture {
   plants: boolean;
@@ -44,6 +334,7 @@ export interface ServerWorldDesign {
   sofaColor: string;
   accentColor: string;
   lightingMood: WorldLightingMood;
+  characterId?: string;
   avatarOutfit: string;
   avatarHair: string;
   furniture: ServerWorldFurniture;
@@ -122,7 +413,7 @@ export const WORLD_ZONES: Array<{ id: WorldZoneId; label: string }> = [
   { id: 'hall', label: 'Grand Hall' },
   { id: 'cinema', label: 'Cinema' },
   { id: 'mezzanine', label: 'Balcony' },
-  { id: 'kitchen', label: 'Kitchen' },
+  { id: 'bar', label: 'Bar & Marco' },
   { id: 'reading', label: 'Lounge & Cat' },
   { id: 'games', label: 'Games' },
   { id: 'yard', label: 'Pool & Yard' },
@@ -137,8 +428,9 @@ export const DEFAULT_SERVER_WORLD_DESIGN: ServerWorldDesign = {
   sofaColor: '#c85e3a',
   accentColor: '#a855f7',
   lightingMood: 'cozy',
+  characterId: 'luna',
   avatarOutfit: '#7c3aed',
-  avatarHair: '#5a3222',
+  avatarHair: '#3b1d5e',
   furniture: {
     plants: true,
     fairyLights: true,
@@ -217,6 +509,12 @@ export interface WorldRemotePeerState {
   isSpeaking?: boolean;
   outfitColor?: string;
   hairColor?: string;
+  characterId?: string;
+  heldDrinkEmoji?: string;
+  heldDrinkColor?: string;
+  drinkEffect?: WorldDrinkEffect;
+  isDancing?: boolean;
+  isSipping?: boolean;
   bubbleText?: string;
   bubbleAtMs?: number;
   reactionEmoji?: string;

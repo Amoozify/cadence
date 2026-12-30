@@ -4,9 +4,11 @@ import Hls from 'hls.js';
 import {
   ArrowLeft,
   Camera,
+  Check,
   ChevronDown,
   ChevronUp,
   Clapperboard,
+  Coins,
   Compass,
   ExternalLink,
   Eye,
@@ -21,6 +23,7 @@ import {
   MicOff,
   Minimize2,
   MousePointer2,
+  Music2,
   Palette,
   Pause,
   Play,
@@ -29,6 +32,7 @@ import {
   RotateCw,
   Search,
   Send,
+  Shirt,
   Smile,
   Sparkles,
   Trees,
@@ -37,6 +41,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Wine,
   X,
 } from 'lucide-react';
 import { DiscordServer, MemberPresence } from '../types/voice';
@@ -50,10 +55,12 @@ import {
 } from '../lib/moviesEngine';
 import { ServerWorldNetClient } from '../lib/serverWorldNet';
 import {
+  BAR_DRINKS,
   ServerWorldDesign,
   ServerWorldFurniture,
   WORLD_ACCENT_PRESETS,
   WORLD_AMBIENT_SHOWS,
+  WORLD_CHARACTERS,
   WORLD_FLOOR_PRESETS,
   WORLD_HAIR_PRESETS,
   WORLD_OUTFIT_PRESETS,
@@ -62,10 +69,12 @@ import {
   WORLD_WALL_PRESETS,
   WORLD_ZONES,
   WorldAvatarProjection,
+  WorldBarDrink,
   WorldLightingMood,
   WorldRemotePeerState,
   WorldScreenQuad,
   WorldZoneId,
+  getWorldCharacter,
   loadServerWorldDesign,
   saveServerWorldDesign,
 } from '../lib/serverWorldRoom';
@@ -203,8 +212,30 @@ const FURNITURE_LABELS: Array<{ key: keyof ServerWorldFurniture; label: string }
   { key: 'starryWalls', label: 'Starry Walls' },
 ];
 
-type WorldDrawer = 'none' | 'tv' | 'design' | 'chat' | 'reactions';
+type WorldDrawer = 'none' | 'tv' | 'design' | 'chat' | 'reactions' | 'locker' | 'bar';
 type CinemaTab = 'movies' | 'ambience' | 'file';
+
+const BAR_COINS_KEY = 'vosk_bar_coins_v1';
+
+function loadBarCoins(): number {
+  if (typeof window === 'undefined') return 250;
+  try {
+    const raw = window.localStorage.getItem(BAR_COINS_KEY);
+    const n = raw ? Number(raw) : NaN;
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 250;
+  } catch {
+    return 250;
+  }
+}
+
+function saveBarCoins(coins: number): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(BAR_COINS_KEY, String(Math.max(0, Math.floor(coins))));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   server,
@@ -234,6 +265,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   const bubbleTimerRef = useRef<number | null>(null);
   const reactionTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
+  const npcBubbleTimerRef = useRef<number | null>(null);
 
   const [design, setDesign] = useState<ServerWorldDesign>(() =>
     loadServerWorldDesign(server.id)
@@ -251,6 +283,13 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   const [hoverHint, setHoverHint] = useState<string | null>(null);
   const [interactNotice, setInteractNotice] = useState<{ text: string; emoji?: string } | null>(
     null
+  );
+
+  // Locker & Bar state
+  const [barCoins, setBarCoins] = useState<number>(() => loadBarCoins());
+  const [heldDrink, setHeldDrink] = useState<WorldBarDrink | null>(null);
+  const [marcoLine, setMarcoLine] = useState<string>(
+    'Welcome to the villa bar! Pick your drink or snack.'
   );
 
   const [videoUrlInput, setVideoUrlInput] = useState('');
@@ -286,6 +325,8 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   selfReactionRef.current = selfReaction;
   const selfSpeakingRef = useRef(selfSpeaking);
   selfSpeakingRef.current = selfSpeaking;
+  const heldDrinkRef = useRef<WorldBarDrink | null>(heldDrink);
+  heldDrinkRef.current = heldDrink;
   theaterExpandedRef.current = theaterExpanded;
 
   const activeEmbedUrl = useMemo(() => {
@@ -398,20 +439,46 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     netRef.current = client;
     client.connect();
 
+    // Keep broadcasting last known self state even when this tab is hidden
+    // (browsers pause requestAnimationFrame in background tabs).
+    const keepaliveTimer = window.setInterval(() => {
+      if (lastSelfStateRef.current) {
+        client.sendPeerState(lastSelfStateRef.current);
+      }
+    }, 4000);
+
+    // Immediately re-announce & sync whenever returning to this tab/window
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (lastSelfStateRef.current) {
+        client.sendPeerState(lastSelfStateRef.current);
+      }
+      client.requestSync();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+
+    // Only prune peers that are no longer tracked in live WebSocket presence
+    // AND have been completely silent for over 3 minutes (avoids vanishing on background tabs).
     const pruneTimer = window.setInterval(() => {
       const now = Date.now();
       let changed = false;
       remotePeersRef.current.forEach((p, uid) => {
-        if (now - p.updatedAtMs > 12000) {
+        if (client.isPeerPresent(uid)) return;
+        const maxIdleMs = client.isConnected() ? 180000 : 300000;
+        if (now - p.updatedAtMs > maxIdleMs) {
           remotePeersRef.current.delete(uid);
           changed = true;
         }
       });
       if (changed) syncPeerCount();
-    }, 3000);
+    }, 5000);
 
     return () => {
+      window.clearInterval(keepaliveTimer);
       window.clearInterval(pruneTimer);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
       client.disconnect();
       netRef.current = null;
       remotePeersRef.current.clear();
@@ -456,6 +523,12 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
           setCinemaTab('movies');
           setActiveDrawer('tv');
         },
+        onOpenBar: () => {
+          setActiveDrawer('bar');
+        },
+        onOpenLocker: () => {
+          setActiveDrawer('locker');
+        },
         onCycleMood: (next) => {
           commitDesign((d) => ({ ...d, lightingMood: next }));
           showNotice(`Lighting: ${next}`, '💡');
@@ -477,10 +550,17 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
           el.style.transform = mat;
         },
         onSelfMove: (state: ServerWorldSelfState) => {
+          const drink = heldDrinkRef.current;
           const packet: Omit<WorldRemotePeerState, 'updatedAtMs'> = {
             ...state,
+            characterId: designRef.current.characterId,
             outfitColor: designRef.current.avatarOutfit,
             hairColor: designRef.current.avatarHair,
+            heldDrinkEmoji: state.heldDrinkEmoji ?? drink?.emoji,
+            heldDrinkColor: state.heldDrinkColor ?? drink?.color,
+            drinkEffect: state.drinkEffect ?? drink?.effect ?? 'none',
+            isDancing: Boolean(state.isDancing),
+            isSipping: Boolean(state.isSipping),
             isSpeaking: selfSpeakingRef.current,
             bubbleText: selfBubbleRef.current,
             bubbleAtMs: selfBubbleRef.current ? Date.now() : 0,
@@ -492,8 +572,12 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
           const sig = `${Math.round(state.x * 50)}:${Math.round(state.z * 50)}:${Math.round(
             state.rotY * 20
           )}:${state.isSitting ? 1 : 0}:${state.isMoving ? 1 : 0}:${packet.isSpeaking ? 1 : 0}:${
-            packet.outfitColor ?? ''
-          }:${packet.hairColor ?? ''}:${packet.bubbleText ?? ''}:${packet.reactionEmoji ?? ''}`;
+            packet.isDancing ? 1 : 0
+          }:${packet.isSipping ? 1 : 0}:${packet.characterId ?? ''}:${packet.outfitColor ?? ''}:${
+            packet.hairColor ?? ''
+          }:${packet.heldDrinkEmoji ?? ''}:${packet.drinkEffect ?? ''}:${packet.bubbleText ?? ''}:${
+            packet.reactionEmoji ?? ''
+          }`;
           if (sig !== lastNetSigRef.current || now - lastNetSendAtRef.current >= 1800) {
             lastNetSigRef.current = sig;
             lastNetSendAtRef.current = now;
@@ -519,6 +603,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
       if (bubbleTimerRef.current) window.clearTimeout(bubbleTimerRef.current);
       if (reactionTimerRef.current) window.clearTimeout(reactionTimerRef.current);
       if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+      if (npcBubbleTimerRef.current) window.clearTimeout(npcBubbleTimerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [server.name, selfMember.uid, selfMember.displayName]);
@@ -922,6 +1007,78 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     }, 2800);
   };
 
+  const sayAsMarco = useCallback((line: string) => {
+    setMarcoLine(line);
+    controllerRef.current?.setNpcBubble(line);
+    if (npcBubbleTimerRef.current) window.clearTimeout(npcBubbleTimerRef.current);
+    npcBubbleTimerRef.current = window.setTimeout(() => {
+      controllerRef.current?.setNpcBubble(undefined);
+    }, 6500);
+  }, []);
+
+  const handleSelectCharacter = useCallback(
+    (characterId: string) => {
+      const char = getWorldCharacter(characterId);
+      commitDesign((d) => ({
+        ...d,
+        characterId: char.id,
+        avatarOutfit: char.outfitHex,
+        avatarHair: char.hairHex,
+      }));
+      controllerRef.current?.setSelfCharacter(char.id);
+      showNotice(`Equipped ${char.name} — ${char.tagline}`, char.emoji);
+    },
+    [commitDesign, showNotice]
+  );
+
+  const handleBuyDrink = useCallback(
+    (drink: WorldBarDrink) => {
+      if (barCoins < drink.price) {
+        sayAsMarco('Short on coins! Hit +100 Refill — first rounds are on me.');
+        showNotice(`Need ${drink.price} coins for ${drink.name}`, '🪙');
+        return;
+      }
+      setBarCoins((prev) => {
+        const next = Math.max(0, prev - drink.price);
+        saveBarCoins(next);
+        return next;
+      });
+      setHeldDrink(drink);
+      controllerRef.current?.setSelfDrink({
+        emoji: drink.emoji,
+        color: drink.color,
+        effect: drink.effect,
+      });
+      sayAsMarco(drink.marcoLine);
+      triggerReaction(drink.emoji);
+      setSelfBubble(drink.toastText);
+      controllerRef.current?.setSelfBubble(drink.toastText);
+      if (bubbleTimerRef.current) window.clearTimeout(bubbleTimerRef.current);
+      bubbleTimerRef.current = window.setTimeout(() => {
+        setSelfBubble(undefined);
+        controllerRef.current?.setSelfBubble(undefined);
+      }, 4500);
+      showNotice(`${drink.name} served! ${drink.effectLabel}`, drink.emoji);
+    },
+    [barCoins, sayAsMarco, showNotice]
+  );
+
+  const handleRefillCoins = useCallback(() => {
+    setBarCoins((prev) => {
+      const next = prev + 100;
+      saveBarCoins(next);
+      return next;
+    });
+    sayAsMarco('Fresh stack of +100 villa coins! Enjoy the night.');
+    showNotice('+100 villa coins added!', '🪙');
+  }, [sayAsMarco, showNotice]);
+
+  const handleFinishDrink = useCallback(() => {
+    setHeldDrink(null);
+    controllerRef.current?.setSelfDrink(null);
+    showNotice('Finished your drink!', '✨');
+  }, [showNotice]);
+
   const handleZoneJump = (zoneId: WorldZoneId) => {
     setActiveZone(zoneId);
     controllerRef.current?.goToZone(zoneId);
@@ -1062,7 +1219,9 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
               )}
               <div
                 className={`rounded-lg border px-2 py-0.5 text-[11px] font-bold shadow-md ${
-                  p.isSpeaking
+                  p.uid === 'npc_marco_bartender'
+                    ? 'border-[#fbbf24]/60 bg-[#2a1c08]/95 text-[#fde68a]'
+                    : p.isSpeaking
                     ? 'border-[#48E58B] bg-[#0e261a]/92 text-[#48E58B]'
                     : 'border-white/15 bg-[#120b1f]/88 text-white'
                 }`}
@@ -1319,6 +1478,67 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         </div>
       )}
 
+      {/* Compact Held Drink Interaction Bar */}
+      {!dockCollapsed && activeDrawer === 'none' && heldDrink && (
+        <div
+          className={`pointer-events-auto absolute left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-[#fbbf24]/35 bg-[#140d21]/94 px-3 py-1.5 shadow-xl ${
+            design.tvState.mode === 'embed' || design.tvState.mode === 'video'
+              ? 'bottom-[168px]'
+              : 'bottom-[114px]'
+          }`}
+        >
+          <span className="text-base">{heldDrink.emoji}</span>
+          <div className="mr-1 leading-tight">
+            <div className="text-[11px] font-extrabold text-white">{heldDrink.name}</div>
+            {heldDrink.effect !== 'none' && (
+              <div className="text-[9px] font-bold text-[#fde68a]">{heldDrink.effectLabel}</div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => controllerRef.current?.triggerSip()}
+            title="Sip drink (F)"
+            className="vosk-press rounded-lg border border-white/15 bg-white/10 px-2 py-1 text-[10px] font-bold text-white hover:bg-white/20"
+          >
+            Sip (F)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              controllerRef.current?.triggerCheers();
+              triggerReaction('🥂');
+              setSelfBubble('Cheers everyone! 🥂');
+              controllerRef.current?.setSelfBubble('Cheers everyone! 🥂');
+              if (bubbleTimerRef.current) window.clearTimeout(bubbleTimerRef.current);
+              bubbleTimerRef.current = window.setTimeout(() => {
+                setSelfBubble(undefined);
+                controllerRef.current?.setSelfBubble(undefined);
+              }, 3200);
+            }}
+            title="Cheers toast (C)"
+            className="vosk-press rounded-lg border border-[#fbbf24]/35 bg-[#fbbf24]/20 px-2 py-1 text-[10px] font-bold text-[#fde68a] hover:bg-[#fbbf24]/30"
+          >
+            Cheers (C)
+          </button>
+          <button
+            type="button"
+            onClick={() => controllerRef.current?.triggerDance()}
+            title="Dance (G)"
+            className="vosk-press rounded-lg border border-[#c4b5fd]/35 bg-[#7c3aed]/35 px-2 py-1 text-[10px] font-bold text-[#e9d5ff] hover:bg-[#7c3aed]/55"
+          >
+            Dance (G)
+          </button>
+          <button
+            type="button"
+            onClick={handleFinishDrink}
+            title="Finish & put down drink"
+            className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/10 text-white/70 hover:bg-white/20 hover:text-white"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      )}
+
       {/* Interactive Prop Hover Hint / Controls Pill */}
       {!dockCollapsed && activeDrawer === 'none' && (
         <div className="pointer-events-none absolute bottom-[84px] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/12 bg-[#120b1f]/88 px-3.5 py-1 text-[10px] font-semibold text-white/80 shadow-lg">
@@ -1329,7 +1549,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
               Free Look ON · Move mouse to look around · Press V or Esc to exit
             </span>
           ) : (
-            'WASD / Click floor · V free look (no hold) · Space jump · E sit · Q wave · H hide'
+            'WASD · V look · Space jump · E sit · Q wave · F sip · C cheers · G dance · H hide'
           )}
         </div>
       )}
@@ -1976,6 +2196,220 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         </div>
       )}
 
+      {/* Character Locker Drawer (10 Playable Characters) */}
+      {!dockCollapsed && activeDrawer === 'locker' && (
+        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 max-h-[66vh] w-[min(640px,95vw)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[#c4b5fd]/30 bg-[#140d21]/97 p-4 shadow-2xl">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#7c3aed]/25 text-[#c4b5fd]">
+                <Shirt className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold text-white">Character Locker</h3>
+                <p className="text-[11px] text-[#a78bfa]">
+                  Choose from 10 unique characters — synced live with everyone
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setActiveDrawer('design')}
+                className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-bold text-white/85 hover:bg-white/15"
+              >
+                Design Room
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveDrawer('none')}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 hover:bg-white/15"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+            {WORLD_CHARACTERS.map((char) => {
+              const selected = (design.characterId || 'luna') === char.id;
+              return (
+                <button
+                  key={char.id}
+                  type="button"
+                  onClick={() => handleSelectCharacter(char.id)}
+                  className={`vosk-press group relative flex flex-col items-center rounded-2xl border p-2.5 text-center transition-colors ${
+                    selected
+                      ? 'border-[#c4b5fd] bg-[#5b21b6]/40 shadow-[0_0_20px_rgba(168,85,247,0.28)]'
+                      : 'border-white/10 bg-white/[0.04] hover:border-white/25 hover:bg-white/[0.09]'
+                  }`}
+                >
+                  {selected && (
+                    <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#a855f7] text-white">
+                      <Check className="h-2.5 w-2.5" />
+                    </span>
+                  )}
+                  <div
+                    className="mb-2 flex h-14 w-14 items-center justify-center rounded-full border-[3px] text-2xl shadow-inner transition-transform group-hover:scale-105"
+                    style={{
+                      background: `radial-gradient(circle at 35% 30%, ${char.outfitHex}, #130b22)`,
+                      borderColor: char.hairHex,
+                    }}
+                  >
+                    {char.emoji}
+                  </div>
+                  <div className="text-xs font-extrabold text-white">{char.name}</div>
+                  <div className="mt-0.5 line-clamp-1 text-[10px] font-medium text-white/60">
+                    {char.tagline}
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-1">
+                    <span
+                      className="h-2.5 w-2.5 rounded-full border border-white/25"
+                      style={{ backgroundColor: char.outfitHex }}
+                      title="Outfit color"
+                    />
+                    <span
+                      className="h-2.5 w-2.5 rounded-full border border-white/25"
+                      style={{ backgroundColor: char.hairHex }}
+                      title="Hair color"
+                    />
+                    <span className="ml-0.5 rounded bg-white/10 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide text-white/70">
+                      {char.hairStyle}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Bar & NPC Marco Drawer */}
+      {!dockCollapsed && activeDrawer === 'bar' && (
+        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 max-h-[68vh] w-[min(660px,95vw)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[#fbbf24]/30 bg-[#140d21]/97 p-4 shadow-2xl">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#fbbf24]/40 bg-[#2a1c08] text-xl">
+                🍸
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold text-white">Marco&apos;s Villa Bar</h3>
+                <p className="max-w-[300px] truncate text-[11px] font-medium text-[#fde68a]">
+                  &ldquo;{marcoLine}&rdquo;
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1 rounded-xl border border-[#fbbf24]/35 bg-[#2a1c08]/90 px-2.5 py-1.5 text-xs font-extrabold text-[#fde68a]">
+                <Coins className="h-3.5 w-3.5" />
+                <span className="tabular-nums">{barCoins}</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleRefillCoins}
+                className="vosk-press rounded-xl border border-[#48E58B]/35 bg-[#0e2a1d] px-2.5 py-1.5 text-[11px] font-bold text-[#86efac] hover:bg-[#143d2a]"
+              >
+                +100 Refill
+              </button>
+              <button
+                type="button"
+                onClick={() => handleZoneJump('bar')}
+                className="rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-bold text-white/85 hover:bg-white/15"
+              >
+                Walk to Bar
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveDrawer('none')}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 hover:bg-white/15"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {BAR_DRINKS.map((drink) => {
+              const canAfford = barCoins >= drink.price;
+              const isHolding = heldDrink?.id === drink.id;
+              return (
+                <div
+                  key={drink.id}
+                  className={`flex items-center justify-between gap-2.5 rounded-xl border p-2.5 transition-colors ${
+                    isHolding
+                      ? 'border-[#fbbf24]/60 bg-[#fbbf24]/10'
+                      : 'border-white/10 bg-white/[0.04] hover:border-white/20'
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <div
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/15 text-2xl"
+                      style={{ backgroundColor: `${drink.color}28` }}
+                    >
+                      {drink.emoji}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-xs font-extrabold text-white">
+                          {drink.name}
+                        </span>
+                        <span
+                          className="shrink-0 rounded-md px-1.5 py-0.5 text-[9px] font-bold"
+                          style={{
+                            backgroundColor: `${drink.color}30`,
+                            color: drink.color,
+                          }}
+                        >
+                          {drink.effectLabel}
+                        </span>
+                      </div>
+                      <p className="truncate text-[10px] text-white/60">{drink.description}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleBuyDrink(drink)}
+                    className={`vosk-press shrink-0 rounded-xl px-3 py-1.5 text-[11px] font-extrabold ${
+                      canAfford
+                        ? 'bg-[#f59e0b] text-[#140d21] hover:bg-[#fbbf24]'
+                        : 'border border-white/15 bg-white/5 text-white/45'
+                    }`}
+                  >
+                    {drink.price} 🪙
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5 text-[11px]">
+            <span className="text-white/60">
+              Try sipping (<strong className="text-white">F</strong>), toasting (
+              <strong className="text-white">C</strong>), or dancing (
+              <strong className="text-white">G</strong>)!
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  controllerRef.current?.triggerCheers();
+                  triggerReaction('🥂');
+                }}
+                className="rounded-lg border border-[#fbbf24]/30 bg-[#fbbf24]/15 px-2.5 py-1 text-[10px] font-bold text-[#fde68a] hover:bg-[#fbbf24]/25"
+              >
+                🥂 Cheers
+              </button>
+              <button
+                type="button"
+                onClick={() => controllerRef.current?.triggerDance()}
+                className="rounded-lg border border-[#c4b5fd]/30 bg-[#7c3aed]/30 px-2.5 py-1 text-[10px] font-bold text-[#e9d5ff] hover:bg-[#7c3aed]/50"
+              >
+                💃 Dance
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Unified Collapsible Bottom Control Dock */}
       <div className="pointer-events-auto absolute bottom-3 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5">
         <button
@@ -2064,6 +2498,41 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
               }`}
             >
               <Tv className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveDrawer((d) => (d === 'locker' ? 'none' : 'locker'))}
+              title="Character Locker (10 characters)"
+              className={`vosk-press flex h-9 w-9 items-center justify-center rounded-xl ${
+                activeDrawer === 'locker'
+                  ? 'bg-[#7c3aed] text-white'
+                  : 'text-white/85 hover:bg-white/10'
+              }`}
+            >
+              <Shirt className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveDrawer((d) => (d === 'bar' ? 'none' : 'bar'))}
+              title="Marco's Villa Bar & Drinks"
+              className={`vosk-press flex h-9 w-9 items-center justify-center rounded-xl ${
+                activeDrawer === 'bar'
+                  ? 'bg-[#d97706] text-white'
+                  : 'text-[#fde68a]/90 hover:bg-white/10'
+              }`}
+            >
+              <Wine className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => controllerRef.current?.triggerDance()}
+              title="Dance (G)"
+              className="vosk-press hidden h-9 w-9 items-center justify-center rounded-xl text-white/85 hover:bg-white/10 md:flex"
+            >
+              <Music2 className="h-4 w-4" />
             </button>
 
             <button

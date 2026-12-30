@@ -52,6 +52,8 @@ export class ServerWorldNetClient {
   private heartbeatTimer: number | null = null;
   private reconnectTimer: number | null = null;
   private lastHelloSentAt = 0;
+  private readonly activePresenceUids = new Set<string>();
+  private readonly pendingLeaveTimers = new Map<string, number>();
 
   constructor(
     serverId: string,
@@ -135,6 +137,14 @@ export class ServerWorldNetClient {
       uid: this.selfMeta.uid,
       displayName: this.selfMeta.displayName,
     });
+  }
+
+  public isPeerPresent(uid: string): boolean {
+    return this.activePresenceUids.has(uid);
+  }
+
+  public isConnected(): boolean {
+    return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
   }
 
   private openBroadcastChannel(): void {
@@ -246,6 +256,26 @@ export class ServerWorldNetClient {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+    this.pendingLeaveTimers.forEach((timerId) => window.clearTimeout(timerId));
+    this.pendingLeaveTimers.clear();
+  }
+
+  private cancelPendingLeave(uid: string): void {
+    const existing = this.pendingLeaveTimers.get(uid);
+    if (existing !== undefined) {
+      window.clearTimeout(existing);
+      this.pendingLeaveTimers.delete(uid);
+    }
+  }
+
+  private schedulePresenceLeave(uid: string): void {
+    if (this.pendingLeaveTimers.has(uid)) return;
+    const timerId = window.setTimeout(() => {
+      this.pendingLeaveTimers.delete(uid);
+      if (this.closedByUser || this.activePresenceUids.has(uid)) return;
+      this.callbacks.onPeerLeave?.(uid);
+    }, 5000);
+    this.pendingLeaveTimers.set(uid, timerId);
   }
 
   private sendFrame(frame: Record<string, unknown>): void {
@@ -290,6 +320,13 @@ export class ServerWorldNetClient {
     if (frame.topic !== this.topic) return;
 
     if (frame.event === 'presence_state' && frame.payload) {
+      this.activePresenceUids.clear();
+      for (const key of Object.keys(frame.payload)) {
+        if (key && key !== this.selfMeta.uid) {
+          this.activePresenceUids.add(key);
+          this.cancelPendingLeave(key);
+        }
+      }
       this.requestSync();
       return;
     }
@@ -298,7 +335,14 @@ export class ServerWorldNetClient {
       const joins = frame.payload.joins as Record<string, unknown> | undefined;
       const leaves = frame.payload.leaves as Record<string, unknown> | undefined;
       if (joins && typeof joins === 'object') {
-        const hasRemoteJoin = Object.keys(joins).some((k) => k !== this.selfMeta.uid);
+        let hasRemoteJoin = false;
+        for (const key of Object.keys(joins)) {
+          if (key && key !== this.selfMeta.uid) {
+            this.activePresenceUids.add(key);
+            this.cancelPendingLeave(key);
+            hasRemoteJoin = true;
+          }
+        }
         if (hasRemoteJoin) {
           this.callbacks.onRequestState?.('presence_join');
         }
@@ -306,7 +350,8 @@ export class ServerWorldNetClient {
       if (leaves && typeof leaves === 'object') {
         for (const key of Object.keys(leaves)) {
           if (key !== this.selfMeta.uid && !joins?.[key]) {
-            this.callbacks.onPeerLeave?.(key);
+            this.activePresenceUids.delete(key);
+            this.schedulePresenceLeave(key);
           }
         }
       }
@@ -329,6 +374,7 @@ export class ServerWorldNetClient {
       if (!uid || uid === this.selfMeta.uid) return;
       const state = data.state as Omit<WorldRemotePeerState, 'updatedAtMs'> | undefined;
       if (!state || typeof state.x !== 'number' || typeof state.z !== 'number') return;
+      this.cancelPendingLeave(uid);
       this.callbacks.onPeerState?.(uid, {
         ...state,
         uid,
@@ -339,6 +385,8 @@ export class ServerWorldNetClient {
     }
     if (event === 'world:leave') {
       if (uid && uid !== this.selfMeta.uid) {
+        this.activePresenceUids.delete(uid);
+        this.cancelPendingLeave(uid);
         this.callbacks.onPeerLeave?.(uid);
       }
       return;
