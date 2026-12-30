@@ -1,4 +1,4 @@
-const CACHE_NAME = 'voskchat-shell-v1';
+const CACHE_NAME = 'voskchat-shell-v2';
 const SHELL_ASSETS = [
   '/manifest.webmanifest',
   '/pwa-192x192.png',

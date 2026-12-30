@@ -1,5 +1,7 @@
 node_modules/
 build/
+!desktop/build/
+!desktop/build/**
 dist/
 coverage/
 .DS_Store

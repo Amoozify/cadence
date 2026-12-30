@@ -7,6 +7,16 @@ contextBridge.exposeInMainWorld('voskDesktop', {
   setAppUrl: (nextUrl) => ipcRenderer.invoke('vosk:set-app-url', nextUrl),
   retryConnect: () => ipcRenderer.invoke('vosk:retry-connect'),
   getVersion: () => ipcRenderer.invoke('vosk:get-version'),
+  minimizeWindow: () => ipcRenderer.invoke('vosk:window-minimize'),
+  toggleMaximizeWindow: () => ipcRenderer.invoke('vosk:window-toggle-maximize'),
+  isWindowMaximized: () => ipcRenderer.invoke('vosk:window-is-maximized'),
+  closeWindow: () => ipcRenderer.invoke('vosk:window-close'),
+  onWindowMaximizedChange: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = (_event, isMaximized) => callback(Boolean(isMaximized));
+    ipcRenderer.on('vosk:window-maximized-changed', handler);
+    return () => ipcRenderer.removeListener('vosk:window-maximized-changed', handler);
+  },
   getGameActivity: () => ipcRenderer.invoke('vosk:get-game-activity'),
   onGameActivity: (callback) => {
     if (typeof callback !== 'function') return () => {};

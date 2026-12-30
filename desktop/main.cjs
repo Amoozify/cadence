@@ -190,6 +190,8 @@ function createMainWindow() {
     title: 'Voskchat',
     icon: iconPath,
     backgroundColor: '#0F111A',
+    frame: false,
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -201,6 +203,19 @@ function createMainWindow() {
       spellcheck: true,
     },
   });
+
+  const emitWindowState = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(
+        'vosk:window-maximized-changed',
+        mainWindow.isMaximized() || mainWindow.isFullScreen()
+      );
+    }
+  };
+  mainWindow.on('maximize', emitWindowState);
+  mainWindow.on('unmaximize', emitWindowState);
+  mainWindow.on('enter-full-screen', emitWindowState);
+  mainWindow.on('leave-full-screen', emitWindowState);
 
   mainWindow.once('ready-to-show', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -338,6 +353,35 @@ function createTray() {
 }
 
 function registerIpc() {
+  ipcMain.handle('vosk:window-minimize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.minimize();
+    }
+    return true;
+  });
+  ipcMain.handle('vosk:window-toggle-maximize', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    if (mainWindow.isFullScreen()) {
+      mainWindow.setFullScreen(false);
+      return false;
+    }
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+      return false;
+    }
+    mainWindow.maximize();
+    return true;
+  });
+  ipcMain.handle('vosk:window-is-maximized', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    return mainWindow.isMaximized() || mainWindow.isFullScreen();
+  });
+  ipcMain.handle('vosk:window-close', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.close();
+    }
+    return true;
+  });
   ipcMain.handle('vosk:get-app-url', () => resolveAppUrl());
   ipcMain.handle('vosk:get-version', () => app.getVersion());
   ipcMain.handle('vosk:get-game-activity', () =>

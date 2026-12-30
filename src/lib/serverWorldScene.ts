@@ -108,24 +108,24 @@ const YARD_MAX_Z = 25.0;
 const DOOR_HALF_W = 3.85; // 7.7m wide open double sliding glass doorway!
 
 const SEATS: SeatSpot[] = [
-  // Center U-shaped Cinema Sectional facing North screen (-Z)
-  { x: -1.8, z: -0.9, rotY: Math.PI, y: 0.42, kind: 'sofa', label: 'Sit on Sofa' },
-  { x: 0, z: -0.9, rotY: Math.PI, y: 0.42, kind: 'sofa', label: 'Sit on Sofa' },
-  { x: 1.8, z: -0.9, rotY: Math.PI, y: 0.42, kind: 'sofa', label: 'Sit on Sofa' },
-  { x: -3.2, z: -2.55, rotY: Math.PI * 0.68, y: 0.42, kind: 'sofa', label: 'Sit on Lounge' },
-  { x: 3.2, z: -2.55, rotY: -Math.PI * 0.68, y: 0.42, kind: 'sofa', label: 'Sit on Lounge' },
-  // Cozy Armchairs
-  { x: -5.4, z: 0.4, rotY: Math.PI * 0.72, y: 0.42, kind: 'armchair', label: 'Sit in Armchair' },
-  { x: 5.3, z: 0.4, rotY: -Math.PI * 0.72, y: 0.42, kind: 'armchair', label: 'Sit in Armchair' },
-  // Snack Bar Stools
-  { x: 7.4, z: -1.9, rotY: Math.PI / 2, y: 0.65, kind: 'stool', label: 'Sit at Snack Bar' },
-  { x: 7.4, z: -0.5, rotY: Math.PI / 2, y: 0.65, kind: 'stool', label: 'Sit at Snack Bar' },
-  { x: 7.4, z: 0.9, rotY: Math.PI / 2, y: 0.65, kind: 'stool', label: 'Sit at Snack Bar' },
-  // Outdoor Firepit Log Benches
-  { x: 4.5, z: 16.0, rotY: Math.PI, y: 0.36, kind: 'yard', label: 'Sit by Firepit' },
-  { x: 4.5, z: 20.6, rotY: 0, y: 0.36, kind: 'yard', label: 'Sit by Firepit' },
-  { x: 2.2, z: 18.3, rotY: Math.PI / 2, y: 0.36, kind: 'yard', label: 'Sit by Firepit' },
-  { x: 6.8, z: 18.3, rotY: -Math.PI / 2, y: 0.36, kind: 'yard', label: 'Sit by Firepit' },
+  // Center U-shaped Cinema Sectional facing North screen (-Z); cushion top y = 0.46
+  { x: -1.8, z: -0.9, rotY: Math.PI, y: 0.46, kind: 'sofa', label: 'Sit on Sofa' },
+  { x: 0, z: -0.9, rotY: Math.PI, y: 0.46, kind: 'sofa', label: 'Sit on Sofa' },
+  { x: 1.8, z: -0.9, rotY: Math.PI, y: 0.46, kind: 'sofa', label: 'Sit on Sofa' },
+  { x: -3.2, z: -2.55, rotY: Math.PI * 0.68, y: 0.46, kind: 'sofa', label: 'Sit on Lounge' },
+  { x: 3.2, z: -2.55, rotY: -Math.PI * 0.68, y: 0.46, kind: 'sofa', label: 'Sit on Lounge' },
+  // Cozy Armchairs; seat cushion top y = 0.46
+  { x: -5.4, z: 0.4, rotY: Math.PI * 0.72, y: 0.46, kind: 'armchair', label: 'Sit in Armchair' },
+  { x: 5.3, z: 0.4, rotY: -Math.PI * 0.72, y: 0.46, kind: 'armchair', label: 'Sit in Armchair' },
+  // Snack Bar Stools; seat top y = 0.68
+  { x: 7.4, z: -1.9, rotY: Math.PI / 2, y: 0.68, kind: 'stool', label: 'Sit at Snack Bar' },
+  { x: 7.4, z: -0.5, rotY: Math.PI / 2, y: 0.68, kind: 'stool', label: 'Sit at Snack Bar' },
+  { x: 7.4, z: 0.9, rotY: Math.PI / 2, y: 0.68, kind: 'stool', label: 'Sit at Snack Bar' },
+  // Outdoor Firepit Log Benches; bench top y = 0.34
+  { x: 4.5, z: 16.0, rotY: Math.PI, y: 0.34, kind: 'yard', label: 'Sit by Firepit' },
+  { x: 4.5, z: 20.6, rotY: 0, y: 0.34, kind: 'yard', label: 'Sit by Firepit' },
+  { x: 2.2, z: 18.3, rotY: Math.PI / 2, y: 0.34, kind: 'yard', label: 'Sit by Firepit' },
+  { x: 6.8, z: 18.3, rotY: -Math.PI / 2, y: 0.34, kind: 'yard', label: 'Sit by Firepit' },
 ];
 
 const ZONE_SPAWNS: Record<WorldZoneId, { x: number; z: number; rotY: number; yaw: number; pitch: number; dist: number }> = {
@@ -2014,8 +2014,9 @@ export function createServerWorldScene(
   const moveToSeat = (seat: SeatSpot) => {
     walkGoal = null;
     selfRig.isSitting = true;
-    selfRig.targetX = seat.x;
-    selfRig.targetZ = seat.z;
+    const fwdOffset = seat.kind === 'sofa' ? 0.16 : seat.kind === 'armchair' ? 0.12 : 0;
+    selfRig.targetX = seat.x + Math.sin(seat.rotY) * fwdOffset;
+    selfRig.targetZ = seat.z + Math.cos(seat.rotY) * fwdOffset;
     selfRig.targetRotY = seat.rotY;
     callbacks.onNearSeatChange(true, true);
   };
@@ -2312,28 +2313,66 @@ export function createServerWorldScene(
     while (diff < -Math.PI) diff += Math.PI * 2;
     rig.root.rotation.y += diff * Math.min(1, dt * 11);
 
+    let targetSeatLift = 0.08;
+    let isBackSupportedSeat = false;
+    if (rig.isSitting) {
+      let nearestSeat: SeatSpot | null = null;
+      let nearestDist = Infinity;
+      for (const s of SEATS) {
+        const d = Math.hypot(rig.targetX - s.x, rig.targetZ - s.z);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearestSeat = s;
+        }
+      }
+      if (nearestSeat && nearestDist < 1.8) {
+        // Place avatar pelvis & bent thighs cleanly on top of the cushion surface
+        // (pelvis bottom is at 0.39, bent thigh bottom is at 0.325 in local rig space)
+        targetSeatLift = nearestSeat.y - 0.355;
+        isBackSupportedSeat = nearestSeat.kind === 'sofa' || nearestSeat.kind === 'armchair';
+      } else {
+        // Fallback when sitting on the ground/away from known seat
+        targetSeatLift = -0.22;
+      }
+    }
+
     rig.sitBlend = THREE.MathUtils.damp(rig.sitBlend, rig.isSitting ? 1 : 0, 10, dt);
-    rig.bodyGroup.position.y = rig.jumpY - rig.sitBlend * 0.2;
+    rig.bodyGroup.position.y = rig.jumpY + rig.sitBlend * targetSeatLift;
+    rig.bodyGroup.rotation.x = THREE.MathUtils.damp(
+      rig.bodyGroup.rotation.x,
+      rig.isSitting && isBackSupportedSeat ? -0.07 : 0,
+      10,
+      dt
+    );
 
     if (rig.isMoving && !rig.isSitting) {
       rig.walkPhase += dt * 11.5;
       const swing = Math.sin(rig.walkPhase) * 0.62;
       rig.leftLeg.rotation.x = swing;
       rig.rightLeg.rotation.x = -swing;
+      rig.leftLeg.rotation.z = THREE.MathUtils.damp(rig.leftLeg.rotation.z, 0, 10, dt);
+      rig.rightLeg.rotation.z = THREE.MathUtils.damp(rig.rightLeg.rotation.z, 0, 10, dt);
       rig.leftArm.rotation.x = -swing * 0.72;
       rig.rightArm.rotation.x = swing * 0.72;
+      rig.leftArm.rotation.z = THREE.MathUtils.damp(rig.leftArm.rotation.z, 0, 10, dt);
       rig.bodyGroup.position.y += Math.abs(Math.sin(rig.walkPhase)) * 0.07;
     } else if (rig.isSitting) {
-      rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, -1.25, 10, dt);
-      rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, -1.25, 10, dt);
-      rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -0.32, 10, dt);
-      rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -0.32, 10, dt);
-      rig.bodyGroup.position.y += Math.sin(elapsed * 2.2) * 0.012;
+      rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, -1.52, 10, dt);
+      rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, -1.52, 10, dt);
+      rig.leftLeg.rotation.z = THREE.MathUtils.damp(rig.leftLeg.rotation.z, 0.08, 10, dt);
+      rig.rightLeg.rotation.z = THREE.MathUtils.damp(rig.rightLeg.rotation.z, -0.08, 10, dt);
+      rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -0.58, 10, dt);
+      rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -0.58, 10, dt);
+      rig.leftArm.rotation.z = THREE.MathUtils.damp(rig.leftArm.rotation.z, 0.14, 10, dt);
+      rig.bodyGroup.position.y += Math.sin(elapsed * 2.2) * 0.01;
     } else {
       rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, 0, 10, dt);
       rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, 0, 10, dt);
+      rig.leftLeg.rotation.z = THREE.MathUtils.damp(rig.leftLeg.rotation.z, 0, 10, dt);
+      rig.rightLeg.rotation.z = THREE.MathUtils.damp(rig.rightLeg.rotation.z, 0, 10, dt);
       rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, 0, 10, dt);
       rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, 0, 10, dt);
+      rig.leftArm.rotation.z = THREE.MathUtils.damp(rig.leftArm.rotation.z, 0, 10, dt);
       rig.bodyGroup.position.y += Math.sin(elapsed * 2.5) * 0.018;
     }
 
@@ -2343,7 +2382,12 @@ export function createServerWorldScene(
       rig.rightArm.rotation.z = -2.3 + Math.sin(elapsed * 16) * 0.35;
       rig.rightArm.rotation.x = 0.2;
     } else {
-      rig.rightArm.rotation.z = THREE.MathUtils.damp(rig.rightArm.rotation.z, 0, 10, dt);
+      rig.rightArm.rotation.z = THREE.MathUtils.damp(
+        rig.rightArm.rotation.z,
+        rig.isSitting ? -0.14 : 0,
+        10,
+        dt
+      );
     }
 
     rig.blinkTimer -= dt;
@@ -2551,7 +2595,7 @@ export function createServerWorldScene(
     const pushProj = (uid: string, rig: AvatarRig, isSelf: boolean) => {
       _vec3.set(
         rig.root.position.x,
-        rig.root.position.y + rig.jumpY + (rig.isSitting ? 1.72 : 1.96),
+        rig.root.position.y + rig.bodyGroup.position.y + 1.96,
         rig.root.position.z
       );
       _vec3.project(camera);

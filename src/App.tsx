@@ -11837,7 +11837,7 @@ export default function App() {
 
   return (
     <NotificationsProvider value={notificationsContextValue}>
-    <div className="fixed inset-0 flex h-[100dvh] w-full overflow-hidden overscroll-none bg-[#DCE0FF] text-[#11131C] dark:bg-[#0F111A] dark:text-[#F1F4FF]">
+    <div className="fixed inset-x-0 bottom-0 top-[var(--vosk-titlebar-h,0px)] flex h-[calc(100dvh-var(--vosk-titlebar-h,0px))] w-full overflow-hidden overscroll-none bg-[#DCE0FF] text-[#11131C] dark:bg-[#0F111A] dark:text-[#F1F4FF]">
       <AppWorldThemeOverlay themeId={activeWorldThemeId} />
       {/* Desktop Left Rail + Sidebar (stays visible on medium/narrow desktop like Discord) */}
       <div className="hidden h-full md:flex">
@@ -11912,7 +11912,7 @@ export default function App() {
           destination.kind !== 'world' && (
         <div
           key={navMode === 'home' ? 'sidebar-home' : `sidebar-${activeServer?.id ?? 'srv'}`}
-          className="vosk-sidebar-swap flex h-full"
+          className="vosk-sidebar-swap relative z-20 flex h-full"
         >
         <ChannelSidebar
           mode={navMode}

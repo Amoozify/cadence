@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   ChevronRight,
@@ -73,13 +74,43 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
   onClose,
 }) => {
   const effectiveBanner = banner ?? selfMember.banner ?? '';
+  const markerRef = useRef<HTMLSpanElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState<{ left: number; bottom: number; maxHeight: number } | null>(null);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [editingCustomStatus, setEditingCustomStatus] = useState(false);
   const [customStatusDraft, setCustomStatusDraft] = useState(
     selfMember.customStatus
   );
   const [copiedId, setCopiedId] = useState(false);
+
+  useLayoutEffect(() => {
+    const updatePosition = () => {
+      const marker = markerRef.current;
+      if (!marker) return;
+      const rect = marker.getBoundingClientRect();
+      const viewportW = window.innerWidth;
+      const viewportH = window.innerHeight;
+      const popoverW = viewportW < 640 ? 286 : 296;
+      const margin = 8;
+      const desiredLeft = rect.left + margin;
+      const clampedLeft = Math.max(
+        margin,
+        Math.min(desiredLeft, viewportW - popoverW - margin)
+      );
+      const bottom = Math.max(margin, viewportH - rect.top + margin);
+      const titlebarH = document.documentElement.classList.contains('vosk-frameless') ? 32 : 0;
+      const maxHeight = Math.max(220, viewportH - bottom - margin - titlebarH);
+      setCoords({ left: clampedLeft, bottom, maxHeight });
+    };
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, []);
 
   useEffect(() => {
     setCustomStatusDraft(selfMember.customStatus);
@@ -129,23 +160,30 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
   const memberSinceLabel = formatMemberSince(selfMember.createdAt);
   const profileThemeStyle = resolveProfileThemeStyle(selfMember.profileTheme);
 
-  return (
+  const popoverNode = (
     <div
       ref={popoverRef}
       role="dialog"
       aria-label="User profile menu"
-      style={
-        profileThemeStyle
+      style={{
+        left: coords ? `${coords.left}px` : undefined,
+        bottom: coords ? `${coords.bottom}px` : undefined,
+        maxHeight: coords ? `${coords.maxHeight}px` : undefined,
+        visibility: coords ? 'visible' : 'hidden',
+        ...(profileThemeStyle
           ? {
               backgroundImage: profileThemeStyle.cardBackground,
               color: profileThemeStyle.textColor,
               borderColor: profileThemeStyle.isDarkText ? '#11131C' : profileThemeStyle.accent,
             }
-          : undefined
-      }
-      className="vosk-popover-in absolute bottom-full left-2 z-50 mb-2 max-h-[calc(100vh-88px)] w-[286px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#1E2336] dark:text-[#F1F4FF] dark:shadow-[4px_4px_0px_#06070C] sm:w-[296px]"
+          : {}),
+      }}
+      className="vosk-popover-in fixed z-[100] w-[286px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#1E2336] dark:text-[#F1F4FF] dark:shadow-[4px_4px_0px_#06070C] sm:w-[296px]"
     >
-      <div className="max-h-[calc(100vh-92px)] overflow-y-auto">
+      <div
+        style={coords ? { maxHeight: `${Math.max(216, coords.maxHeight - 4)}px` } : undefined}
+        className="overflow-y-auto"
+      >
         {/* Top Banner matching Discord profile card */}
         <div
           className="relative h-16 border-b-2 border-[#11131C] bg-[#4B55F6] bg-cover bg-center dark:border-[#323958]"
@@ -497,5 +535,18 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
       </div>
       </div>
     </div>
+  );
+
+  return (
+    <>
+      <span
+        ref={markerRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute left-0 top-0 h-0 w-0"
+      />
+      {typeof document !== 'undefined'
+        ? createPortal(popoverNode, document.body)
+        : null}
+    </>
   );
 };
