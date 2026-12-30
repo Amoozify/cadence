@@ -19,9 +19,12 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  MousePointer2,
   Palette,
   Pause,
   Play,
+  RotateCcw,
+  RotateCw,
   Search,
   Send,
   Smile,
@@ -140,6 +143,10 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   const [videoMuted, setVideoMuted] = useState(false);
   const [videoPlaying, setVideoPlaying] = useState(false);
   const [videoError, setVideoError] = useState<string | null>(null);
+  const [videoCurrentTime, setVideoCurrentTime] = useState(0);
+  const [videoDuration, setVideoDuration] = useState(0);
+  const [freeLookEnabled, setFreeLookEnabled] = useState(false);
+  const needsStartResetRef = useRef(false);
 
   // Voskchat 3D Cinema Movie Catalog state
   const [movieType, setMovieType] = useState<MovieMediaType>('movie');
@@ -347,21 +354,46 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     };
   }, [activeDrawer, cinemaTab, movieType, movieQuery]);
 
+  const toggleFreeLook = useCallback(() => {
+    setFreeLookEnabled((prev) => {
+      const next = !prev;
+      controllerRef.current?.setFreeLookEnabled(next);
+      showNotice(next ? 'Free Look ON · Move mouse to look (V)' : 'Free Look OFF', '🎯');
+      return next;
+    });
+  }, [showNotice]);
+
+  // Pause pointer lock automatically whenever a drawer opens so the user can click UI controls
+  useEffect(() => {
+    if (activeDrawer !== 'none' && freeLookEnabled) {
+      setFreeLookEnabled(false);
+      controllerRef.current?.setFreeLookEnabled(false);
+    }
+  }, [activeDrawer, freeLookEnabled]);
+
   // Keyboard shortcuts using e.code so Persian keyboard layout works too
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.key === 'Escape') {
-        if (activeDrawer !== 'none') setActiveDrawer('none');
-        else onClose();
+        if (freeLookEnabled) {
+          setFreeLookEnabled(false);
+          controllerRef.current?.setFreeLookEnabled(false);
+        } else if (activeDrawer !== 'none') {
+          setActiveDrawer('none');
+        } else {
+          onClose();
+        }
       } else if (e.code === 'KeyH') {
         setDockCollapsed((v) => !v);
+      } else if (e.code === 'KeyV') {
+        toggleFreeLook();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeDrawer, onClose]);
+  }, [activeDrawer, freeLookEnabled, onClose, toggleFreeLook]);
 
   const handleToggleFullscreen = () => {
     const el = containerRef.current;
@@ -381,8 +413,49 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
 
+  const formatVideoTime = (sec: number) => {
+    if (!Number.isFinite(sec) || sec < 0) return '0:00';
+    const total = Math.floor(sec);
+    const hrs = Math.floor(total / 3600);
+    const mins = Math.floor((total % 3600) / 60);
+    const rem = total % 60;
+    if (hrs > 0) return `${hrs}:${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+    return `${mins}:${String(rem).padStart(2, '0')}`;
+  };
+
+  const handleSeekVideo = useCallback((nextSeconds: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : videoDuration;
+    const clamped = Math.max(0, dur > 0 ? Math.min(dur, nextSeconds) : nextSeconds);
+    video.currentTime = clamped;
+    setVideoCurrentTime(clamped);
+  }, [videoDuration]);
+
+  const skipVideoBy = useCallback(
+    (delta: number) => {
+      const video = videoRef.current;
+      if (!video) return;
+      handleSeekVideo((video.currentTime || 0) + delta);
+    },
+    [handleSeekVideo]
+  );
+
+  const toggleVideoPlayPause = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused) {
+      void v.play();
+      setVideoPlaying(true);
+    } else {
+      v.pause();
+      setVideoPlaying(false);
+    }
+  }, []);
+
   const stopVideoPlayback = useCallback(() => {
     destroyHls();
+    needsStartResetRef.current = false;
     const video = videoRef.current;
     if (video) {
       video.pause();
@@ -395,6 +468,8 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     }
     controllerRef.current?.attachVideoElement(null);
     setVideoPlaying(false);
+    setVideoCurrentTime(0);
+    setVideoDuration(0);
     setVideoError(null);
   }, [destroyHls]);
 
@@ -403,6 +478,9 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
       const video = videoRef.current;
       if (!video) return;
       setVideoError(null);
+      setVideoCurrentTime(0);
+      setVideoDuration(0);
+      needsStartResetRef.current = true;
       destroyHls();
 
       if (!opts?.isBlob && fileUrlRef.current) {
@@ -420,7 +498,12 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
       try {
         if (looksLikeHls && Hls.isSupported()) {
           await new Promise<void>((resolve, reject) => {
-            const hls = new Hls({ enableWorker: true, maxBufferLength: 20 });
+            const hls = new Hls({
+              enableWorker: true,
+              maxBufferLength: 20,
+              startPosition: 0,
+              autoStartLoad: true,
+            });
             hlsRef.current = hls;
             let settled = false;
             const onReady = () => {
@@ -444,7 +527,21 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
           video.src = src;
         }
 
+        // Always start playback cleanly from 0:00
+        try {
+          video.currentTime = 0;
+        } catch {
+          // Will reset again on loadedmetadata
+        }
         await video.play();
+        if (needsStartResetRef.current && video.currentTime > 1.5) {
+          video.currentTime = 0;
+        }
+        needsStartResetRef.current = false;
+        setVideoCurrentTime(0);
+        if (Number.isFinite(video.duration) && video.duration > 0) {
+          setVideoDuration(video.duration);
+        }
         controllerRef.current?.attachVideoElement(video, title);
         controllerRef.current?.focusCameraPreset('cinema');
         setVideoPlaying(true);
@@ -459,8 +556,9 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
             isPlaying: true,
           },
         }));
-        showNotice(`Now playing: ${title}`, '🎬');
+        showNotice(`Now playing from 0:00: ${title}`, '🎬');
       } catch {
+        needsStartResetRef.current = false;
         setVideoError('Could not play that video stream. Try another title or an MP4/WebM file.');
         controllerRef.current?.attachVideoElement(null);
         setVideoPlaying(false);
@@ -557,7 +655,30 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
       className="fixed inset-0 z-[9999] h-[100dvh] w-screen overflow-hidden bg-[#0b0614] text-white select-none"
     >
       {/* Hidden video element used as live Three.js VideoTexture for the 3D Cinema Screen */}
-      <video ref={videoRef} playsInline crossOrigin="anonymous" className="hidden" />
+      <video
+        ref={videoRef}
+        playsInline
+        crossOrigin="anonymous"
+        className="hidden"
+        onLoadedMetadata={(e) => {
+          const v = e.currentTarget;
+          if (needsStartResetRef.current) {
+            try {
+              v.currentTime = 0;
+            } catch {
+              // ignore
+            }
+            needsStartResetRef.current = false;
+          }
+          if (Number.isFinite(v.duration) && v.duration > 0) setVideoDuration(v.duration);
+          setVideoCurrentTime(v.currentTime || 0);
+        }}
+        onDurationChange={(e) => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) setVideoDuration(d);
+        }}
+        onTimeUpdate={(e) => setVideoCurrentTime(e.currentTarget.currentTime || 0)}
+      />
       <input
         ref={fileInputRef}
         type="file"
@@ -570,7 +691,11 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
       <div
         ref={mountRef}
         className={`absolute inset-0 h-full w-full ${
-          hoverHint ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
+          freeLookEnabled
+            ? 'cursor-crosshair'
+            : hoverHint
+            ? 'cursor-pointer'
+            : 'cursor-grab active:cursor-grabbing'
         }`}
       />
 
@@ -623,7 +748,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
 
         <div className="rounded-xl border border-white/15 bg-[#140d21]/92 px-3 py-1.5">
           <div className="text-xs font-extrabold leading-tight text-white">{server.name}</div>
-          <div className="text-[10px] font-semibold text-[#c4b5fd]">Grand House &amp; Courtyard</div>
+          <div className="text-[10px] font-semibold text-[#c4b5fd]">Grand Luxury Villa &amp; Pool</div>
         </div>
 
         <div className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#140d21]/92 px-2.5 py-2 text-xs font-bold text-white/90">
@@ -676,13 +801,75 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         </div>
       )}
 
+      {/* Compact Floating Cinema Seek Bar when movie is playing */}
+      {!dockCollapsed && activeDrawer === 'none' && design.tvState.mode === 'video' && (
+        <div className="pointer-events-auto absolute bottom-[112px] left-1/2 flex w-[min(560px,92vw)] -translate-x-1/2 items-center gap-2 rounded-2xl border border-[#c4b5fd]/30 bg-[#140d21]/95 px-3 py-2 shadow-2xl">
+          <button
+            type="button"
+            onClick={() => skipVideoBy(-10)}
+            title="Rewind 10s"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={toggleVideoPlayPause}
+            title={videoPlaying ? 'Pause' : 'Play'}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#7c3aed] text-white hover:bg-[#8b5cf6]"
+          >
+            {videoPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => skipVideoBy(10)}
+            title="Forward 10s"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
+          >
+            <RotateCw className="h-3.5 w-3.5" />
+          </button>
+          <span className="shrink-0 font-mono text-[10px] font-bold text-[#c4b5fd] tabular-nums">
+            {formatVideoTime(videoCurrentTime)}
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={Math.max(1, videoDuration)}
+            step={0.5}
+            value={Math.min(videoCurrentTime, Math.max(1, videoDuration))}
+            onChange={(e) => handleSeekVideo(Number(e.target.value))}
+            aria-label="Seek video"
+            className="h-1.5 min-w-0 flex-1 cursor-pointer accent-[#a855f7]"
+          />
+          <span className="shrink-0 font-mono text-[10px] font-bold text-white/65 tabular-nums">
+            {formatVideoTime(videoDuration)}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !videoMuted;
+              setVideoMuted(next);
+              if (videoRef.current) videoRef.current.muted = next;
+            }}
+            title={videoMuted ? 'Unmute' : 'Mute'}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
+          >
+            {videoMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+          </button>
+        </div>
+      )}
+
       {/* Interactive Prop Hover Hint / Controls Pill */}
       {!dockCollapsed && activeDrawer === 'none' && (
         <div className="pointer-events-none absolute bottom-[84px] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/12 bg-[#120b1f]/88 px-3.5 py-1 text-[10px] font-semibold text-white/80 shadow-lg">
           {hoverHint ? (
             <span className="text-[#e9d5ff]">{hoverHint}</span>
+          ) : freeLookEnabled ? (
+            <span className="text-[#86efac]">
+              Free Look ON · Move mouse to look around · Press V or Esc to exit
+            </span>
           ) : (
-            'WASD / Click floor to walk · Drag to look · Space jump · E sit · Q wave · H hide dock'
+            'WASD / Click floor · V free look (no hold) · Space jump · E sit · Q wave · H hide'
           )}
         </div>
       )}
@@ -918,6 +1105,43 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
             <p className="mt-2 text-[11px] font-semibold text-[#fb7185]">{videoError}</p>
           )}
 
+          {design.tvState.mode === 'video' && (
+            <div className="mt-3 flex items-center gap-2 rounded-xl border border-white/10 bg-black/35 px-3 py-2">
+              <button
+                type="button"
+                onClick={() => skipVideoBy(-10)}
+                title="Rewind 10s"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => skipVideoBy(10)}
+                title="Forward 10s"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20"
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+              </button>
+              <span className="shrink-0 font-mono text-[10px] font-bold text-[#c4b5fd] tabular-nums">
+                {formatVideoTime(videoCurrentTime)}
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(1, videoDuration)}
+                step={0.5}
+                value={Math.min(videoCurrentTime, Math.max(1, videoDuration))}
+                onChange={(e) => handleSeekVideo(Number(e.target.value))}
+                aria-label="Seek cinema video"
+                className="h-1.5 min-w-0 flex-1 cursor-pointer accent-[#a855f7]"
+              />
+              <span className="shrink-0 font-mono text-[10px] font-bold text-white/65 tabular-nums">
+                {formatVideoTime(videoDuration)}
+              </span>
+            </div>
+          )}
+
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
             <div className="flex items-center gap-1.5">
               <button
@@ -942,17 +1166,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
                 <>
                   <button
                     type="button"
-                    onClick={() => {
-                      const v = videoRef.current;
-                      if (!v) return;
-                      if (v.paused) {
-                        void v.play();
-                        setVideoPlaying(true);
-                      } else {
-                        v.pause();
-                        setVideoPlaying(false);
-                      }
-                    }}
+                    onClick={toggleVideoPlayPause}
                     className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/10 hover:bg-white/20"
                   >
                     {videoPlaying ? (
@@ -1439,6 +1653,20 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
               }`}
             >
               <MessageCircle className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleFreeLook}
+              title="Toggle Free Look Camera (V) — Move mouse without holding"
+              className={`vosk-press flex h-9 items-center gap-1 rounded-xl px-2.5 text-[11px] font-bold ${
+                freeLookEnabled
+                  ? 'bg-[#059669] text-white'
+                  : 'text-white/85 hover:bg-white/10'
+              }`}
+            >
+              <MousePointer2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Look</span>
             </button>
 
             <button

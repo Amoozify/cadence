@@ -98,23 +98,19 @@ select {
 
 @keyframes vosk-view-enter {
   0% {
-    opacity: 0;
-    transform: translateY(3px);
+    opacity: 0.72;
   }
   100% {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
 @keyframes vosk-sidebar-swap {
   0% {
-    opacity: 0.4;
-    transform: translateX(-3px);
+    opacity: 0.85;
   }
   100% {
     opacity: 1;
-    transform: translateX(0);
   }
 }
 
@@ -135,13 +131,11 @@ select {
 }
 
 .vosk-view-enter {
-  animation: vosk-view-enter 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: vosk-view-enter 180ms ease-out both;
 }
 
 .vosk-sidebar-swap {
-  animation: vosk-sidebar-swap 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: vosk-sidebar-swap 160ms ease-out both;
 }
 
 .vosk-press {
@@ -2256,12 +2250,10 @@ html.dark .landing-cartoon h2 {
 
 @keyframes vosk-tooltip-swap {
   from {
-    opacity: 0;
-    transform: translateY(3px) scale(0.985);
+    opacity: 0.35;
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
   }
 }
 
@@ -2270,18 +2262,18 @@ html.dark .landing-cartoon h2 {
   will-change: transform, opacity, top;
   transition:
     top 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 160ms ease-out,
+    opacity 150ms ease-out;
 }
 
 .vosk-rail-tooltip[data-glide='false'] {
   transition:
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 160ms ease-out,
+    opacity 150ms ease-out;
 }
 
 .vosk-rail-tooltip-content {
-  animation: vosk-tooltip-swap 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: vosk-tooltip-swap 140ms ease-out;
 }
 
 .ink-btn.vosk-rail-server-btn {

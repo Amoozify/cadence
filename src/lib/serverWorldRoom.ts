@@ -1,6 +1,14 @@
 export type WorldFloorTone = 'honey' | 'walnut' | 'birch' | 'lavender';
 export type WorldLightingMood = 'cozy' | 'cinema' | 'daylight' | 'neon';
-export type WorldZoneId = 'hall' | 'cinema' | 'reading' | 'yard' | 'firepit';
+export type WorldZoneId =
+  | 'hall'
+  | 'cinema'
+  | 'mezzanine'
+  | 'kitchen'
+  | 'reading'
+  | 'games'
+  | 'yard'
+  | 'firepit';
 
 export interface ServerWorldFurniture {
   plants: boolean;
@@ -105,10 +113,13 @@ export const WORLD_AMBIENT_SHOWS: Array<{
 ];
 
 export const WORLD_ZONES: Array<{ id: WorldZoneId; label: string }> = [
-  { id: 'hall', label: 'Hall' },
+  { id: 'hall', label: 'Grand Hall' },
   { id: 'cinema', label: 'Cinema' },
-  { id: 'reading', label: 'Vinyl & Cat' },
-  { id: 'yard', label: 'Yard & Pool' },
+  { id: 'mezzanine', label: 'Balcony' },
+  { id: 'kitchen', label: 'Kitchen' },
+  { id: 'reading', label: 'Lounge & Cat' },
+  { id: 'games', label: 'Games' },
+  { id: 'yard', label: 'Pool & Yard' },
   { id: 'firepit', label: 'Firepit' },
 ];
 

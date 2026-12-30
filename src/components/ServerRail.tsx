@@ -338,7 +338,10 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               />
               <button
                 type="button"
-                onClick={() => onSelectServer(srv.id)}
+                onClick={() => {
+                  dismissServerHoverImmediately();
+                  onSelectServer(srv.id);
+                }}
                 onMouseEnter={(e) => showServerHover(srv.id, e.currentTarget)}
                 onMouseLeave={() => hideServerHover(srv.id)}
                 onFocus={(e) => showServerHover(srv.id, e.currentTarget)}

@@ -2690,30 +2690,40 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       id: 'invite',
                       label: 'Invite your friends',
                       icon: <UserPlus className="h-[18px] w-[18px] stroke-[1.9]" />,
+                      iconClass:
+                        'bg-[#DCFCE7] text-[#059669] group-hover:bg-[#BBF7D0] dark:bg-[#0D2B22] dark:text-[#34D399] dark:group-hover:bg-[#113A2E]',
                       onClick: onOpenInvite,
                     },
                     {
                       id: 'icon',
                       label: 'Personalize your server with an icon',
                       icon: <ImagePlus className="h-[18px] w-[18px] stroke-[1.9]" />,
+                      iconClass:
+                        'bg-[#FFE4E6] text-[#E11D48] group-hover:bg-[#FECDD3] dark:bg-[#321222] dark:text-[#FB7185] dark:group-hover:bg-[#41172C]',
                       onClick: onOpenServerSettings,
                     },
                     {
                       id: 'first-msg',
                       label: 'Send your first message',
                       icon: <SendHorizontal className="h-[18px] w-[18px] stroke-[1.9]" />,
+                      iconClass:
+                        'bg-[#CFFAFE] text-[#0891B2] group-hover:bg-[#A5F3FC] dark:bg-[#0C2A33] dark:text-[#22D3EE] dark:group-hover:bg-[#113845]',
                       onClick: () => inputRef.current?.focus(),
                     },
                     {
                       id: 'channel',
                       label: 'Create a voice or text channel',
                       icon: <Plus className="h-[18px] w-[18px] stroke-[1.9]" />,
+                      iconClass:
+                        'bg-[#FEF3C7] text-[#D97706] group-hover:bg-[#FDE68A] dark:bg-[#33240C] dark:text-[#FBBF24] dark:group-hover:bg-[#422F10]',
                       onClick: onOpenCreateChannel,
                     },
                     {
                       id: 'voskplus',
                       label: 'Unlock perks with Vosk+',
                       icon: <Sparkles className="h-[18px] w-[18px] stroke-[1.9]" />,
+                      iconClass:
+                        'bg-[#F3E8FF] text-[#9333EA] group-hover:bg-[#E9D5FF] dark:bg-[#27163E] dark:text-[#C084FC] dark:group-hover:bg-[#341D52]',
                       onClick: onOpenVoskPlus,
                     },
                   ]
@@ -2725,7 +2735,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         onClick={step.onClick}
                         className="group flex w-full items-center gap-3.5 rounded-2xl border border-[#DCE1F5] bg-[#F5F7FF] px-3.5 py-2.5 text-left transition-colors duration-150 hover:bg-[#ECEFFF] dark:border-white/[0.06] dark:bg-[#1E2236] dark:hover:bg-[#262B44]"
                       >
-                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] bg-[#E3E8FF] text-[#4B55F6] transition-colors duration-150 group-hover:bg-[#D7DFFF] dark:bg-[#22284A] dark:text-[#96A7FF] dark:group-hover:bg-[#283059]">
+                        <span
+                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] transition-colors duration-150 ${step.iconClass}`}
+                        >
                           {step.icon}
                         </span>
                         <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#11131C] dark:text-[#F1F4FF]">

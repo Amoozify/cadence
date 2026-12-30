@@ -11910,10 +11910,7 @@ export default function App() {
           destination.kind !== 'movies' &&
           destination.kind !== 'games' &&
           destination.kind !== 'world' && (
-        <div
-          key={navMode === 'home' ? 'sidebar-home' : `sidebar-${activeServer?.id ?? 'srv'}`}
-          className="vosk-sidebar-swap relative z-20 flex h-full"
-        >
+        <div className="relative z-20 flex h-full">
         <ChannelSidebar
           mode={navMode}
           server={activeServer}
