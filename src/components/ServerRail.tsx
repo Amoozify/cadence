@@ -13,7 +13,6 @@ import {
 import { ReelsIcon } from './ReelsIcon';
 import { GamesIcon } from './GamesIcon';
 import { DiscordServer, MemberPresence } from '../types/voice';
-import { PixelMascotLogo } from './PixelMascotLogo';
 import {
   APP_ICON_CHANGED_EVENT,
   AppIconId,
@@ -245,18 +244,16 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           onClick={onSelectHome}
           aria-label="Direct Messages and Friends"
           title="Direct Messages"
-          className={`ink-btn flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${activeAppIcon.bgClass} ${
+          className={`ink-btn flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden bg-[#05050a] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${
             isHomeActive
               ? 'rounded-xl ring-2 ring-[#A855F7] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#C084FC] dark:ring-offset-[#131622]'
               : 'rounded-full'
           }`}
         >
-          <PixelMascotLogo
-            size={32}
-            monoColor={activeAppIcon.monoColor}
-            orbColor={activeAppIcon.orbColor}
-            animated={activeAppIcon.animated || isHomeActive}
-            className="transition-transform duration-200 hover:scale-105"
+          <img
+            src="/assets/aistudio/66bff260-2216-4f35-9a6b-de7d45a23847_7becdcb2.webp"
+            alt="Voskchat"
+            className="h-full w-full scale-[1.32] object-contain transition-transform duration-200 hover:scale-[1.4]"
           />
         </button>
       </div>

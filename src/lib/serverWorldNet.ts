@@ -1,5 +1,9 @@
 import { resolveRealtimeEndpointOrder } from './realtimeConfig';
-import type { ServerWorldDesign, WorldRemotePeerState } from './serverWorldRoom';
+import type {
+  ServerWorldDesign,
+  WorldRemotePeerState,
+  WorldSpeakerState,
+} from './serverWorldRoom';
 
 export interface ServerWorldPeerMeta {
   uid: string;
@@ -21,6 +25,7 @@ export interface ServerWorldNetCallbacks {
   onPeerState?: (uid: string, state: WorldRemotePeerState) => void;
   onPeerLeave?: (uid: string) => void;
   onDesignUpdate?: (design: ServerWorldDesign, senderUid: string, updatedAt: number) => void;
+  onSpeakerUpdate?: (speaker: WorldSpeakerState, senderUid: string) => void;
   onChatMessage?: (msg: ServerWorldChatPacket) => void;
   onRequestState?: (requesterUid: string) => void;
 }
@@ -120,6 +125,13 @@ export class ServerWorldNetClient {
       uid: this.selfMeta.uid,
       design,
       updatedAt,
+    });
+  }
+
+  public sendSpeaker(speaker: WorldSpeakerState): void {
+    this.sendBroadcast('world:speaker', {
+      uid: this.selfMeta.uid,
+      speaker,
     });
   }
 
@@ -405,6 +417,13 @@ export class ServerWorldNetClient {
       this.callbacks.onDesignUpdate?.(design, uid, updatedAt);
       return;
     }
+    if (event === 'world:speaker') {
+      if (!uid || uid === this.selfMeta.uid) return;
+      const speaker = data.speaker as WorldSpeakerState | undefined;
+      if (!speaker || typeof speaker.isPlaying !== 'boolean') return;
+      this.callbacks.onSpeakerUpdate?.(speaker, uid);
+      return;
+    }
     if (event === 'world:chat') {
       if (uid === this.selfMeta.uid) return;
       const id = typeof data.id === 'string' ? data.id : `${Date.now()}-${Math.random()}`;
@@ -415,4 +434,220 @@ export class ServerWorldNetClient {
       this.callbacks.onChatMessage?.({ id, uid, name, text, ts });
     }
   }
+}
+
+export interface ServerWorldOccupant {
+  uid: string;
+  displayName: string;
+}
+
+/**
+ * Passive, read-only presence subscriber for a server's 3D World room.
+ * Joins the room's realtime topic WITHOUT tracking self, so the sidebar button
+ * can display real-time avatars of everyone currently inside that Server World.
+ */
+export function subscribeServerWorldPresence(
+  serverId: string,
+  onChange: (occupants: ServerWorldOccupant[]) => void
+): () => void {
+  const safeId = sanitizeServerTopicId(serverId);
+  const topic = `srvworld:${safeId}`;
+  const bcName = `vosk_world_${serverId}`;
+  const occupants = new Map<string, ServerWorldOccupant>();
+  const bcTimestamps = new Map<string, number>();
+
+  let closed = false;
+  let ws: WebSocket | null = null;
+  let bc: BroadcastChannel | null = null;
+  let endpointIdx = 0;
+  let refCounter = 1;
+  let heartbeatTimer: number | null = null;
+  let reconnectTimer: number | null = null;
+
+  const emit = () => {
+    if (closed) return;
+    onChange(Array.from(occupants.values()));
+  };
+
+  const clearTimers = () => {
+    if (heartbeatTimer !== null) {
+      window.clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+    if (reconnectTimer !== null) {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  };
+
+  const applyPresenceEntry = (uid: string, rawEntry: unknown) => {
+    if (!uid) return;
+    let displayName = 'Friend';
+    if (rawEntry && typeof rawEntry === 'object') {
+      const metas = (rawEntry as { metas?: Array<{ displayName?: string }> }).metas;
+      if (Array.isArray(metas) && metas[0]?.displayName) {
+        displayName = String(metas[0].displayName);
+      } else if (typeof (rawEntry as { displayName?: string }).displayName === 'string') {
+        displayName = String((rawEntry as { displayName?: string }).displayName);
+      }
+    }
+    occupants.set(uid, { uid, displayName });
+  };
+
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      bc = new BroadcastChannel(bcName);
+      bc.onmessage = (ev) => {
+        if (closed) return;
+        const msg = ev.data as { event?: string; payload?: Record<string, unknown> } | null;
+        if (!msg?.event || !msg.payload) return;
+        const uid = typeof msg.payload.uid === 'string' ? msg.payload.uid : '';
+        if (!uid) return;
+        if (msg.event === 'world:peer') {
+          const state = msg.payload.state as { displayName?: string } | undefined;
+          occupants.set(uid, { uid, displayName: state?.displayName || 'Friend' });
+          bcTimestamps.set(uid, Date.now());
+          emit();
+        } else if (msg.event === 'world:leave') {
+          bcTimestamps.delete(uid);
+          if (occupants.delete(uid)) emit();
+        }
+      };
+    } catch {
+      bc = null;
+    }
+  }
+
+  const openSocket = () => {
+    if (closed) return;
+    clearTimers();
+    const endpoints = resolveRealtimeEndpointOrder(topic);
+    const chosen = endpoints[endpointIdx % Math.max(1, endpoints.length)];
+    if (!chosen) return;
+
+    try {
+      const sock = new WebSocket(chosen.url);
+      ws = sock;
+      let wasOpened = false;
+
+      sock.onopen = () => {
+        if (closed || ws !== sock) {
+          sock.close();
+          return;
+        }
+        wasOpened = true;
+        try {
+          sock.send(
+            JSON.stringify({
+              topic,
+              event: 'phx_join',
+              ref: String(refCounter++),
+              payload: {
+                config: {
+                  broadcast: { self: false },
+                  presence: { enabled: true },
+                },
+              },
+            })
+          );
+        } catch {
+          // ignore
+        }
+        heartbeatTimer = window.setInterval(() => {
+          if (sock.readyState !== WebSocket.OPEN) return;
+          try {
+            sock.send(
+              JSON.stringify({
+                topic: 'phoenix',
+                event: 'heartbeat',
+                ref: String(refCounter++),
+                payload: {},
+              })
+            );
+          } catch {
+            // ignore
+          }
+        }, 20000);
+      };
+
+      sock.onmessage = (ev) => {
+        if (closed || ws !== sock) return;
+        let frame: { topic?: string; event?: string; payload?: Record<string, unknown> };
+        try {
+          frame = JSON.parse(String(ev.data || ''));
+        } catch {
+          return;
+        }
+        if (frame.topic !== topic) return;
+
+        if (frame.event === 'presence_state' && frame.payload) {
+          occupants.clear();
+          for (const [uid, entry] of Object.entries(frame.payload)) {
+            applyPresenceEntry(uid, entry);
+          }
+          emit();
+          return;
+        }
+
+        if (frame.event === 'presence_diff' && frame.payload) {
+          const joins = frame.payload.joins as Record<string, unknown> | undefined;
+          const leaves = frame.payload.leaves as Record<string, unknown> | undefined;
+          let changed = false;
+          if (joins && typeof joins === 'object') {
+            for (const [uid, entry] of Object.entries(joins)) {
+              applyPresenceEntry(uid, entry);
+              changed = true;
+            }
+          }
+          if (leaves && typeof leaves === 'object') {
+            for (const uid of Object.keys(leaves)) {
+              if (!joins?.[uid] && !bcTimestamps.has(uid) && occupants.delete(uid)) {
+                changed = true;
+              }
+            }
+          }
+          if (changed) emit();
+        }
+      };
+
+      sock.onerror = () => {
+        // handled in onclose
+      };
+
+      sock.onclose = () => {
+        if (ws !== sock) return;
+        ws = null;
+        clearTimers();
+        if (closed) return;
+        endpointIdx = (endpointIdx + 1) % Math.max(1, endpoints.length);
+        const delay = !wasOpened && endpoints.length > 1 ? 350 : 2500;
+        reconnectTimer = window.setTimeout(openSocket, delay);
+      };
+    } catch {
+      // ignore socket creation errors
+    }
+  };
+
+  openSocket();
+
+  return () => {
+    closed = true;
+    clearTimers();
+    if (bc) {
+      try {
+        bc.close();
+      } catch {
+        // ignore
+      }
+      bc = null;
+    }
+    if (ws) {
+      try {
+        ws.close();
+      } catch {
+        // ignore
+      }
+      ws = null;
+    }
+  };
 }

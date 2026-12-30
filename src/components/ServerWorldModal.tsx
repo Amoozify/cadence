@@ -10,6 +10,7 @@ import {
   Clapperboard,
   Coins,
   Compass,
+  Disc3,
   ExternalLink,
   Eye,
   Film,
@@ -27,6 +28,7 @@ import {
   Palette,
   Pause,
   Play,
+  Radio,
   RefreshCw,
   RotateCcw,
   RotateCw,
@@ -53,6 +55,12 @@ import {
   fetchMoviesCatalog,
   getTrailerHlsUrl,
 } from '../lib/moviesEngine';
+import {
+  MusicTrack,
+  RADIO_DECK_TRACKS,
+  fetchMusicCatalog,
+} from '../lib/musicDeckEngine';
+import { VillaSpatialSpeaker } from '../lib/spatialSpeaker';
 import { ServerWorldNetClient } from '../lib/serverWorldNet';
 import {
   BAR_DRINKS,
@@ -73,6 +81,7 @@ import {
   WorldLightingMood,
   WorldRemotePeerState,
   WorldScreenQuad,
+  WorldSpeakerState,
   WorldZoneId,
   getWorldCharacter,
   loadServerWorldDesign,
@@ -212,8 +221,9 @@ const FURNITURE_LABELS: Array<{ key: keyof ServerWorldFurniture; label: string }
   { key: 'starryWalls', label: 'Starry Walls' },
 ];
 
-type WorldDrawer = 'none' | 'tv' | 'design' | 'chat' | 'reactions' | 'locker' | 'bar';
+type WorldDrawer = 'none' | 'tv' | 'design' | 'chat' | 'reactions' | 'locker' | 'bar' | 'speaker';
 type CinemaTab = 'movies' | 'ambience' | 'file';
+type SpeakerTab = 'discover' | 'radio' | 'custom';
 
 const BAR_COINS_KEY = 'vosk_bar_coins_v1';
 
@@ -266,6 +276,10 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   const reactionTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const npcBubbleTimerRef = useRef<number | null>(null);
+  const speakerEngineRef = useRef<VillaSpatialSpeaker | null>(null);
+  const speakerStateRef = useRef<WorldSpeakerState | null>(null);
+  const speakerUrlRef = useRef<string | null>(null);
+  const speakerFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [design, setDesign] = useState<ServerWorldDesign>(() =>
     loadServerWorldDesign(server.id)
@@ -277,6 +291,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   const [peerCount, setPeerCount] = useState(1);
   const [activeDrawer, setActiveDrawer] = useState<WorldDrawer>('none');
   const [cinemaTab, setCinemaTab] = useState<CinemaTab>('movies');
+  const [speakerTab, setSpeakerTab] = useState<SpeakerTab>('discover');
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeZone, setActiveZone] = useState<WorldZoneId>('hall');
@@ -291,6 +306,19 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   const [marcoLine, setMarcoLine] = useState<string>(
     'Welcome to the villa bar! Pick your drink or snack.'
   );
+
+  // Villa 3D Spatial Speaker state
+  const [speakerState, setSpeakerState] = useState<WorldSpeakerState | null>(null);
+  const [speakerVolume, setSpeakerVolume] = useState(0.72);
+  const [speakerMuted, setSpeakerMuted] = useState(false);
+  const [speaker3DEnabled, setSpeaker3DEnabled] = useState(true);
+  const [speakerError, setSpeakerError] = useState<string | null>(null);
+  const [speakerQuery, setSpeakerQuery] = useState('');
+  const [speakerTracks, setSpeakerTracks] = useState<MusicTrack[]>([]);
+  const [speakerLoading, setSpeakerLoading] = useState(false);
+  const [speakerUrlInput, setSpeakerUrlInput] = useState('');
+  const [speakerIsOutdoors, setSpeakerIsOutdoors] = useState(false);
+  speakerStateRef.current = speakerState;
 
   const [videoUrlInput, setVideoUrlInput] = useState('');
   const [videoMuted, setVideoMuted] = useState(false);
@@ -415,6 +443,9 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
           if (lastDesignStampRef.current > 0 || designRef.current.tvState.mode === 'embed') {
             client.sendDesign(designRef.current, lastDesignStampRef.current || 1);
           }
+          if (speakerStateRef.current?.isPlaying) {
+            client.sendSpeaker(speakerStateRef.current);
+          }
         },
         onDesignUpdate: (incomingDesign, _senderUid, updatedAt) => {
           if (updatedAt < lastDesignStampRef.current) return;
@@ -426,6 +457,32 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
             controllerRef.current?.attachVideoElement(null);
             setVideoPlaying(false);
           }
+        },
+        onSpeakerUpdate: (incoming) => {
+          const cur = speakerStateRef.current;
+          if (cur && incoming.updatedAt < cur.updatedAt) return;
+          setSpeakerState(incoming);
+          const eng = speakerEngineRef.current;
+          if (!eng) return;
+          if (!incoming.isPlaying || !incoming.streamUrl) {
+            eng.stop();
+            return;
+          }
+          const elapsedSec = incoming.isLive
+            ? 0
+            : Math.max(0, (Date.now() - incoming.startedAtMs) / 1000);
+          void eng.playTrack(
+            {
+              id: incoming.trackId,
+              title: incoming.title,
+              artist: incoming.artist,
+              streamUrl: incoming.streamUrl,
+              artworkUrl: incoming.artworkUrl,
+              isLive: incoming.isLive,
+            },
+            elapsedSec
+          );
+          showNotice(`Speaker: ${incoming.title}`, '🔊');
         },
         onChatMessage: (msg) => {
           setChatLog((prev) =>
@@ -523,11 +580,18 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
           setCinemaTab('movies');
           setActiveDrawer('tv');
         },
+        onOpenSpeaker: () => {
+          setActiveDrawer('speaker');
+        },
         onOpenBar: () => {
           setActiveDrawer('bar');
         },
         onOpenLocker: () => {
           setActiveDrawer('locker');
+        },
+        onListenerMove: (pose) => {
+          speakerEngineRef.current?.updateListener(pose);
+          setSpeakerIsOutdoors((prev) => (prev === pose.isOutdoors ? prev : pose.isOutdoors));
         },
         onCycleMood: (next) => {
           commitDesign((d) => ({ ...d, lightingMood: next }));
@@ -611,6 +675,160 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   useEffect(() => {
     controllerRef.current?.setSelfSpeaking(selfSpeaking);
   }, [selfSpeaking]);
+
+  // Mount true Web Audio HRTF 3D Spatial Speaker engine + bass pulse driver
+  useEffect(() => {
+    const engine = new VillaSpatialSpeaker(({ isPlaying, error }) => {
+      if (error) setSpeakerError(error);
+      setSpeakerState((prev) => (prev ? { ...prev, isPlaying } : prev));
+    });
+    engine.setVolume(speakerVolume);
+    engine.setMuted(speakerMuted);
+    engine.setSpatialEnabled(speaker3DEnabled);
+    speakerEngineRef.current = engine;
+
+    const pulseTimer = window.setInterval(() => {
+      const playing = engine.isPlaying();
+      const energy = engine.getEnergyLevel(0.06);
+      controllerRef.current?.setSpeakerLevel(energy, playing);
+    }, 60);
+
+    return () => {
+      window.clearInterval(pulseTimer);
+      engine.dispose();
+      speakerEngineRef.current = null;
+      if (speakerUrlRef.current) {
+        URL.revokeObjectURL(speakerUrlRef.current);
+        speakerUrlRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    speakerEngineRef.current?.setVolume(speakerVolume);
+  }, [speakerVolume]);
+
+  useEffect(() => {
+    speakerEngineRef.current?.setMuted(speakerMuted);
+  }, [speakerMuted]);
+
+  useEffect(() => {
+    speakerEngineRef.current?.setSpatialEnabled(speaker3DEnabled);
+  }, [speaker3DEnabled]);
+
+  // Fetch Audius full tracks when Villa Speaker drawer opens
+  useEffect(() => {
+    if (activeDrawer !== 'speaker' || speakerTab !== 'discover') return;
+    let cancelled = false;
+    const timer = window.setTimeout(
+      async () => {
+        setSpeakerLoading(true);
+        setSpeakerError(null);
+        try {
+          const list = await fetchMusicCatalog({
+            mode: speakerQuery.trim() ? 'search' : 'trending',
+            query: speakerQuery.trim() || undefined,
+            limit: 18,
+            fullOnly: true,
+          });
+          if (!cancelled) setSpeakerTracks(list);
+        } catch {
+          if (!cancelled) setSpeakerError('Could not load tracks right now. Try Live Radio!');
+        } finally {
+          if (!cancelled) setSpeakerLoading(false);
+        }
+      },
+      speakerQuery.trim() ? 320 : 0
+    );
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeDrawer, speakerTab, speakerQuery]);
+
+  const handlePlaySpeakerTrack = useCallback(
+    async (track: {
+      id: string;
+      title: string;
+      artist: string;
+      streamUrl: string;
+      artworkUrl?: string;
+      isLive?: boolean;
+      broadcast?: boolean;
+    }) => {
+      setSpeakerError(null);
+      const engine = speakerEngineRef.current;
+      if (!engine) return;
+      const ok = await engine.playTrack(track, 0);
+      if (!ok) return;
+      const now = Date.now();
+      const next: WorldSpeakerState = {
+        isPlaying: true,
+        trackId: track.id,
+        title: track.title,
+        artist: track.artist,
+        streamUrl: track.streamUrl,
+        artworkUrl: track.artworkUrl,
+        isLive: track.isLive,
+        startedAtMs: now,
+        updatedAt: now,
+      };
+      setSpeakerState(next);
+      if (track.broadcast !== false) {
+        netRef.current?.sendSpeaker(next);
+      }
+      showNotice(`Playing in 3D: ${track.title}`, '🔊');
+    },
+    [showNotice]
+  );
+
+  const handleToggleSpeakerPlayPause = useCallback(() => {
+    const engine = speakerEngineRef.current;
+    const cur = speakerStateRef.current;
+    if (!engine || !cur) return;
+    const nowPlaying = engine.togglePlayPause();
+    const next: WorldSpeakerState = {
+      ...cur,
+      isPlaying: nowPlaying,
+      updatedAt: Date.now(),
+    };
+    setSpeakerState(next);
+    if (!cur.streamUrl.startsWith('blob:')) {
+      netRef.current?.sendSpeaker(next);
+    }
+  }, []);
+
+  const handleStopSpeaker = useCallback(() => {
+    speakerEngineRef.current?.stop();
+    const cur = speakerStateRef.current;
+    if (cur && !cur.streamUrl.startsWith('blob:')) {
+      netRef.current?.sendSpeaker({
+        ...cur,
+        isPlaying: false,
+        updatedAt: Date.now(),
+      });
+    }
+    setSpeakerState(null);
+    showNotice('Speaker stopped', '🔇');
+  }, [showNotice]);
+
+  const handleSpeakerFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (speakerUrlRef.current) URL.revokeObjectURL(speakerUrlRef.current);
+    const url = URL.createObjectURL(file);
+    speakerUrlRef.current = url;
+    void handlePlaySpeakerTrack({
+      id: `local_${Date.now()}`,
+      title: file.name.replace(/\.[^.]+$/, ''),
+      artist: 'Local Audio',
+      streamUrl: url,
+      isLive: false,
+      broadcast: false,
+    });
+    e.target.value = '';
+  };
 
   // Fetch live Voskchat Movies catalog when Cinema drawer opens on Movies tab
   useEffect(() => {
@@ -1277,19 +1495,62 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         </div>
       )}
 
-      {/* Top-Right Fullscreen + FPS Pill */}
-      <div className="pointer-events-auto absolute right-3 top-3 flex items-center gap-2">
-        <div className="hidden rounded-xl border border-white/10 bg-[#140d21]/88 px-2.5 py-1.5 font-mono text-[10px] font-bold text-white/75 sm:block tabular-nums">
-          {fps} FPS
+      {/* Top-Right Fullscreen + FPS Pill + Mini Speaker Pill */}
+      <div className="pointer-events-auto absolute right-3 top-3 flex flex-col items-end gap-2">
+        <div className="flex items-center gap-2">
+          <div className="hidden rounded-xl border border-white/10 bg-[#140d21]/88 px-2.5 py-1.5 font-mono text-[10px] font-bold text-white/75 sm:block tabular-nums">
+            {fps} FPS
+          </div>
+          <button
+            type="button"
+            onClick={handleToggleFullscreen}
+            title="Toggle Fullscreen"
+            className="vosk-press flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-[#140d21]/92 text-white hover:bg-[#23163b]"
+          >
+            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={handleToggleFullscreen}
-          title="Toggle Fullscreen"
-          className="vosk-press flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-[#140d21]/92 text-white hover:bg-[#23163b]"
-        >
-          {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-        </button>
+
+        {speakerState && (
+          <div className="flex max-w-[240px] items-center gap-2 rounded-xl border border-[#c4b5fd]/30 bg-[#140d21]/92 px-2.5 py-1.5 shadow-lg">
+            <button
+              type="button"
+              onClick={() => setActiveDrawer('speaker')}
+              className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              title="Open 3D Villa Speaker"
+            >
+              <Disc3
+                className={`h-4 w-4 shrink-0 text-[#c4b5fd] ${
+                  speakerState.isPlaying ? 'animate-spin' : ''
+                }`}
+              />
+              <span className="min-w-0 leading-tight">
+                <span className="block truncate text-[11px] font-bold text-white">
+                  {speakerState.title}
+                </span>
+                <span className="block truncate text-[9px] font-medium text-[#a78bfa]">
+                  {speaker3DEnabled
+                    ? speakerIsOutdoors
+                      ? '3D · Poolside muffled'
+                      : '3D · Hall reverb'
+                    : 'Stereo flat'}
+                </span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleSpeakerPlayPause}
+              title={speakerState.isPlaying ? 'Pause music' : 'Play music'}
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white/10 text-white hover:bg-white/20"
+            >
+              {speakerState.isPlaying ? (
+                <Pause className="h-3 w-3" />
+              ) : (
+                <Play className="h-3 w-3" />
+              )}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Transient Interaction Notice Toast */}
@@ -2410,6 +2671,307 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         </div>
       )}
 
+      {/* 3D Villa Spatial Speaker Drawer */}
+      {!dockCollapsed && activeDrawer === 'speaker' && (
+        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 max-h-[68vh] w-[min(660px,95vw)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[#c4b5fd]/30 bg-[#140d21]/97 p-4 shadow-2xl">
+          <input
+            ref={speakerFileInputRef}
+            type="file"
+            accept="audio/*"
+            onChange={handleSpeakerFileChange}
+            className="hidden"
+          />
+
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#c4b5fd]/35 bg-[#2a1747] text-[#c4b5fd]">
+                <Disc3 className={`h-5 w-5 ${speakerState?.isPlaying ? 'animate-spin' : ''}`} />
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold text-white">Villa 3D Speakers</h3>
+                <p className="text-[11px] text-[#a78bfa]">
+                  Spatial HRTF audio with room reverb — walk closer or outside to feel the sound
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSpeaker3DEnabled((v) => !v)}
+                className={`rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                  speaker3DEnabled
+                    ? 'border-[#48E58B]/50 bg-[#0e2a1d] text-[#86efac]'
+                    : 'border-white/15 bg-white/5 text-white/65 hover:text-white'
+                }`}
+              >
+                {speaker3DEnabled ? '3D Audio ON' : '3D Audio OFF'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveDrawer('none')}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 hover:bg-white/15"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Now Playing & Volume Controls */}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/35 p-2.5">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              {speakerState?.artworkUrl ? (
+                <img
+                  src={speakerState.artworkUrl}
+                  alt={speakerState.title}
+                  className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                />
+              ) : (
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#2a1747] text-[#c4b5fd]">
+                  <Music2 className="h-5 w-5" />
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="truncate text-xs font-extrabold text-white">
+                  {speakerState ? speakerState.title : 'Nothing playing'}
+                </div>
+                <div className="truncate text-[10px] text-white/60">
+                  {speakerState
+                    ? `${speakerState.artist} · ${
+                        speaker3DEnabled
+                          ? speakerIsOutdoors
+                            ? 'Outside (muffled)'
+                            : 'Inside (hall reverb)'
+                          : 'Flat stereo'
+                      }`
+                    : 'Pick a song or radio station below'}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSpeakerMuted((v) => !v)}
+                className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
+                title={speakerMuted ? 'Unmute speaker' : 'Mute speaker'}
+              >
+                {speakerMuted ? (
+                  <VolumeX className="h-4 w-4" />
+                ) : (
+                  <Volume2 className="h-4 w-4" />
+                )}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={speakerVolume}
+                onChange={(e) => setSpeakerVolume(Number(e.target.value))}
+                aria-label="Speaker volume"
+                className="h-1.5 w-20 cursor-pointer accent-[#a855f7]"
+              />
+              {speakerState && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleToggleSpeakerPlayPause}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#7c3aed] text-white hover:bg-[#8b5cf6]"
+                    title={speakerState.isPlaying ? 'Pause' : 'Play'}
+                  >
+                    {speakerState.isPlaying ? (
+                      <Pause className="h-3.5 w-3.5" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStopSpeaker}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#F43F5E]/20 text-[#fda4af] hover:bg-[#F43F5E]/35"
+                    title="Stop speaker"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {speakerError && (
+            <div className="mb-3 rounded-xl border border-[#F43F5E]/40 bg-[#F43F5E]/15 px-3 py-2 text-[11px] font-bold text-[#fda4af]">
+              {speakerError}
+            </div>
+          )}
+
+          {/* Speaker Tabs */}
+          <div className="mb-3 flex items-center gap-1.5 border-b border-white/10 pb-2.5">
+            {(
+              [
+                { id: 'discover', label: 'Music Search' },
+                { id: 'radio', label: 'Live Radio' },
+                { id: 'custom', label: 'File / Link' },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSpeakerTab(t.id)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+                  speakerTab === t.id
+                    ? 'bg-[#7c3aed] text-white'
+                    : 'bg-white/5 text-white/75 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {speakerTab === 'discover' && (
+            <div>
+              <div className="relative mb-3">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/45" />
+                <input
+                  type="text"
+                  value={speakerQuery}
+                  onChange={(e) => setSpeakerQuery(e.target.value)}
+                  placeholder="Search songs or artists..."
+                  className="w-full rounded-xl border border-white/15 bg-black/40 py-2 pl-8 pr-3 text-xs text-white placeholder:text-white/40 focus:border-[#a855f7] focus:outline-none"
+                />
+              </div>
+
+              {speakerLoading ? (
+                <div className="flex items-center justify-center gap-2 py-8 text-xs font-bold text-[#c4b5fd]">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Loading music...</span>
+                </div>
+              ) : speakerTracks.length === 0 ? (
+                <div className="py-6 text-center text-xs text-white/55">
+                  No tracks found. Try another search or switch to Live Radio!
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {speakerTracks.map((tr) => {
+                    const active = speakerState?.trackId === tr.id && speakerState.isPlaying;
+                    return (
+                      <button
+                        key={tr.id}
+                        type="button"
+                        onClick={() => void handlePlaySpeakerTrack(tr)}
+                        className={`vosk-press flex items-center gap-2.5 rounded-xl border p-2 text-left transition-colors ${
+                          active
+                            ? 'border-[#c4b5fd] bg-[#5b21b6]/35'
+                            : 'border-white/10 bg-white/[0.04] hover:border-white/25 hover:bg-white/[0.08]'
+                        }`}
+                      >
+                        {tr.artworkUrl ? (
+                          <img
+                            src={tr.artworkUrl}
+                            alt={tr.title}
+                            className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#2a1747] text-[#c4b5fd]">
+                            <Music2 className="h-4 w-4" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-bold text-white">{tr.title}</div>
+                          <div className="truncate text-[10px] text-white/60">{tr.artist}</div>
+                        </div>
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white">
+                          {active ? (
+                            <Pause className="h-3 w-3" />
+                          ) : (
+                            <Play className="h-3 w-3" />
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {speakerTab === 'radio' && (
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              {RADIO_DECK_TRACKS.map((st) => {
+                const active = speakerState?.trackId === st.id && speakerState.isPlaying;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => void handlePlaySpeakerTrack(st)}
+                    className={`vosk-press flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-colors ${
+                      active
+                        ? 'border-[#48E58B]/60 bg-[#0e2a1d]'
+                        : 'border-white/10 bg-white/[0.04] hover:border-white/25 hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-[#c4b5fd]">
+                      <Radio className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-bold text-white">{st.title}</div>
+                      <div className="truncate text-[10px] text-white/60">{st.artist}</div>
+                    </div>
+                    <span className="rounded bg-[#48E58B]/20 px-1.5 py-0.5 text-[9px] font-black text-[#86efac]">
+                      LIVE
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {speakerTab === 'custom' && (
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => speakerFileInputRef.current?.click()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#c4b5fd]/40 bg-[#2a1747]/40 px-4 py-4 text-xs font-bold text-[#e9d5ff] hover:bg-[#2a1747]/70"
+              >
+                <Upload className="h-4 w-4" />
+                <span>Choose Audio File from Device (MP3 / WAV / OGG)</span>
+              </button>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const u = speakerUrlInput.trim();
+                  if (!u) return;
+                  void handlePlaySpeakerTrack({
+                    id: `url_${Date.now()}`,
+                    title: 'Custom Audio Stream',
+                    artist: u.replace(/^https?:\/\//, '').slice(0, 32),
+                    streamUrl: u,
+                    isLive: false,
+                  });
+                  setSpeakerUrlInput('');
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  type="url"
+                  value={speakerUrlInput}
+                  onChange={(e) => setSpeakerUrlInput(e.target.value)}
+                  placeholder="Paste direct audio URL (.mp3, .ogg, stream)..."
+                  className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-white placeholder:text-white/40 focus:border-[#a855f7] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="shrink-0 rounded-xl bg-[#7c3aed] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#8b5cf6]"
+                >
+                  Play 3D
+                </button>
+              </form>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Unified Collapsible Bottom Control Dock */}
       <div className="pointer-events-auto absolute bottom-3 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5">
         <button
@@ -2511,6 +3073,21 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
               }`}
             >
               <Shirt className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveDrawer((d) => (d === 'speaker' ? 'none' : 'speaker'))}
+              title="3D Villa Speakers & Music"
+              className={`vosk-press relative flex h-9 w-9 items-center justify-center rounded-xl ${
+                activeDrawer === 'speaker'
+                  ? 'bg-[#7c3aed] text-white'
+                  : speakerState?.isPlaying
+                  ? 'bg-[#5b21b6]/50 text-[#e9d5ff]'
+                  : 'text-white/85 hover:bg-white/10'
+              }`}
+            >
+              <Disc3 className={`h-4 w-4 ${speakerState?.isPlaying ? 'animate-spin' : ''}`} />
             </button>
 
             <button

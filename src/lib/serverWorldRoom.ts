@@ -535,3 +535,15 @@ export interface WorldScreenQuad {
   bl: WorldScreenPoint;
 }
 
+export interface WorldSpeakerState {
+  isPlaying: boolean;
+  trackId: string;
+  title: string;
+  artist: string;
+  streamUrl: string;
+  artworkUrl?: string;
+  isLive?: boolean;
+  startedAtMs: number;
+  updatedAt: number;
+}
+

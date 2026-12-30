@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Copy, Minus, Square, X } from 'lucide-react';
-import { PixelMascotLogo } from './PixelMascotLogo';
 import {
   APP_ICON_CHANGED_EVENT,
   AppIconId,
@@ -94,14 +93,11 @@ export const DesktopTitleBar: React.FC = () => {
     >
       {/* Left: Brand Icon + Title */}
       <div className="flex min-w-0 items-center gap-2">
-        <span
-          className={`flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-md border border-[#11131C]/30 dark:border-white/15 ${activeIcon.bgClass}`}
-        >
-          <PixelMascotLogo
-            size={15}
-            monoColor={activeIcon.monoColor}
-            orbColor={activeIcon.orbColor}
-            animated={false}
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-md border border-[#11131C]/30 bg-[#05050a] dark:border-white/15">
+          <img
+            src="/assets/aistudio/66bff260-2216-4f35-9a6b-de7d45a23847_7becdcb2.webp"
+            alt="Voskchat"
+            className="h-full w-full scale-[1.35] object-contain"
           />
         </span>
         <span className="truncate font-display text-xs font-extrabold tracking-tight">

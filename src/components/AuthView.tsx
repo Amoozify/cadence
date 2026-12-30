@@ -12,7 +12,6 @@ import {
 import { supabase } from '../lib/supabase';
 import { CARTOON_AVATAR_PRESETS } from '../utils/onboardingValidation';
 import { ThemeMode } from '../utils/theme';
-import { PixelMascotLogo } from './PixelMascotLogo';
 
 interface AuthViewProps {
   onBackToLanding: () => void;
@@ -119,8 +118,12 @@ export const AuthView: React.FC<AuthViewProps> = ({
               </button>
             )}
             <div className="flex items-center gap-2">
-              <span className="relative flex h-8 w-8 items-center justify-center rounded-lg border-2 border-[#11131C] bg-[#1C1030] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1A1030] dark:shadow-[2px_2px_0px_#06070C]">
-                <PixelMascotLogo size={24} animated />
+              <span className="relative flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg border-2 border-[#11131C] bg-[#05050a] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]">
+                <img
+                  src="/assets/aistudio/66bff260-2216-4f35-9a6b-de7d45a23847_7becdcb2.webp"
+                  alt="Voskchat"
+                  className="h-full w-full scale-[1.3] object-contain"
+                />
               </span>
               <span className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                 Voskchat

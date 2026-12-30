@@ -1,18 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowUpDown,
   Bot,
-  Calendar,
   ChevronDown,
   ChevronRight,
-  Clapperboard,
   Gift,
   GripVertical,
   Hash,
   Headphones,
   HeadphoneOff,
   Home,
-  LifeBuoy,
   Lock,
   Mic,
   MicOff,
@@ -78,20 +74,15 @@ import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, VoskPlusBadge, VoskPlusIcon } from './OwnerBadge';
 import { UserProfilePopover } from './UserProfilePopover';
 import { VcoinLogoIcon } from './QuestsView';
-import { CommunityEventsModal } from './VoiceAndServerWidgets';
 import {
   getVoiceChannelStatus,
   subscribeCommunityStore,
 } from '../lib/communityFeaturesStore';
-import { PixelApartmentModal } from './PixelApartmentModal';
-import { TicketHelpDeskModal } from './TicketHelpDeskModal';
-import { RooftopCinemaModal } from './RooftopCinemaModal';
-import { ElevatorWaitingRoomModal } from './ElevatorWaitingRoomModal';
 import { ServerWorldModal } from './ServerWorldModal';
 import {
-  getTicketsForServer,
-  subscribeHangoutStore,
-} from '../lib/hangoutFeaturesStore';
+  ServerWorldOccupant,
+  subscribeServerWorldPresence,
+} from '../lib/serverWorldNet';
 
 interface ChannelSidebarProps {
   mode: 'home' | 'server';
@@ -424,15 +415,20 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   canMoveVoiceMembers = false,
   onMoveVoiceMember,
 }) => {
-  const [showEventsModal, setShowEventsModal] = useState(false);
-  const [showApartmentModal, setShowApartmentModal] = useState(false);
-  const [showTicketsModal, setShowTicketsModal] = useState(false);
-  const [showCinemaModal, setShowCinemaModal] = useState(false);
-  const [showElevatorModal, setShowElevatorModal] = useState(false);
   const [showWorldModal, setShowWorldModal] = useState(false);
+  const [worldOccupants, setWorldOccupants] = useState<ServerWorldOccupant[]>([]);
   const [communityTick, setCommunityTick] = useState(0);
   useEffect(() => subscribeCommunityStore(() => setCommunityTick((n) => n + 1)), []);
-  useEffect(() => subscribeHangoutStore(() => setCommunityTick((n) => n + 1)), []);
+
+  useEffect(() => {
+    if (mode !== 'server' || !server?.id) {
+      setWorldOccupants([]);
+      return;
+    }
+    return subscribeServerWorldPresence(server.id, (list) => {
+      setWorldOccupants(list);
+    });
+  }, [mode, server?.id]);
 
   type SidebarDragItem =
     | { kind: 'section'; sectionId: string }
@@ -522,86 +518,86 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-5 gap-1">
-              <button
-                type="button"
-                onClick={() => setShowApartmentModal(true)}
-                aria-label="Pixel Apartment Hangout"
-                title="Pixel Apartment Hangout"
-                className="flex flex-col items-center justify-center gap-0.5 rounded-lg border-[1.5px] border-[#11131C] bg-[#FF6B9E] py-1 text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
-              >
-                <Home className="h-3.5 w-3.5" />
-                <span className="text-[9px] font-black leading-none">Loft</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowCinemaModal(true)}
-                aria-label="Virtual Rooftop Cinema"
-                title="Virtual Rooftop Cinema"
-                className="flex flex-col items-center justify-center gap-0.5 rounded-lg border-[1.5px] border-[#11131C] bg-[#A78BFA] py-1 text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
-              >
-                <Clapperboard className="h-3.5 w-3.5" />
-                <span className="text-[9px] font-black leading-none">Cinema</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowElevatorModal(true)}
-                aria-label="Elevator Music Waiting Room"
-                title="Elevator Music Waiting Room"
-                className="flex flex-col items-center justify-center gap-0.5 rounded-lg border-[1.5px] border-[#11131C] bg-[#FDBA74] py-1 text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
-              >
-                <ArrowUpDown className="h-3.5 w-3.5" />
-                <span className="text-[9px] font-black leading-none">Lobby</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowTicketsModal(true)}
-                aria-label="Ticket & Help Desk"
-                title="Support Tickets & Help Desk"
-                className="relative flex flex-col items-center justify-center gap-0.5 rounded-lg border-[1.5px] border-[#11131C] bg-[#38BDF8] py-1 text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
-              >
-                <LifeBuoy className="h-3.5 w-3.5" />
-                <span className="text-[9px] font-black leading-none">Tickets</span>
-                {(() => {
-                  void communityTick;
-                  const openCount = getTicketsForServer(server.id).filter(
-                    (t) => t.status === 'open' && (canManageServer || t.creatorUid === selfMember.uid)
-                  ).length;
-                  if (openCount === 0) return null;
-                  return (
-                    <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full border border-[#11131C] bg-[#F43F5E] px-0.5 font-mono text-[8px] font-black text-white">
-                      {openCount}
-                    </span>
-                  );
-                })()}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowEventsModal(true)}
-                aria-label="Community Events"
-                title="Community Events Calendar"
-                className="flex flex-col items-center justify-center gap-0.5 rounded-lg border-[1.5px] border-[#11131C] bg-[#FDE047] py-1 text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
-              >
-                <Calendar className="h-3.5 w-3.5" />
-                <span className="text-[9px] font-black leading-none">Events</span>
-              </button>
-            </div>
+            {(() => {
+              const mergedMap = new Map<string, { uid: string; displayName: string; avatarUrl?: string }>();
+              for (const occ of worldOccupants) {
+                const matched =
+                  occ.uid === selfMember.uid
+                    ? selfMember
+                    : members.find((m) => m.uid === occ.uid);
+                mergedMap.set(occ.uid, {
+                  uid: occ.uid,
+                  displayName: matched?.displayName || occ.displayName || 'Friend',
+                  avatarUrl: matched?.avatar || undefined,
+                });
+              }
+              if (showWorldModal && !mergedMap.has(selfMember.uid)) {
+                mergedMap.set(selfMember.uid, {
+                  uid: selfMember.uid,
+                  displayName: selfMember.displayName,
+                  avatarUrl: selfMember.avatar || undefined,
+                });
+              }
+              const insideList = Array.from(mergedMap.values());
+              const visibleAvatars = insideList.slice(0, 4);
+              const extraCount = Math.max(0, insideList.length - visibleAvatars.length);
 
-            <button
-              type="button"
-              onClick={() => setShowWorldModal(true)}
-              className="vosk-press mt-1.5 flex w-full items-center justify-between gap-2 rounded-xl border border-[#C4B5FD]/35 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#A855F7] px-2.5 py-2 text-left text-white shadow-[0_6px_16px_-6px_rgba(124,58,237,0.75)] hover:brightness-110"
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <Home className="h-3.5 w-3.5 shrink-0 text-[#FDE68A]" />
-                <span className="truncate text-[11px] font-extrabold tracking-tight">
-                  Open my own world
-                </span>
-              </span>
-              <span className="shrink-0 rounded-md bg-white/15 px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase tracking-wider text-white">
-                3D
-              </span>
-            </button>
+              return (
+                <button
+                  type="button"
+                  onClick={() => setShowWorldModal(true)}
+                  className="vosk-press group flex w-full items-center justify-between gap-2 rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] px-2.5 py-1.5 text-left text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-colors hover:bg-white dark:border-[#323A58] dark:bg-[#191E30] dark:text-[#E5EAFF] dark:shadow-none dark:hover:border-[#49547F] dark:hover:bg-[#22283F]"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[#11131C]/15 bg-[#D8DDFD] text-[#3740C4] dark:border-white/10 dark:bg-[#252C46] dark:text-[#C7CEFF]">
+                      <Home className="h-3.5 w-3.5" />
+                      {insideList.length > 0 && (
+                        <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-[#ECEEFF] bg-[#48E58B] dark:border-[#191E30]" />
+                      )}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-xs font-bold leading-tight">
+                        Server World
+                      </span>
+                      {insideList.length > 0 && (
+                        <span className="block truncate text-[10px] font-medium leading-tight text-[#4B5270] dark:text-[#8E98BF]">
+                          {insideList.length} inside
+                        </span>
+                      )}
+                    </span>
+                  </span>
+
+                  {insideList.length > 0 ? (
+                    <span className="flex shrink-0 items-center -space-x-1.5">
+                      {visibleAvatars.map((u) => (
+                        <span
+                          key={u.uid}
+                          title={u.displayName}
+                          className="relative flex h-6 w-6 items-center justify-center overflow-hidden rounded-full border-2 border-[#ECEEFF] bg-[#5865F2] text-[9px] font-extrabold text-white dark:border-[#191E30]"
+                        >
+                          {u.avatarUrl ? (
+                            <img
+                              src={u.avatarUrl}
+                              alt={u.displayName}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            (u.displayName || '?').slice(0, 1).toUpperCase()
+                          )}
+                        </span>
+                      ))}
+                      {extraCount > 0 && (
+                        <span className="relative flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-[#ECEEFF] bg-[#11131C] px-1 text-[9px] font-bold text-white dark:border-[#191E30] dark:bg-[#2F3756]">
+                          +{extraCount}
+                        </span>
+                      )}
+                    </span>
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#4B5270] transition-transform group-hover:translate-x-0.5 dark:text-[#7F89B0]" />
+                  )}
+                </button>
+              );
+            })()}
           </div>
         ) : (
           <>
@@ -2126,55 +2122,6 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
         </div>
       </div>
 
-      {showEventsModal && server && (
-        <CommunityEventsModal
-          server={server}
-          selfMember={selfMember}
-          canManageEvents={canManageServer}
-          onJoinChannel={(kind, chId) => {
-            if (kind === 'voice') onJoinVoiceChannel(server.id, chId);
-            else onSelectTextChannel(server.id, chId);
-          }}
-          onClose={() => setShowEventsModal(false)}
-        />
-      )}
-      {showApartmentModal && server && (
-        <PixelApartmentModal
-          server={server}
-          selfMember={selfMember}
-          members={members}
-          onClose={() => setShowApartmentModal(false)}
-        />
-      )}
-      {showTicketsModal && server && (
-        <TicketHelpDeskModal
-          server={server}
-          selfMember={selfMember}
-          canManage={canManageServer}
-          onClose={() => setShowTicketsModal(false)}
-        />
-      )}
-      {showCinemaModal && server && (
-        <RooftopCinemaModal
-          server={server}
-          selfMember={selfMember}
-          members={members}
-          onClose={() => setShowCinemaModal(false)}
-        />
-      )}
-      {showElevatorModal && server && (
-        <ElevatorWaitingRoomModal
-          server={server}
-          selfMember={selfMember}
-          members={members}
-          canHost={canManageServer}
-          onEnterRoom={() => {
-            const vc = server.voiceChannels[0];
-            if (vc) onJoinVoiceChannel(server.id, vc.id);
-          }}
-          onClose={() => setShowElevatorModal(false)}
-        />
-      )}
       {showWorldModal && server && (
         <ServerWorldModal
           server={server}

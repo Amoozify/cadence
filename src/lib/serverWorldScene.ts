@@ -13,6 +13,7 @@ import {
   WorldZoneId,
   getWorldCharacter,
 } from './serverWorldRoom';
+import type { SpatialListenerPose } from './spatialSpeaker';
 
 export interface ServerWorldSelfState {
   uid: string;
@@ -40,6 +41,7 @@ export interface ServerWorldController {
   setSelfCharacter: (characterId: string) => void;
   setSelfDrink: (drink: { emoji: string; color: string; effect: WorldDrinkEffect } | null) => void;
   setNpcBubble: (text: string | undefined) => void;
+  setSpeakerLevel: (energy: number, isPlaying: boolean) => void;
   setFreeLookEnabled: (enabled: boolean) => void;
   toggleSit: () => boolean;
   triggerJump: () => void;
@@ -59,9 +61,11 @@ export interface ServerWorldCallbacks {
   onProjections: (items: WorldAvatarProjection[]) => void;
   onNearSeatChange: (canSit: boolean, isSitting: boolean) => void;
   onSelfMove?: (state: ServerWorldSelfState) => void;
+  onListenerMove?: (pose: SpatialListenerPose) => void;
   onFps?: (fps: number) => void;
   onHoverHint?: (hint: string | null) => void;
   onOpenCinema?: () => void;
+  onOpenSpeaker?: () => void;
   onOpenBar?: () => void;
   onOpenLocker?: () => void;
   onCycleMood?: (next: WorldLightingMood) => void;
@@ -2038,6 +2042,121 @@ export function createServerWorldScene(
   screenFrame.castShadow = true;
   scene.add(screenFrame);
 
+  // Twin 3D Floorstanding Studio Speaker Towers flanking the Cinema Stage
+  const speakerWooferMeshes: THREE.Mesh[] = [];
+  const speakerWaveRings: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number }> = [];
+  const speakerLedMat = new THREE.MeshStandardMaterial({
+    color: 0xa855f7,
+    emissive: 0xa855f7,
+    emissiveIntensity: 0.45,
+    roughness: 0.3,
+  });
+  let speakerEnergyTarget = 0;
+  let speakerEnergyCurrent = 0;
+  let speakerIsPlaying = false;
+
+  const speakerCabMat = new THREE.MeshStandardMaterial({
+    color: 0x16141f,
+    roughness: 0.38,
+    metalness: 0.28,
+  });
+  const speakerTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xd4a853,
+    roughness: 0.3,
+    metalness: 0.72,
+  });
+  const speakerConeMat = new THREE.MeshStandardMaterial({
+    color: 0x0b0a10,
+    roughness: 0.65,
+    metalness: 0.2,
+  });
+
+  ([-7.65, 7.65] as const).forEach((sx, idx) => {
+    const tower = new THREE.Group();
+    tower.position.set(sx, 0.28, -HALL_HALF_D + 1.55);
+    tower.rotation.y = idx === 0 ? 0.24 : -0.24;
+
+    // Base plinth
+    const plinth = new THREE.Mesh(
+      new THREE.BoxGeometry(1.18, 0.14, 1.04),
+      new THREE.MeshStandardMaterial({ color: 0x0c0a12, roughness: 0.45, metalness: 0.45 })
+    );
+    plinth.position.y = 0.07;
+    plinth.castShadow = true;
+    plinth.receiveShadow = true;
+    tower.add(plinth);
+
+    // Main cabinet
+    const cabinet = new THREE.Mesh(new THREE.BoxGeometry(0.96, 2.55, 0.84), speakerCabMat);
+    cabinet.position.y = 1.42;
+    cabinet.castShadow = true;
+    cabinet.receiveShadow = true;
+    tower.add(cabinet);
+
+    // Subtle brass side accent strips
+    ([-0.485, 0.485] as const).forEach((bx) => {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.035, 2.5, 0.06), speakerTrimMat);
+      strip.position.set(bx, 1.42, 0.41);
+      tower.add(strip);
+    });
+
+    // Top glowing acoustic bar
+    const topLed = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.06, 0.04), speakerLedMat);
+    topLed.position.set(0, 2.58, 0.425);
+    tower.add(topLed);
+
+    // Dual woofers (low + mid) + tweeter dome
+    const driverSpecs = [
+      { y: 0.85, r: 0.34, isWoofer: true },
+      { y: 1.66, r: 0.28, isWoofer: true },
+      { y: 2.24, r: 0.13, isWoofer: false },
+    ];
+    for (const d of driverSpecs) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(d.r, 0.028, 10, 28), speakerLedMat);
+      ring.position.set(0, d.y, 0.425);
+      tower.add(ring);
+
+      const cone = new THREE.Mesh(
+        new THREE.CircleGeometry(d.r - 0.01, 24),
+        speakerConeMat
+      );
+      cone.position.set(0, d.y, 0.428);
+      tower.add(cone);
+
+      const cap = new THREE.Mesh(
+        new THREE.SphereGeometry(d.r * 0.32, 14, 10),
+        d.isWoofer ? speakerTrimMat : speakerLedMat
+      );
+      cap.scale.set(1, 1, 0.45);
+      cap.position.set(0, d.y, 0.432);
+      tower.add(cap);
+
+      if (d.isWoofer) speakerWooferMeshes.push(cone, cap);
+    }
+
+    // Subtle expanding 3D acoustic wave rings when playing
+    for (let w = 0; w < 2; w++) {
+      const wMat = new THREE.MeshBasicMaterial({
+        color: idx === 0 ? 0xa855f7 : 0x38bdf8,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const wRing = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.02, 8, 32), wMat);
+      wRing.position.set(0, 1.32, 0.55);
+      wRing.visible = false;
+      tower.add(wRing);
+      speakerWaveRings.push({ mesh: wRing, mat: wMat, phase: w * 0.5 + idx * 0.18 });
+    }
+
+    scene.add(tower);
+    interactables.push({
+      object: cabinet,
+      label: 'Click to open 3D Villa Speaker & Music',
+      action: () => callbacks.onOpenSpeaker?.(),
+    });
+  });
+
   // Gold marquee outer bezels
   const goldMat = new THREE.MeshStandardMaterial({
     color: 0xf4c76b,
@@ -3919,7 +4038,52 @@ export function createServerWorldScene(
       });
     }
 
+    // Animate twin 3D studio speakers from live Web Audio bass energy
+    speakerEnergyCurrent = THREE.MathUtils.damp(
+      speakerEnergyCurrent,
+      speakerIsPlaying ? speakerEnergyTarget : 0,
+      14,
+      dt
+    );
+    const wooferScale = 1 + speakerEnergyCurrent * 0.14;
+    for (const m of speakerWooferMeshes) {
+      m.scale.x = wooferScale;
+      m.scale.y = wooferScale;
+    }
+    speakerLedMat.emissiveIntensity = speakerIsPlaying ? 0.8 + speakerEnergyCurrent * 1.9 : 0.32;
+    for (const wr of speakerWaveRings) {
+      if (!speakerIsPlaying) {
+        wr.mesh.visible = false;
+        continue;
+      }
+      wr.phase = (wr.phase + dt * (0.65 + speakerEnergyCurrent * 0.55)) % 1;
+      const p = wr.phase;
+      wr.mesh.visible = true;
+      wr.mesh.scale.setScalar(0.85 + p * 2.4);
+      wr.mesh.position.z = 0.5 + p * 1.45;
+      wr.mat.opacity = Math.max(0, (1 - p) * (0.28 + speakerEnergyCurrent * 0.42));
+    }
+
     netEmitAccum += dt;
+    if (netEmitAccum >= 0.08) {
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+      const isOutdoors =
+        selfRig.root.position.z > HALL_HALF_D - 0.1 ||
+        Math.abs(selfRig.root.position.x) > HALL_HALF_W;
+      callbacks.onListenerMove?.({
+        x: selfRig.root.position.x,
+        y: selfRig.root.position.y + 1.5,
+        z: selfRig.root.position.z,
+        fwdX: fwd.x,
+        fwdY: fwd.y,
+        fwdZ: fwd.z,
+        upX: up.x,
+        upY: up.y,
+        upZ: up.z,
+        isOutdoors,
+      });
+    }
     if (netEmitAccum >= 0.14) {
       netEmitAccum = 0;
       callbacks.onSelfMove?.({
@@ -3984,6 +4148,10 @@ export function createServerWorldScene(
     },
     setNpcBubble: (text) => {
       marcoRig.bubbleText = text;
+    },
+    setSpeakerLevel: (energy, isPlaying) => {
+      speakerEnergyTarget = Math.max(0, Math.min(1, energy));
+      speakerIsPlaying = isPlaying;
     },
     setFreeLookEnabled,
     toggleSit,
