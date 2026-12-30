@@ -73,6 +73,7 @@ export interface ServerWorldController {
   teleportTo: (x: number, z: number) => void;
   capturePhotoDataUrl: () => string;
   setFreeLookEnabled: (enabled: boolean) => void;
+  setEmbedScreenActive: (active: boolean) => void;
   toggleSit: () => boolean;
   triggerJump: () => void;
   triggerWave: () => void;
@@ -1747,8 +1748,11 @@ export function createServerWorldScene(
 
   const renderer = new THREE.WebGLRenderer({
     antialias: !isSoftwareGl,
+    alpha: true,
+    premultipliedAlpha: true,
     powerPreference: 'high-performance',
   });
+  renderer.setClearColor('#130d24', 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
@@ -2200,7 +2204,30 @@ export function createServerWorldScene(
 
   // Crisp, completely unobstructed 13.2m x 7.4m cinema video surface (no cone or bulbs in front!)
   const screenDisplayMat = new THREE.MeshBasicMaterial({ map: screenCanvasTex });
-  const screenDisplay = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 7.4), screenDisplayMat);
+  // Depth-tested alpha-0 cutout material used when a 3D CSS embed iframe sits underneath the WebGL canvas,
+  // allowing foreground avatars, sofas, and architecture to naturally occlude the movie screen.
+  const screenCutoutMat = new THREE.ShaderMaterial({
+    vertexShader: `
+      void main() {
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      void main() {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+      }
+    `,
+    blending: THREE.NoBlending,
+    depthTest: true,
+    depthWrite: true,
+    transparent: false,
+    toneMapped: false,
+  });
+  let embedScreenActive = design.tvState.mode === 'embed';
+  const screenDisplay: THREE.Mesh<THREE.PlaneGeometry, THREE.Material> = new THREE.Mesh(
+    new THREE.PlaneGeometry(13.2, 7.4),
+    screenDisplayMat as THREE.Material
+  );
   screenDisplay.position.set(0, 4.25, -HALL_HALF_D + 0.33);
   scene.add(screenDisplay);
 
@@ -3529,11 +3556,14 @@ export function createServerWorldScene(
     hasFreeAnchor = false;
   };
 
+  const inputTarget: HTMLElement = container.parentElement ?? renderer.domElement;
+
   const setFreeLookEnabled = (enabled: boolean) => {
     freeLookEnabled = enabled;
     hasFreeAnchor = false;
     if (enabled) {
       camPreset = 'follow';
+      inputTarget.style.cursor = 'crosshair';
       renderer.domElement.style.cursor = 'crosshair';
       try {
         renderer.domElement.requestPointerLock?.();
@@ -3541,6 +3571,7 @@ export function createServerWorldScene(
         // Fallback unlocked mouse-delta tracking handles iframe/Electron restrictions seamlessly
       }
     } else {
+      inputTarget.style.cursor = 'grab';
       renderer.domElement.style.cursor = 'grab';
       try {
         if (document.pointerLockElement === renderer.domElement) {
@@ -3617,8 +3648,14 @@ export function createServerWorldScene(
       orbitYaw -= dx * 0.0055;
       orbitPitch = Math.max(0.05, Math.min(1.08, orbitPitch + dy * 0.0048));
     } else {
+      const targetNode = e.target as Node | null;
+      if (targetNode && !inputTarget.contains(targetNode)) {
+        return;
+      }
       const hit = findInteractableHit(e);
-      renderer.domElement.style.cursor = hit ? 'pointer' : 'grab';
+      const cursor = hit ? 'pointer' : 'grab';
+      inputTarget.style.cursor = cursor;
+      renderer.domElement.style.cursor = cursor;
       callbacks.onHoverHint?.(hit ? hit.label : null);
     }
   };
@@ -3659,10 +3696,10 @@ export function createServerWorldScene(
     orbitDist = Math.max(2.4, Math.min(22.0, orbitDist + e.deltaY * 0.008));
   };
 
-  renderer.domElement.addEventListener('pointerdown', onPointerDown);
+  inputTarget.addEventListener('pointerdown', onPointerDown);
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
-  renderer.domElement.addEventListener('wheel', onWheel, { passive: true });
+  inputTarget.addEventListener('wheel', onWheel, { passive: true });
   window.addEventListener('keydown', onKeyDown, { passive: false });
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', onBlur);
@@ -4239,12 +4276,66 @@ export function createServerWorldScene(
     camera.position.y = THREE.MathUtils.damp(camera.position.y, _targetCamPos.y, 7.5, dt);
     camera.position.z = THREE.MathUtils.damp(camera.position.z, _targetCamPos.z, 7.5, dt);
     camera.lookAt(_targetLook);
+    camera.updateMatrixWorld();
+
+    // Project the 4 corners of the giant 13.2m x 7.4m cinema screen BEFORE rendering so the WebGL cutout
+    // and CSS3D full-movie iframe align in the exact same frame with zero lag or foreground clipping.
+    const cw = renderer.domElement.clientWidth;
+    const ch = renderer.domElement.clientHeight;
+    let screenInFront = false;
+    let screenQuad: WorldScreenQuad | null = null;
+    if (callbacks.onScreenQuad || embedScreenActive) {
+      const sz = -HALL_HALF_D + 0.33;
+      const sy = 4.25;
+      const hw = 6.62;
+      const hh = 3.72;
+      const projectCorner = (x: number, y: number, z: number) => {
+        _vec3.set(x, y, z).project(camera);
+        return {
+          x: (_vec3.x * 0.5 + 0.5) * cw,
+          y: (-_vec3.y * 0.5 + 0.5) * ch,
+          z: _vec3.z,
+        };
+      };
+      const tl = projectCorner(-hw, sy + hh, sz);
+      const tr = projectCorner(hw, sy + hh, sz);
+      const br = projectCorner(hw, sy - hh, sz);
+      const bl = projectCorner(-hw, sy - hh, sz);
+      const area =
+        (tl.x * tr.y - tr.x * tl.y) +
+        (tr.x * br.y - br.x * tr.y) +
+        (br.x * bl.y - bl.x * br.y) +
+        (bl.x * tl.y - tl.x * bl.y);
+      screenInFront =
+        camera.position.z > sz + 0.35 &&
+        tl.z > -1 &&
+        tl.z < 1 &&
+        tr.z > -1 &&
+        tr.z < 1 &&
+        br.z > -1 &&
+        br.z < 1 &&
+        bl.z > -1 &&
+        bl.z < 1 &&
+        Number.isFinite(area) &&
+        area >= 900;
+      screenQuad = {
+        visible: screenInFront,
+        tl: { x: tl.x, y: tl.y },
+        tr: { x: tr.x, y: tr.y },
+        br: { x: br.x, y: br.y },
+        bl: { x: bl.x, y: bl.y },
+      };
+    }
+
+    const wantCutout = embedScreenActive && screenInFront;
+    const nextScreenMat: THREE.Material = wantCutout ? screenCutoutMat : screenDisplayMat;
+    if (screenDisplay.material !== nextScreenMat) {
+      screenDisplay.material = nextScreenMat;
+    }
 
     renderer.render(scene, camera);
 
     // Project 2D avatar name tags & bubbles
-    const cw = renderer.domElement.clientWidth;
-    const ch = renderer.domElement.clientHeight;
     const projections: WorldAvatarProjection[] = [];
     const pushProj = (uid: string, rig: AvatarRig, isSelf: boolean) => {
       _vec3.set(
@@ -4272,41 +4363,8 @@ export function createServerWorldScene(
     remoteRigs.forEach((rig, uid) => pushProj(uid, rig, false));
     callbacks.onProjections(projections);
 
-    // Project the 4 corners of the giant 13.2m x 7.4m cinema screen for CSS3D full-movie iframe alignment
-    if (callbacks.onScreenQuad) {
-      const sz = -HALL_HALF_D + 0.34;
-      const sy = 4.25;
-      const hw = 6.6;
-      const hh = 3.7;
-      const projectCorner = (x: number, y: number, z: number) => {
-        _vec3.set(x, y, z).project(camera);
-        return {
-          x: (_vec3.x * 0.5 + 0.5) * cw,
-          y: (-_vec3.y * 0.5 + 0.5) * ch,
-          z: _vec3.z,
-        };
-      };
-      const tl = projectCorner(-hw, sy + hh, sz);
-      const tr = projectCorner(hw, sy + hh, sz);
-      const br = projectCorner(hw, sy - hh, sz);
-      const bl = projectCorner(-hw, sy - hh, sz);
-      const inFront =
-        camera.position.z > sz + 0.35 &&
-        tl.z > -1 &&
-        tl.z < 1 &&
-        tr.z > -1 &&
-        tr.z < 1 &&
-        br.z > -1 &&
-        br.z < 1 &&
-        bl.z > -1 &&
-        bl.z < 1;
-      callbacks.onScreenQuad({
-        visible: inFront,
-        tl: { x: tl.x, y: tl.y },
-        tr: { x: tr.x, y: tr.y },
-        br: { x: br.x, y: br.y },
-        bl: { x: bl.x, y: bl.y },
-      });
+    if (callbacks.onScreenQuad && screenQuad) {
+      callbacks.onScreenQuad(screenQuad);
     }
 
     // Animate twin 3D studio speakers from live Web Audio bass energy
@@ -4466,10 +4524,17 @@ export function createServerWorldScene(
       selfRig.root.position.y = 0;
     },
     capturePhotoDataUrl: () => {
+      const prevMat = screenDisplay.material;
+      screenDisplay.material = screenDisplayMat;
       renderer.render(scene, camera);
-      return renderer.domElement.toDataURL('image/png');
+      const dataUrl = renderer.domElement.toDataURL('image/png');
+      screenDisplay.material = prevMat;
+      return dataUrl;
     },
     setFreeLookEnabled,
+    setEmbedScreenActive: (active) => {
+      embedScreenActive = active;
+    },
     toggleSit,
     triggerJump,
     triggerWave,
@@ -4672,10 +4737,10 @@ export function createServerWorldScene(
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       setFreeLookEnabled(false);
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      inputTarget.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
-      renderer.domElement.removeEventListener('wheel', onWheel);
+      inputTarget.removeEventListener('wheel', onWheel);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
@@ -4694,6 +4759,7 @@ export function createServerWorldScene(
       ledFloor.dispose();
       contactShadowTex.dispose();
       screenCanvasTex.dispose();
+      screenCutoutMat.dispose();
       activeVideoTex?.dispose();
       activeCanvasTex?.dispose();
       renderer.dispose();

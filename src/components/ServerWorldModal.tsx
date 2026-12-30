@@ -1295,6 +1295,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
       }
     );
     controllerRef.current = controller;
+    controller.setEmbedScreenActive(Boolean(activeEmbedUrl) && !theaterExpanded);
 
     const ro = new ResizeObserver(() => controller.resize());
     ro.observe(mount);
@@ -1325,6 +1326,10 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [server.name, selfMember.uid, selfMember.displayName]);
+
+  useEffect(() => {
+    controllerRef.current?.setEmbedScreenActive(Boolean(activeEmbedUrl) && !theaterExpanded);
+  }, [activeEmbedUrl, theaterExpanded]);
 
   useEffect(() => {
     controllerRef.current?.setSelfSpeaking(selfSpeaking);
@@ -2397,9 +2402,8 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         className="hidden"
       />
 
-      {/* Dedicated WebGL Mount Container */}
+      {/* 3D World Stage: Embed iframe sits underneath the alpha-cutout WebGL canvas so characters render in front */}
       <div
-        ref={mountRef}
         className={`absolute inset-0 h-full w-full ${
           freeLookEnabled
             ? 'cursor-crosshair'
@@ -2407,57 +2411,68 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
             ? 'cursor-pointer'
             : 'cursor-grab active:cursor-grabbing'
         }`}
-      />
+      >
+        {/* Full Movie / Series Player locked in 3D perspective onto the villa cinema screen */}
+        {activeEmbedUrl && (
+          <div
+            ref={embedWrapRef}
+            style={
+              theaterExpanded
+                ? {
+                    position: 'absolute',
+                    inset: '62px 4vw 126px 4vw',
+                    width: 'auto',
+                    height: 'auto',
+                    transform: 'none',
+                    visibility: 'visible',
+                    zIndex: 25,
+                  }
+                : {
+                    position: 'absolute',
+                    left: 0,
+                    top: 0,
+                    width: `${EMBED_BASE_W}px`,
+                    height: `${EMBED_BASE_H}px`,
+                    transformOrigin: '0 0',
+                    visibility: 'hidden',
+                    zIndex: 2,
+                  }
+            }
+            className={`overflow-hidden bg-black ${
+              theaterExpanded
+                ? 'mx-auto aspect-video max-h-[calc(100dvh-200px)] max-w-[1280px] rounded-2xl border-2 border-[#c4b5fd]/50 shadow-[0_24px_80px_rgba(0,0,0,0.85)]'
+                : 'rounded-[2px]'
+            } ${
+              freeLookEnabled || activeDrawer !== 'none'
+                ? 'pointer-events-none'
+                : 'pointer-events-auto'
+            }`}
+          >
+            <iframe
+              key={`${activeEmbedUrl}#${embedReloadKey}`}
+              src={activeEmbedUrl}
+              title={`${design.tvState.title} - Full Player`}
+              allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+              allowFullScreen
+              className="h-full w-full border-0 bg-black"
+            />
+          </div>
+        )}
 
-      {/* Full Movie / Series Player locked in 3D perspective onto the villa cinema screen */}
-      {activeEmbedUrl && (
+        {/* Dedicated WebGL Mount Container (over the embed hole with alpha=0 cutout so foreground 3D meshes occlude it) */}
         <div
-          ref={embedWrapRef}
-          style={
-            theaterExpanded
-              ? {
-                  position: 'absolute',
-                  inset: '62px 4vw 126px 4vw',
-                  width: 'auto',
-                  height: 'auto',
-                  transform: 'none',
-                  visibility: 'visible',
-                  zIndex: 25,
-                }
-              : {
-                  position: 'absolute',
-                  left: 0,
-                  top: 0,
-                  width: `${EMBED_BASE_W}px`,
-                  height: `${EMBED_BASE_H}px`,
-                  transformOrigin: '0 0',
-                  visibility: 'hidden',
-                  zIndex: 2,
-                }
-          }
-          className={`overflow-hidden bg-black ${
-            theaterExpanded
-              ? 'mx-auto aspect-video max-h-[calc(100dvh-200px)] max-w-[1280px] rounded-2xl border-2 border-[#c4b5fd]/50 shadow-[0_24px_80px_rgba(0,0,0,0.85)]'
-              : 'rounded-[2px]'
-          } ${
-            freeLookEnabled || activeDrawer !== 'none'
+          ref={mountRef}
+          style={{ zIndex: 3 }}
+          className={`absolute inset-0 h-full w-full ${
+            activeEmbedUrl && !theaterExpanded && !freeLookEnabled && activeDrawer === 'none'
               ? 'pointer-events-none'
               : 'pointer-events-auto'
           }`}
-        >
-          <iframe
-            key={`${activeEmbedUrl}#${embedReloadKey}`}
-            src={activeEmbedUrl}
-            title={`${design.tvState.title} - Full Player`}
-            allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-            allowFullScreen
-            className="h-full w-full border-0 bg-black"
-          />
-        </div>
-      )}
+        />
+      </div>
 
       {/* Projected 2D Avatar Name Tags & Speech Bubbles (no backdrop-filter over WebGL) */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+      <div className="pointer-events-none absolute inset-0 z-[4] overflow-hidden">
         {projections.map((p) =>
           p.visible ? (
             <div
