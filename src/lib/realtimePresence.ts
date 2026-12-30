@@ -2,6 +2,7 @@ import {
   ChannelMessage,
   DirectMessage,
   HubRole,
+  LiveGameActivity,
   LiveListeningActivity,
   MessageReaction,
   PresenceStatus,
@@ -37,6 +38,7 @@ export interface LivePresenceState {
   profileTheme?: string | null;
   voskPlusTier?: VoskPlusTier | null;
   listeningActivity?: LiveListeningActivity | null;
+  gameActivity?: LiveGameActivity | null;
   summonedBot?: LiveSummonedBotState | null;
   updatedAt?: number;
   receivedAt?: number;
@@ -1575,6 +1577,32 @@ export class RealtimePresenceClient {
       };
     }
 
+    let normalizedGame: LiveGameActivity | null = null;
+    if (
+      raw.gameActivity &&
+      typeof raw.gameActivity === 'object' &&
+      typeof raw.gameActivity.name === 'string' &&
+      raw.gameActivity.name.trim()
+    ) {
+      const ga = raw.gameActivity;
+      normalizedGame = {
+        name: ga.name.trim().slice(0, 64),
+        exeName:
+          typeof ga.exeName === 'string' && ga.exeName.trim()
+            ? ga.exeName.trim().slice(0, 80)
+            : undefined,
+        startedAtMs:
+          Number.isFinite(Number(ga.startedAtMs)) && Number(ga.startedAtMs) > 0
+            ? Number(ga.startedAtMs)
+            : Date.now(),
+        platform:
+          typeof ga.platform === 'string' && ga.platform.trim()
+            ? ga.platform.trim().slice(0, 20)
+            : undefined,
+        source: ga.source === 'manual' ? 'manual' : 'desktop',
+      };
+    }
+
     return {
       uid: raw.uid || uid,
       activeVoiceServerId: raw.activeVoiceServerId ?? '',
@@ -1599,6 +1627,7 @@ export class RealtimePresenceClient {
           : null,
       voskPlusTier,
       listeningActivity: normalizedListening,
+      gameActivity: normalizedGame,
       summonedBot: validBotKind,
       updatedAt:
         Number.isFinite(rawUpdated) && rawUpdated > 0 ? rawUpdated : Date.now(),

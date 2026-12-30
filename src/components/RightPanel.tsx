@@ -28,6 +28,7 @@ import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
 import { resolveProfileThemeStyle } from '../utils/profileThemes';
 import { ListeningActivityCard } from './ListeningActivityCard';
+import { GameActivityCard } from './GameActivityCard';
 import {
   getMemberHighestHoistedRole,
   getMemberHighestRole,
@@ -446,6 +447,17 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   {memberSinceLabel}
                 </p>
               </div>
+            )}
+
+            {/* Live PC Game Activity */}
+            {dmPeer.gameActivity && (
+              <GameActivityCard
+                compact
+                activity={dmPeer.gameActivity}
+                styleOverride={themedCardStyle}
+                textColor={profileThemeStyle?.textColor}
+                subTextColor={profileThemeStyle?.subTextColor}
+              />
             )}
 
             {/* Live Music Activity */}
@@ -889,10 +901,16 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                               </span>
                             )}
                           </span>
-                          {member.customStatus && (
-                            <span className="block truncate text-[10px] font-medium text-[#4B5270] dark:text-[#8E98C2]">
-                              {member.customStatus}
+                          {member.gameActivity ? (
+                            <span className="block truncate text-[10px] font-bold text-[#15803D] dark:text-[#48E58B]">
+                              Playing {member.gameActivity.name}
                             </span>
+                          ) : (
+                            member.customStatus && (
+                              <span className="block truncate text-[10px] font-medium text-[#4B5270] dark:text-[#8E98C2]">
+                                {member.customStatus}
+                              </span>
+                            )
                           )}
                         </span>
                       </button>

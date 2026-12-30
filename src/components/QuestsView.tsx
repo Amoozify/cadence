@@ -8,7 +8,6 @@ import {
   Menu,
   MessageSquareText,
   MonitorUp,
-  PanelRight,
   ShoppingBag,
   Sparkles,
   Trophy,
@@ -140,8 +139,6 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
   onOpenShop,
   onOpenVoskPlus,
   onOpenMobileSidebar,
-  isRightPanelOpen,
-  onToggleRightPanel,
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const resolvedVoskPlusTier =
@@ -264,20 +261,6 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
           />
 
           <HeaderNotificationBell className="!h-9 !w-9" />
-
-          <button
-            type="button"
-            onClick={onToggleRightPanel}
-            aria-label="Toggle Active Now sidebar"
-            aria-pressed={isRightPanelOpen}
-            className={`ink-btn flex h-9 w-9 items-center justify-center rounded-lg ${
-              isRightPanelOpen
-                ? 'bg-[#4B55F6] text-white'
-                : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
-            }`}
-          >
-            <PanelRight className="h-4 w-4" />
-          </button>
         </div>
       </header>
 

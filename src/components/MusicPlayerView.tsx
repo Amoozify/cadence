@@ -25,6 +25,7 @@ import {
   SkipForward,
   Sparkles,
   Trash2,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -53,6 +54,8 @@ import {
 } from '../lib/musicTasteEngine';
 import { MemberPresence } from '../types/voice';
 import { ShareMusicModal } from './ShareMusicModal';
+import { MusicTogetherPanel } from './MusicTogetherPanel';
+import { clearInviteCodeFromUrl, getInviteCodeFromUrl } from '../lib/mediaPartyNet';
 
 interface MusicPlayerViewProps {
   userDisplayName?: string;
@@ -68,7 +71,7 @@ interface MusicPlayerViewProps {
   onToggleMiniPlayer?: () => void;
 }
 
-type DeckTab = 'discover' | 'daily' | 'radio' | 'liked' | 'playlists' | 'queue';
+type DeckTab = 'discover' | 'daily' | 'radio' | 'liked' | 'playlists' | 'queue' | 'together';
 type ExpandedShelf = 'daily' | 'mix' | 'artist' | null;
 
 const GENRE_FILTERS = [
@@ -238,7 +241,14 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
   const [snap, setSnap] = useState<MusicDeckSnapshot>(() =>
     musicDeckEngine.getSnapshot()
   );
-  const [tab, setTab] = useState<DeckTab>('discover');
+  const [musicInviteCode, setMusicInviteCode] = useState<string | null>(() =>
+    getInviteCodeFromUrl('music')
+  );
+  const [togetherActive, setTogetherActive] = useState<boolean>(false);
+  const [togetherCount, setTogetherCount] = useState<number>(0);
+  const [tab, setTab] = useState<DeckTab>(() =>
+    getInviteCodeFromUrl('music') ? 'together' : 'discover'
+  );
   const [genre, setGenre] = useState<string>('All');
   const [searchInput, setSearchInput] = useState<string>('');
   const [activeQuery, setActiveQuery] = useState<string>('');
@@ -1311,6 +1321,12 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                   { id: 'liked', label: `Liked (${snap.likedTracks.length})` },
                   { id: 'playlists', label: `Playlists (${snap.playlists.length})` },
                   { id: 'queue', label: `Queue (${snap.queue.length})` },
+                  {
+                    id: 'together',
+                    label: togetherActive
+                      ? `Listen Together (${togetherCount})`
+                      : 'Listen Together',
+                  },
                 ] as Array<{ id: DeckTab; label: string }>
               ).map((item) => (
                 <button
@@ -1323,13 +1339,14 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                       setExpandedShelf(null);
                     }
                   }}
-                  className={`rounded-lg px-3.5 py-2 text-xs font-extrabold whitespace-nowrap transition-all ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold whitespace-nowrap transition-all ${
                     tab === item.id
                       ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#07090E]'
                       : 'border-2 border-transparent text-[#4B5270] hover:bg-[#ECEEFF] hover:text-[#11131C] dark:text-[#9CA6D1] dark:hover:bg-[#242A42] dark:hover:text-white'
                   }`}
                 >
-                  {item.label}
+                  {item.id === 'together' && <Users className="h-3.5 w-3.5 shrink-0" />}
+                  <span>{item.label}</span>
                 </button>
               ))}
             </div>
@@ -2327,6 +2344,28 @@ export const MusicPlayerView: React.FC<MusicPlayerViewProps> = ({
                 </div>
               )}
             </section>
+          )}
+
+          {tab === 'together' && (
+            <MusicTogetherPanel
+              selfUid={selfUid}
+              userDisplayName={userDisplayName}
+              members={members}
+              friendPeerUids={friendPeerUids}
+              snap={snap}
+              availableTracks={allCatalogPool}
+              initialInviteCode={musicInviteCode}
+              onClearInviteCode={() => {
+                setMusicInviteCode(null);
+                clearInviteCodeFromUrl('music');
+              }}
+              onRoomPresenceChange={(active, count) => {
+                setTogetherActive(active);
+                setTogetherCount(count);
+              }}
+              onShareTrackToDm={onShareTrackToDm}
+              onOpenDm={onOpenDm}
+            />
           )}
         </div>
       </div>

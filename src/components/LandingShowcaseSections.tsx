@@ -17,7 +17,6 @@ import {
   ReceiptText,
   Send,
   ShieldCheck,
-  Snowflake,
   Sparkles,
   Sun,
   Trophy,
@@ -34,8 +33,9 @@ import { ThemeMode } from '../utils/theme';
 import { AnimatedHeroScene } from './AnimatedHeroScene';
 import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
 import { AvatarDecorationOverlay } from './AvatarDecorationFrame';
-import { SantaHatSvg } from './ChristmasThemeOverlay';
 import { VcoinLogoIcon } from './QuestsView';
+
+const FEATURED_LANDING_DECORATIONS = AVATAR_DECORATIONS.slice(0, 5);
 
 type ShowcaseTabId = 'voice' | 'music' | 'chat' | 'quests';
 
@@ -105,13 +105,13 @@ const FAQ_ITEMS = [
     id: 'vcoin-shop',
     question: 'How do I earn Vcoin and unlock animated avatar frames?',
     answer:
-      'Claim your +200 Vcoin daily check-in, earn +100 Vcoin from an hour in voice channels, or receive Vcoin gift boxes from friends. Spend Vcoin in the Shop to equip 12 animated SVG avatar frames and inspect saved invoice receipts anytime in Settings.',
+      'Claim your +200 Vcoin daily check-in, earn +100 Vcoin from an hour in voice channels, or receive Vcoin gift boxes from friends. Spend Vcoin in the Shop to equip 700+ avatar frames and inspect saved invoice receipts anytime in Settings.',
   },
   {
     id: 'themes',
-    question: 'Can I switch between Light, Dark, and Christmas snow mode?',
+    question: 'Can I switch between Light, Dark, and Purple Glass themes?',
     answer:
-      'Yes! Voskchat ships with crisp neo-cartoon Light mode, Midnight Dark mode, and a toggleable festive Christmas overlay with twinkling garlands, snowfall, and a Santa hat for your mascot.',
+      'Yes! Voskchat ships with crisp Light mode, Midnight Dark mode, and a sleek frosted Purple Glass theme you can toggle anytime in Settings.',
   },
   {
     id: 'accounts',
@@ -124,8 +124,6 @@ const FAQ_ITEMS = [
 interface LandingShowcaseSectionsProps {
   themeMode: ThemeMode;
   onToggleTheme?: () => void;
-  christmasMode: boolean;
-  onToggleChristmas?: () => void;
   onPrimaryAction: () => void;
   children?: React.ReactNode;
 }
@@ -135,8 +133,6 @@ export const LandingShowcaseSections: React.FC<
 > = ({
   themeMode,
   onToggleTheme,
-  christmasMode,
-  onToggleChristmas,
   onPrimaryAction,
   children,
 }) => {
@@ -158,27 +154,24 @@ export const LandingShowcaseSections: React.FC<
   const [reactionCounts, setReactionCounts] = useState<Record<string, number>>({
     '🔥': 4,
     '🎧': 3,
-    '🎄': 2,
+    '✨': 2,
   });
   const [userReacted, setUserReacted] = useState<Record<string, boolean>>({
     '🔥': true,
     '🎧': false,
-    '🎄': false,
+    '✨': false,
   });
 
   // Interactive Quest preview state
   const [previewDailyClaimed, setPreviewDailyClaimed] = useState(false);
 
   // Interactive Avatar + Decoration Playground state
-  const avatarChoices = [
-    { id: 'mascot', label: 'Vosk Mascot', image: CADENCE_LOGO_SRC },
-    ...CARTOON_AVATAR_PRESETS,
-  ];
+  const avatarChoices = CARTOON_AVATAR_PRESETS;
   const [selectedAvatarId, setSelectedAvatarId] = useState<string>(
-    CARTOON_AVATAR_PRESETS[0]?.id ?? 'mascot'
+    CARTOON_AVATAR_PRESETS[0]?.id ?? ''
   );
   const [selectedDeco, setSelectedDeco] = useState<AvatarDecorationItem>(
-    AVATAR_DECORATIONS[9] ?? AVATAR_DECORATIONS[0] // Neko Headset default
+    FEATURED_LANDING_DECORATIONS[0]
   );
 
   // Interactive FAQ state
@@ -826,9 +819,6 @@ export const LandingShowcaseSections: React.FC<
               {/* Centered Avatar + Animated SVG Overlay */}
               <div className="my-8 flex flex-col items-center justify-center">
                 <div className="relative h-28 w-28 sm:h-32 sm:w-32">
-                  {christmasMode && (
-                    <SantaHatSvg className="pointer-events-none absolute -top-6 -right-3 z-30 h-11 w-12 rotate-[16deg]" />
-                  )}
                   <img
                     src={selectedAvatar.image}
                     alt={selectedAvatar.label}
@@ -867,7 +857,7 @@ export const LandingShowcaseSections: React.FC<
           <div className="space-y-6 lg:col-span-7">
             <div>
               <p className="text-xs font-extrabold tracking-widest text-[#4B55F6] uppercase dark:text-[#8B95FF]">
-                Avatar Shop · 12 Animated Frames
+                Avatar Shop · 700+ Frames
               </p>
               <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
                 Mix cartoon avatars with animated comic frames
@@ -916,14 +906,14 @@ export const LandingShowcaseSections: React.FC<
                 2. Try an Animated Frame
               </p>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                {AVATAR_DECORATIONS.map((deco) => {
+                {FEATURED_LANDING_DECORATIONS.map((deco) => {
                   const active = deco.id === selectedDeco.id;
                   return (
                     <button
                       key={deco.id}
                       type="button"
                       onClick={() => setSelectedDeco(deco)}
-                      className={`flex items-center gap-2.5 rounded-xl border-2 p-2.5 text-left transition-transform hover:-translate-y-0.5 ${
+                      className={`flex items-center gap-2.5 rounded-xl border-2 p-2.5 text-left transition-colors ${
                         active
                           ? 'border-[#11131C] bg-[#FDE047] text-[#11131C] shadow-[3px_3px_0px_#11131C]'
                           : 'border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C]'
@@ -955,7 +945,20 @@ export const LandingShowcaseSections: React.FC<
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  onClick={onPrimaryAction}
+                  className="flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#4B55F6]/60 bg-[#ECEEFF]/60 p-2.5 text-center transition-colors hover:border-[#4B55F6] hover:bg-[#E0E7FF] dark:border-[#8B95FF]/50 dark:bg-[#1D2236] dark:hover:border-[#8B95FF] dark:hover:bg-[#262C47]"
+                >
+                  <Sparkles className="h-4 w-4 shrink-0 text-[#4B55F6] dark:text-[#8B95FF]" />
+                  <span className="font-display text-xs font-extrabold text-[#4B55F6] dark:text-[#A5B4FC]">
+                    700 more
+                  </span>
+                </button>
               </div>
+              <p className="mt-2.5 text-xs font-semibold text-[#3B4260] dark:text-[#9AA5CF]">
+                + 700 more animated &amp; themed frames waiting inside the Avatar Shop.
+              </p>
             </div>
           </div>
         </div>
@@ -965,12 +968,12 @@ export const LandingShowcaseSections: React.FC<
       {/* Cartoon Themes & Built-In Perks */}
       <section className="border-t-2 border-[#11131C] bg-[#D0D6FF] py-14 dark:border-[#323958] dark:bg-[#171B2A]">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="grid gap-5 md:grid-cols-3">
+          <div className="grid gap-5 md:grid-cols-2">
             <article className="flex flex-col justify-between rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]">
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-extrabold text-[#4B55F6] dark:text-[#8B95FF]">
-                    DAY & NIGHT COMIC INK
+                    DAY, NIGHT &amp; PURPLE GLASS
                   </span>
                   {themeMode === 'dark' ? (
                     <Moon className="h-5 w-5 text-[#FDE047]" />
@@ -979,18 +982,18 @@ export const LandingShowcaseSections: React.FC<
                   )}
                 </div>
                 <h3 className="mt-3 font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                  Periwinkle Light & Midnight Dark
+                  Periwinkle Light, Midnight Dark &amp; Glass
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed font-medium text-[#3B4260] dark:text-[#B8C1E6]">
-                  Flip instantly between crisp comic-book day contrast and deep
-                  slate night mode without losing a single ink outline.
+                  Flip instantly between crisp day contrast, deep slate night
+                  mode, and a sleek translucent Purple Glass theme.
                 </p>
               </div>
               {onToggleTheme && (
                 <button
                   type="button"
                   onClick={onToggleTheme}
-                  className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl border-2 border-[#11131C] bg-white px-4 py-2 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF]"
+                  className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl border-2 border-[#11131C] bg-white px-4 py-2 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] transition-colors dark:border-[#353D5E] dark:bg-[#171B2A] dark:text-[#F1F4FF]"
                 >
                   {themeMode === 'dark' ? (
                     <Sun className="h-3.5 w-3.5 text-[#FDE047]" />
@@ -999,42 +1002,6 @@ export const LandingShowcaseSections: React.FC<
                   )}
                   <span>
                     Switch to {themeMode === 'dark' ? 'Light' : 'Dark'} Mode
-                  </span>
-                </button>
-              )}
-            </article>
-
-            <article className="flex flex-col justify-between rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[3px_3px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C]">
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-extrabold text-[#DC2626] dark:text-[#FB7185]">
-                    SEASONAL SNOWFALL
-                  </span>
-                  <Snowflake className="h-5 w-5 text-[#DC2626] dark:text-[#67E8F9]" />
-                </div>
-                <h3 className="mt-3 font-display text-xl font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                  Festive Christmas Mode
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed font-medium text-[#3B4260] dark:text-[#B8C1E6]">
-                  Celebrate the holidays with gentle snowfall, glowing garland
-                  bulbs across the top bar, and a cozy Santa hat on your mascot.
-                </p>
-              </div>
-              {onToggleChristmas && (
-                <button
-                  type="button"
-                  onClick={onToggleChristmas}
-                  className={`mt-5 inline-flex items-center justify-center gap-2 rounded-xl border-2 border-[#11131C] px-4 py-2 text-xs font-extrabold shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 ${
-                    christmasMode
-                      ? 'bg-[#DC2626] text-white'
-                      : 'bg-[#48E58B] text-[#11131C]'
-                  }`}
-                >
-                  <Snowflake className="h-3.5 w-3.5" />
-                  <span>
-                    {christmasMode
-                      ? 'Christmas Theme: Active'
-                      : 'Turn On Christmas Snow'}
                   </span>
                 </button>
               )}

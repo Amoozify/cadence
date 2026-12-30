@@ -830,12 +830,9 @@ export function createDedicatedLobbyScene(options: {
   scene.add(showcaseCar2.root);
 
   // Warm palms & valley pines softening the skyline behind the buildings
-  const palm1 = buildCaliforniaPalm(13.5);
-  palm1.position.set(11.6, 0, -16.5);
-  const palm2 = buildCaliforniaPalm(11.2);
-  palm2.position.set(-16.2, 0, -11.5);
-  const palm3 = buildCaliforniaPalm(12.4);
-  palm3.position.set(22.5, 0, -6.0);
+  const palm1 = buildCaliforniaPalm(11.6, 0, -16.5, 1.35, 1);
+  const palm2 = buildCaliforniaPalm(-16.2, 0, -11.5, 1.12, 2);
+  const palm3 = buildCaliforniaPalm(22.5, 0, -6.0, 1.24, 3);
   scene.add(palm1, palm2, palm3);
   scene.add(buildStylizedPine(-15.5, -18.5, 1.45));
   scene.add(buildStylizedPine(6.5, -24.0, 1.35));

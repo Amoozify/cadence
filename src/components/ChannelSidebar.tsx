@@ -24,7 +24,6 @@ import {
   Settings,
   ShieldCheck,
   ShoppingBag,
-  Snowflake,
   Sun,
   Trophy,
   UserPlus,
@@ -88,6 +87,7 @@ import { PixelApartmentModal } from './PixelApartmentModal';
 import { TicketHelpDeskModal } from './TicketHelpDeskModal';
 import { RooftopCinemaModal } from './RooftopCinemaModal';
 import { ElevatorWaitingRoomModal } from './ElevatorWaitingRoomModal';
+import { ServerWorldModal } from './ServerWorldModal';
 import {
   getTicketsForServer,
   subscribeHangoutStore,
@@ -145,8 +145,6 @@ interface ChannelSidebarProps {
   isInChillingChannel?: boolean;
   themeMode?: ThemeMode;
   onToggleTheme?: () => void;
-  christmasMode?: boolean;
-  onToggleChristmas?: () => void;
   onInspectMember?: (member: MemberPresence) => void;
   onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
   selfSpeaking?: boolean;
@@ -186,6 +184,7 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
   const [pingMs, setPingMs] = useState<number | null>(null);
   const [pingSource, setPingSource] = useState<'webrtc' | 'http' | null>(null);
   const [isOffline, setIsOffline] = useState(false);
+  const [connectionStage, setConnectionStage] = useState<'connecting' | 'connected'>('connecting');
   const getVoiceRttMsRef = useRef(getVoiceRttMs);
   getVoiceRttMsRef.current = getVoiceRttMs;
 
@@ -193,6 +192,30 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
     let cancelled = false;
     let inFlightController: AbortController | null = null;
     let timerId: number | null = null;
+    let minConnectingDone = false;
+    let hasProbeSucceeded = false;
+
+    setConnectionStage('connecting');
+    setPingMs(null);
+    setIsOffline(false);
+
+    const markConnectedIfReady = () => {
+      if (!cancelled && minConnectingDone && hasProbeSucceeded) {
+        setConnectionStage('connected');
+      }
+    };
+
+    const minTimerId = window.setTimeout(() => {
+      minConnectingDone = true;
+      markConnectedIfReady();
+    }, 850);
+
+    // Failsafe so slow networks don't stay stuck forever after 4s unless offline
+    const maxTimerId = window.setTimeout(() => {
+      if (!cancelled && hasProbeSucceeded) {
+        setConnectionStage('connected');
+      }
+    }, 4000);
 
     const scheduleNext = () => {
       if (cancelled) return;
@@ -203,7 +226,6 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
 
     const measureOnce = async () => {
       if (cancelled) return;
-      // Pause polling when tab is hidden to avoid unnecessary requests
       if (document.hidden) {
         scheduleNext();
         return;
@@ -218,6 +240,8 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
           setPingMs(rtcRtt);
           setPingSource('webrtc');
           setIsOffline(false);
+          hasProbeSucceeded = true;
+          markConnectedIfReady();
           scheduleNext();
           return;
         }
@@ -225,7 +249,7 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
         // Fall through to lightweight /api/ping measurement
       }
 
-      // 2. Real same-origin HTTP RTT against zero-body 204 /api/ping (zero Supabase egress)
+      // 2. Real same-origin HTTP RTT against zero-body 204 /api/ping
       const controller = new AbortController();
       inFlightController = controller;
       const start = performance.now();
@@ -241,6 +265,8 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
           setPingMs(rtt);
           setPingSource('http');
           setIsOffline(false);
+          hasProbeSucceeded = true;
+          markConnectedIfReady();
         }
       } catch (err) {
         if (cancelled) return;
@@ -259,45 +285,71 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
 
     return () => {
       cancelled = true;
+      window.clearTimeout(minTimerId);
+      window.clearTimeout(maxTimerId);
       if (timerId !== null) window.clearTimeout(timerId);
       inFlightController?.abort();
     };
   }, [activeVoiceChannelName, activeVoiceServerName]);
 
-  const pingQuality =
-    isOffline
-      ? { color: 'text-[#FDA4AF]', label: 'Reconnecting...' }
-      : pingMs === null
-      ? { color: 'text-[#7CFFB2]', label: 'Measuring...' }
-      : pingMs < 120
-      ? { color: 'text-[#7CFFB2]', label: 'Excellent' }
-      : pingMs < 240
-      ? { color: 'text-[#FDE047]', label: 'Fair' }
-      : { color: 'text-[#FDA4AF]', label: 'High Latency' };
+  const isConnecting = connectionStage === 'connecting' && !isOffline;
+
+  const pingQuality = isOffline
+    ? { color: 'text-[#FDA4AF]', label: 'Disconnected' }
+    : isConnecting
+    ? { color: 'text-[#FBBF24]', label: 'Connecting' }
+    : pingMs === null
+    ? { color: 'text-[#7CFFB2]', label: 'Connected' }
+    : pingMs < 120
+    ? { color: 'text-[#7CFFB2]', label: 'Excellent' }
+    : pingMs < 240
+    ? { color: 'text-[#FDE047]', label: 'Fair' }
+    : { color: 'text-[#FDA4AF]', label: 'High Latency' };
 
   return (
-    <div className="mb-2.5 flex items-center justify-between border-b border-white/25 pb-2">
-      <div className="min-w-0">
+    <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-white/25 pb-2">
+      <div className="min-w-0 flex-1">
         <div
-          className={`flex items-center gap-1.5 text-xs font-bold transition-colors ${pingQuality.color}`}
+          className={`flex items-center gap-1.5 text-xs font-extrabold transition-colors duration-300 ${pingQuality.color}`}
           title={
             isOffline
               ? 'Connection check failed — retrying'
+              : isConnecting
+              ? 'Connecting to voice channel...'
               : pingMs !== null
               ? `Live ${pingSource === 'webrtc' ? 'WebRTC' : 'Server'} RTT: ${pingMs} ms (${pingQuality.label})`
-              : 'Measuring real round-trip latency...'
+              : 'Voice Connected'
           }
         >
-          <Wifi className="h-3.5 w-3.5 shrink-0" />
+          <span
+            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md transition-colors duration-300 ${
+              isOffline
+                ? 'bg-[#F43F5E]/20'
+                : isConnecting
+                ? 'bg-[#FBBF24]/20'
+                : 'bg-[#48E58B]/20'
+            }`}
+          >
+            <Wifi
+              className={`h-3.5 w-3.5 shrink-0 ${
+                isConnecting ? 'animate-pulse' : ''
+              }`}
+            />
+          </span>
           <span className="truncate tabular-nums">
             {isOffline
-              ? 'Ping: --'
-              : pingMs !== null
-              ? `Ping: ${pingMs}ms`
-              : 'Ping: ...'}
+              ? 'Reconnecting...'
+              : isConnecting
+              ? 'Connecting'
+              : 'Voice Connected'}
           </span>
+          {!isConnecting && !isOffline && pingMs !== null && (
+            <span className="shrink-0 font-mono text-[10px] font-bold opacity-80">
+              {pingMs}ms
+            </span>
+          )}
         </div>
-        <p className="truncate text-[11px] font-medium text-white/85">
+        <p className="mt-0.5 truncate text-[11px] font-medium text-white/85">
           {activeVoiceChannelName}
           {activeVoiceServerName ? ` / ${activeVoiceServerName}` : ''}
         </p>
@@ -307,7 +359,7 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
         onClick={onDisconnectVoice}
         aria-label="Disconnect"
         title="Disconnect"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#F43F5E] text-white shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
+        className="vosk-press flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#F43F5E] text-white shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
       >
         <PhoneOff className="h-3.5 w-3.5" />
       </button>
@@ -363,8 +415,6 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   isInChillingChannel = false,
   themeMode = 'light',
   onToggleTheme,
-  christmasMode = true,
-  onToggleChristmas,
   onInspectMember,
   onContextMenuMember,
   selfSpeaking = false,
@@ -379,6 +429,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   const [showTicketsModal, setShowTicketsModal] = useState(false);
   const [showCinemaModal, setShowCinemaModal] = useState(false);
   const [showElevatorModal, setShowElevatorModal] = useState(false);
+  const [showWorldModal, setShowWorldModal] = useState(false);
   const [communityTick, setCommunityTick] = useState(0);
   useEffect(() => subscribeCommunityStore(() => setCommunityTick((n) => n + 1)), []);
   useEffect(() => subscribeHangoutStore(() => setCommunityTick((n) => n + 1)), []);
@@ -427,11 +478,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   return (
     <aside
       aria-label="Channel and message navigation"
-      className={`flex h-full w-56 shrink-0 flex-col border-r-2 border-[#11131C] dark:border-[#323958] lg:w-64 ${
-        christmasMode
-          ? 'bg-[#DCECF8] dark:bg-[#101E26]'
-          : 'bg-[#D0D6FF] dark:bg-[#171B2A]'
-      }`}
+      className="flex h-full w-56 shrink-0 flex-col border-r-2 border-[#11131C] bg-[#D0D6FF] dark:border-[#323958] dark:bg-[#171B2A] lg:w-64"
     >
       {/* Top Search / Server Header */}
       <div className="border-b-2 border-[#11131C] p-3 dark:border-[#323958]">
@@ -539,6 +586,22 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 <span className="text-[9px] font-black leading-none">Events</span>
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setShowWorldModal(true)}
+              className="vosk-press mt-1.5 flex w-full items-center justify-between gap-2 rounded-xl border border-[#C4B5FD]/35 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#A855F7] px-2.5 py-2 text-left text-white shadow-[0_6px_16px_-6px_rgba(124,58,237,0.75)] hover:brightness-110"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <Home className="h-3.5 w-3.5 shrink-0 text-[#FDE68A]" />
+                <span className="truncate text-[11px] font-extrabold tracking-tight">
+                  Open my own world
+                </span>
+              </span>
+              <span className="shrink-0 rounded-md bg-white/15 px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase tracking-wider text-white">
+                3D
+              </span>
+            </button>
           </div>
         ) : (
           <>
@@ -547,29 +610,6 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 Voskchat
               </span>
               <div className="flex shrink-0 items-center gap-1.5">
-                {onToggleChristmas && (
-                  <button
-                    type="button"
-                    onClick={onToggleChristmas}
-                    aria-label={
-                      christmasMode
-                        ? 'Disable Christmas theme'
-                        : 'Enable Christmas theme'
-                    }
-                    title={
-                      christmasMode
-                        ? 'Christmas theme: ON'
-                        : 'Christmas theme: OFF'
-                    }
-                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-colors dark:border-[#353D5E] dark:shadow-[1.5px_1.5px_0px_#06070C] ${
-                      christmasMode
-                        ? 'bg-[#DC2626] text-white hover:bg-[#B91C1C]'
-                        : 'bg-[#ECEEFF] text-[#11131C] hover:bg-white dark:bg-[#242A42] dark:text-[#CBD3F2] dark:hover:bg-[#2C3352]'
-                    }`}
-                  >
-                    <Snowflake className="h-3.5 w-3.5" />
-                  </button>
-                )}
                 {onToggleTheme && (
                   <button
                     type="button"
@@ -834,14 +874,24 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               <HubRoleBadge role={peer.hubRole} isOwner={peer.isOwner} size="xs" />
                               <VoskPlusBadge tier={peer.voskPlusTier} size="xs" />
                             </span>
-                            {peer.customStatus && (
+                            {peer.gameActivity ? (
                               <span
-                                className={`block truncate text-[10px] font-medium ${
-                                  isActive ? 'text-white/80' : 'text-[#4B5270] dark:text-[#8E98C2]'
+                                className={`block truncate text-[10px] font-bold ${
+                                  isActive ? 'text-[#86EFAC]' : 'text-[#15803D] dark:text-[#48E58B]'
                                 }`}
                               >
-                                {peer.customStatus}
+                                Playing {peer.gameActivity.name}
                               </span>
+                            ) : (
+                              peer.customStatus && (
+                                <span
+                                  className={`block truncate text-[10px] font-medium ${
+                                    isActive ? 'text-white/80' : 'text-[#4B5270] dark:text-[#8E98C2]'
+                                  }`}
+                                >
+                                  {peer.customStatus}
+                                </span>
+                              )
                             )}
                           </span>
                           {unreadCount > 0 && (
@@ -1978,7 +2028,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
             aria-label="Open profile menu"
             onClick={() => setIsProfilePopoverOpen((v) => !v)}
             title="Profile & Status"
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-white/10"
+            className="vosk-press flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-white/10"
           >
             <DecoratedAvatar
               src={selfMember.avatar}
@@ -2003,7 +2053,9 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 )}
               </div>
               <p className="truncate text-[10px] font-medium text-white/80">
-                {selfMember.customStatus || `@${selfMember.username}`}
+                {selfMember.gameActivity
+                  ? `Playing ${selfMember.gameActivity.name}`
+                  : selfMember.customStatus || `@${selfMember.username}`}
               </p>
             </div>
           </button>
@@ -2121,6 +2173,18 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
             if (vc) onJoinVoiceChannel(server.id, vc.id);
           }}
           onClose={() => setShowElevatorModal(false)}
+        />
+      )}
+      {showWorldModal && server && (
+        <ServerWorldModal
+          server={server}
+          selfMember={selfMember}
+          isMuted={selfMember.isMuted}
+          isDeafened={selfMember.isDeafened}
+          onToggleMute={onToggleMute}
+          onToggleDeafen={onToggleDeafen}
+          selfSpeaking={selfSpeaking}
+          onClose={() => setShowWorldModal(false)}
         />
       )}
     </aside>

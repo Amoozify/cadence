@@ -1,11 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Disc3, Globe, MonitorUp, Plus, Tv, Users, Volume2 } from 'lucide-react';
 import { ReelsIcon } from './ReelsIcon';
 import { GamesIcon } from './GamesIcon';
 import { VoskWorldIcon } from './VoskWorldIcon';
 import { DiscordServer, MemberPresence } from '../types/voice';
-import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
-import { SantaHatSvg } from './ChristmasThemeOverlay';
+import { PixelMascotLogo } from './PixelMascotLogo';
+import {
+  APP_ICON_CHANGED_EVENT,
+  AppIconId,
+  getAppIconSpec,
+  getSavedAppIcon,
+} from '../utils/appIcons';
 
 export interface UnreadDmNotification {
   peer: MemberPresence;
@@ -27,7 +32,6 @@ interface ServerRailProps {
   unreadByServer?: Record<string, number>;
   mentionUnreadByServer?: Record<string, number>;
   unreadDmNotifications?: UnreadDmNotification[];
-  christmasMode?: boolean;
   onSelectHome: () => void;
   onSelectExplore?: () => void;
   onSelectMusic?: () => void;
@@ -61,7 +65,6 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   unreadByServer = {},
   mentionUnreadByServer = {},
   unreadDmNotifications = [],
-  christmasMode = true,
   onSelectHome,
   onSelectExplore,
   onSelectMusic,
@@ -77,6 +80,18 @@ export const ServerRail: React.FC<ServerRailProps> = ({
     left: number;
     top: number;
   } | null>(null);
+  const [appIconId, setAppIconId] = useState<AppIconId>(() => getSavedAppIcon());
+
+  useEffect(() => {
+    const onIconChanged = (ev: Event) => {
+      const next = (ev as CustomEvent<AppIconId>).detail;
+      if (next) setAppIconId(next);
+    };
+    window.addEventListener(APP_ICON_CHANGED_EVENT, onIconChanged);
+    return () => window.removeEventListener(APP_ICON_CHANGED_EVENT, onIconChanged);
+  }, []);
+
+  const activeAppIcon = getAppIconSpec(appIconId);
 
   const showServerHover = (
     serverId: string,
@@ -125,11 +140,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   return (
     <aside
       aria-label="Servers"
-      className={`flex h-full w-[72px] shrink-0 flex-col items-center border-r-2 border-[#11131C] py-3.5 dark:border-[#323958] ${
-        christmasMode
-          ? 'bg-[#D3E8F6] dark:bg-[#0D1A21]'
-          : 'bg-[#C8CEFF] dark:bg-[#131622]'
-      }`}
+      className="flex h-full w-[72px] shrink-0 flex-col items-center border-r-2 border-[#11131C] bg-[#C8CEFF] py-3.5 dark:border-[#323958] dark:bg-[#131622]"
     >
       {/* Home / Direct Messages */}
       <div className="relative flex items-center">
@@ -139,26 +150,23 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             className="absolute -left-3 h-7 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#F1F4FF]"
           />
         )}
-        {christmasMode && (
-          <SantaHatSvg className="pointer-events-none absolute -top-3.5 -right-1 z-20 h-6 w-7 rotate-[16deg]" />
-        )}
         <button
           type="button"
           onClick={onSelectHome}
           aria-label="Direct Messages and Friends"
           title="Direct Messages"
-          className={`ink-btn flex h-11 w-11 items-center justify-center overflow-hidden bg-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:bg-[#242A42] dark:focus-visible:ring-[#8B95FF] ${
+          className={`ink-btn flex h-11 w-11 items-center justify-center overflow-hidden transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${activeAppIcon.bgClass} ${
             isHomeActive
-              ? christmasMode
-                ? 'rounded-xl ring-2 ring-[#DC2626] ring-offset-2 ring-offset-[#D3E8F6] dark:ring-[#F87171] dark:ring-offset-[#0D1A21]'
-                : 'rounded-xl ring-2 ring-[#4B55F6] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#8B95FF] dark:ring-offset-[#131622]'
+              ? 'rounded-xl ring-2 ring-[#A855F7] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#C084FC] dark:ring-offset-[#131622]'
               : 'rounded-full'
           }`}
         >
-          <img
-            src={CADENCE_LOGO_SRC}
-            alt="Voskchat Home"
-            className="h-9 w-9 object-contain"
+          <PixelMascotLogo
+            size={32}
+            monoColor={activeAppIcon.monoColor}
+            orbColor={activeAppIcon.orbColor}
+            animated={activeAppIcon.animated || isHomeActive}
+            className="transition-transform duration-200 hover:scale-105"
           />
         </button>
       </div>
@@ -251,7 +259,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                   unreadCount > 0 ? ` (${unreadCount} unread)` : ''
                 }`}
                 aria-current={isActive ? 'page' : undefined}
-                className={`ink-btn relative flex h-11 w-11 items-center justify-center font-display text-xs font-extrabold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${
+                className={`ink-btn relative flex h-11 w-11 items-center justify-center font-display text-xs font-bold tracking-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${
                   srv.iconUrl
                     ? 'bg-white text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
                     : colorClass
@@ -270,7 +278,9 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                     />
                   </span>
                 ) : (
-                  <span>{srv.shortCode}</span>
+                  <span dir="auto" className="leading-none">
+                    {srv.shortCode}
+                  </span>
                 )}
                 {unreadCount > 0 && (
                   <span
@@ -309,22 +319,22 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           onClick={onOpenCreateServer}
           aria-label="Add a Server"
           title="Add a Server"
-          className="ink-btn mt-1 flex h-11 w-11 items-center justify-center rounded-full bg-[#48E58B] text-[#11131C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF]"
+          className="mt-1 flex h-11 w-11 items-center justify-center rounded-[14px] bg-[#E3E8FF] text-[#4B55F6] transition-all duration-200 hover:bg-[#D5DCFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:bg-[#22284A] dark:text-[#96A7FF] dark:hover:bg-[#2B335E] dark:focus-visible:ring-[#8B95FF]"
         >
-          <Plus className="h-5 w-5 stroke-[2.5]" />
+          <Plus className="h-5 w-5 stroke-[2.25]" />
         </button>
 
         {onSelectExplore && (
           <>
             <div
-              className="my-0.5 h-[2px] w-7 rounded-full bg-[#11131C]/20 dark:bg-white/15"
+              className="my-0.5 h-[2px] w-7 rounded-full bg-[#11131C]/15 dark:bg-white/15"
               aria-hidden="true"
             />
             <div className="relative flex items-center">
               {isExploreActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute -left-3 h-7 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#FDE047]"
+                  className="absolute -left-3 h-6 w-1 rounded-r-full bg-[#4B55F6] dark:bg-[#96A7FF]"
                 />
               )}
               <button
@@ -333,17 +343,13 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                 aria-label="Explore Pulse"
                 title="Explore Pulse"
                 aria-current={isExploreActive ? 'page' : undefined}
-                className={`ink-btn flex h-11 w-11 items-center justify-center bg-gradient-to-br from-[#FF9F43] via-[#F43F5E] to-[#6366F1] text-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#FDE047] ${
+                className={`flex h-11 w-11 items-center justify-center rounded-[14px] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:focus-visible:ring-[#8B95FF] ${
                   isExploreActive
-                    ? 'rounded-xl ring-2 ring-[#FDE047] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#FDE047] dark:ring-offset-[#131622]'
-                    : 'rounded-full'
+                    ? 'bg-[#4B55F6] text-white shadow-sm'
+                    : 'bg-[#E3E8FF] text-[#4B55F6] hover:bg-[#D5DCFF] dark:bg-[#22284A] dark:text-[#96A7FF] dark:hover:bg-[#2B335E]'
                 }`}
               >
-                <ReelsIcon
-                  className={`h-[22px] w-[22px] drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)] transition-transform duration-200 ${
-                    isExploreActive ? 'scale-105' : ''
-                  }`}
-                />
+                <ReelsIcon className="h-[22px] w-[22px]" />
               </button>
             </div>
           </>
@@ -354,7 +360,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             {isMusicActive && (
               <span
                 aria-hidden="true"
-                className="absolute -left-3 h-7 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#48E58B]"
+                className="absolute -left-3 h-6 w-1 rounded-r-full bg-[#4B55F6] dark:bg-[#96A7FF]"
               />
             )}
             <button
@@ -363,32 +369,32 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               aria-label="Music Player"
               title="Music Player"
               aria-current={isMusicActive ? 'page' : undefined}
-              className={`ink-btn relative flex h-11 w-11 items-center justify-center bg-gradient-to-br from-[#10B981] via-[#34D399] to-[#48E58B] text-[#11131C] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#48E58B] ${
+              className={`relative flex h-11 w-11 items-center justify-center rounded-[14px] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:focus-visible:ring-[#8B95FF] ${
                 isMusicActive
-                  ? 'rounded-xl ring-2 ring-[#48E58B] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#48E58B] dark:ring-offset-[#131622]'
-                  : 'rounded-full'
+                  ? 'bg-[#4B55F6] text-white shadow-sm'
+                  : 'bg-[#E3E8FF] text-[#4B55F6] hover:bg-[#D5DCFF] dark:bg-[#22284A] dark:text-[#96A7FF] dark:hover:bg-[#2B335E]'
               }`}
             >
               <Disc3
-                className={`h-[22px] w-[22px] stroke-[2.25] transition-transform duration-200 ${
+                className={`h-[22px] w-[22px] stroke-[2] ${
                   isMusicPlaying ? 'vosk-spin-vinyl' : ''
-                } ${isMusicActive ? 'scale-105' : ''}`}
+                }`}
               />
               {isMusicPlaying && (
                 <span
                   aria-label="Playing"
-                  className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center gap-[1.5px] rounded-full border-[1.5px] border-[#11131C] bg-[#11131C] px-1 dark:border-[#07090E]"
+                  className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center gap-[1.5px] rounded-full bg-[#11131C] px-1 ring-2 ring-[#C8CEFF] dark:ring-[#131622]"
                 >
                   <span
-                    className="h-2 w-[2px] rounded-sm bg-[#48E58B] vosk-eq-bar"
+                    className="vosk-eq-bar h-2 w-[2px] rounded-sm bg-[#96A7FF]"
                     style={{ animationDuration: '0.62s' }}
                   />
                   <span
-                    className="h-2 w-[2px] rounded-sm bg-[#48E58B] vosk-eq-bar"
+                    className="vosk-eq-bar h-2 w-[2px] rounded-sm bg-[#96A7FF]"
                     style={{ animationDelay: '160ms', animationDuration: '0.52s' }}
                   />
                   <span
-                    className="h-2 w-[2px] rounded-sm bg-[#48E58B] vosk-eq-bar"
+                    className="vosk-eq-bar h-2 w-[2px] rounded-sm bg-[#96A7FF]"
                     style={{ animationDelay: '280ms', animationDuration: '0.72s' }}
                   />
                 </span>
@@ -402,7 +408,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             {isMoviesActive && (
               <span
                 aria-hidden="true"
-                className="absolute -left-3 h-7 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#38BDF8]"
+                className="absolute -left-3 h-6 w-1 rounded-r-full bg-[#4B55F6] dark:bg-[#96A7FF]"
               />
             )}
             <button
@@ -411,17 +417,13 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               aria-label="Movies & TV"
               title="Movies & TV"
               aria-current={isMoviesActive ? 'page' : undefined}
-              className={`ink-btn relative flex h-11 w-11 items-center justify-center bg-gradient-to-br from-[#38BDF8] via-[#6366F1] to-[#A855F7] text-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#38BDF8] ${
+              className={`relative flex h-11 w-11 items-center justify-center rounded-[14px] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:focus-visible:ring-[#8B95FF] ${
                 isMoviesActive
-                  ? 'rounded-xl ring-2 ring-[#38BDF8] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#38BDF8] dark:ring-offset-[#131622]'
-                  : 'rounded-full'
+                  ? 'bg-[#4B55F6] text-white shadow-sm'
+                  : 'bg-[#E3E8FF] text-[#4B55F6] hover:bg-[#D5DCFF] dark:bg-[#22284A] dark:text-[#96A7FF] dark:hover:bg-[#2B335E]'
               }`}
             >
-              <Tv
-                className={`h-[21px] w-[21px] stroke-[2.25] drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)] transition-transform duration-200 ${
-                  isMoviesActive ? 'scale-105' : ''
-                }`}
-              />
+              <Tv className="h-[21px] w-[21px] stroke-[2]" />
             </button>
           </div>
         )}
@@ -431,7 +433,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             {isGamesActive && (
               <span
                 aria-hidden="true"
-                className="absolute -left-3 h-7 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#FB7185]"
+                className="absolute -left-3 h-6 w-1 rounded-r-full bg-[#4B55F6] dark:bg-[#96A7FF]"
               />
             )}
             <button
@@ -440,17 +442,13 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               aria-label="Games Arcade"
               title="Games Arcade"
               aria-current={isGamesActive ? 'page' : undefined}
-              className={`ink-btn relative flex h-11 w-11 items-center justify-center bg-gradient-to-br from-[#FB923C] via-[#F43F5E] to-[#DB2777] text-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#FB7185] ${
+              className={`relative flex h-11 w-11 items-center justify-center rounded-[14px] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:focus-visible:ring-[#8B95FF] ${
                 isGamesActive
-                  ? 'rounded-xl ring-2 ring-[#FB7185] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#FB7185] dark:ring-offset-[#131622]'
-                  : 'rounded-full'
+                  ? 'bg-[#4B55F6] text-white shadow-sm'
+                  : 'bg-[#E3E8FF] text-[#4B55F6] hover:bg-[#D5DCFF] dark:bg-[#22284A] dark:text-[#96A7FF] dark:hover:bg-[#2B335E]'
               }`}
             >
-              <GamesIcon
-                className={`h-[22px] w-[22px] drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)] transition-transform duration-200 ${
-                  isGamesActive ? 'scale-105' : ''
-                }`}
-              />
+              <GamesIcon className="h-[22px] w-[22px]" />
             </button>
           </div>
         )}
@@ -460,7 +458,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             {isWorldActive && (
               <span
                 aria-hidden="true"
-                className="absolute -left-3 h-7 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#48E58B]"
+                className="absolute -left-3 h-6 w-1 rounded-r-full bg-[#4B55F6] dark:bg-[#96A7FF]"
               />
             )}
             <button
@@ -469,10 +467,10 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               aria-label="Vosk World"
               title="Vosk World"
               aria-current={isWorldActive ? 'page' : undefined}
-              className={`ink-btn group relative flex h-11 w-11 items-center justify-center overflow-hidden bg-[#38BDF8] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#48E58B] ${
+              className={`group relative flex h-11 w-11 items-center justify-center overflow-hidden rounded-[14px] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:focus-visible:ring-[#8B95FF] ${
                 isWorldActive
-                  ? 'rounded-xl ring-2 ring-[#48E58B] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#48E58B] dark:ring-offset-[#131622]'
-                  : 'rounded-full'
+                  ? 'bg-[#4B55F6] ring-2 ring-[#96A7FF]/60'
+                  : 'bg-[#E3E8FF] hover:bg-[#D5DCFF] dark:bg-[#22284A] dark:hover:bg-[#2B335E]'
               }`}
             >
               <VoskWorldIcon active={isWorldActive} className="h-full w-full" />

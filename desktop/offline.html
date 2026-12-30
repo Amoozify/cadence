@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Voskchat — Offline</title>
+    <style>
+      :root {
+        color-scheme: dark light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        background: #0f111a;
+        color: #f1f4ff;
+      }
+      .card {
+        width: 100%;
+        max-width: 440px;
+        background: #171b2a;
+        border: 2px solid #323958;
+        box-shadow: 5px 5px 0px #06070c;
+        border-radius: 20px;
+        padding: 28px;
+        text-align: center;
+      }
+      .icon {
+        width: 72px;
+        height: 72px;
+        border-radius: 18px;
+        border: 2px solid #353d5e;
+        box-shadow: 3px 3px 0px #06070c;
+        margin-bottom: 16px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 22px;
+        font-weight: 800;
+      }
+      p {
+        margin: 0 0 18px;
+        color: #b8c1e6;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      .reason {
+        background: #101320;
+        border: 1px solid #272d47;
+        border-radius: 12px;
+        padding: 10px 12px;
+        font-family: ui-monospace, SFMono-Regular, monospace;
+        font-size: 12px;
+        color: #a5aeff;
+        margin-bottom: 18px;
+        word-break: break-word;
+      }
+      .btn {
+        width: 100%;
+        cursor: pointer;
+        border: 2px solid #07090e;
+        border-radius: 12px;
+        padding: 12px 16px;
+        font-size: 14px;
+        font-weight: 800;
+        background: #48e58b;
+        color: #11131c;
+        box-shadow: 3px 3px 0px #06070c;
+        transition: transform 120ms ease;
+      }
+      .btn:hover {
+        transform: translate(-1px, -1px);
+      }
+      .btn:active {
+        transform: translate(2px, 2px);
+        box-shadow: 0px 0px 0px #06070c;
+      }
+      .server-box {
+        margin-top: 20px;
+        padding-top: 16px;
+        border-top: 1px solid #272d47;
+        text-align: left;
+      }
+      label {
+        display: block;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #8b95ff;
+        margin-bottom: 6px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+      }
+      input {
+        flex: 1;
+        min-width: 0;
+        border-radius: 10px;
+        border: 2px solid #323958;
+        background: #0f111a;
+        color: #f1f4ff;
+        padding: 9px 10px;
+        font-size: 12px;
+      }
+      .btn-secondary {
+        cursor: pointer;
+        border: 2px solid #353d5e;
+        border-radius: 10px;
+        padding: 9px 12px;
+        font-size: 12px;
+        font-weight: 700;
+        background: #4b55f6;
+        color: #ffffff;
+        box-shadow: 2px 2px 0px #06070c;
+      }
+      .status {
+        margin-top: 8px;
+        font-size: 12px;
+        color: #f87171;
+        min-height: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <img class="icon" src="build/icon.png" alt="Voskchat" />
+      <h1>Can’t reach Voskchat</h1>
+      <p>Check your internet connection or try reconnecting to the live web app.</p>
+      <div class="reason" id="reason">Waiting for server...</div>
+      <button class="btn" id="retryBtn" type="button">Reconnect Now</button>
+
+      <div class="server-box">
+        <label for="urlInput">Web App URL</label>
+        <div class="row">
+          <input id="urlInput" type="url" placeholder="https://..." />
+          <button class="btn-secondary" id="saveBtn" type="button">Save</button>
+        </div>
+        <div class="status" id="status"></div>
+      </div>
+    </main>
+
+    <script>
+      const params = new URLSearchParams(window.location.search);
+      const reasonEl = document.getElementById('reason');
+      const urlInput = document.getElementById('urlInput');
+      const statusEl = document.getElementById('status');
+
+      reasonEl.textContent = params.get('reason') || 'Server temporarily unreachable.';
+      urlInput.value = params.get('url') || '';
+
+      document.getElementById('retryBtn').addEventListener('click', () => {
+        if (window.voskDesktop?.retryConnect) {
+          window.voskDesktop.retryConnect();
+        } else {
+          window.location.reload();
+        }
+      });
+
+      document.getElementById('saveBtn').addEventListener('click', async () => {
+        statusEl.textContent = '';
+        if (!window.voskDesktop?.setAppUrl) return;
+        const result = await window.voskDesktop.setAppUrl(urlInput.value);
+        if (!result?.ok) {
+          statusEl.textContent = result?.error || 'Invalid URL.';
+        }
+      });
+    </script>
+  </body>
+</html>

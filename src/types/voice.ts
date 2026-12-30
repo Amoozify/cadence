@@ -121,6 +121,14 @@ export interface LiveListeningActivity {
   syncedAtMs: number;
 }
 
+export interface LiveGameActivity {
+  name: string;
+  exeName?: string;
+  startedAtMs: number;
+  platform?: string;
+  source?: 'desktop' | 'manual';
+}
+
 export interface MemberPresence {
   uid: string;
   displayName: string;
@@ -133,6 +141,7 @@ export interface MemberPresence {
   status: PresenceStatus;
   customStatus: string;
   listeningActivity?: LiveListeningActivity | null;
+  gameActivity?: LiveGameActivity | null;
   isDirectoryListed: boolean;
   activeVoiceServerId: string;
   activeVoiceChannelId: string;

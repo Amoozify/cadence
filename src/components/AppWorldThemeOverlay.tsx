@@ -164,8 +164,26 @@ export const AppWorldThemeOverlay: React.FC<AppWorldThemeOverlayProps> = ({
     );
   }
 
+  if (themeId === 'purple_glass') {
+    return (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+      >
+        <div className="absolute -left-32 -top-28 h-[420px] w-[420px] rounded-full bg-[#7C3AED]/28 blur-[110px]" />
+        <div className="absolute right-[-100px] top-[12%] h-[460px] w-[460px] rounded-full bg-[#A855F7]/22 blur-[120px]" />
+        <div className="absolute bottom-[-120px] left-[28%] h-[420px] w-[520px] rounded-full bg-[#4F46E5]/24 blur-[120px]" />
+        <div className="absolute bottom-[8%] right-[14%] h-[280px] w-[280px] rounded-full bg-[#EC4899]/16 blur-[100px]" />
+        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#C4B5FD]/45 to-transparent" />
+      </div>
+    );
+  }
+
   const AMBIENT_OVERLAYS: Record<
-    Exclude<AppWorldThemeId, 'default' | 'cyberpunk' | 'gtavi' | 'halloween' | 'matrix'>,
+    Exclude<
+      AppWorldThemeId,
+      'default' | 'cyberpunk' | 'gtavi' | 'halloween' | 'matrix' | 'purple_glass'
+    >,
     { ribbon: string; glowA: string; glowB: string; shadow: string }
   > = {
     crimson: {

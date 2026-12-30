@@ -37,6 +37,7 @@ import {
   DiscordServer,
   FriendRelation,
   HubRole,
+  LiveGameActivity,
   LiveListeningActivity,
   MemberPresence,
   MessageReaction,
@@ -148,12 +149,6 @@ import {
   resolveHubRole,
 } from './utils/adminPermissions';
 import { AppLoadingSplash } from './components/AppLoadingSplash';
-import {
-  ChristmasGarland,
-  SnowfallOverlay,
-  applyChristmasMode,
-  getInitialChristmasMode,
-} from './components/ChristmasThemeOverlay';
 import { LandingPage } from './components/LandingPage';
 import { AuthView } from './components/AuthView';
 import { OnboardingFlow } from './components/OnboardingFlow';
@@ -227,19 +222,24 @@ import {
   getVoskPlusDurationMs,
   getVoskPlusPrice,
   getVoskPlusUpgradePrice,
+  isFreeAppWorldThemeId,
   isValidAppWorldThemeId,
   mergeVoskPlusSubscriptions,
   sanitizeVoskPlusSubscription,
 } from './utils/voskPlus';
+import {
+  buildAppPageTitle,
+  buildAppPath,
+  parseAppRoute,
+} from './utils/appRouter';
 
 const PENDING_INVITE_STORAGE_KEY = 'cadence_pending_invite';
 
-function getInitialView(): AppView {
-  if (typeof window === 'undefined') return 'landing';
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('autostart') === '1') return 'app';
-  if (params.get('onboarding') === '1') return 'onboarding';
-  return 'landing';
+function getInitialRoute() {
+  if (typeof window === 'undefined') {
+    return parseAppRoute('/', '');
+  }
+  return parseAppRoute(window.location.pathname, window.location.search);
 }
 
 function getInitialPendingInvite(): string | null {
@@ -701,11 +701,12 @@ export default function App() {
     initialAuthRef.current ? loadCachedWorkspaceSnapshot(initialAuthRef.current.uid) : null
   );
 
-  const [view, setView] = useState<AppView>(getInitialView);
+  const initialRouteRef = useRef(getInitialRoute());
+  const isApplyingPopstateRef = useRef(false);
+  const didSyncInitialUrlRef = useRef(false);
+
+  const [view, setView] = useState<AppView>(() => initialRouteRef.current.view);
   const [themeMode, setThemeMode] = useState<ThemeMode>(getInitialThemeMode);
-  const [christmasMode, setChristmasMode] = useState<boolean>(
-    getInitialChristmasMode
-  );
   const [showAppSplash, setShowAppSplash] = useState(false);
   const [authReady, setAuthReady] = useState(() => Boolean(initialAuthRef.current));
   const [authUser, setAuthUser] = useState<{
@@ -795,7 +796,9 @@ export default function App() {
   );
 
   // Navigation & Voice State
-  const [navMode, setNavMode] = useState<'home' | 'server'>('home');
+  const [navMode, setNavMode] = useState<'home' | 'server'>(
+    () => initialRouteRef.current.navMode
+  );
   const [focusedPulseId, setFocusedPulseId] = useState<string | null>(null);
   const [focusedMovie, setFocusedMovie] = useState<MovieSharePayload | null>(null);
   const [pendingWorldCode, setPendingWorldCode] = useState<string | null>(() => {
@@ -808,21 +811,11 @@ export default function App() {
     }
   });
   const [activeServerId, setActiveServerId] = useState<string>(
-    DEFAULT_COMMUNITY_SERVER.id
+    () => initialRouteRef.current.serverId || DEFAULT_COMMUNITY_SERVER.id
   );
-  const [destination, setDestination] = useState<CenterDestination>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const code = new URLSearchParams(window.location.search).get('world');
-        if (code && code.trim()) {
-          return { kind: 'world' };
-        }
-      } catch {
-        // ignore URL parse error
-      }
-    }
-    return { kind: 'friends' };
-  });
+  const [destination, setDestination] = useState<CenterDestination>(
+    () => initialRouteRef.current.destination
+  );
   const [activeVoice, setActiveVoice] = useState<{
     serverId: string;
     channelId: string;
@@ -874,6 +867,46 @@ export default function App() {
   const prevMusicTrackIdRef = useRef<string | null>(null);
   const [selfListeningActivity, setSelfListeningActivity] =
     useState<LiveListeningActivity | null>(null);
+  const [selfGameActivity, setSelfGameActivity] =
+    useState<LiveGameActivity | null>(null);
+
+  useEffect(() => {
+    const bridge = (
+      window as unknown as {
+        voskDesktop?: {
+          getGameActivity?: () => Promise<LiveGameActivity | null>;
+          onGameActivity?: (cb: (activity: LiveGameActivity | null) => void) => () => void;
+        };
+      }
+    ).voskDesktop;
+    if (!bridge) return;
+
+    let cancelled = false;
+    if (typeof bridge.getGameActivity === 'function') {
+      void bridge
+        .getGameActivity()
+        .then((initial) => {
+          if (!cancelled) {
+            setSelfGameActivity(initial ?? null);
+          }
+        })
+        .catch(() => undefined);
+    }
+
+    const unsubscribe =
+      typeof bridge.onGameActivity === 'function'
+        ? bridge.onGameActivity((activity) => {
+            if (!cancelled) {
+              setSelfGameActivity(activity ?? null);
+            }
+          })
+        : undefined;
+
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, []);
 
   const setFloatingMusicEnabled = useCallback((next: boolean) => {
     setIsFloatingMusicEnabled(next);
@@ -1227,10 +1260,6 @@ export default function App() {
   }, [themeMode]);
 
   useEffect(() => {
-    applyChristmasMode(christmasMode);
-  }, [christmasMode]);
-
-  useEffect(() => {
     if (!authReady || servers.length === 0) return;
     const serverIdSet = new Set(servers.map((s) => s.id));
     if (activeVoice && !serverIdSet.has(activeVoice.serverId)) {
@@ -1572,6 +1601,80 @@ export default function App() {
     return () => {
       clearProfileRetry();
       subscription.unsubscribe();
+    };
+  }, []);
+
+  // Upgrade server channel deep links to voice destination when channelId is a voice channel
+  useEffect(() => {
+    if (destination.kind !== 'text') return;
+    const srv = servers.find((s) => s.id === destination.serverId);
+    if (!srv) return;
+    const isTextChannel = srv.textChannels.some(
+      (c) => c.id === destination.channelId
+    );
+    if (isTextChannel) return;
+    const isVoiceChannel = srv.voiceChannels.some(
+      (c) => c.id === destination.channelId
+    );
+    if (isVoiceChannel) {
+      setDestination({
+        kind: 'voice',
+        serverId: destination.serverId,
+        channelId: destination.channelId,
+      });
+    }
+  }, [destination, servers]);
+
+  // Sync Discord-style URL path and document title with current view/destination
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    document.title = buildAppPageTitle(view, destination, servers, members);
+
+    // Avoid overwriting URL before initial OAuth hash tokens are hydrated
+    if (
+      window.location.hash &&
+      window.location.hash.includes('access_token=')
+    ) {
+      return;
+    }
+
+    const nextPath = buildAppPath(view, destination);
+    if (isApplyingPopstateRef.current) {
+      isApplyingPopstateRef.current = false;
+      didSyncInitialUrlRef.current = true;
+      return;
+    }
+
+    if (window.location.pathname !== nextPath) {
+      const nextUrl = `${nextPath}${window.location.search}${window.location.hash}`;
+      if (!didSyncInitialUrlRef.current) {
+        window.history.replaceState({ voskRoute: true }, '', nextUrl);
+      } else {
+        window.history.pushState({ voskRoute: true }, '', nextUrl);
+      }
+    }
+    didSyncInitialUrlRef.current = true;
+  }, [view, destination, servers, members]);
+
+  // Support browser Back / Forward navigation
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      const parsed = parseAppRoute(
+        window.location.pathname,
+        window.location.search
+      );
+      isApplyingPopstateRef.current = true;
+      setView(parsed.view);
+      setNavMode(parsed.navMode);
+      if (parsed.serverId) {
+        setActiveServerId(parsed.serverId);
+      }
+      setDestination(parsed.destination);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
     };
   }, []);
 
@@ -2747,6 +2850,7 @@ export default function App() {
         questState.equippedDecorationId ?? userProfile?.avatarDecoration
       ),
       listeningActivity: selfListeningActivity,
+      gameActivity: selfGameActivity,
       summonedBot:
         activeVoice && activeVoiceSummonedBot
           ? {
@@ -2777,6 +2881,7 @@ export default function App() {
     questState.equippedDecorationId,
     questState.voskPlus,
     selfListeningActivity,
+    selfGameActivity,
     servers,
     adminServers,
   ]);
@@ -4027,6 +4132,7 @@ export default function App() {
           status: userProfile?.status ?? m.status,
           customStatus: userProfile?.customStatus ?? m.customStatus,
           listeningActivity: selfListeningActivity,
+          gameActivity: selfGameActivity,
           activeVoiceServerId: activeVoice?.serverId ?? '',
           activeVoiceChannelId: activeVoice?.channelId ?? '',
           isMuted,
@@ -4089,6 +4195,7 @@ export default function App() {
             profileTheme: resolvedProfileTheme,
             avatarDecoration: resolvedDecoration,
             listeningActivity: null,
+            gameActivity: null,
             isMuted:
               m.isMuted ||
               Boolean(dbSrvVoiceMod?.muted) ||
@@ -4109,6 +4216,7 @@ export default function App() {
           profileTheme: resolvedProfileTheme,
           avatarDecoration: resolvedDecoration,
           listeningActivity: null,
+          gameActivity: null,
           status: 'offline' as PresenceStatus,
           activeVoiceServerId: '',
           activeVoiceChannelId: '',
@@ -4135,6 +4243,7 @@ export default function App() {
         profileTheme: resolvedProfileTheme,
         avatarDecoration: resolvedDecoration,
         listeningActivity: live.listeningActivity ?? null,
+        gameActivity: live.gameActivity ?? null,
         status: live.status,
         activeVoiceServerId: resolvedVoiceServerId,
         activeVoiceChannelId: resolvedVoiceChannelId,
@@ -4186,6 +4295,7 @@ export default function App() {
         status: live.status,
         customStatus: adminRec?.customStatus ?? '',
         listeningActivity: live.listeningActivity ?? null,
+        gameActivity: live.gameActivity ?? null,
         isDirectoryListed: true,
         activeVoiceServerId: live.activeVoiceServerId,
         activeVoiceChannelId: live.activeVoiceChannelId,
@@ -4244,6 +4354,7 @@ export default function App() {
           status: 'online',
           customStatus: adminRec?.customStatus ?? '',
           listeningActivity: null,
+          gameActivity: null,
           isDirectoryListed: true,
           activeVoiceServerId: activeVoice.serverId,
           activeVoiceChannelId: activeVoice.channelId,
@@ -4291,6 +4402,7 @@ export default function App() {
     activeVoice?.serverId,
     activeVoice?.channelId,
     selfListeningActivity,
+    selfGameActivity,
     activeVoice,
     isMuted,
     isDeafened,
@@ -4701,6 +4813,7 @@ export default function App() {
       status: userProfile?.status ?? 'online',
       customStatus: userProfile?.customStatus ?? '',
       listeningActivity: selfListeningActivity,
+      gameActivity: selfGameActivity,
       isDirectoryListed: true,
       activeVoiceServerId: activeVoice?.serverId ?? '',
       activeVoiceChannelId: activeVoice?.channelId ?? '',
@@ -4724,6 +4837,7 @@ export default function App() {
     selfHubRole,
     userProfile,
     selfListeningActivity,
+    selfGameActivity,
     questState.equippedDecorationId,
     questState.voskPlus,
     authUser,
@@ -5141,14 +5255,20 @@ export default function App() {
     }
   }, [authReady, authUser?.uid, questHydratedUid, questState.voskPlus, memberVoskPlusMap]);
 
+  const [savedWorldThemeId, setSavedWorldThemeId] = useState<AppWorldThemeId>(() =>
+    getSavedAppWorldTheme()
+  );
+
   const activeWorldThemeId: AppWorldThemeId = useMemo(() => {
+    if (isFreeAppWorldThemeId(savedWorldThemeId)) {
+      return savedWorldThemeId;
+    }
     if (!activeVoskPlusTier) return 'default';
     if (isValidAppWorldThemeId(questState.voskPlus?.themeAccent)) {
       return questState.voskPlus.themeAccent;
     }
-    const saved = getSavedAppWorldTheme();
-    return isValidAppWorldThemeId(saved) ? saved : 'default';
-  }, [activeVoskPlusTier, questState.voskPlus?.themeAccent]);
+    return isValidAppWorldThemeId(savedWorldThemeId) ? savedWorldThemeId : 'default';
+  }, [activeVoskPlusTier, questState.voskPlus?.themeAccent, savedWorldThemeId]);
 
   useEffect(() => {
     applyAppWorldTheme(activeWorldThemeId, Boolean(activeVoskPlusTier));
@@ -5962,6 +6082,7 @@ export default function App() {
     }
 
     const appliedThemeId = applyAppWorldTheme(preset.id, Boolean(activeTier));
+    setSavedWorldThemeId(appliedThemeId);
     if (!preserveMode) {
       const nextProfileTheme = modeToProfileTheme(preset.mode);
       setThemeMode(preset.mode);
@@ -8147,6 +8268,10 @@ export default function App() {
         overrides.listeningActivity !== undefined
           ? overrides.listeningActivity
           : selfListeningActivity,
+      gameActivity:
+        overrides.gameActivity !== undefined
+          ? overrides.gameActivity
+          : selfGameActivity,
       summonedBot: nextBot,
     };
     lastTrackedEffectKeyRef.current = JSON.stringify(payload);
@@ -10374,10 +10499,6 @@ export default function App() {
     }
   };
 
-  const handleToggleChristmas = () => {
-    setChristmasMode((prev) => !prev);
-  };
-
   const initialDraft: OnboardingDraft = useMemo(() => {
     const defaultName =
       authUser?.displayName?.trim().slice(0, ACCOUNT_LIMITS.DISPLAY_NAME_MAX) ||
@@ -10403,7 +10524,6 @@ export default function App() {
   if (showAppSplash) {
     return (
       <AppLoadingSplash
-        christmasMode={christmasMode}
         readyToComplete={isWorkspaceLiveSynced}
         maxWaitMs={4500}
         onComplete={() => {
@@ -10424,7 +10544,6 @@ export default function App() {
   ) {
     return (
       <AppLoadingSplash
-        christmasMode={christmasMode}
         durationMs={150}
         maxWaitMs={3500}
         readyToComplete={isWorkspaceLiveSynced}
@@ -10444,8 +10563,6 @@ export default function App() {
         needsOnboarding={profileLookupState === 'needs_onboarding'}
         themeMode={themeMode}
         onToggleTheme={handleToggleTheme}
-        christmasMode={christmasMode}
-        onToggleChristmas={handleToggleChristmas}
         onPrimaryAction={() => {
           if (!authUser) {
             setView('auth');
@@ -10467,7 +10584,6 @@ export default function App() {
       <AuthView
         themeMode={themeMode}
         onToggleTheme={handleToggleTheme}
-        christmasMode={christmasMode}
         onBackToLanding={() => setView('landing')}
       />
     );
@@ -11657,6 +11773,15 @@ export default function App() {
         onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
         onInspectAuthor={(uid) => openMemberProfile(uid)}
         onJoinInvite={handleJoinServerByInvite}
+        onOpenInvite={() => setIsInviteModalOpen(true)}
+        onOpenServerSettings={() => setIsServerSettingsOpen(true)}
+        onOpenCreateChannel={() =>
+          setChannelModalTarget({ kind: 'voice' })
+        }
+        onOpenVoskPlus={() => {
+          setNavMode('home');
+          setDestination({ kind: 'voskplus' });
+        }}
         servers={servers}
         isInVoiceChannel={Boolean(activeVoice)}
         activeVoiceChannelName={activeVoiceChannel?.name ?? null}
@@ -11712,19 +11837,7 @@ export default function App() {
 
   return (
     <NotificationsProvider value={notificationsContextValue}>
-    <div
-      className={`fixed inset-0 flex h-[100dvh] w-full overflow-hidden overscroll-none text-[#11131C] dark:text-[#F1F4FF] ${
-        christmasMode
-          ? 'bg-[#E6F2FA] dark:bg-[#0B151A]'
-          : 'bg-[#DCE0FF] dark:bg-[#0F111A]'
-      }`}
-    >
-      {christmasMode && destination.kind !== 'world' && (
-        <>
-          <ChristmasGarland className="z-30" />
-          <SnowfallOverlay zIndexClass="z-20" />
-        </>
-      )}
+    <div className="fixed inset-0 flex h-[100dvh] w-full overflow-hidden overscroll-none bg-[#DCE0FF] text-[#11131C] dark:bg-[#0F111A] dark:text-[#F1F4FF]">
       <AppWorldThemeOverlay themeId={activeWorldThemeId} />
       {/* Desktop Left Rail + Sidebar (stays visible on medium/narrow desktop like Discord) */}
       <div className="hidden h-full md:flex">
@@ -11750,7 +11863,6 @@ export default function App() {
           unreadByServer={unreadByServer}
           mentionUnreadByServer={mentionUnreadByServer}
           unreadDmNotifications={unreadDmNotifications}
-          christmasMode={christmasMode}
           onSelectHome={() => {
             setNavMode('home');
             setDestination({ kind: 'friends' });
@@ -11798,6 +11910,10 @@ export default function App() {
           destination.kind !== 'movies' &&
           destination.kind !== 'games' &&
           destination.kind !== 'world' && (
+        <div
+          key={navMode === 'home' ? 'sidebar-home' : `sidebar-${activeServer?.id ?? 'srv'}`}
+          className="vosk-sidebar-swap flex h-full"
+        >
         <ChannelSidebar
           mode={navMode}
           server={activeServer}
@@ -11882,14 +11998,13 @@ export default function App() {
           isInChillingChannel={isActiveVoiceChilling}
           themeMode={themeMode}
           onToggleTheme={handleToggleTheme}
-          christmasMode={christmasMode}
-          onToggleChristmas={handleToggleChristmas}
           onInspectMember={(member) => openMemberProfile(member.uid)}
           onContextMenuMember={handleOpenMemberContextMenu}
           selfSpeaking={selfSpeaking}
           speakingUids={remoteSpeakingMap}
           soundboardActiveByUid={soundboardActiveByUid}
         />
+        </div>
         )}
       </div>
 
@@ -11923,7 +12038,6 @@ export default function App() {
               unreadByServer={unreadByServer}
               mentionUnreadByServer={mentionUnreadByServer}
               unreadDmNotifications={unreadDmNotifications}
-              christmasMode={christmasMode}
               onSelectHome={() => {
                 setNavMode('home');
                 setDestination({ kind: 'friends' });
@@ -12091,8 +12205,6 @@ export default function App() {
               isInChillingChannel={isActiveVoiceChilling}
               themeMode={themeMode}
               onToggleTheme={handleToggleTheme}
-              christmasMode={christmasMode}
-              onToggleChristmas={handleToggleChristmas}
               onInspectMember={(member) => {
                 setIsMobileSidebarOpen(false);
                 openMemberProfile(member.uid);
@@ -12111,7 +12223,18 @@ export default function App() {
 
       {/* Center Content */}
       <main className="relative flex min-w-0 flex-1 overflow-hidden">
-        {renderCenter()}
+        <div
+          key={
+            destination.kind === 'dm'
+              ? `dm:${destination.peerUid}`
+              : destination.kind === 'text' || destination.kind === 'voice'
+                ? `${destination.serverId}:${destination.channelId}`
+                : destination.kind
+          }
+          className="vosk-view-enter flex min-w-0 flex-1 overflow-hidden"
+        >
+          {renderCenter()}
+        </div>
 
         {incomingDmCall && (
           <div
@@ -12244,7 +12367,7 @@ export default function App() {
         )}
       </main>
 
-      {/* Right Active Now / DM Profile / Members Sidebar */}
+      {/* Right Active Now (Friends only) / DM Profile / Server Members Sidebar */}
       {isRightPanelOpen &&
         destination.kind !== 'admin' &&
         destination.kind !== 'voskplus' &&
@@ -12252,7 +12375,10 @@ export default function App() {
         destination.kind !== 'movies' &&
         destination.kind !== 'games' &&
         destination.kind !== 'world' &&
-        destination.kind !== 'explore' && (
+        destination.kind !== 'explore' &&
+        (navMode === 'server' ||
+          destination.kind === 'friends' ||
+          destination.kind === 'dm') && (
         <div className="fixed inset-y-0 right-0 z-30 flex lg:static lg:z-auto">
           <RightPanel
             mode={

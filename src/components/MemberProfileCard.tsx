@@ -24,6 +24,7 @@ import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
 import { resolveProfileThemeStyle } from '../utils/profileThemes';
 import { ListeningActivityCard } from './ListeningActivityCard';
+import { GameActivityCard } from './GameActivityCard';
 import { MediaShelfCard } from './HangoutProfileAndVoiceWidgets';
 import { getMemberRoles } from '../lib/rolesEngine';
 
@@ -201,7 +202,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
       aria-modal="true"
       aria-label={`${member.displayName} profile`}
       onClick={onClose}
-      className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${
+      className={`vosk-backdrop-fade fixed inset-0 z-50 flex items-center justify-center p-4 ${
         popoverStyle
           ? 'bg-[#11131C]/15 dark:bg-black/25'
           : 'bg-[#11131C]/45 backdrop-blur-[1px] dark:bg-black/65'
@@ -222,7 +223,7 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
               }
             : {}),
         }}
-        className="w-full max-w-[320px] max-h-[calc(100vh-24px)] overflow-y-auto overflow-x-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[5px_5px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[5px_5px_0px_#06070C]"
+        className="vosk-card-pop w-full max-w-[320px] max-h-[calc(100vh-24px)] overflow-y-auto overflow-x-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[5px_5px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[5px_5px_0px_#06070C]"
       >
         {/* Top Banner with Quick Action Icons */}
         <div
@@ -514,6 +515,25 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
                 {memberSinceLabel}
               </p>
             </div>
+          )}
+
+          {member.gameActivity && (
+            <GameActivityCard
+              compact
+              className="mt-3"
+              activity={member.gameActivity}
+              styleOverride={
+                profileThemeStyle
+                  ? {
+                      backgroundColor: profileThemeStyle.surfaceBg,
+                      borderColor: profileThemeStyle.surfaceBorder,
+                      color: profileThemeStyle.textColor,
+                    }
+                  : undefined
+              }
+              textColor={profileThemeStyle?.textColor}
+              subTextColor={profileThemeStyle?.subTextColor}
+            />
           )}
 
           {(isSelf || member.listeningActivity) && (

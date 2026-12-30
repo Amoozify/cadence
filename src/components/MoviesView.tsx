@@ -22,6 +22,7 @@ import {
   Star,
   Tv,
   User,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -29,6 +30,8 @@ import {
 import { MemberPresence } from '../types/voice';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { ShareMovieModal } from './ShareMovieModal';
+import { WatchTogetherModal } from './WatchTogetherModal';
+import { clearInviteCodeFromUrl, getInviteCodeFromUrl } from '../lib/mediaPartyNet';
 import { MovieSharePayload } from '../utils/chatPayloads';
 import {
   MOVIE_GENRES,
@@ -412,6 +415,16 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
   // Share modal state
   const [shareMovieItem, setShareMovieItem] = useState<MovieSummary | null>(null);
 
+  // Watch Together room modal state
+  const [watchPartyInviteCode, setWatchPartyInviteCode] = useState<string | null>(() =>
+    getInviteCodeFromUrl('movie')
+  );
+  const [isWatchPartyOpen, setIsWatchPartyOpen] = useState<boolean>(() =>
+    Boolean(getInviteCodeFromUrl('movie'))
+  );
+  const [watchPartyMovie, setWatchPartyMovie] = useState<MovieSummary | null>(null);
+  const [watchPartyDetail, setWatchPartyDetail] = useState<MovieDetail | null>(null);
+
   // TV Season episode state
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [seasonEpisodesMap, setSeasonEpisodesMap] = useState<Record<number, MovieEpisode[]>>({});
@@ -679,7 +692,11 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (shareMovieItem) {
+        if (isWatchPartyOpen) {
+          setIsWatchPartyOpen(false);
+          setWatchPartyInviteCode(null);
+          clearInviteCodeFromUrl('movie');
+        } else if (shareMovieItem) {
           setShareMovieItem(null);
         } else if (playerMode !== 'none') {
           setPlayerMode('none');
@@ -690,7 +707,7 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedItem, playerMode, shareMovieItem, closeDetailModal]);
+  }, [selectedItem, playerMode, shareMovieItem, isWatchPartyOpen, closeDetailModal]);
 
   const activeTrailers = detail?.trailers ?? [];
   const activeTrailer = activeTrailers[activeTrailerIdx] ?? null;
@@ -824,6 +841,22 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
             );
           })}
         </div>
+
+        {/* Watch Together quick launcher */}
+        <button
+          type="button"
+          onClick={() => {
+            setWatchPartyMovie(currentSummaryForAction);
+            setWatchPartyDetail(detail);
+            setWatchPartyInviteCode(null);
+            setIsWatchPartyOpen(true);
+          }}
+          className="vosk-press inline-flex shrink-0 items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-gradient-to-r from-[#7C3AED] to-[#EC4899] px-3 py-2 font-display text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] hover:brightness-110 dark:border-[#353D5E]"
+          title="Watch Together with friends"
+        >
+          <Users className="h-3.5 w-3.5 stroke-[2.5]" />
+          <span className="hidden sm:inline">Watch Together</span>
+        </button>
 
         {/* Search bar */}
         <div className="relative order-3 flex w-full min-w-0 flex-1 items-center sm:order-none sm:ml-auto sm:max-w-md">
@@ -1056,6 +1089,24 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
                       className="ink-btn flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-md hover:bg-[#48E58B] hover:text-[#11131C]"
                     >
                       <Clapperboard className="h-5 w-5 stroke-[2.3]" />
+                    </button>
+                  )}
+
+                  {currentSummaryForAction && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWatchPartyMovie(currentSummaryForAction);
+                        setWatchPartyDetail(detail);
+                        setWatchPartyInviteCode(null);
+                        setIsWatchPartyOpen(true);
+                      }}
+                      title="Watch Together with a friend"
+                      aria-label={`Watch ${selectedItem.title} together`}
+                      className="ink-btn vosk-press inline-flex h-11 items-center gap-2 rounded-full bg-gradient-to-r from-[#7C3AED] to-[#EC4899] px-4 font-display text-xs font-black text-white hover:brightness-110"
+                    >
+                      <Users className="h-4 w-4 stroke-[2.5]" />
+                      <span>Watch Together</span>
                     </button>
                   )}
 
@@ -1900,6 +1951,24 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
           }}
           onOpenDm={onOpenDm}
           onClose={() => setShareMovieItem(null)}
+        />
+      )}
+      {/* Watch Together Synced Room Modal */}
+      {isWatchPartyOpen && (
+        <WatchTogetherModal
+          selfMember={selfMember}
+          members={members}
+          friendPeerUids={friendPeerUids}
+          initialMovie={watchPartyMovie}
+          initialDetail={watchPartyDetail}
+          initialInviteCode={watchPartyInviteCode}
+          onClose={() => {
+            setIsWatchPartyOpen(false);
+            setWatchPartyInviteCode(null);
+            clearInviteCodeFromUrl('movie');
+          }}
+          onShareMovieToDm={onShareMovieToDm}
+          onOpenDm={onOpenDm}
         />
       )}
     </div>

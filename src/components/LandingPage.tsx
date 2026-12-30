@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowRight,
   Download,
@@ -8,21 +8,15 @@ import {
   MonitorUp,
   Moon,
   Radio,
-  Snowflake,
   Sun,
   Users,
 } from 'lucide-react';
 import { CARTOON_AVATAR_PRESETS } from '../utils/onboardingValidation';
 import { ThemeMode } from '../utils/theme';
-import { CADENCE_LOGO_SRC } from './AppLoadingSplash';
-import {
-  ChristmasGarland,
-  SantaHatSvg,
-  SnowfallOverlay,
-} from './ChristmasThemeOverlay';
 import { LandingShowcaseSections } from './LandingShowcaseSections';
+import { PixelMascotLogo } from './PixelMascotLogo';
 import { VcoinLogoIcon } from './QuestsView';
-import cartoonSantaBuddyImg from '../assets/images/cartoon_santa_buddy.png';
+import { DownloadDesktopModal } from './DownloadDesktopModal';
 
 interface LandingPageProps {
   isAuthenticated: boolean;
@@ -31,8 +25,6 @@ interface LandingPageProps {
   needsOnboarding?: boolean;
   themeMode?: ThemeMode;
   onToggleTheme?: () => void;
-  christmasMode?: boolean;
-  onToggleChristmas?: () => void;
   onPrimaryAction: () => void;
   onSignInAction: () => void;
 }
@@ -44,11 +36,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   needsOnboarding = false,
   themeMode = 'light',
   onToggleTheme,
-  christmasMode = true,
-  onToggleChristmas,
   onPrimaryAction,
   onSignInAction,
 }) => {
+  const [isDownloadOpen, setIsDownloadOpen] = useState(false);
+
   const ctaLabel = isAuthenticated
     ? needsOnboarding && !hasCompletedOnboarding
       ? 'Finish Setup'
@@ -56,42 +48,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     : 'Get Started';
 
   return (
-    <div
-      className={`landing-cartoon relative min-h-screen text-[#11131C] dark:text-[#F1F4FF] ${
-        christmasMode
-          ? 'bg-[#E6F2FA] dark:bg-[#0B151A]'
-          : 'bg-[#DCE0FF] dark:bg-[#0F111A]'
-      }`}
-    >
-      {christmasMode && (
-        <>
-          <ChristmasGarland className="z-40" />
-          <SnowfallOverlay zIndexClass="z-20" />
-        </>
-      )}
-
+    <div className="landing-cartoon relative min-h-screen bg-[#DCE0FF] text-[#11131C] dark:bg-[#0F111A] dark:text-[#F1F4FF]">
       {/* Top Bar */}
-      <header
-        className={`sticky top-0 z-30 border-b-2 border-[#11131C] backdrop-blur-sm dark:border-[#323958] ${
-          christmasMode
-            ? 'bg-[#DCECF8]/95 dark:bg-[#101E26]/95'
-            : 'bg-[#D0D6FF]/95 dark:bg-[#171B2A]/95'
-        }`}
-      >
+      <header className="sticky top-0 z-30 border-b-2 border-[#11131C] bg-[#D0D6FF]/95 backdrop-blur-sm dark:border-[#323958] dark:bg-[#171B2A]/95">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <a
             href="#top"
             className="flex shrink-0 items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6]"
           >
-            <span className="relative flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#11131C] bg-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
-              {christmasMode && (
-                <SantaHatSvg className="pointer-events-none absolute -top-3 -right-1.5 z-10 h-5 w-6 rotate-[16deg]" />
-              )}
-              <img
-                src={CADENCE_LOGO_SRC}
-                alt="Voskchat logo"
-                className="h-8 w-8 rounded-lg object-contain"
-              />
+            <span className="relative flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#1C1030] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1A1030] dark:shadow-[2px_2px_0px_#06070C]">
+              <PixelMascotLogo size={28} animated />
             </span>
             <span className="font-display text-lg font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
               Voskchat
@@ -129,27 +95,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </nav>
 
           <div className="flex shrink-0 items-center gap-3">
-            {onToggleChristmas && (
-              <button
-                type="button"
-                onClick={onToggleChristmas}
-                aria-label={
-                  christmasMode
-                    ? 'Disable Christmas theme'
-                    : 'Enable Christmas theme'
-                }
-                title={
-                  christmasMode ? 'Christmas theme: ON' : 'Christmas theme: OFF'
-                }
-                className={`flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#11131C] shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C] ${
-                  christmasMode
-                    ? 'bg-[#DC2626] text-white'
-                    : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#CBD3F2]'
-                }`}
-              >
-                <Snowflake className="h-4 w-4" />
-              </button>
-            )}
             {onToggleTheme && (
               <button
                 type="button"
@@ -257,57 +202,50 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </span>
                 </button>
 
-                <div
-                  className="inline-flex items-center gap-2.5 rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] px-4 py-3 text-sm font-extrabold text-[#11131C] shadow-[3px_3px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[3px_3px_0px_#06070C]"
-                  title="Voskchat for Windows desktop app is currently in development"
+                <button
+                  type="button"
+                  onClick={() => setIsDownloadOpen(true)}
+                  className="inline-flex cursor-pointer items-center gap-2.5 rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] px-4 py-3 text-sm font-extrabold text-[#11131C] shadow-[3px_3px_0px_#11131C] transition-transform hover:-translate-y-0.5 active:translate-y-0.5 dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[3px_3px_0px_#06070C]"
+                  title="Download Voskchat for Windows PC"
                 >
                   <Download className="h-4 w-4 text-[#4B55F6] dark:text-[#8B95FF]" />
                   <span>Download Windows</span>
-                  <span className="rounded-full border border-[#11131C] bg-[#FDE047] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] shadow-[1px_1px_0px_#11131C]">
-                    Coming Soon
+                  <span className="rounded-full border border-[#11131C] bg-[#48E58B] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] shadow-[1px_1px_0px_#11131C]">
+                    PC Setup
                   </span>
-                </div>
+                </button>
               </div>
 
               <p className="mt-5 font-mono text-xs font-bold text-[#3B4260] dark:text-[#A5AEFF]">
-                Sub-100ms live voice sync · 5 built-in radio bots · 12 animated
+                Sub-100ms live voice sync · 5 built-in radio bots · 700+ animated
                 avatar frames
               </p>
             </div>
 
             <div className="lg:col-span-6 flex items-center justify-center py-4">
               <div className="relative flex flex-col items-center justify-center">
-                <div className="voskchat-hero-mascot flex items-end justify-center overflow-visible">
-                  <div
-                    className={`relative h-52 w-52 shrink-0 select-none sm:h-72 sm:w-72 ${
-                      christmasMode ? 'translate-y-[16.2%]' : ''
-                    }`}
-                  >
-                    {christmasMode && (
-                      <SantaHatSvg className="pointer-events-none absolute top-[2%] left-[31%] z-20 h-auto w-[43%] rotate-[5deg] drop-shadow-[0_6px_10px_rgba(0,0,0,0.32)]" />
-                    )}
-                    <img
-                      src={CADENCE_LOGO_SRC}
-                      alt="Voskchat mascot"
-                      className={`relative z-10 h-full w-full object-contain filter ${
-                        christmasMode
-                          ? 'drop-shadow-[0_16px_28px_rgba(220,38,38,0.28)]'
-                          : 'drop-shadow-[0_16px_28px_rgba(75,85,246,0.3)]'
-                      }`}
-                    />
-                  </div>
-                  {christmasMode && (
-                    <img
-                      src={cartoonSantaBuddyImg}
-                      alt="Cartoon Santa Claus waving"
-                      className="-ml-10 h-[144px] w-[144px] shrink-0 select-none object-contain filter drop-shadow-[0_14px_24px_rgba(220,38,38,0.28)] sm:-ml-14 sm:h-[200px] sm:w-[200px]"
-                    />
-                  )}
+                <span
+                  aria-hidden="true"
+                  className="vosk-star-twinkle pointer-events-none absolute -left-8 -top-2 h-2.5 w-2.5 bg-[#A855F7] dark:bg-[#E9D5FF]"
+                />
+                <span
+                  aria-hidden="true"
+                  className="vosk-star-twinkle pointer-events-none absolute -right-6 top-6 h-2 w-2 bg-[#F59E0B] dark:bg-[#FDE047] [animation-delay:0.8s]"
+                />
+                <span
+                  aria-hidden="true"
+                  className="vosk-star-twinkle pointer-events-none absolute -right-10 bottom-12 h-2.5 w-2.5 bg-[#7C3AED] dark:bg-[#C084FC] [animation-delay:1.5s]"
+                />
+                <div className="flex items-center justify-center drop-shadow-[0_18px_36px_rgba(124,58,237,0.42)]">
+                  <PixelMascotLogo
+                    size={260}
+                    animated
+                    className="h-52 w-52 sm:h-68 sm:w-68"
+                  />
                 </div>
                 <div
-                  className={`voskchat-mascot-shadow mt-2 h-4 rounded-full bg-[#11131C]/25 blur-[2px] dark:bg-[#22C55E]/25 ${
-                    christmasMode ? 'w-72 sm:w-96' : 'w-48'
-                  }`}
+                  aria-hidden="true"
+                  className="vosk-pixel-shadow mt-2 h-3.5 w-40 rounded-full bg-[#7C3AED]/30 blur-[3px] dark:bg-[#A855F7]/35"
                 />
               </div>
             </div>
@@ -318,8 +256,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <LandingShowcaseSections
           themeMode={themeMode}
           onToggleTheme={onToggleTheme}
-          christmasMode={christmasMode}
-          onToggleChristmas={onToggleChristmas}
           onPrimaryAction={onPrimaryAction}
         >
           {/* Features Bento */}
@@ -497,11 +433,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <footer className="border-t-2 border-[#11131C] bg-[#C8CEFF] py-8 dark:border-[#323958] dark:bg-[#131622]">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-4 text-xs font-bold text-[#2A304A] dark:text-[#8E98C2] sm:flex-row sm:items-center sm:px-6">
           <div className="flex items-center gap-2 text-[#11131C] dark:text-[#F1F4FF]">
-            <img
-              src={CADENCE_LOGO_SRC}
-              alt="Voskchat logo"
-              className="h-6 w-6 rounded-lg border border-[#11131C] bg-white object-contain dark:border-[#353D5E] dark:bg-[#242A42]"
-            />
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#11131C] bg-[#1C1030] dark:border-[#353D5E] dark:bg-[#1A1030]">
+              <PixelMascotLogo size={20} />
+            </span>
             <span className="font-display text-sm font-extrabold">Voskchat</span>
             <span>· Voice, Radio Bots & Community Chat</span>
           </div>
@@ -540,6 +474,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </div>
       </footer>
+
+      <DownloadDesktopModal
+        open={isDownloadOpen}
+        onClose={() => setIsDownloadOpen(false)}
+      />
     </div>
   );
 };

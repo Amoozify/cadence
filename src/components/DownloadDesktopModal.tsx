@@ -1,0 +1,157 @@
+import React from 'react';
+import {
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  Laptop,
+  MonitorDown,
+  X,
+} from 'lucide-react';
+import { usePWAInstall } from '../hooks/usePWAInstall';
+
+const DEFAULT_RELEASES_URL =
+  'https://github.com/Amoozify/cadence/releases/latest';
+
+function getDesktopDownloadUrl(): string {
+  const configured = import.meta.env.VITE_DESKTOP_DOWNLOAD_URL;
+  if (typeof configured === 'string' && configured.trim()) {
+    try {
+      const parsed = new URL(configured.trim());
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.toString();
+      }
+    } catch {
+      // Fallback to default releases URL
+    }
+  }
+  return DEFAULT_RELEASES_URL;
+}
+
+interface DownloadDesktopModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+export const DownloadDesktopModal: React.FC<DownloadDesktopModalProps> = ({
+  open,
+  onClose,
+}) => {
+  const { isInstallable, isInstalled, install } = usePWAInstall();
+  const downloadUrl = getDesktopDownloadUrl();
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="vosk-backdrop-fade fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="download-desktop-title"
+      onClick={onClose}
+    >
+      <div
+        className="ink-card vosk-card-pop relative w-full max-w-md rounded-2xl bg-[#ECEEFF] p-6 text-[#11131C] dark:bg-[#171B2A] dark:text-[#F1F4FF]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close download dialog"
+          className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-lg border-2 border-[#11131C] bg-white text-[#11131C] shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C]"
+        >
+          <X className="h-4 w-4" />
+        </button>
+
+        <div className="flex items-center gap-3.5 pr-8">
+          <img
+            src="/pwa-192x192.png"
+            alt="Voskchat Desktop"
+            className="h-14 w-14 rounded-2xl border-2 border-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]"
+          />
+          <div>
+            <h2
+              id="download-desktop-title"
+              className="font-display text-xl font-extrabold leading-tight"
+            >
+              Voskchat for PC
+            </h2>
+            <p className="mt-0.5 text-xs font-semibold text-[#3B4260] dark:text-[#A5AEFF]">
+              Connected live to this web app
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-5 space-y-3">
+          {/* Option 1: Windows NSIS Setup Installer (.exe) */}
+          <div className="rounded-xl border-2 border-[#11131C] bg-white p-4 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#0F111A] dark:shadow-[2px_2px_0px_#06070C]">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#4B55F6] text-white dark:border-[#353D5E]">
+                <MonitorDown className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-extrabold">
+                  Windows Setup Installer (.exe)
+                </p>
+                <p className="mt-0.5 text-xs text-[#3B4260] dark:text-[#B8C1E6]">
+                  Classic Next → Next → Install wizard with Desktop shortcut,
+                  System Tray, and native screen share.
+                </p>
+              </div>
+            </div>
+            <a
+              href={downloadUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ink-btn mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[#48E58B] px-4 py-2.5 text-sm font-extrabold text-[#11131C] dark:border-[#07090E]"
+            >
+              <Download className="h-4 w-4" />
+              <span>Download Setup (.exe)</span>
+              <ExternalLink className="h-3.5 w-3.5 opacity-75" />
+            </a>
+          </div>
+
+          {/* Option 2: Instant Browser-to-Desktop Install (PWA) */}
+          <div className="rounded-xl border-2 border-[#11131C] bg-white p-4 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#0F111A] dark:shadow-[2px_2px_0px_#06070C]">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#FDE047] text-[#11131C] dark:border-[#353D5E]">
+                {isInstalled ? (
+                  <CheckCircle2 className="h-5 w-5 text-[#15803D]" />
+                ) : (
+                  <Laptop className="h-5 w-5" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-extrabold">
+                  {isInstalled
+                    ? 'Desktop App Already Installed'
+                    : 'Quick Install (No Installer Needed)'}
+                </p>
+                <p className="mt-0.5 text-xs text-[#3B4260] dark:text-[#B8C1E6]">
+                  {isInstalled
+                    ? 'You are already running Voskchat in standalone desktop mode.'
+                    : isInstallable
+                      ? 'Installs Voskchat directly as a standalone PC window with its own shortcut.'
+                      : 'Open your browser menu (Chrome / Edge) and choose "Install Voskchat" or "Save and share → Install page as app".'}
+                </p>
+              </div>
+            </div>
+
+            {!isInstalled && isInstallable && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const accepted = await install();
+                  if (accepted) onClose();
+                }}
+                className="ink-btn mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[#4B55F6] px-4 py-2.5 text-sm font-extrabold text-white dark:border-[#353D5E]"
+              >
+                <Download className="h-4 w-4" />
+                <span>Install PC App Now</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

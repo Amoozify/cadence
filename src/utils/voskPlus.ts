@@ -84,7 +84,8 @@ export type AppWorldThemeId =
   | 'sakura'
   | 'ocean'
   | 'lavender'
-  | 'mocha';
+  | 'mocha'
+  | 'purple_glass';
 
 export interface VoskPlusThemePreset {
   id: AppWorldThemeId;
@@ -113,6 +114,19 @@ export const VOSK_PLUS_THEMES: VoskPlusThemePreset[] = [
     chatClass: 'bg-[#1D2235] text-[#F1F4FF]',
     accentClass: 'bg-[#4B55F6] text-white',
     previewAtmosphereClass: 'from-[#151928] via-[#1D2235] to-[#262E4D]',
+  },
+  {
+    id: 'purple_glass',
+    name: 'Purple Glass',
+    subtitle: 'Frosted obsidian-violet glass with soft translucent depth',
+    badgeText: 'FREE',
+    mode: 'dark',
+    requiresVoskPlus: false,
+    swatchClasses: ['bg-[#120A21]', 'bg-[#9333EA]', 'bg-[#C4B5FD]'],
+    sidebarClass: 'bg-[#160D28]/70 text-[#EDE9FE]',
+    chatClass: 'bg-[#1E1236]/65 text-[#F5F3FF]',
+    accentClass: 'bg-gradient-to-r from-[#7C3AED] to-[#C084FC] text-white',
+    previewAtmosphereClass: 'from-[#0E071B] via-[#2B1452] to-[#5B21B6]',
   },
   {
     id: 'cyberpunk',
@@ -274,8 +288,13 @@ export function isValidAppWorldThemeId(id: unknown): id is AppWorldThemeId {
     id === 'sakura' ||
     id === 'ocean' ||
     id === 'lavender' ||
-    id === 'mocha'
+    id === 'mocha' ||
+    id === 'purple_glass'
   );
+}
+
+export function isFreeAppWorldThemeId(id: AppWorldThemeId): boolean {
+  return id === 'default' || id === 'purple_glass';
 }
 
 export function getSavedAppWorldTheme(): AppWorldThemeId {
@@ -293,7 +312,10 @@ export function applyAppWorldTheme(
   isSubscribed: boolean
 ): AppWorldThemeId {
   const effective: AppWorldThemeId =
-    isSubscribed && isValidAppWorldThemeId(themeId) ? themeId : 'default';
+    isValidAppWorldThemeId(themeId) &&
+    (isSubscribed || isFreeAppWorldThemeId(themeId))
+      ? themeId
+      : 'default';
 
   if (typeof document !== 'undefined') {
     const root = document.documentElement;

@@ -62,6 +62,7 @@ import {
   VOSK_PLUS_THEMES,
   VoskPlusThemePreset,
 } from '../utils/voskPlus';
+import { AppIconPickerSection } from './AppIconPickerSection';
 
 interface CreateChannelModalProps {
   kind: 'voice' | 'text' | 'choose';
@@ -2345,36 +2346,61 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                   <p className="mt-1 text-xs text-[#8A95C5]">
                     Select your custom app interface aesthetic.
                   </p>
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <div className="mt-4 grid gap-3 sm:grid-cols-3">
                     <button
                       type="button"
                       onClick={() => {
                         setDraft((d) => ({ ...d, theme: 'periwinkle' }));
                         onPreviewTheme?.('light');
+                        if (activeWorldTheme === 'purple_glass') {
+                          onApplyWorldTheme?.(VOSK_PLUS_THEMES[0]);
+                        }
                       }}
-                      className={`flex flex-col rounded-xl border-2 border-[#11131C] p-3 text-left shadow-[2px_2px_0px_#11131C] ${
-                        draft.theme === 'periwinkle'
+                      className={`flex flex-col rounded-xl border-2 border-[#11131C] p-3 text-left shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 ${
+                        draft.theme === 'periwinkle' && activeWorldTheme !== 'purple_glass'
                           ? 'bg-[#4B55F6] text-white'
                           : 'bg-[#1E2235] text-[#C5CDFA]'
                       }`}
                     >
-                      <span className="text-xs font-extrabold">Periwinkle Light (Default)</span>
-                      <span className="text-[11px] opacity-85">Bright neo-cartoon periwinkle &amp; crisp ink</span>
+                      <span className="text-xs font-extrabold">Periwinkle Light</span>
+                      <span className="text-[11px] opacity-85">Bright studio periwinkle &amp; crisp ink</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => {
                         setDraft((d) => ({ ...d, theme: 'midnight' }));
                         onPreviewTheme?.('dark');
+                        if (activeWorldTheme === 'purple_glass') {
+                          onApplyWorldTheme?.(VOSK_PLUS_THEMES[0]);
+                        }
                       }}
-                      className={`flex flex-col rounded-xl border-2 border-[#11131C] p-3 text-left shadow-[2px_2px_0px_#11131C] ${
-                        draft.theme === 'midnight'
+                      className={`flex flex-col rounded-xl border-2 border-[#11131C] p-3 text-left shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 ${
+                        draft.theme === 'midnight' && activeWorldTheme !== 'purple_glass'
                           ? 'bg-[#11131C] text-white ring-2 ring-[#48E58B]'
                           : 'bg-[#1E2235] text-[#C5CDFA]'
                       }`}
                     >
                       <span className="text-xs font-extrabold">Midnight Dark</span>
                       <span className="text-[11px] opacity-85">Deep slate night mode &amp; emerald accents</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const pg = VOSK_PLUS_THEMES.find((t) => t.id === 'purple_glass');
+                        setDraft((d) => ({ ...d, theme: 'midnight' }));
+                        onPreviewTheme?.('dark');
+                        if (pg) {
+                          onApplyWorldTheme?.(pg);
+                        }
+                      }}
+                      className={`relative flex flex-col overflow-hidden rounded-xl border p-3 text-left backdrop-blur-md transition-transform hover:-translate-y-0.5 ${
+                        activeWorldTheme === 'purple_glass'
+                          ? 'border-[#C4B5FD] bg-gradient-to-br from-[#4C1D95]/85 via-[#2E1065]/80 to-[#160A2B]/90 text-white ring-2 ring-[#C084FC] shadow-[0_8px_24px_-8px_rgba(168,85,247,0.75)]'
+                          : 'border-[#A78BFA]/30 bg-gradient-to-br from-[#2E1065]/65 to-[#160A2B]/80 text-[#E9D5FF] hover:border-[#C084FC]/60'
+                      }`}
+                    >
+                      <span className="text-xs font-extrabold">Purple Glass ✨</span>
+                      <span className="text-[11px] opacity-85">Frosted obsidian-violet glass UI</span>
                     </button>
                   </div>
                 </div>
@@ -2473,6 +2499,11 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                     </div>
                   )}
                 </div>
+
+                <AppIconPickerSection
+                  hasVoskPlus={hasVoskPlus}
+                  onOpenVoskPlus={onOpenVoskPlus}
+                />
 
                 <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
                   <h3 className="font-display text-sm font-extrabold text-white">

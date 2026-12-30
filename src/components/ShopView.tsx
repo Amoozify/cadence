@@ -10,7 +10,6 @@ import {
   Menu,
   MessageSquare,
   MessageSquareOff,
-  PanelRight,
   Plus,
   Receipt,
   Search,
@@ -114,8 +113,6 @@ export const ShopView: React.FC<ShopViewProps> = ({
   onOpenVoskPlus,
   onOpenQuests,
   onOpenMobileSidebar,
-  isRightPanelOpen,
-  onToggleRightPanel,
 }) => {
   const resolvedVoskPlusTier =
     activeVoskPlusTier ??
@@ -456,20 +453,6 @@ export const ShopView: React.FC<ShopViewProps> = ({
           />
 
           <HeaderNotificationBell className="!h-9 !w-9" />
-
-          <button
-            type="button"
-            onClick={onToggleRightPanel}
-            aria-label="Toggle members sidebar"
-            aria-pressed={isRightPanelOpen}
-            className={`ink-btn flex h-9 w-9 items-center justify-center rounded-lg ${
-              isRightPanelOpen
-                ? 'bg-[#4B55F6] text-white'
-                : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
-            }`}
-          >
-            <PanelRight className="h-4 w-4" />
-          </button>
         </div>
       </header>
 

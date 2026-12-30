@@ -712,7 +712,7 @@ export const WatchTogetherModal: React.FC<WatchTogetherModalProps> = ({
       {/* Top Bar */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#2C3352] bg-[#121626] px-4 py-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#EC4899] text-white">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-[#22284A] text-[#96A7FF]">
             <Users className="h-5 w-5" />
           </div>
           <div className="min-w-0">
@@ -781,8 +781,8 @@ export const WatchTogetherModal: React.FC<WatchTogetherModalProps> = ({
         <div className="flex flex-1 items-center justify-center p-4">
           <div className="ink-card w-full max-w-lg space-y-5 rounded-3xl border-2 border-[#353D5E] bg-[#141827] p-6 sm:p-8">
             <div className="flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#EC4899]">
-                <Film className="h-6 w-6 text-white" />
+              <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[#22284A] text-[#96A7FF]">
+                <Film className="h-6 w-6" />
               </div>
               <div>
                 <h3 className="font-display text-xl font-black">Watch Together</h3>

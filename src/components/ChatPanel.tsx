@@ -3,6 +3,7 @@ import {
   AtSign,
   BarChart3,
   Bot,
+  ChevronRight,
   Clock,
   CornerUpLeft,
   Download,
@@ -15,6 +16,7 @@ import {
   Forward,
   Gift,
   Hash,
+  ImagePlus,
   Loader2,
   LogOut,
   Menu,
@@ -33,8 +35,10 @@ import {
   ShieldAlert,
   Smile,
   SmilePlus,
+  Sparkles,
   Trash2,
   UserCircle2,
+  UserPlus,
   Users,
   Video,
   VideoOff,
@@ -168,6 +172,10 @@ interface ChatPanelProps {
   onToggleDmCallMute?: () => void;
   onEndDmCall?: () => void;
   onJoinInvite?: (inviteCode: string) => Promise<string | null>;
+  onOpenInvite?: () => void;
+  onOpenServerSettings?: () => void;
+  onOpenCreateChannel?: () => void;
+  onOpenVoskPlus?: () => void;
   servers?: DiscordServer[];
   activeServer?: DiscordServer | null;
   disableInputReason?: string | null;
@@ -730,6 +738,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onToggleDmCallMute,
   onEndDmCall,
   onJoinInvite,
+  onOpenInvite,
+  onOpenServerSettings,
+  onOpenCreateChannel,
+  onOpenVoskPlus,
   servers,
   activeServer = null,
   disableInputReason = null,
@@ -2660,6 +2672,70 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   .
                 </p>
               </>
+            ) : mode === 'channel' && !showPinnedOnly && !searchQuery && activeServer ? (
+              <div className="vosk-card-pop mx-auto w-full max-w-md px-2 py-4">
+                <h2 className="font-display text-2xl font-extrabold leading-tight tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
+                  Welcome to
+                  <br />
+                  {activeServer.name}
+                </h2>
+                <p className="mx-auto mt-2 max-w-sm text-xs leading-relaxed font-medium text-[#3B4260] dark:text-[#B8C1E6]">
+                  This is your brand new server. Here are a few quick steps to
+                  help you get started in <span className="font-bold">#{title}</span>.
+                </p>
+
+                <div className="mt-5 space-y-2 text-left">
+                  {[
+                    {
+                      id: 'invite',
+                      label: 'Invite your friends',
+                      icon: <UserPlus className="h-[18px] w-[18px] stroke-[1.9]" />,
+                      onClick: onOpenInvite,
+                    },
+                    {
+                      id: 'icon',
+                      label: 'Personalize your server with an icon',
+                      icon: <ImagePlus className="h-[18px] w-[18px] stroke-[1.9]" />,
+                      onClick: onOpenServerSettings,
+                    },
+                    {
+                      id: 'first-msg',
+                      label: 'Send your first message',
+                      icon: <SendHorizontal className="h-[18px] w-[18px] stroke-[1.9]" />,
+                      onClick: () => inputRef.current?.focus(),
+                    },
+                    {
+                      id: 'channel',
+                      label: 'Create a voice or text channel',
+                      icon: <Plus className="h-[18px] w-[18px] stroke-[1.9]" />,
+                      onClick: onOpenCreateChannel,
+                    },
+                    {
+                      id: 'voskplus',
+                      label: 'Unlock perks with Vosk+',
+                      icon: <Sparkles className="h-[18px] w-[18px] stroke-[1.9]" />,
+                      onClick: onOpenVoskPlus,
+                    },
+                  ]
+                    .filter((step) => typeof step.onClick === 'function')
+                    .map((step) => (
+                      <button
+                        key={step.id}
+                        type="button"
+                        onClick={step.onClick}
+                        className="group flex w-full items-center gap-3.5 rounded-2xl border border-[#DCE1F5] bg-[#F5F7FF] px-3.5 py-2.5 text-left transition-colors duration-150 hover:bg-[#ECEFFF] dark:border-white/[0.06] dark:bg-[#1E2236] dark:hover:bg-[#262B44]"
+                      >
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] bg-[#E3E8FF] text-[#4B55F6] transition-colors duration-150 group-hover:bg-[#D7DFFF] dark:bg-[#22284A] dark:text-[#96A7FF] dark:group-hover:bg-[#283059]">
+                          {step.icon}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#11131C] dark:text-[#F1F4FF]">
+                          {step.label}
+                        </span>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-[#66708D] transition-transform duration-150 group-hover:translate-x-0.5 dark:text-[#7D87AD]" />
+                      </button>
+                    ))}
+                </div>
+              </div>
             ) : (
               <>
                 <p className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">

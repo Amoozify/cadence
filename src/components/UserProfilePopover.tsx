@@ -15,6 +15,7 @@ import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
 import { resolveProfileThemeStyle } from '../utils/profileThemes';
 import { ListeningActivityCard } from './ListeningActivityCard';
+import { GameActivityCard } from './GameActivityCard';
 import { MediaShelfCard } from './HangoutProfileAndVoiceWidgets';
 
 interface UserProfilePopoverProps {
@@ -142,7 +143,7 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
             }
           : undefined
       }
-      className="absolute bottom-full left-2 z-50 mb-2 max-h-[calc(100vh-88px)] w-[286px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#1E2336] dark:text-[#F1F4FF] dark:shadow-[4px_4px_0px_#06070C] sm:w-[296px]"
+      className="vosk-popover-in absolute bottom-full left-2 z-50 mb-2 max-h-[calc(100vh-88px)] w-[286px] overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[4px_4px_0px_#11131C] dark:border-[#323958] dark:bg-[#1E2336] dark:text-[#F1F4FF] dark:shadow-[4px_4px_0px_#06070C] sm:w-[296px]"
     >
       <div className="max-h-[calc(100vh-92px)] overflow-y-auto">
         {/* Top Banner matching Discord profile card */}
@@ -322,6 +323,26 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
               {memberSinceLabel}
             </p>
           </div>
+        )}
+
+        {/* Live PC Game Activity card (desktop app) */}
+        {selfMember.gameActivity && (
+          <GameActivityCard
+            compact
+            className="mt-1.5"
+            activity={selfMember.gameActivity}
+            styleOverride={
+              profileThemeStyle
+                ? {
+                    backgroundColor: profileThemeStyle.surfaceBg,
+                    borderColor: profileThemeStyle.surfaceBorder,
+                    color: profileThemeStyle.textColor,
+                  }
+                : undefined
+            }
+            textColor={profileThemeStyle?.textColor}
+            subTextColor={profileThemeStyle?.subTextColor}
+          />
         )}
 
         {/* Discord-style live "Listening to Vosk Music" Rich Presence card */}
