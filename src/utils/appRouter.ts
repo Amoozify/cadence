@@ -15,7 +15,6 @@ const HOME_DEST_ROUTES: Record<string, CenterDestination['kind']> = {
   '/music': 'music',
   '/movies': 'movies',
   '/games': 'games',
-  '/world': 'world',
   '/explore': 'explore',
   '/admin': 'admin',
 };
@@ -36,7 +35,6 @@ function safeDecode(segment: string): string {
 export function parseAppRoute(pathname: string, search: string): ParsedAppRoute {
   const path = normalizePath(pathname);
   const params = new URLSearchParams(search || '');
-  const worldCode = params.get('world')?.trim();
 
   if (path === '/login' || path === '/auth') {
     return {
@@ -124,16 +122,6 @@ export function parseAppRoute(pathname: string, search: string): ParsedAppRoute 
     };
   }
 
-  if (worldCode) {
-    return {
-      view: params.get('autostart') === '1' ? 'app' : 'landing',
-      navMode: 'home',
-      destination: { kind: 'world' },
-      serverId: null,
-      matched: true,
-    };
-  }
-
   if (params.get('autostart') === '1') {
     return {
       view: 'app',
@@ -178,8 +166,6 @@ export function buildAppPath(view: AppView, destination: CenterDestination): str
       return '/movies';
     case 'games':
       return '/games';
-    case 'world':
-      return '/world';
     case 'explore':
       return '/explore';
     case 'admin':
@@ -214,8 +200,6 @@ export function buildAppPageTitle(
       return 'Movies — Voskchat';
     case 'games':
       return 'Games — Voskchat';
-    case 'world':
-      return 'Vosk World — Voskchat';
     case 'explore':
       return 'Explore — Voskchat';
     case 'admin':

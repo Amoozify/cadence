@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import { ReelsIcon } from './ReelsIcon';
 import { GamesIcon } from './GamesIcon';
-import { VoskWorldIcon } from './VoskWorldIcon';
 import { DiscordServer, MemberPresence } from '../types/voice';
 import { PixelMascotLogo } from './PixelMascotLogo';
 import {
@@ -38,7 +37,6 @@ interface ServerRailProps {
   isMusicPlaying?: boolean;
   isMoviesActive?: boolean;
   isGamesActive?: boolean;
-  isWorldActive?: boolean;
   unreadByServer?: Record<string, number>;
   mentionUnreadByServer?: Record<string, number>;
   unreadDmNotifications?: UnreadDmNotification[];
@@ -47,7 +45,6 @@ interface ServerRailProps {
   onSelectMusic?: () => void;
   onSelectMovies?: () => void;
   onSelectGames?: () => void;
-  onSelectWorld?: () => void;
   onSelectDm?: (peerUid: string) => void;
   onSelectServer: (serverId: string) => void;
   onOpenCreateServer: () => void;
@@ -71,7 +68,6 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   isMusicPlaying = false,
   isMoviesActive = false,
   isGamesActive = false,
-  isWorldActive = false,
   unreadByServer = {},
   mentionUnreadByServer = {},
   unreadDmNotifications = [],
@@ -80,7 +76,6 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   onSelectMusic,
   onSelectMovies,
   onSelectGames,
-  onSelectWorld,
   onSelectDm,
   onSelectServer,
   onOpenCreateServer,
@@ -126,10 +121,10 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   };
 
   const hasAnyShortcut = Boolean(
-    onSelectExplore || onSelectMusic || onSelectMovies || onSelectGames || onSelectWorld
+    onSelectExplore || onSelectMusic || onSelectMovies || onSelectGames
   );
   const hasActiveShortcut = Boolean(
-    isExploreActive || isMusicActive || isMoviesActive || isGamesActive || isWorldActive
+    isExploreActive || isMusicActive || isMoviesActive || isGamesActive
   );
 
   const activeAppIcon = getAppIconSpec(appIconId);
@@ -556,32 +551,6 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                       }`}
                     >
                       <GamesIcon className="h-[22px] w-[22px]" />
-                    </button>
-                  </div>
-                )}
-
-                {onSelectWorld && (
-                  <div className="relative flex shrink-0 items-center">
-                    {isWorldActive && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -left-3 h-6 w-1 rounded-r-full bg-[#4B55F6] dark:bg-[#96A7FF]"
-                      />
-                    )}
-                    <button
-                      type="button"
-                      tabIndex={areAppsCollapsed ? -1 : 0}
-                      onClick={onSelectWorld}
-                      aria-label="Vosk World"
-                      title="Vosk World"
-                      aria-current={isWorldActive ? 'page' : undefined}
-                      className={`group relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[14px] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:focus-visible:ring-[#8B95FF] ${
-                        isWorldActive
-                          ? 'bg-[#4B55F6] ring-2 ring-[#96A7FF]/60'
-                          : 'bg-[#E3E8FF] hover:bg-[#D5DCFF] dark:bg-[#22284A] dark:hover:bg-[#2B335E]'
-                      }`}
-                    >
-                      <VoskWorldIcon active={isWorldActive} className="h-full w-full" />
                     </button>
                   </div>
                 )}
