@@ -7,6 +7,7 @@ import {
   WorldAvatarProjection,
   WorldLightingMood,
   WorldRemotePeerState,
+  WorldScreenQuad,
   WorldZoneId,
 } from './serverWorldRoom';
 
@@ -49,6 +50,7 @@ export interface ServerWorldCallbacks {
   onOpenCinema?: () => void;
   onCycleMood?: (next: WorldLightingMood) => void;
   onInteractNotice?: (text: string, emoji?: string) => void;
+  onScreenQuad?: (quad: WorldScreenQuad) => void;
 }
 
 interface SeatSpot {
@@ -606,6 +608,18 @@ function drawScreenCanvas(
   design: ServerWorldDesign
 ) {
   const { tvState, accentColor } = design;
+  if (tvState.mode === 'embed') {
+    ctx.fillStyle = '#050209';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(196,181,253,0.45)';
+    ctx.font = 'bold 28px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(tvState.title || 'Voskchat 3D Cinema', w / 2, h * 0.48);
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.font = '600 18px system-ui, sans-serif';
+    ctx.fillText('Full Movie Stream Active', w / 2, h * 0.54);
+    return;
+  }
   if (tvState.mode === 'ambient') {
     if (tvState.ambientPreset === 'fireplace') {
       const bg = ctx.createLinearGradient(0, 0, 0, h);
@@ -3259,7 +3273,10 @@ export function createServerWorldScene(
     remoteRigs.forEach((rig) => updateAvatarRig(rig, dt));
 
     // Animated Theater Curtains slide cleanly outside the giant unobstructed screen
-    const curtainsOpen = design.tvState.mode === 'video' || design.tvState.mode === 'ambient';
+    const curtainsOpen =
+      design.tvState.mode === 'video' ||
+      design.tvState.mode === 'ambient' ||
+      design.tvState.mode === 'embed';
     const targetCurtainX = curtainsOpen ? 7.8 : 7.15;
     leftCurtain.position.x = THREE.MathUtils.damp(leftCurtain.position.x, -targetCurtainX, 4, dt);
     rightCurtain.position.x = THREE.MathUtils.damp(rightCurtain.position.x, targetCurtainX, 4, dt);
@@ -3365,6 +3382,43 @@ export function createServerWorldScene(
     pushProj(selfMeta.uid, selfRig, true);
     remoteRigs.forEach((rig, uid) => pushProj(uid, rig, false));
     callbacks.onProjections(projections);
+
+    // Project the 4 corners of the giant 13.2m x 7.4m cinema screen for CSS3D full-movie iframe alignment
+    if (callbacks.onScreenQuad) {
+      const sz = -HALL_HALF_D + 0.34;
+      const sy = 4.25;
+      const hw = 6.6;
+      const hh = 3.7;
+      const projectCorner = (x: number, y: number, z: number) => {
+        _vec3.set(x, y, z).project(camera);
+        return {
+          x: (_vec3.x * 0.5 + 0.5) * cw,
+          y: (-_vec3.y * 0.5 + 0.5) * ch,
+          z: _vec3.z,
+        };
+      };
+      const tl = projectCorner(-hw, sy + hh, sz);
+      const tr = projectCorner(hw, sy + hh, sz);
+      const br = projectCorner(hw, sy - hh, sz);
+      const bl = projectCorner(-hw, sy - hh, sz);
+      const inFront =
+        camera.position.z > sz + 0.35 &&
+        tl.z > -1 &&
+        tl.z < 1 &&
+        tr.z > -1 &&
+        tr.z < 1 &&
+        br.z > -1 &&
+        br.z < 1 &&
+        bl.z > -1 &&
+        bl.z < 1;
+      callbacks.onScreenQuad({
+        visible: inFront,
+        tl: { x: tl.x, y: tl.y },
+        tr: { x: tr.x, y: tr.y },
+        br: { x: br.x, y: br.y },
+        bl: { x: bl.x, y: bl.y },
+      });
+    }
 
     netEmitAccum += dt;
     if (netEmitAccum >= 0.14) {

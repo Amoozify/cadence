@@ -23,11 +23,17 @@ export interface ServerWorldFurniture {
 }
 
 export interface ServerWorldTvState {
-  mode: 'idle' | 'ambient' | 'video';
+  mode: 'idle' | 'ambient' | 'video' | 'embed';
   ambientPreset: 'lofi' | 'fireplace' | 'rain' | 'aurora';
   title: string;
   url: string;
   isPlaying: boolean;
+  mediaId?: string;
+  tmdbId?: string;
+  mediaType?: 'movie' | 'series';
+  season?: number;
+  episode?: number;
+  updatedAt?: number;
 }
 
 export interface ServerWorldDesign {
@@ -217,3 +223,17 @@ export interface WorldRemotePeerState {
   reactionAtMs?: number;
   updatedAtMs: number;
 }
+
+export interface WorldScreenPoint {
+  x: number;
+  y: number;
+}
+
+export interface WorldScreenQuad {
+  visible: boolean;
+  tl: WorldScreenPoint;
+  tr: WorldScreenPoint;
+  br: WorldScreenPoint;
+  bl: WorldScreenPoint;
+}
+

@@ -12222,10 +12222,10 @@ export default function App() {
       <main className="relative flex min-w-0 flex-1 overflow-hidden">
         <div
           key={
-            destination.kind === 'dm'
-              ? `dm:${destination.peerUid}`
-              : destination.kind === 'text' || destination.kind === 'voice'
-                ? `${destination.serverId}:${destination.channelId}`
+            destination.kind === 'dm' || destination.kind === 'text'
+              ? 'chat'
+              : destination.kind === 'voice'
+                ? `voice:${destination.serverId}:${destination.channelId}`
                 : destination.kind
           }
           className="vosk-view-enter flex min-w-0 flex-1 overflow-hidden"

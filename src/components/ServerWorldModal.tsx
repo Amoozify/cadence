@@ -8,6 +8,7 @@ import {
   ChevronUp,
   Clapperboard,
   Compass,
+  ExternalLink,
   Eye,
   Film,
   Hand,
@@ -23,6 +24,7 @@ import {
   Palette,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   Search,
@@ -39,12 +41,14 @@ import {
 } from 'lucide-react';
 import { DiscordServer, MemberPresence } from '../types/voice';
 import {
+  MovieDetail,
   MovieMediaType,
   MovieSummary,
   fetchMovieDetail,
   fetchMoviesCatalog,
   getTrailerHlsUrl,
 } from '../lib/moviesEngine';
+import { ServerWorldNetClient } from '../lib/serverWorldNet';
 import {
   ServerWorldDesign,
   ServerWorldFurniture,
@@ -60,6 +64,7 @@ import {
   WorldAvatarProjection,
   WorldLightingMood,
   WorldRemotePeerState,
+  WorldScreenQuad,
   WorldZoneId,
   loadServerWorldDesign,
   saveServerWorldDesign,
@@ -69,6 +74,109 @@ import {
   ServerWorldSelfState,
   createServerWorldScene,
 } from '../lib/serverWorldScene';
+
+const EMBED_BASE_W = 1056;
+const EMBED_BASE_H = 592;
+
+function extractTmdbId(mediaId?: string): string | null {
+  if (!mediaId) return null;
+  const parts = mediaId.split(':');
+  return parts.length >= 3 && parts[2] ? parts[2] : null;
+}
+
+function buildFullMovieEmbedUrl(
+  tmdbId: string,
+  mediaType: 'movie' | 'series',
+  season = 1,
+  episode = 1
+): string {
+  if (mediaType === 'series') {
+    return `https://bingeapi.st/embed/tv/${encodeURIComponent(tmdbId)}/${Math.max(1, season)}/${Math.max(1, episode)}`;
+  }
+  return `https://bingeapi.st/embed/movie/${encodeURIComponent(tmdbId)}`;
+}
+
+/**
+ * Solves an 8x8 linear system (Gaussian elimination with partial pivoting)
+ * to map the rectangle (0,0)-(w,h) onto any projected 3D screen quad via CSS matrix3d.
+ */
+function computeScreenMatrix3d(
+  quad: WorldScreenQuad,
+  w: number,
+  h: number
+): string | null {
+  const { tl, tr, br, bl } = quad;
+  // Quick signed area sanity check (avoid inverted/degenerate quads)
+  const area =
+    (tl.x * tr.y - tr.x * tl.y) +
+    (tr.x * br.y - br.x * tr.y) +
+    (br.x * bl.y - bl.x * br.y) +
+    (bl.x * tl.y - tl.x * bl.y);
+  if (!Number.isFinite(area) || area < 900) return null;
+
+  const src = [
+    [0, 0],
+    [w, 0],
+    [w, h],
+    [0, h],
+  ];
+  const dst = [
+    [tl.x, tl.y],
+    [tr.x, tr.y],
+    [br.x, br.y],
+    [bl.x, bl.y],
+  ];
+
+  const A: number[][] = [];
+  const b: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const [sx, sy] = src[i];
+    const [dx, dy] = dst[i];
+    A.push([sx, sy, 1, 0, 0, 0, -dx * sx, -dx * sy]);
+    b.push(dx);
+    A.push([0, 0, 0, sx, sy, 1, -dy * sx, -dy * sy]);
+    b.push(dy);
+  }
+
+  for (let i = 0; i < 8; i++) {
+    let maxRow = i;
+    let maxVal = Math.abs(A[i][i]);
+    for (let r = i + 1; r < 8; r++) {
+      const val = Math.abs(A[r][i]);
+      if (val > maxVal) {
+        maxVal = val;
+        maxRow = r;
+      }
+    }
+    if (maxVal < 1e-9) return null;
+    if (maxRow !== i) {
+      const tmpA = A[i];
+      A[i] = A[maxRow];
+      A[maxRow] = tmpA;
+      const tmpB = b[i];
+      b[i] = b[maxRow];
+      b[maxRow] = tmpB;
+    }
+    const pivot = A[i][i];
+    for (let r = i + 1; r < 8; r++) {
+      const factor = A[r][i] / pivot;
+      if (factor === 0) continue;
+      for (let c = i; c < 8; c++) A[r][c] -= factor * A[i][c];
+      b[r] -= factor * b[i];
+    }
+  }
+
+  const hMat = new Array<number>(8).fill(0);
+  for (let i = 7; i >= 0; i--) {
+    let sum = b[i];
+    for (let c = i + 1; c < 8; c++) sum -= A[i][c] * hMat[c];
+    hMat[i] = sum / A[i][i];
+  }
+
+  const [a, b1, c, d, e, f, g, h1] = hMat;
+  if (!hMat.every(Number.isFinite)) return null;
+  return `matrix3d(${a}, ${d}, 0, ${g}, ${b1}, ${e}, 0, ${h1}, 0, 0, 1, 0, ${c}, ${f}, 0, 1)`;
+}
 
 interface ServerWorldModalProps {
   server: DiscordServer;
@@ -115,8 +223,14 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   const hlsRef = useRef<Hls | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const fileUrlRef = useRef<string | null>(null);
-  const channelRef = useRef<BroadcastChannel | null>(null);
+  const netRef = useRef<ServerWorldNetClient | null>(null);
   const remotePeersRef = useRef<Map<string, WorldRemotePeerState>>(new Map());
+  const lastSelfStateRef = useRef<Omit<WorldRemotePeerState, 'updatedAtMs'> | null>(null);
+  const lastNetSendAtRef = useRef(0);
+  const lastNetSigRef = useRef('');
+  const lastDesignStampRef = useRef(0);
+  const embedWrapRef = useRef<HTMLDivElement | null>(null);
+  const theaterExpandedRef = useRef(false);
   const bubbleTimerRef = useRef<number | null>(null);
   const reactionTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
@@ -146,6 +260,9 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   const [videoCurrentTime, setVideoCurrentTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
   const [freeLookEnabled, setFreeLookEnabled] = useState(false);
+  const [theaterExpanded, setTheaterExpanded] = useState(false);
+  const [embedReloadKey, setEmbedReloadKey] = useState(0);
+  const [activeDetail, setActiveDetail] = useState<MovieDetail | null>(null);
   const needsStartResetRef = useRef(false);
 
   // Voskchat 3D Cinema Movie Catalog state
@@ -169,6 +286,21 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   selfReactionRef.current = selfReaction;
   const selfSpeakingRef = useRef(selfSpeaking);
   selfSpeakingRef.current = selfSpeaking;
+  theaterExpandedRef.current = theaterExpanded;
+
+  const activeEmbedUrl = useMemo(() => {
+    const tv = design.tvState;
+    if (tv.mode !== 'embed') return null;
+    if (tv.tmdbId) {
+      return buildFullMovieEmbedUrl(
+        tv.tmdbId,
+        tv.mediaType === 'series' ? 'series' : 'movie',
+        tv.season ?? 1,
+        tv.episode ?? 1
+      );
+    }
+    return tv.url || null;
+  }, [design.tvState]);
 
   const showNotice = useCallback((text: string, emoji?: string) => {
     setInteractNotice({ text, emoji });
@@ -185,12 +317,20 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         saveServerWorldDesign(server.id, next);
         controllerRef.current?.updateDesign(next);
         if (broadcast) {
-          channelRef.current?.postMessage({ type: 'design', design: next, uid: selfMember.uid });
+          const stamp = Date.now();
+          lastDesignStampRef.current = stamp;
+          netRef.current?.sendDesign(
+            {
+              ...next,
+              tvState: { ...next.tvState, updatedAt: stamp },
+            },
+            stamp
+          );
         }
         return next;
       });
     },
-    [server.id, selfMember.uid]
+    [server.id]
   );
 
   // Destroy any active HLS instance cleanly
@@ -201,56 +341,98 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     }
   }, []);
 
-  // BroadcastChannel multi-tab / local room sync
+  // Real cross-browser & cross-device multiplayer room sync (WebSocket hub + BroadcastChannel mirror)
   useEffect(() => {
-    if (typeof BroadcastChannel === 'undefined') return;
-    const ch = new BroadcastChannel(`vosk_world_${server.id}`);
-    channelRef.current = ch;
+    const syncPeerCount = () => {
+      const arr = Array.from(remotePeersRef.current.values());
+      setPeerCount(1 + arr.length);
+      controllerRef.current?.syncRemotePeers(arr);
+    };
 
-    const prune = () => {
+    const client = new ServerWorldNetClient(
+      server.id,
+      {
+        uid: selfMember.uid,
+        displayName: selfMember.displayName,
+        outfitColor: designRef.current.avatarOutfit,
+        hairColor: designRef.current.avatarHair,
+      },
+      {
+        onPeerState: (uid, peerState) => {
+          remotePeersRef.current.set(uid, peerState);
+          syncPeerCount();
+        },
+        onPeerLeave: (uid) => {
+          if (remotePeersRef.current.delete(uid)) {
+            syncPeerCount();
+          }
+        },
+        onRequestState: () => {
+          if (lastSelfStateRef.current) {
+            client.sendPeerState(lastSelfStateRef.current);
+          }
+          if (lastDesignStampRef.current > 0 || designRef.current.tvState.mode === 'embed') {
+            client.sendDesign(designRef.current, lastDesignStampRef.current || 1);
+          }
+        },
+        onDesignUpdate: (incomingDesign, _senderUid, updatedAt) => {
+          if (updatedAt < lastDesignStampRef.current) return;
+          lastDesignStampRef.current = updatedAt;
+          setDesign(incomingDesign);
+          saveServerWorldDesign(server.id, incomingDesign);
+          controllerRef.current?.updateDesign(incomingDesign);
+          if (incomingDesign.tvState.mode !== 'video') {
+            controllerRef.current?.attachVideoElement(null);
+            setVideoPlaying(false);
+          }
+        },
+        onChatMessage: (msg) => {
+          setChatLog((prev) =>
+            prev.some((m) => m.id === msg.id)
+              ? prev
+              : [...prev.slice(-24), { id: msg.id, name: msg.name, text: msg.text }]
+          );
+        },
+      }
+    );
+    netRef.current = client;
+    client.connect();
+
+    const pruneTimer = window.setInterval(() => {
       const now = Date.now();
       let changed = false;
       remotePeersRef.current.forEach((p, uid) => {
-        if (now - p.updatedAtMs > 5000) {
+        if (now - p.updatedAtMs > 12000) {
           remotePeersRef.current.delete(uid);
           changed = true;
         }
       });
-      if (changed) {
-        const arr = Array.from(remotePeersRef.current.values());
-        setPeerCount(1 + arr.length);
-        controllerRef.current?.syncRemotePeers(arr);
-      }
-    };
-    const pruneTimer = window.setInterval(prune, 2000);
-
-    ch.onmessage = (ev) => {
-      const msg = ev.data;
-      if (!msg || msg.uid === selfMember.uid) return;
-      if (msg.type === 'peer_state') {
-        remotePeersRef.current.set(msg.uid, {
-          ...msg.state,
-          updatedAtMs: Date.now(),
-        });
-        const arr = Array.from(remotePeersRef.current.values());
-        setPeerCount(1 + arr.length);
-        controllerRef.current?.syncRemotePeers(arr);
-      } else if (msg.type === 'design' && msg.design) {
-        setDesign(msg.design);
-        saveServerWorldDesign(server.id, msg.design);
-        controllerRef.current?.updateDesign(msg.design);
-      } else if (msg.type === 'chat' && msg.text) {
-        setChatLog((prev) => [...prev.slice(-24), { id: msg.id, name: msg.name, text: msg.text }]);
-      }
-    };
+      if (changed) syncPeerCount();
+    }, 3000);
 
     return () => {
       window.clearInterval(pruneTimer);
-      ch.postMessage({ type: 'leave', uid: selfMember.uid });
-      ch.close();
-      channelRef.current = null;
+      client.disconnect();
+      netRef.current = null;
+      remotePeersRef.current.clear();
     };
-  }, [server.id, selfMember.uid]);
+  }, [server.id, selfMember.uid, selfMember.displayName]);
+
+  // Fetch series metadata when restoring or receiving an embedded series remotely
+  useEffect(() => {
+    const tv = design.tvState;
+    if (tv.mode !== 'embed' || tv.mediaType !== 'series' || !tv.mediaId) return;
+    if (activeDetail?.id === tv.mediaId) return;
+    let cancelled = false;
+    fetchMovieDetail('series', tv.mediaId)
+      .then((detail) => {
+        if (!cancelled) setActiveDetail(detail);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [design.tvState.mode, design.tvState.mediaType, design.tvState.mediaId, activeDetail?.id]);
 
   // Mount Three.js grand hall + backyard courtyard scene once
   useEffect(() => {
@@ -279,21 +461,44 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
           showNotice(`Lighting: ${next}`, '💡');
         },
         onInteractNotice: (text, emoji) => showNotice(text, emoji),
+        onScreenQuad: (quad) => {
+          const el = embedWrapRef.current;
+          if (!el || theaterExpandedRef.current) return;
+          if (!quad.visible) {
+            el.style.visibility = 'hidden';
+            return;
+          }
+          const mat = computeScreenMatrix3d(quad, EMBED_BASE_W, EMBED_BASE_H);
+          if (!mat) {
+            el.style.visibility = 'hidden';
+            return;
+          }
+          el.style.visibility = 'visible';
+          el.style.transform = mat;
+        },
         onSelfMove: (state: ServerWorldSelfState) => {
-          channelRef.current?.postMessage({
-            type: 'peer_state',
-            uid: selfMember.uid,
-            state: {
-              ...state,
-              outfitColor: designRef.current.avatarOutfit,
-              hairColor: designRef.current.avatarHair,
-              isSpeaking: selfSpeakingRef.current,
-              bubbleText: selfBubbleRef.current,
-              bubbleAtMs: selfBubbleRef.current ? Date.now() : 0,
-              reactionEmoji: selfReactionRef.current,
-              reactionAtMs: selfReactionRef.current ? Date.now() : 0,
-            },
-          });
+          const packet: Omit<WorldRemotePeerState, 'updatedAtMs'> = {
+            ...state,
+            outfitColor: designRef.current.avatarOutfit,
+            hairColor: designRef.current.avatarHair,
+            isSpeaking: selfSpeakingRef.current,
+            bubbleText: selfBubbleRef.current,
+            bubbleAtMs: selfBubbleRef.current ? Date.now() : 0,
+            reactionEmoji: selfReactionRef.current,
+            reactionAtMs: selfReactionRef.current ? Date.now() : 0,
+          };
+          lastSelfStateRef.current = packet;
+          const now = Date.now();
+          const sig = `${Math.round(state.x * 50)}:${Math.round(state.z * 50)}:${Math.round(
+            state.rotY * 20
+          )}:${state.isSitting ? 1 : 0}:${state.isMoving ? 1 : 0}:${packet.isSpeaking ? 1 : 0}:${
+            packet.outfitColor ?? ''
+          }:${packet.hairColor ?? ''}:${packet.bubbleText ?? ''}:${packet.reactionEmoji ?? ''}`;
+          if (sig !== lastNetSigRef.current || now - lastNetSendAtRef.current >= 1800) {
+            lastNetSigRef.current = sig;
+            lastNetSendAtRef.current = now;
+            netRef.current?.sendPeerState(packet);
+          }
         },
       }
     );
@@ -480,6 +685,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
       setVideoError(null);
       setVideoCurrentTime(0);
       setVideoDuration(0);
+      setTheaterExpanded(false);
       needsStartResetRef.current = true;
       destroyHls();
 
@@ -553,6 +759,8 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
             mode: 'video',
             title,
             url: opts?.isBlob ? '' : src,
+            tmdbId: undefined,
+            mediaId: undefined,
             isPlaying: true,
           },
         }));
@@ -570,8 +778,53 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   const handleSelectMovie = async (item: MovieSummary) => {
     setLoadingMovieId(item.id);
     setVideoError(null);
+    const tmdbId = extractTmdbId(item.id);
+
+    // Primary path: play the FULL movie or series using the exact same player as the Movies section!
+    if (tmdbId) {
+      stopVideoPlayback();
+      const mediaType: 'movie' | 'series' = item.type === 'series' ? 'series' : 'movie';
+      const embedUrl = buildFullMovieEmbedUrl(tmdbId, mediaType, 1, 1);
+      setTheaterExpanded(false);
+      setActiveDetail(null);
+      setEmbedReloadKey((k) => k + 1);
+      controllerRef.current?.focusCameraPreset('cinema');
+      commitDesign((d) => ({
+        ...d,
+        lightingMood: 'cinema',
+        tvState: {
+          ...d.tvState,
+          mode: 'embed',
+          title: item.title,
+          url: embedUrl,
+          mediaId: item.id,
+          tmdbId,
+          mediaType,
+          season: 1,
+          episode: 1,
+          isPlaying: true,
+        },
+      }));
+      setActiveDrawer('none');
+      showNotice(
+        mediaType === 'series'
+          ? `Full series on screen: ${item.title} S1E1`
+          : `Full movie on screen: ${item.title}`,
+        '🎬'
+      );
+      setLoadingMovieId(null);
+
+      // Load full details in the background for series episode picking & optional trailer switch
+      fetchMovieDetail(item.type, item.id)
+        .then((detail) => setActiveDetail(detail))
+        .catch(() => undefined);
+      return;
+    }
+
+    // Fallback: HLS trailer on 3D canvas if item has no TMDB ID
     try {
       const detail = await fetchMovieDetail(item.type, item.id);
+      setActiveDetail(detail);
       const vid = detail.trailers?.[0]?.id || item.trailerIds?.[0];
       if (!vid) {
         setVideoError(`"${item.title}" has no playable stream right now.`);
@@ -583,6 +836,46 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
       setVideoError(`Could not load "${item.title}" for the 3D cinema.`);
     } finally {
       setLoadingMovieId(null);
+    }
+  };
+
+  const handleSelectSeasonEpisode = (nextSeason: number, nextEpisode: number) => {
+    const tv = design.tvState;
+    if (!tv.tmdbId) return;
+    const url = buildFullMovieEmbedUrl(tv.tmdbId, 'series', nextSeason, nextEpisode);
+    setEmbedReloadKey((k) => k + 1);
+    commitDesign((d) => ({
+      ...d,
+      tvState: {
+        ...d.tvState,
+        mode: 'embed',
+        url,
+        season: nextSeason,
+        episode: nextEpisode,
+        isPlaying: true,
+      },
+    }));
+    showNotice(`${tv.title} · S${nextSeason} E${nextEpisode}`, '📺');
+  };
+
+  const handleSwitchToTrailer = async () => {
+    const tv = design.tvState;
+    if (!tv.mediaId) return;
+    try {
+      const detail =
+        activeDetail && activeDetail.id === tv.mediaId
+          ? activeDetail
+          : await fetchMovieDetail(tv.mediaType === 'series' ? 'series' : 'movie', tv.mediaId);
+      setActiveDetail(detail);
+      const vid = detail.trailers?.[0]?.id;
+      if (!vid) {
+        showNotice('No trailer available for this title', '⚠️');
+        return;
+      }
+      setTheaterExpanded(false);
+      await playStreamOnWall(getTrailerHlsUrl(vid), tv.title, { isHls: true });
+    } catch {
+      showNotice('Could not load trailer stream', '⚠️');
     }
   };
 
@@ -605,12 +898,12 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     setChatLog((prev) => [...prev.slice(-24), { id, name: selfMember.displayName, text: trimmed }]);
     setSelfBubble(trimmed);
     controllerRef.current?.setSelfBubble(trimmed);
-    channelRef.current?.postMessage({
-      type: 'chat',
+    netRef.current?.sendChat({
       id,
       uid: selfMember.uid,
       name: selfMember.displayName,
       text: trimmed,
+      ts: Date.now(),
     });
     if (bubbleTimerRef.current) window.clearTimeout(bubbleTimerRef.current);
     bubbleTimerRef.current = window.setTimeout(() => {
@@ -698,6 +991,53 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
             : 'cursor-grab active:cursor-grabbing'
         }`}
       />
+
+      {/* Full Movie / Series Player locked in 3D perspective onto the villa cinema screen */}
+      {activeEmbedUrl && (
+        <div
+          ref={embedWrapRef}
+          style={
+            theaterExpanded
+              ? {
+                  position: 'absolute',
+                  inset: '62px 4vw 126px 4vw',
+                  width: 'auto',
+                  height: 'auto',
+                  transform: 'none',
+                  visibility: 'visible',
+                  zIndex: 25,
+                }
+              : {
+                  position: 'absolute',
+                  left: 0,
+                  top: 0,
+                  width: `${EMBED_BASE_W}px`,
+                  height: `${EMBED_BASE_H}px`,
+                  transformOrigin: '0 0',
+                  visibility: 'hidden',
+                  zIndex: 2,
+                }
+          }
+          className={`overflow-hidden bg-black ${
+            theaterExpanded
+              ? 'mx-auto aspect-video max-h-[calc(100dvh-200px)] max-w-[1280px] rounded-2xl border-2 border-[#c4b5fd]/50 shadow-[0_24px_80px_rgba(0,0,0,0.85)]'
+              : 'rounded-[2px]'
+          } ${
+            freeLookEnabled || activeDrawer !== 'none'
+              ? 'pointer-events-none'
+              : 'pointer-events-auto'
+          }`}
+        >
+          <iframe
+            key={`${activeEmbedUrl}#${embedReloadKey}`}
+            src={activeEmbedUrl}
+            title={`${design.tvState.title} - Full Player`}
+            allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+            allowFullScreen
+            className="h-full w-full border-0 bg-black"
+          />
+        </div>
+      )}
 
       {/* Projected 2D Avatar Name Tags & Speech Bubbles (no backdrop-filter over WebGL) */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -801,7 +1141,127 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         </div>
       )}
 
-      {/* Compact Floating Cinema Seek Bar when movie is playing */}
+      {/* Compact Floating Cinema Bar when FULL MOVIE / SERIES embed is active */}
+      {!dockCollapsed && activeDrawer === 'none' && design.tvState.mode === 'embed' && (
+        <div className="pointer-events-auto absolute bottom-[112px] left-1/2 z-30 flex max-w-[94vw] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-[#c4b5fd]/35 bg-[#140d21]/95 px-3 py-2 shadow-2xl">
+          <span className="rounded-md bg-[#7c3aed]/35 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-[#e9d5ff]">
+            {design.tvState.mediaType === 'series'
+              ? `S${design.tvState.season ?? 1} E${design.tvState.episode ?? 1}`
+              : 'FULL MOVIE'}
+          </span>
+          <span className="max-w-[160px] truncate text-xs font-extrabold text-white">
+            {design.tvState.title}
+          </span>
+
+          {design.tvState.mediaType === 'series' && activeDetail?.seasons?.length ? (
+            <div className="flex items-center gap-1">
+              <select
+                aria-label="Season"
+                value={design.tvState.season ?? 1}
+                onChange={(e) => handleSelectSeasonEpisode(Number(e.target.value), 1)}
+                className="rounded-lg border border-white/15 bg-black/50 px-1.5 py-1 text-[10px] font-bold text-white focus:border-[#a855f7] focus:outline-none"
+              >
+                {activeDetail.seasons.map((s) => (
+                  <option key={s} value={s} className="bg-[#140d21]">
+                    S{s}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Episode"
+                value={design.tvState.episode ?? 1}
+                onChange={(e) =>
+                  handleSelectSeasonEpisode(design.tvState.season ?? 1, Number(e.target.value))
+                }
+                className="rounded-lg border border-white/15 bg-black/50 px-1.5 py-1 text-[10px] font-bold text-white focus:border-[#a855f7] focus:outline-none"
+              >
+                {(
+                  activeDetail.episodes.filter(
+                    (ep) => ep.season === (design.tvState.season ?? 1)
+                  ).length > 0
+                    ? activeDetail.episodes
+                        .filter((ep) => ep.season === (design.tvState.season ?? 1))
+                        .map((ep) => ep.episode)
+                    : Array.from({ length: 12 }, (_, i) => i + 1)
+                ).map((epNum) => (
+                  <option key={epNum} value={epNum} className="bg-[#140d21]">
+                    E{epNum}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={() => {
+              setTheaterExpanded(false);
+              controllerRef.current?.focusCameraPreset('cinema');
+            }}
+            title="Focus 3D Screen"
+            className="rounded-lg border border-white/15 bg-white/10 px-2 py-1 text-[10px] font-bold text-white hover:bg-white/20"
+          >
+            3D Wall
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTheaterExpanded((v) => !v)}
+            title={theaterExpanded ? 'Back to 3D Wall' : 'Expand Theater View'}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold ${
+              theaterExpanded
+                ? 'bg-[#7c3aed] text-white'
+                : 'border border-white/15 bg-white/10 text-white hover:bg-white/20'
+            }`}
+          >
+            <ExternalLink className="h-3 w-3" />
+            <span>{theaterExpanded ? 'Minimize' : 'Theater'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleSwitchToTrailer()}
+            title="Switch to Trailer"
+            className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-bold text-white/75 hover:bg-white/15 hover:text-white"
+          >
+            Trailer
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setEmbedReloadKey((k) => k + 1)}
+            title="Reload player"
+            className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
+          >
+            <RefreshCw className="h-3 w-3" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setTheaterExpanded(false);
+              stopVideoPlayback();
+              commitDesign((d) => ({
+                ...d,
+                tvState: {
+                  ...d.tvState,
+                  mode: 'idle',
+                  title: 'Voskchat 3D Cinema',
+                  url: '',
+                  tmdbId: undefined,
+                  mediaId: undefined,
+                },
+              }));
+            }}
+            title="Close movie"
+            className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F43F5E]/25 text-[#fda4af] hover:bg-[#F43F5E]/40"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Compact Floating Cinema Seek Bar when direct video/trailer is playing */}
       {!dockCollapsed && activeDrawer === 'none' && design.tvState.mode === 'video' && (
         <div className="pointer-events-auto absolute bottom-[112px] left-1/2 flex w-[min(560px,92vw)] -translate-x-1/2 items-center gap-2 rounded-2xl border border-[#c4b5fd]/30 bg-[#140d21]/95 px-3 py-2 shadow-2xl">
           <button
@@ -883,7 +1343,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
               <div>
                 <h3 className="text-sm font-extrabold text-white">Voskchat 3D Cinema</h3>
                 <p className="text-[11px] text-[#a78bfa]">
-                  Stream movies directly onto your grand hall theater screen
+                  Watch full movies &amp; series on your 3D villa theater screen
                 </p>
               </div>
             </div>
@@ -977,7 +1437,8 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
                   {movies.map((item) => {
                     const isLoadingThis = loadingMovieId === item.id;
                     const isPlayingThis =
-                      design.tvState.mode === 'video' && design.tvState.title === item.title;
+                      (design.tvState.mode === 'video' || design.tvState.mode === 'embed') &&
+                      design.tvState.title === item.title;
                     return (
                       <button
                         key={item.id}
@@ -1038,6 +1499,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
                     key={show.id}
                     type="button"
                     onClick={() => {
+                      setTheaterExpanded(false);
                       stopVideoPlayback();
                       commitDesign((d) => ({
                         ...d,
@@ -1046,6 +1508,9 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
                           mode: 'ambient',
                           ambientPreset: show.id,
                           title: show.label,
+                          url: '',
+                          tmdbId: undefined,
+                          mediaId: undefined,
                           isPlaying: true,
                         },
                       }));
@@ -1198,6 +1663,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  setTheaterExpanded(false);
                   stopVideoPlayback();
                   commitDesign((d) => ({
                     ...d,
@@ -1206,6 +1672,8 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
                       mode: 'idle',
                       title: 'Voskchat 3D Cinema',
                       url: '',
+                      tmdbId: undefined,
+                      mediaId: undefined,
                     },
                   }));
                 }}

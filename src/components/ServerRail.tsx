@@ -338,13 +338,13 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               />
               <button
                 type="button"
+                onPointerDown={() => dismissServerHoverImmediately()}
                 onClick={() => {
                   dismissServerHoverImmediately();
                   onSelectServer(srv.id);
                 }}
                 onMouseEnter={(e) => showServerHover(srv.id, e.currentTarget)}
                 onMouseLeave={() => hideServerHover(srv.id)}
-                onFocus={(e) => showServerHover(srv.id, e.currentTarget)}
                 onBlur={() => hideServerHover(srv.id)}
                 aria-label={`Open ${srv.name}${
                   unreadCount > 0 ? ` (${unreadCount} unread)` : ''
@@ -621,9 +621,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             left: hoveredServerState.left,
             top: hoveredServerState.top,
             opacity: tooltipVisible ? 1 : 0,
-            transform: tooltipVisible
-              ? 'translate3d(0, -50%, 0) scale(1)'
-              : 'translate3d(-8px, -50%, 0) scale(0.95)',
+            transform: 'translate3d(0, -50%, 0)',
           }}
           className="vosk-rail-tooltip pointer-events-none fixed z-[80] w-max max-w-[260px] rounded-xl border-2 border-[#11131C] bg-[#181B28] px-3.5 py-2.5 text-[#F1F4FF] shadow-[4px_4px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[4px_4px_0px_#06070C]"
         >
@@ -633,7 +631,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             className="absolute -left-[7px] top-1/2 h-3 w-3 -translate-y-1/2 rotate-45 border-b-2 border-l-2 border-[#11131C] bg-[#181B28] dark:border-[#353D5E]"
           />
 
-          <div key={hoveredServer.id} className="vosk-rail-tooltip-content">
+          <div className="vosk-rail-tooltip-content">
             {/* Server Header */}
             <div className="flex items-center gap-2">
               <Globe className="h-4 w-4 shrink-0 text-[#CBD3F2]" />

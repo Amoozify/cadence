@@ -1,0 +1,370 @@
+import { resolveRealtimeEndpointOrder } from './realtimeConfig';
+import type { ServerWorldDesign, WorldRemotePeerState } from './serverWorldRoom';
+
+export interface ServerWorldPeerMeta {
+  uid: string;
+  displayName: string;
+  outfitColor?: string;
+  hairColor?: string;
+}
+
+export interface ServerWorldChatPacket {
+  id: string;
+  uid: string;
+  name: string;
+  text: string;
+  ts: number;
+}
+
+export interface ServerWorldNetCallbacks {
+  onStatusChange?: (status: 'connecting' | 'connected' | 'offline') => void;
+  onPeerState?: (uid: string, state: WorldRemotePeerState) => void;
+  onPeerLeave?: (uid: string) => void;
+  onDesignUpdate?: (design: ServerWorldDesign, senderUid: string, updatedAt: number) => void;
+  onChatMessage?: (msg: ServerWorldChatPacket) => void;
+  onRequestState?: (requesterUid: string) => void;
+}
+
+function sanitizeServerTopicId(serverId: string): string {
+  const cleaned = serverId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+  return cleaned || 'default';
+}
+
+/**
+ * Real-time multiplayer client for the Server 3D Villa.
+ * Uses Voskchat's proven Phoenix Presence + Broadcast WebSocket hub
+ * (same transport as VoskWorldNetClient & MediaPartyNetClient) so users on
+ * different browsers, devices, and networks see each other walk, sit, chat,
+ * and watch the same full movie together in real time.
+ * Also mirrors over BroadcastChannel for instant zero-latency same-browser tabs.
+ */
+export class ServerWorldNetClient {
+  private readonly topic: string;
+  private readonly bcName: string;
+  private readonly selfMeta: ServerWorldPeerMeta;
+  private readonly callbacks: ServerWorldNetCallbacks;
+
+  private ws: WebSocket | null = null;
+  private bc: BroadcastChannel | null = null;
+  private closedByUser = false;
+  private refCounter = 1;
+  private endpointIdx = 0;
+  private heartbeatTimer: number | null = null;
+  private reconnectTimer: number | null = null;
+  private lastHelloSentAt = 0;
+
+  constructor(
+    serverId: string,
+    selfMeta: ServerWorldPeerMeta,
+    callbacks: ServerWorldNetCallbacks
+  ) {
+    const safeId = sanitizeServerTopicId(serverId);
+    this.topic = `srvworld:${safeId}`;
+    this.bcName = `vosk_world_${serverId}`;
+    this.selfMeta = selfMeta;
+    this.callbacks = callbacks;
+  }
+
+  public connect(): void {
+    if (this.closedByUser) return;
+    this.openBroadcastChannel();
+    this.openSocket();
+  }
+
+  public disconnect(): void {
+    this.closedByUser = true;
+    this.clearTimers();
+    this.sendBroadcast('world:leave', { uid: this.selfMeta.uid });
+    if (this.bc) {
+      try {
+        this.bc.close();
+      } catch {
+        // ignore close failure
+      }
+      this.bc = null;
+    }
+    if (this.ws) {
+      try {
+        if (this.ws.readyState === WebSocket.OPEN) {
+          this.sendFrame({
+            topic: this.topic,
+            event: 'presence',
+            payload: { event: 'untrack' },
+          });
+          this.sendFrame({
+            topic: this.topic,
+            event: 'phx_leave',
+            ref: String(this.refCounter++),
+            payload: {},
+          });
+        }
+        this.ws.close();
+      } catch {
+        // ignore close failure
+      }
+      this.ws = null;
+    }
+  }
+
+  public sendPeerState(state: Omit<WorldRemotePeerState, 'updatedAtMs'>): void {
+    this.sendBroadcast('world:peer', {
+      uid: this.selfMeta.uid,
+      state,
+    });
+  }
+
+  public sendDesign(design: ServerWorldDesign, updatedAt: number = Date.now()): void {
+    this.sendBroadcast('world:design', {
+      uid: this.selfMeta.uid,
+      design,
+      updatedAt,
+    });
+  }
+
+  public sendChat(msg: ServerWorldChatPacket): void {
+    this.sendBroadcast('world:chat', {
+      ...msg,
+    });
+  }
+
+  public requestSync(): void {
+    const now = Date.now();
+    if (now - this.lastHelloSentAt < 600) return;
+    this.lastHelloSentAt = now;
+    this.sendBroadcast('world:hello', {
+      uid: this.selfMeta.uid,
+      displayName: this.selfMeta.displayName,
+    });
+  }
+
+  private openBroadcastChannel(): void {
+    if (this.bc || typeof BroadcastChannel === 'undefined') return;
+    try {
+      const bc = new BroadcastChannel(this.bcName);
+      bc.onmessage = (ev) => {
+        const msg = ev.data as { event?: string; payload?: Record<string, unknown> } | null;
+        if (!msg || typeof msg.event !== 'string' || !msg.payload) return;
+        this.handleEvent(msg.event, msg.payload);
+      };
+      this.bc = bc;
+    } catch {
+      this.bc = null;
+    }
+  }
+
+  private openSocket(): void {
+    if (this.closedByUser) return;
+    this.clearTimers();
+    this.callbacks.onStatusChange?.('connecting');
+
+    const endpoints = resolveRealtimeEndpointOrder(this.topic);
+    const chosen = endpoints[this.endpointIdx % Math.max(1, endpoints.length)];
+    if (!chosen) {
+      this.callbacks.onStatusChange?.('offline');
+      return;
+    }
+
+    try {
+      const ws = new WebSocket(chosen.url);
+      this.ws = ws;
+      let wasOpened = false;
+
+      ws.onopen = () => {
+        if (this.closedByUser || this.ws !== ws) {
+          ws.close();
+          return;
+        }
+        wasOpened = true;
+        this.callbacks.onStatusChange?.('connected');
+        this.sendFrame({
+          topic: this.topic,
+          event: 'phx_join',
+          ref: String(this.refCounter++),
+          payload: {
+            config: {
+              broadcast: { self: false },
+              presence: { enabled: true, key: this.selfMeta.uid },
+            },
+          },
+        });
+        this.sendFrame({
+          topic: this.topic,
+          event: 'presence',
+          payload: {
+            event: 'track',
+            payload: {
+              uid: this.selfMeta.uid,
+              displayName: this.selfMeta.displayName,
+              joinedAt: Date.now(),
+            },
+          },
+        });
+        this.requestSync();
+
+        this.heartbeatTimer = window.setInterval(() => {
+          this.sendFrame({
+            topic: 'phoenix',
+            event: 'heartbeat',
+            ref: String(this.refCounter++),
+            payload: {},
+          });
+        }, 18000);
+      };
+
+      ws.onmessage = (ev) => {
+        if (this.ws !== ws) return;
+        this.handleRawMessage(String(ev.data || ''));
+      };
+
+      ws.onerror = () => {
+        // handled in onclose
+      };
+
+      ws.onclose = () => {
+        if (this.ws !== ws) return;
+        this.ws = null;
+        this.clearTimers();
+        if (this.closedByUser) return;
+        this.callbacks.onStatusChange?.('connecting');
+        this.endpointIdx = (this.endpointIdx + 1) % Math.max(1, endpoints.length);
+        const delay = !wasOpened && endpoints.length > 1 ? 300 : 1800;
+        this.reconnectTimer = window.setTimeout(() => {
+          this.openSocket();
+        }, delay);
+      };
+    } catch {
+      this.callbacks.onStatusChange?.('offline');
+    }
+  }
+
+  private clearTimers(): void {
+    if (this.heartbeatTimer !== null) {
+      window.clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private sendFrame(frame: Record<string, unknown>): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    try {
+      this.ws.send(JSON.stringify(frame));
+    } catch {
+      // ignore transient write errors
+    }
+  }
+
+  private sendBroadcast(event: string, payload: Record<string, unknown>): void {
+    if (this.bc) {
+      try {
+        this.bc.postMessage({ event, payload });
+      } catch {
+        // ignore closed channel errors
+      }
+    }
+    this.sendFrame({
+      topic: this.topic,
+      event: 'broadcast',
+      payload: {
+        type: 'broadcast',
+        event,
+        payload,
+      },
+    });
+  }
+
+  private handleRawMessage(raw: string): void {
+    let frame: {
+      topic?: string;
+      event?: string;
+      payload?: Record<string, unknown>;
+    };
+    try {
+      frame = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (frame.topic !== this.topic) return;
+
+    if (frame.event === 'presence_state' && frame.payload) {
+      this.requestSync();
+      return;
+    }
+
+    if (frame.event === 'presence_diff' && frame.payload) {
+      const joins = frame.payload.joins as Record<string, unknown> | undefined;
+      const leaves = frame.payload.leaves as Record<string, unknown> | undefined;
+      if (joins && typeof joins === 'object') {
+        const hasRemoteJoin = Object.keys(joins).some((k) => k !== this.selfMeta.uid);
+        if (hasRemoteJoin) {
+          this.callbacks.onRequestState?.('presence_join');
+        }
+      }
+      if (leaves && typeof leaves === 'object') {
+        for (const key of Object.keys(leaves)) {
+          if (key !== this.selfMeta.uid && !joins?.[key]) {
+            this.callbacks.onPeerLeave?.(key);
+          }
+        }
+      }
+      return;
+    }
+
+    if (frame.event === 'broadcast' && frame.payload) {
+      const evName = typeof frame.payload.event === 'string' ? frame.payload.event : '';
+      const data =
+        frame.payload.payload && typeof frame.payload.payload === 'object'
+          ? (frame.payload.payload as Record<string, unknown>)
+          : {};
+      if (evName) this.handleEvent(evName, data);
+    }
+  }
+
+  private handleEvent(event: string, data: Record<string, unknown>): void {
+    const uid = typeof data.uid === 'string' ? data.uid : '';
+    if (event === 'world:peer') {
+      if (!uid || uid === this.selfMeta.uid) return;
+      const state = data.state as Omit<WorldRemotePeerState, 'updatedAtMs'> | undefined;
+      if (!state || typeof state.x !== 'number' || typeof state.z !== 'number') return;
+      this.callbacks.onPeerState?.(uid, {
+        ...state,
+        uid,
+        displayName: state.displayName || 'Friend',
+        updatedAtMs: Date.now(),
+      });
+      return;
+    }
+    if (event === 'world:leave') {
+      if (uid && uid !== this.selfMeta.uid) {
+        this.callbacks.onPeerLeave?.(uid);
+      }
+      return;
+    }
+    if (event === 'world:hello') {
+      if (uid && uid !== this.selfMeta.uid) {
+        this.callbacks.onRequestState?.(uid);
+      }
+      return;
+    }
+    if (event === 'world:design') {
+      if (!uid || uid === this.selfMeta.uid) return;
+      const design = data.design as ServerWorldDesign | undefined;
+      if (!design) return;
+      const updatedAt = typeof data.updatedAt === 'number' ? data.updatedAt : Date.now();
+      this.callbacks.onDesignUpdate?.(design, uid, updatedAt);
+      return;
+    }
+    if (event === 'world:chat') {
+      if (uid === this.selfMeta.uid) return;
+      const id = typeof data.id === 'string' ? data.id : `${Date.now()}-${Math.random()}`;
+      const name = typeof data.name === 'string' ? data.name : 'Friend';
+      const text = typeof data.text === 'string' ? data.text : '';
+      const ts = typeof data.ts === 'number' ? data.ts : Date.now();
+      if (!text) return;
+      this.callbacks.onChatMessage?.({ id, uid, name, text, ts });
+    }
+  }
+}

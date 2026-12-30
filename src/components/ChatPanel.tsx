@@ -2673,7 +2673,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 </p>
               </>
             ) : mode === 'channel' && !showPinnedOnly && !searchQuery && activeServer ? (
-              <div className="vosk-card-pop mx-auto w-full max-w-md px-2 py-4">
+              <div
+                key={activeServer.id}
+                className="vosk-smooth-switch mx-auto w-full max-w-md px-2 py-4"
+              >
                 <h2 className="font-display text-2xl font-extrabold leading-tight tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
                   Welcome to
                   <br />
