@@ -13,8 +13,10 @@ const fs = require('fs');
 const path = require('path');
 const { createGameDetector } = require('./gameDetector.cjs');
 
-const DEFAULT_APP_URL =
-  'https://ais-pre-vkvqsqxfjknubtcvci3nrg-588454772292.europe-west2.run.app';
+const DEFAULT_APP_URL = 'https://cadence-pi-sage.vercel.app';
+const LEGACY_APP_URLS = new Set([
+  'https://ais-pre-vkvqsqxfjknubtcvci3nrg-588454772292.europe-west2.run.app',
+]);
 const DEV_APP_URL = 'http://localhost:3000';
 const PARTITION = 'persist:voskchat';
 const ALLOWED_PERMISSIONS = new Set([
@@ -74,7 +76,7 @@ function resolveAppUrl() {
     if (fs.existsSync(overridePath)) {
       const parsed = JSON.parse(fs.readFileSync(overridePath, 'utf8'));
       const savedUrl = sanitizeHttpUrl(parsed?.appUrl);
-      if (savedUrl) return savedUrl;
+      if (savedUrl && !LEGACY_APP_URLS.has(savedUrl)) return savedUrl;
     }
   } catch {
     // Ignore malformed override file
@@ -155,6 +157,23 @@ function loadOfflineFallback(win, appUrl, reason) {
     reason: reason || 'Could not reach the Voskchat server.',
   };
   win.loadFile(path.join(__dirname, 'offline.html'), { query }).catch(() => undefined);
+}
+
+function loadLiveApp(win, appUrl) {
+  if (!win || win.isDestroyed()) return;
+  configurePermissions(appUrl);
+  const appSession = session.fromPartition(PARTITION);
+  // Clear only HTTP disk cache so newly deployed web updates load immediately
+  // without logging the user out (cookies/localStorage/IndexedDB are preserved).
+  appSession
+    .clearCache()
+    .catch(() => undefined)
+    .finally(() => {
+      if (!win || win.isDestroyed()) return;
+      win.loadURL(appUrl).catch((err) => {
+        loadOfflineFallback(win, appUrl, err?.message);
+      });
+    });
 }
 
 function createMainWindow() {
@@ -242,9 +261,18 @@ function createMainWindow() {
     }
   );
 
-  mainWindow.loadURL(appUrl).catch((err) => {
-    loadOfflineFallback(mainWindow, appUrl, err?.message);
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const isReloadKey =
+      input.key === 'F5' ||
+      ((input.control || input.meta) && input.key.toLowerCase() === 'r');
+    if (isReloadKey) {
+      event.preventDefault();
+      loadLiveApp(mainWindow, resolveAppUrl());
+    }
   });
+
+  loadLiveApp(mainWindow, appUrl);
 }
 
 function createTray() {
@@ -277,11 +305,7 @@ function createTray() {
       label: 'Reload',
       click: () => {
         if (mainWindow && !mainWindow.isDestroyed()) {
-          const url = resolveAppUrl();
-          configurePermissions(url);
-          mainWindow.loadURL(url).catch((err) => {
-            loadOfflineFallback(mainWindow, url, err?.message);
-          });
+          loadLiveApp(mainWindow, resolveAppUrl());
         }
       },
     },
@@ -340,11 +364,7 @@ function registerIpc() {
   );
   ipcMain.handle('vosk:retry-connect', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      const url = resolveAppUrl();
-      configurePermissions(url);
-      mainWindow.loadURL(url).catch((err) => {
-        loadOfflineFallback(mainWindow, url, err?.message);
-      });
+      loadLiveApp(mainWindow, resolveAppUrl());
     }
     return true;
   });
@@ -360,10 +380,7 @@ function registerIpc() {
         'utf8'
       );
       if (mainWindow && !mainWindow.isDestroyed()) {
-        configurePermissions(clean);
-        mainWindow.loadURL(clean).catch((err) => {
-          loadOfflineFallback(mainWindow, clean, err?.message);
-        });
+        loadLiveApp(mainWindow, clean);
       }
       return { ok: true, appUrl: clean };
     } catch (err) {

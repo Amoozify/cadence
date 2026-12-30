@@ -12,7 +12,7 @@ This folder builds the native **Voskchat** desktop application for Windows using
 The live web app URL is stored in `desktop/config.json`:
 ```json
 {
-  "appUrl": "https://ais-pre-vkvqsqxfjknubtcvci3nrg-588454772292.europe-west2.run.app",
+  "appUrl": "https://cadence-pi-sage.vercel.app",
   "windowTitle": "Voskchat"
 }
 ```

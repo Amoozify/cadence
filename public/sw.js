@@ -41,7 +41,10 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws')) return;
 
   // Network-first so the desktop app always receives live updates
-  event.respondWith(
-    fetch(request).catch(() => caches.match(request))
-  );
+  const fetchPromise =
+    request.mode === 'navigate'
+      ? fetch(request, { cache: 'no-store' })
+      : fetch(request);
+
+  event.respondWith(fetchPromise.catch(() => caches.match(request)));
 });

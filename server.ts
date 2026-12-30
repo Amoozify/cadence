@@ -31,6 +31,7 @@ import {
   resolveYouTubeThumbProxy,
   resolveYouTubeTrending,
 } from './api/youtube.ts';
+import { resolveDesktopInstaller } from './api/desktop/download.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -928,6 +929,28 @@ async function startServer() {
         instances: getConfiguredPipedInstances(),
       });
     }
+  });
+
+  app.get('/api/desktop/download', async (req: Request, res: Response) => {
+    const wantMeta =
+      String(req.query.meta ?? '') === '1' ||
+      String(req.query.check ?? '') === '1';
+    const info = await resolveDesktopInstaller();
+    if (wantMeta) {
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      res.json(info);
+      return;
+    }
+    if (info.available && info.url) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.redirect(302, info.url);
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(404).json({
+      error: info.reason || 'no_release',
+      message: 'No Windows .exe installer release is published yet.',
+    });
   });
 
   app.all('/api/*', (_req: Request, res: Response) => {
