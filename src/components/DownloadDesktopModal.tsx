@@ -190,7 +190,7 @@ export const DownloadDesktopModal: React.FC<DownloadDesktopModalProps> = ({
           <img
             src="/pwa-192x192.png"
             alt="Voskchat Desktop"
-            className="h-14 w-14 rounded-2xl border-2 border-[#11131C] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]"
+            className="h-14 w-14 rounded-full border-2 border-[#11131C] bg-[#080612] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]"
           />
           <div>
             <h2

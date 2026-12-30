@@ -244,16 +244,16 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           onClick={onSelectHome}
           aria-label="Direct Messages and Friends"
           title="Direct Messages"
-          className={`ink-btn flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden bg-[#05050a] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${
+          className={`vosk-press flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 bg-[#080612] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${
             isHomeActive
-              ? 'rounded-xl ring-2 ring-[#A855F7] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#C084FC] dark:ring-offset-[#131622]'
-              : 'rounded-full'
+              ? 'border-[#A855F7] ring-2 ring-[#A855F7] ring-offset-2 ring-offset-[#C8CEFF] shadow-[0_0_14px_rgba(168,85,247,0.45)] dark:border-[#C084FC] dark:ring-[#C084FC] dark:ring-offset-[#131622]'
+              : 'border-[#11131C]/80 hover:border-[#A855F7] dark:border-white/20 dark:hover:border-[#C084FC]'
           }`}
         >
           <img
             src="/assets/aistudio/66bff260-2216-4f35-9a6b-de7d45a23847_7becdcb2.webp"
             alt="Voskchat"
-            className="h-full w-full scale-[1.32] object-contain transition-transform duration-200 hover:scale-[1.4]"
+            className="h-full w-full scale-[1.18] rounded-full object-cover object-center transition-transform duration-200 hover:scale-[1.26]"
           />
         </button>
       </div>
