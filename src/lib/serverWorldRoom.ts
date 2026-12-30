@@ -515,6 +515,10 @@ export interface WorldRemotePeerState {
   drinkEffect?: WorldDrinkEffect;
   isDancing?: boolean;
   isSipping?: boolean;
+  petId?: WorldPetId;
+  auraId?: WorldAuraId;
+  isTyping?: boolean;
+  isSwimming?: boolean;
   bubbleText?: string;
   bubbleAtMs?: number;
   reactionEmoji?: string;
@@ -545,5 +549,93 @@ export interface WorldSpeakerState {
   isLive?: boolean;
   startedAtMs: number;
   updatedAt: number;
+}
+
+export type WorldWeather = 'clear' | 'rain' | 'snow' | 'sunset' | 'sakura';
+export type WorldPetId = 'none' | 'kitty' | 'shiba' | 'dragon' | 'owl' | 'bunny';
+export type WorldAuraId = 'none' | 'stars' | 'hearts' | 'fire' | 'mint';
+export type WorldGraphicsQuality = 'ultra' | 'balanced' | 'lite';
+export type WorldCameraMode = 'third' | 'first' | 'drone';
+export type WorldPartyFxKind = 'confetti' | 'fireworks' | 'lanterns' | 'summon';
+
+export const WORLD_PETS: Array<{ id: WorldPetId; name: string; emoji: string; bodyHex: string; accentHex: string }> = [
+  { id: 'none', name: 'No Pet', emoji: '🚫', bodyHex: '#334155', accentHex: '#64748b' },
+  { id: 'kitty', name: 'Mochi Cat', emoji: '🐱', bodyHex: '#fde68a', accentHex: '#fb923c' },
+  { id: 'shiba', name: 'Koda Shiba', emoji: '🐶', bodyHex: '#f59e0b', accentHex: '#fffbeb' },
+  { id: 'dragon', name: 'Nova Dragon', emoji: '🐉', bodyHex: '#7c3aed', accentHex: '#22d3ee' },
+  { id: 'owl', name: 'Hoot Owl', emoji: '🦉', bodyHex: '#92400e', accentHex: '#fde68a' },
+  { id: 'bunny', name: 'Bun Bun', emoji: '🐰', bodyHex: '#fce7f3', accentHex: '#f472b6' },
+];
+
+export const WORLD_AURAS: Array<{ id: WorldAuraId; name: string; emoji: string; color: string }> = [
+  { id: 'none', name: 'None', emoji: '✨', color: '#475569' },
+  { id: 'stars', name: 'Starlight', emoji: '⭐', color: '#fde047' },
+  { id: 'hearts', name: 'Love Glow', emoji: '💖', color: '#f472b6' },
+  { id: 'fire', name: 'Ember Ring', emoji: '🔥', color: '#fb923c' },
+  { id: 'mint', name: 'Neon Mint', emoji: '💫', color: '#34d399' },
+];
+
+export const WORLD_WEATHER_OPTIONS: Array<{ id: WorldWeather; label: string; emoji: string }> = [
+  { id: 'clear', label: 'Starry Night', emoji: '🌙' },
+  { id: 'sunset', label: 'Golden Sunset', emoji: '🌅' },
+  { id: 'rain', label: 'Cozy Rain', emoji: '🌧️' },
+  { id: 'snow', label: 'Winter Snow', emoji: '❄️' },
+  { id: 'sakura', label: 'Sakura Petals', emoji: '🌸' },
+];
+
+export const MIXER_INGREDIENTS = [
+  { id: 'lime', name: 'Lime', emoji: '🍋', color: '#84cc16', effect: 'speed' as WorldDrinkEffect },
+  { id: 'berry', name: 'Wild Berry', emoji: '🫐', color: '#a855f7', effect: 'sparkle' as WorldDrinkEffect },
+  { id: 'mint', name: 'Fresh Mint', emoji: '🌿', color: '#34d399', effect: 'speed' as WorldDrinkEffect },
+  { id: 'espresso', name: 'Espresso', emoji: '☕', color: '#92400e', effect: 'bounce' as WorldDrinkEffect },
+  { id: 'nebula', name: 'Nebula Syrup', emoji: '🔮', color: '#c084fc', effect: 'tipsy' as WorldDrinkEffect },
+  { id: 'gold', name: 'Gold Leaf', emoji: '✨', color: '#fbbf24', effect: 'sparkle' as WorldDrinkEffect },
+  { id: 'peach', name: 'Peach', emoji: '🍑', color: '#fb923c', effect: 'bounce' as WorldDrinkEffect },
+  { id: 'ice', name: 'Glacier Ice', emoji: '🧊', color: '#38bdf8', effect: 'none' as WorldDrinkEffect },
+];
+
+export const TRUTH_OR_DARE_PROMPTS = [
+  'TRUTH: What movie have you rewatched the most?',
+  'DARE: Jump in the pool and hit Dance (G)!',
+  'TRUTH: Who here has the best music taste?',
+  'DARE: Order a Galaxy Shot from Marco and walk straight!',
+  'TRUTH: What song is stuck in your head right now?',
+  'DARE: Give a VIP toast to the room with Cheers (C)!',
+  'TRUTH: Late-night cozy movie or loud rooftop party?',
+  'DARE: Switch to a totally random character in the Locker!',
+];
+
+export const VILLA_TRIVIA: Array<{ q: string; options: string[]; answer: number }> = [
+  { q: 'Which planet has the most prominent rings?', options: ['Mars', 'Saturn', 'Venus', 'Mercury'], answer: 1 },
+  { q: 'What year was the first Toy Story released?', options: ['1992', '1995', '1998', '2001'], answer: 1 },
+  { q: 'How many strings does a standard guitar have?', options: ['4', '5', '6', '8'], answer: 2 },
+  { q: 'Which element has the symbol Au?', options: ['Silver', 'Argon', 'Gold', 'Copper'], answer: 2 },
+  { q: 'What is the largest ocean on Earth?', options: ['Atlantic', 'Indian', 'Arctic', 'Pacific'], answer: 3 },
+  { q: 'Who painted the Starry Night?', options: ['Monet', 'Van Gogh', 'Picasso', 'Da Vinci'], answer: 1 },
+];
+
+export interface WorldGuestbookNote {
+  id: string;
+  author: string;
+  text: string;
+  ts: number;
+}
+
+export interface WorldOutfitPreset {
+  id: string;
+  name: string;
+  characterId: string;
+  outfitHex: string;
+  hairHex: string;
+  petId: WorldPetId;
+  auraId: WorldAuraId;
+}
+
+export interface WorldPartyEvent {
+  kind: WorldPartyFxKind;
+  senderName: string;
+  x?: number;
+  z?: number;
+  ts: number;
 }
 

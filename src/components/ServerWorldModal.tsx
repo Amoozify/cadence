@@ -3,21 +3,27 @@ import { createPortal } from 'react-dom';
 import Hls from 'hls.js';
 import {
   ArrowLeft,
+  BookOpen,
+  Bookmark,
   Camera,
   Check,
   ChevronDown,
   ChevronUp,
   Clapperboard,
+  CloudRain,
   Coins,
   Compass,
+  Dices,
   Disc3,
   ExternalLink,
   Eye,
   Film,
+  Gift,
   Hand,
   HeadphoneOff,
   Headphones,
   Loader2,
+  MapPin,
   Maximize2,
   MessageCircle,
   Mic,
@@ -26,6 +32,7 @@ import {
   MousePointer2,
   Music2,
   Palette,
+  PartyPopper,
   Pause,
   Play,
   Radio,
@@ -35,8 +42,11 @@ import {
   Search,
   Send,
   Shirt,
+  Shuffle,
+  Sliders,
   Smile,
   Sparkles,
+  Trash2,
   Trees,
   Tv,
   Upload,
@@ -61,27 +71,43 @@ import {
   fetchMusicCatalog,
 } from '../lib/musicDeckEngine';
 import { VillaSpatialSpeaker } from '../lib/spatialSpeaker';
+import { AmbientSoundId, VillaAmbienceEngine } from '../lib/villaAmbience';
 import { ServerWorldNetClient } from '../lib/serverWorldNet';
 import {
   BAR_DRINKS,
+  MIXER_INGREDIENTS,
   ServerWorldDesign,
   ServerWorldFurniture,
+  TRUTH_OR_DARE_PROMPTS,
+  VILLA_TRIVIA,
   WORLD_ACCENT_PRESETS,
   WORLD_AMBIENT_SHOWS,
+  WORLD_AURAS,
   WORLD_CHARACTERS,
   WORLD_FLOOR_PRESETS,
   WORLD_HAIR_PRESETS,
   WORLD_OUTFIT_PRESETS,
+  WORLD_PETS,
   WORLD_RUG_PRESETS,
   WORLD_SOFA_PRESETS,
   WORLD_WALL_PRESETS,
+  WORLD_WEATHER_OPTIONS,
   WORLD_ZONES,
+  WorldAuraId,
   WorldAvatarProjection,
   WorldBarDrink,
+  WorldCameraMode,
+  WorldGraphicsQuality,
+  WorldGuestbookNote,
   WorldLightingMood,
+  WorldOutfitPreset,
+  WorldPartyEvent,
+  WorldPartyFxKind,
+  WorldPetId,
   WorldRemotePeerState,
   WorldScreenQuad,
   WorldSpeakerState,
+  WorldWeather,
   WorldZoneId,
   getWorldCharacter,
   loadServerWorldDesign,
@@ -221,11 +247,60 @@ const FURNITURE_LABELS: Array<{ key: keyof ServerWorldFurniture; label: string }
   { key: 'starryWalls', label: 'Starry Walls' },
 ];
 
-type WorldDrawer = 'none' | 'tv' | 'design' | 'chat' | 'reactions' | 'locker' | 'bar' | 'speaker';
+type WorldDrawer = 'none' | 'tv' | 'design' | 'chat' | 'reactions' | 'locker' | 'bar' | 'speaker' | 'party';
 type CinemaTab = 'movies' | 'ambience' | 'file';
 type SpeakerTab = 'discover' | 'radio' | 'custom';
+type PartyTab = 'fx' | 'games' | 'guestbook';
 
 const BAR_COINS_KEY = 'vosk_bar_coins_v1';
+const OUTFIT_PRESETS_KEY = 'vosk_outfit_presets_v1';
+const DAILY_CHEST_KEY = 'vosk_daily_chest_v1';
+const GUESTBOOK_KEY_PREFIX = 'vosk_guestbook_v1_';
+
+function getTodayKey(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+
+function loadOutfitPresets(): WorldOutfitPreset[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(OUTFIT_PRESETS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.slice(0, 5) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveOutfitPresets(list: WorldOutfitPreset[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(OUTFIT_PRESETS_KEY, JSON.stringify(list.slice(0, 5)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadGuestbook(serverId: string): WorldGuestbookNote[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(`${GUESTBOOK_KEY_PREFIX}${serverId}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.slice(0, 30) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveGuestbook(serverId: string, notes: WorldGuestbookNote[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(`${GUESTBOOK_KEY_PREFIX}${serverId}`, JSON.stringify(notes.slice(0, 30)));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function loadBarCoins(): number {
   if (typeof window === 'undefined') return 250;
@@ -280,6 +355,9 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   const speakerStateRef = useRef<WorldSpeakerState | null>(null);
   const speakerUrlRef = useRef<string | null>(null);
   const speakerFileInputRef = useRef<HTMLInputElement | null>(null);
+  const ambienceRef = useRef<VillaAmbienceEngine | null>(null);
+  const lastMinimapTickRef = useRef(0);
+  const selfPosRef = useRef<{ x: number; z: number }>({ x: 0, z: 0 });
 
   const [design, setDesign] = useState<ServerWorldDesign>(() =>
     loadServerWorldDesign(server.id)
@@ -292,6 +370,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   const [activeDrawer, setActiveDrawer] = useState<WorldDrawer>('none');
   const [cinemaTab, setCinemaTab] = useState<CinemaTab>('movies');
   const [speakerTab, setSpeakerTab] = useState<SpeakerTab>('discover');
+  const [partyTab, setPartyTab] = useState<PartyTab>('fx');
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeZone, setActiveZone] = useState<WorldZoneId>('hall');
@@ -306,6 +385,46 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   const [marcoLine, setMarcoLine] = useState<string>(
     'Welcome to the villa bar! Pick your drink or snack.'
   );
+  const [dailyClaimed, setDailyClaimed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(DAILY_CHEST_KEY) === getTodayKey();
+    } catch {
+      return false;
+    }
+  });
+  const [mixerPicks, setMixerPicks] = useState<string[]>([]);
+
+  // Mega Expansion: Pets, Auras, Weather, Camera, Quality, Presets, Photo, Minimap, Party
+  const [selfPetId, setSelfPetId] = useState<WorldPetId>('none');
+  const [selfAuraId, setSelfAuraId] = useState<WorldAuraId>('none');
+  const [weather, setWeather] = useState<WorldWeather>('clear');
+  const [cameraMode, setCameraMode] = useState<WorldCameraMode>('third');
+  const [quality, setQuality] = useState<WorldGraphicsQuality>('balanced');
+  const [outfitPresets, setOutfitPresets] = useState<WorldOutfitPreset[]>(() => loadOutfitPresets());
+  const [presetNameInput, setPresetNameInput] = useState('');
+  const [ambientSounds, setAmbientSounds] = useState<Record<AmbientSoundId, boolean>>({
+    rain: false,
+    fireplace: false,
+    waves: false,
+    crickets: false,
+  });
+  const [photoFlash, setPhotoFlash] = useState(false);
+  const [showMinimap, setShowMinimap] = useState(false);
+  const [selfPos, setSelfPos] = useState<{ x: number; z: number }>({ x: 0, z: 0 });
+  const [remotePeersSnapshot, setRemotePeersSnapshot] = useState<WorldRemotePeerState[]>([]);
+  const [summonInvite, setSummonInvite] = useState<{ senderName: string; x: number; z: number } | null>(null);
+
+  // Party Mini-Games & Guestbook
+  const [todResult, setTodResult] = useState<string | null>(null);
+  const [triviaIdx, setTriviaIdx] = useState(0);
+  const [triviaResult, setTriviaResult] = useState<string | null>(null);
+  const [diceResult, setDiceResult] = useState<number | null>(null);
+  const [coinResult, setCoinResult] = useState<'Heads' | 'Tails' | null>(null);
+  const [rpsResult, setRpsResult] = useState<string | null>(null);
+  const [guestbookNotes, setGuestbookNotes] = useState<WorldGuestbookNote[]>(() =>
+    loadGuestbook(server.id)
+  );
+  const [guestbookInput, setGuestbookInput] = useState('');
 
   // Villa 3D Spatial Speaker state
   const [speakerState, setSpeakerState] = useState<WorldSpeakerState | null>(null);
@@ -355,6 +474,12 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   selfSpeakingRef.current = selfSpeaking;
   const heldDrinkRef = useRef<WorldBarDrink | null>(heldDrink);
   heldDrinkRef.current = heldDrink;
+  const selfPetIdRef = useRef<WorldPetId>(selfPetId);
+  selfPetIdRef.current = selfPetId;
+  const selfAuraIdRef = useRef<WorldAuraId>(selfAuraId);
+  selfAuraIdRef.current = selfAuraId;
+  const isTypingRef = useRef(false);
+  isTypingRef.current = activeDrawer === 'chat' && chatInput.trim().length > 0;
   theaterExpandedRef.current = theaterExpanded;
 
   const activeEmbedUrl = useMemo(() => {
@@ -415,6 +540,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     const syncPeerCount = () => {
       const arr = Array.from(remotePeersRef.current.values());
       setPeerCount(1 + arr.length);
+      setRemotePeersSnapshot(arr);
       controllerRef.current?.syncRemotePeers(arr);
     };
 
@@ -428,8 +554,13 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
       },
       {
         onPeerState: (uid, peerState) => {
+          const isNew = !remotePeersRef.current.has(uid);
           remotePeersRef.current.set(uid, peerState);
           syncPeerCount();
+          if (isNew) {
+            ambienceRef.current?.playSfx('doorbell');
+            showNotice(`${peerState.displayName} joined the villa`, '🔔');
+          }
         },
         onPeerLeave: (uid) => {
           if (remotePeersRef.current.delete(uid)) {
@@ -483,6 +614,38 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
             elapsedSec
           );
           showNotice(`Speaker: ${incoming.title}`, '🔊');
+        },
+        onPartyEvent: (ev: WorldPartyEvent) => {
+          if (ev.kind === 'confetti') {
+            controllerRef.current?.triggerConfetti(ev.x, ev.z);
+            ambienceRef.current?.playSfx('confetti');
+            showNotice(`${ev.senderName} popped confetti!`, '🎉');
+          } else if (ev.kind === 'fireworks') {
+            controllerRef.current?.triggerFireworks();
+            ambienceRef.current?.playSfx('firework');
+            showNotice(`${ev.senderName} launched fireworks!`, '🎆');
+          } else if (ev.kind === 'lanterns') {
+            controllerRef.current?.triggerLanterns();
+            showNotice(`${ev.senderName} released sky lanterns!`, '🏮');
+          } else if (ev.kind === 'summon' && ev.x != null && ev.z != null) {
+            setSummonInvite({ senderName: ev.senderName, x: ev.x, z: ev.z });
+            ambienceRef.current?.playSfx('doorbell');
+            showNotice(`${ev.senderName} summoned everyone!`, '📣');
+          }
+        },
+        onWeatherUpdate: (incomingWeather) => {
+          setWeather(incomingWeather);
+          controllerRef.current?.setWeather(incomingWeather);
+          const label = WORLD_WEATHER_OPTIONS.find((w) => w.id === incomingWeather)?.label ?? incomingWeather;
+          showNotice(`Weather: ${label}`, WORLD_WEATHER_OPTIONS.find((w) => w.id === incomingWeather)?.emoji ?? '🌤️');
+        },
+        onGuestbookNote: (note) => {
+          setGuestbookNotes((prev) => {
+            if (prev.some((n) => n.id === note.id)) return prev;
+            const next = [note, ...prev].slice(0, 30);
+            saveGuestbook(server.id, next);
+            return next;
+          });
         },
         onChatMessage: (msg) => {
           setChatLog((prev) =>
@@ -597,6 +760,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
           commitDesign((d) => ({ ...d, lightingMood: next }));
           showNotice(`Lighting: ${next}`, '💡');
         },
+        onSfx: (kind) => ambienceRef.current?.playSfx(kind),
         onInteractNotice: (text, emoji) => showNotice(text, emoji),
         onScreenQuad: (quad) => {
           const el = embedWrapRef.current;
@@ -615,6 +779,12 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         },
         onSelfMove: (state: ServerWorldSelfState) => {
           const drink = heldDrinkRef.current;
+          const now = Date.now();
+          selfPosRef.current = { x: state.x, z: state.z };
+          if (now - lastMinimapTickRef.current >= 220) {
+            lastMinimapTickRef.current = now;
+            setSelfPos({ x: state.x, z: state.z });
+          }
           const packet: Omit<WorldRemotePeerState, 'updatedAtMs'> = {
             ...state,
             characterId: designRef.current.characterId,
@@ -626,18 +796,23 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
             isDancing: Boolean(state.isDancing),
             isSipping: Boolean(state.isSipping),
             isSpeaking: selfSpeakingRef.current,
+            petId: selfPetIdRef.current,
+            auraId: selfAuraIdRef.current,
+            isTyping: isTypingRef.current,
+            isSwimming: Boolean(state.isSwimming),
             bubbleText: selfBubbleRef.current,
-            bubbleAtMs: selfBubbleRef.current ? Date.now() : 0,
+            bubbleAtMs: selfBubbleRef.current ? now : 0,
             reactionEmoji: selfReactionRef.current,
-            reactionAtMs: selfReactionRef.current ? Date.now() : 0,
+            reactionAtMs: selfReactionRef.current ? now : 0,
           };
           lastSelfStateRef.current = packet;
-          const now = Date.now();
           const sig = `${Math.round(state.x * 50)}:${Math.round(state.z * 50)}:${Math.round(
             state.rotY * 20
           )}:${state.isSitting ? 1 : 0}:${state.isMoving ? 1 : 0}:${packet.isSpeaking ? 1 : 0}:${
             packet.isDancing ? 1 : 0
-          }:${packet.isSipping ? 1 : 0}:${packet.characterId ?? ''}:${packet.outfitColor ?? ''}:${
+          }:${packet.isSipping ? 1 : 0}:${packet.isTyping ? 1 : 0}:${packet.isSwimming ? 1 : 0}:${
+            packet.petId ?? ''
+          }:${packet.auraId ?? ''}:${packet.characterId ?? ''}:${packet.outfitColor ?? ''}:${
             packet.hairColor ?? ''
           }:${packet.heldDrinkEmoji ?? ''}:${packet.drinkEffect ?? ''}:${packet.bubbleText ?? ''}:${
             packet.reactionEmoji ?? ''
@@ -712,6 +887,24 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   useEffect(() => {
     speakerEngineRef.current?.setMuted(speakerMuted);
   }, [speakerMuted]);
+
+  // Mount Villa Ambience & SFX synthesizer
+  useEffect(() => {
+    const amb = new VillaAmbienceEngine();
+    ambienceRef.current = amb;
+    return () => {
+      amb.dispose();
+      ambienceRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const amb = ambienceRef.current;
+    if (!amb) return;
+    (Object.keys(ambientSounds) as AmbientSoundId[]).forEach((id) => {
+      amb.setAmbient(id, ambientSounds[id], id === 'crickets' ? 0.28 : 0.34);
+    });
+  }, [ambientSounds]);
 
   useEffect(() => {
     speakerEngineRef.current?.setSpatialEnabled(speaker3DEnabled);
@@ -897,11 +1090,18 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         setDockCollapsed((v) => !v);
       } else if (e.code === 'KeyV') {
         toggleFreeLook();
+      } else if (e.code === 'KeyP') {
+        setCameraMode((prev) => {
+          const next: WorldCameraMode = prev === 'first' ? 'third' : 'first';
+          controllerRef.current?.setCameraMode(next);
+          showNotice(next === 'first' ? 'First-Person Camera (P)' : 'Third-Person Camera (P)', '📷');
+          return next;
+        });
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeDrawer, freeLookEnabled, onClose, toggleFreeLook]);
+  }, [activeDrawer, freeLookEnabled, onClose, toggleFreeLook, showNotice]);
 
   const handleToggleFullscreen = () => {
     const el = containerRef.current;
@@ -1287,6 +1487,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
       saveBarCoins(next);
       return next;
     });
+    ambienceRef.current?.playSfx('coin');
     sayAsMarco('Fresh stack of +100 villa coins! Enjoy the night.');
     showNotice('+100 villa coins added!', '🪙');
   }, [sayAsMarco, showNotice]);
@@ -1296,6 +1497,249 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     controllerRef.current?.setSelfDrink(null);
     showNotice('Finished your drink!', '✨');
   }, [showNotice]);
+
+  const handleClaimDailyChest = useCallback(() => {
+    if (dailyClaimed) return;
+    try {
+      window.localStorage.setItem(DAILY_CHEST_KEY, getTodayKey());
+    } catch {
+      // ignore
+    }
+    setDailyClaimed(true);
+    setBarCoins((prev) => {
+      const next = prev + 150;
+      saveBarCoins(next);
+      return next;
+    });
+    ambienceRef.current?.playSfx('coin');
+    controllerRef.current?.triggerConfetti();
+    sayAsMarco('Daily Villa Chest opened! +150 coins for you!');
+    showNotice('Daily Chest: +150 coins!', '🎁');
+  }, [dailyClaimed, sayAsMarco, showNotice]);
+
+  const handleTipMarco = useCallback(() => {
+    if (barCoins < 10) {
+      showNotice('Need 10 coins to tip Marco', '🪙');
+      return;
+    }
+    setBarCoins((prev) => {
+      const next = Math.max(0, prev - 10);
+      saveBarCoins(next);
+      return next;
+    });
+    ambienceRef.current?.playSfx('confetti');
+    controllerRef.current?.triggerConfetti(10.2, -10.2);
+    netRef.current?.sendPartyEvent({ kind: 'confetti', senderName: selfMember.displayName, x: 10.2, z: -10.2, ts: Date.now() });
+    sayAsMarco('Whoa, thanks for the tip legend! Round of sparkle for the hall!');
+    showNotice('Tipped Marco 10 coins!', '💖');
+  }, [barCoins, sayAsMarco, selfMember.displayName, showNotice]);
+
+  const handleFreeWater = useCallback(() => {
+    setHeldDrink(null);
+    controllerRef.current?.setSelfDrink(null);
+    ambienceRef.current?.playSfx('cheers');
+    sayAsMarco('Ice-cold sparkling water — fresh head guaranteed!');
+    showNotice('Hydrated! Effects cleared.', '💧');
+  }, [sayAsMarco, showNotice]);
+
+  const handleToggleMixerIngredient = useCallback((id: string) => {
+    setMixerPicks((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 3) return [...prev.slice(1), id];
+      return [...prev, id];
+    });
+  }, []);
+
+  const handleServeCustomMix = useCallback(() => {
+    if (mixerPicks.length === 0) return;
+    const chosen = mixerPicks
+      .map((id) => MIXER_INGREDIENTS.find((m) => m.id === id))
+      .filter((x): x is (typeof MIXER_INGREDIENTS)[number] => Boolean(x));
+    const lead = chosen[0];
+    const customDrink: WorldBarDrink = {
+      id: `custom_${Date.now()}`,
+      name: `${chosen.map((c) => c.name.split(' ')[0]).join(' ')} Mix`,
+      emoji: lead.emoji,
+      color: lead.color,
+      price: 20,
+      description: 'Your custom handcrafted cocktail!',
+      effect: chosen.find((c) => c.effect !== 'none')?.effect ?? 'sparkle',
+      effectLabel: 'Custom Mix',
+      marcoLine: 'Ooh, wild custom recipe! Shaken to perfection!',
+      toastText: `Custom ${chosen.map((c) => c.emoji).join('')} mix!`,
+    };
+    setMixerPicks([]);
+    handleBuyDrink(customDrink);
+  }, [handleBuyDrink, mixerPicks]);
+
+  const handleSelectPet = useCallback((petId: WorldPetId) => {
+    setSelfPetId(petId);
+    controllerRef.current?.setSelfPet(petId);
+    const meta = WORLD_PETS.find((p) => p.id === petId);
+    showNotice(petId === 'none' ? 'Pet dismissed' : `${meta?.name} is following you!`, meta?.emoji);
+  }, [showNotice]);
+
+  const handleSelectAura = useCallback((auraId: WorldAuraId) => {
+    setSelfAuraId(auraId);
+    controllerRef.current?.setSelfAura(auraId);
+    const meta = WORLD_AURAS.find((a) => a.id === auraId);
+    showNotice(auraId === 'none' ? 'Aura removed' : `${meta?.name} equipped!`, meta?.emoji);
+  }, [showNotice]);
+
+  const handleRandomizeLook = useCallback(() => {
+    const ch = WORLD_CHARACTERS[Math.floor(Math.random() * WORLD_CHARACTERS.length)];
+    const outfit = WORLD_OUTFIT_PRESETS[Math.floor(Math.random() * WORLD_OUTFIT_PRESETS.length)];
+    const hair = WORLD_HAIR_PRESETS[Math.floor(Math.random() * WORLD_HAIR_PRESETS.length)];
+    const pet = WORLD_PETS[Math.floor(Math.random() * WORLD_PETS.length)];
+    const aura = WORLD_AURAS[Math.floor(Math.random() * WORLD_AURAS.length)];
+    commitDesign((d) => ({
+      ...d,
+      characterId: ch.id,
+      avatarOutfit: outfit.hex,
+      avatarHair: hair.hex,
+    }));
+    controllerRef.current?.setSelfCharacter(ch.id);
+    setSelfPetId(pet.id);
+    controllerRef.current?.setSelfPet(pet.id);
+    setSelfAuraId(aura.id);
+    controllerRef.current?.setSelfAura(aura.id);
+    ambienceRef.current?.playSfx('confetti');
+    showNotice(`Randomized: ${ch.name} + ${pet.name}!`, '🎲');
+  }, [commitDesign, showNotice]);
+
+  const handleSavePreset = useCallback(() => {
+    const name = presetNameInput.trim() || `Look #${outfitPresets.length + 1}`;
+    const preset: WorldOutfitPreset = {
+      id: `p_${Date.now()}`,
+      name,
+      characterId: designRef.current.characterId || 'luna',
+      outfitHex: designRef.current.avatarOutfit,
+      hairHex: designRef.current.avatarHair,
+      petId: selfPetId,
+      auraId: selfAuraId,
+    };
+    setOutfitPresets((prev) => {
+      const next = [preset, ...prev].slice(0, 5);
+      saveOutfitPresets(next);
+      return next;
+    });
+    setPresetNameInput('');
+    showNotice(`Saved "${name}"`, '🔖');
+  }, [outfitPresets.length, presetNameInput, selfAuraId, selfPetId, showNotice]);
+
+  const handleApplyPreset = useCallback((p: WorldOutfitPreset) => {
+    commitDesign((d) => ({
+      ...d,
+      characterId: p.characterId,
+      avatarOutfit: p.outfitHex,
+      avatarHair: p.hairHex,
+    }));
+    controllerRef.current?.setSelfCharacter(p.characterId);
+    setSelfPetId(p.petId);
+    controllerRef.current?.setSelfPet(p.petId);
+    setSelfAuraId(p.auraId);
+    controllerRef.current?.setSelfAura(p.auraId);
+    showNotice(`Loaded "${p.name}"`, '✨');
+  }, [commitDesign, showNotice]);
+
+  const handleDeletePreset = useCallback((id: string) => {
+    setOutfitPresets((prev) => {
+      const next = prev.filter((x) => x.id !== id);
+      saveOutfitPresets(next);
+      return next;
+    });
+  }, []);
+
+  const handleChangeWeather = useCallback((next: WorldWeather) => {
+    setWeather(next);
+    controllerRef.current?.setWeather(next);
+    netRef.current?.sendWeather(next);
+    const meta = WORLD_WEATHER_OPTIONS.find((w) => w.id === next);
+    showNotice(`Weather: ${meta?.label}`, meta?.emoji);
+  }, [showNotice]);
+
+  const handleTriggerPartyFx = useCallback((kind: WorldPartyFxKind) => {
+    const pos = selfPosRef.current;
+    if (kind === 'confetti') {
+      controllerRef.current?.triggerConfetti(pos.x, pos.z);
+      ambienceRef.current?.playSfx('confetti');
+      showNotice('Confetti cannon!', '🎉');
+    } else if (kind === 'fireworks') {
+      controllerRef.current?.triggerFireworks();
+      ambienceRef.current?.playSfx('firework');
+      showNotice('Fireworks over the pool!', '🎆');
+    } else if (kind === 'lanterns') {
+      controllerRef.current?.triggerLanterns();
+      showNotice('Sky lanterns released!', '🏮');
+    } else if (kind === 'summon') {
+      ambienceRef.current?.playSfx('doorbell');
+      showNotice('Summoned everyone to your spot!', '📣');
+    }
+    netRef.current?.sendPartyEvent({
+      kind,
+      senderName: selfMember.displayName,
+      x: pos.x,
+      z: pos.z,
+      ts: Date.now(),
+    });
+  }, [selfMember.displayName, showNotice]);
+
+  const handleCycleCameraMode = useCallback(() => {
+    setCameraMode((prev) => {
+      const order: WorldCameraMode[] = ['third', 'first', 'drone'];
+      const next = order[(order.indexOf(prev) + 1) % order.length];
+      controllerRef.current?.setCameraMode(next);
+      showNotice(
+        next === 'first' ? 'First-Person View (P)' : next === 'drone' ? 'Drone Orbit View' : 'Third-Person View',
+        '📷'
+      );
+      return next;
+    });
+  }, [showNotice]);
+
+  const handleCycleQuality = useCallback(() => {
+    setQuality((prev) => {
+      const order: WorldGraphicsQuality[] = ['ultra', 'balanced', 'lite'];
+      const next = order[(order.indexOf(prev) + 1) % order.length];
+      controllerRef.current?.setQuality(next);
+      showNotice(`Graphics: ${next.toUpperCase()}`, '⚙️');
+      return next;
+    });
+  }, [showNotice]);
+
+  const handleCapturePhoto = useCallback(() => {
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+    ambienceRef.current?.playSfx('camera');
+    setPhotoFlash(true);
+    window.setTimeout(() => setPhotoFlash(false), 180);
+    const dataUrl = ctrl.capturePhotoDataUrl();
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `vosk-villa-${Date.now()}.png`;
+    a.click();
+    showNotice('Snapshot saved!', '📸');
+  }, [showNotice]);
+
+  const handlePostGuestbook = useCallback((e: React.FormEvent) => {
+    e.preventDefault();
+    const text = guestbookInput.trim();
+    if (!text) return;
+    const note: WorldGuestbookNote = {
+      id: `gb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      author: selfMember.displayName,
+      text,
+      ts: Date.now(),
+    };
+    setGuestbookInput('');
+    setGuestbookNotes((prev) => {
+      const next = [note, ...prev].slice(0, 30);
+      saveGuestbook(server.id, next);
+      return next;
+    });
+    netRef.current?.sendGuestbookNote(note);
+    showNotice('Signed the villa guestbook!', '📖');
+  }, [guestbookInput, selfMember.displayName, server.id, showNotice]);
 
   const handleZoneJump = (zoneId: WorldZoneId) => {
     setActiveZone(zoneId);
@@ -1495,17 +1939,60 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         </div>
       )}
 
-      {/* Top-Right Fullscreen + FPS Pill + Mini Speaker Pill */}
+      {/* Camera Snapshot White Flash Overlay */}
+      {photoFlash && (
+        <div className="pointer-events-none fixed inset-0 z-[10000] bg-white/85 transition-opacity duration-150" />
+      )}
+
+      {/* Top-Right Camera, Quality, Photo, Minimap, Fullscreen + FPS + Mini Speaker Pill */}
       <div className="pointer-events-auto absolute right-3 top-3 flex flex-col items-end gap-2">
-        <div className="flex items-center gap-2">
-          <div className="hidden rounded-xl border border-white/10 bg-[#140d21]/88 px-2.5 py-1.5 font-mono text-[10px] font-bold text-white/75 sm:block tabular-nums">
+        <div className="flex items-center gap-1.5">
+          <div className="hidden rounded-xl border border-white/10 bg-[#140d21]/88 px-2 py-1.5 font-mono text-[10px] font-bold text-white/75 sm:block tabular-nums">
             {fps} FPS
           </div>
           <button
             type="button"
+            onClick={handleCycleCameraMode}
+            title="Cycle Camera Mode (Third / First / Drone · P)"
+            className="vosk-press flex h-9 items-center gap-1 rounded-xl border border-white/15 bg-[#140d21]/92 px-2.5 text-[10px] font-bold uppercase text-white/90 hover:bg-[#23163b]"
+          >
+            <Eye className="h-3.5 w-3.5 text-[#c4b5fd]" />
+            <span className="hidden sm:inline">{cameraMode}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleCycleQuality}
+            title="Cycle Graphics Quality (Ultra / Balanced / Lite)"
+            className="vosk-press hidden h-9 items-center gap-1 rounded-xl border border-white/15 bg-[#140d21]/92 px-2.5 text-[10px] font-bold uppercase text-white/85 hover:bg-[#23163b] md:flex"
+          >
+            <Sliders className="h-3.5 w-3.5 text-[#c4b5fd]" />
+            <span>{quality}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowMinimap((v) => !v)}
+            title="Toggle Live Mini-Map Radar"
+            className={`vosk-press flex h-9 w-9 items-center justify-center rounded-xl border ${
+              showMinimap
+                ? 'border-[#c4b5fd] bg-[#5b21b6] text-white'
+                : 'border-white/15 bg-[#140d21]/92 text-white hover:bg-[#23163b]'
+            }`}
+          >
+            <MapPin className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleCapturePhoto}
+            title="Take Snapshot Photo (PNG)"
+            className="vosk-press flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-[#140d21]/92 text-white hover:bg-[#23163b]"
+          >
+            <Camera className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
             onClick={handleToggleFullscreen}
             title="Toggle Fullscreen"
-            className="vosk-press flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-[#140d21]/92 text-white hover:bg-[#23163b]"
+            className="vosk-press flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-[#140d21]/92 text-white hover:bg-[#23163b]"
           >
             {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </button>
@@ -1558,6 +2045,82 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         <div className="vosk-card-pop pointer-events-none absolute left-1/2 top-16 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[#c4b5fd]/35 bg-[#180f2b]/95 px-3.5 py-1.5 text-xs font-bold text-white shadow-xl">
           {interactNotice.emoji && <span>{interactNotice.emoji}</span>}
           <span>{interactNotice.text}</span>
+        </div>
+      )}
+
+      {/* Summon Friend Invite Pill */}
+      {summonInvite && (
+        <div className="vosk-card-pop pointer-events-auto absolute left-1/2 top-24 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#fbbf24]/50 bg-[#231607]/95 px-3.5 py-1.5 text-xs font-bold text-[#fde68a] shadow-xl">
+          <span>📣 {summonInvite.senderName} summoned everyone!</span>
+          <button
+            type="button"
+            onClick={() => {
+              controllerRef.current?.teleportTo(summonInvite.x + 1.1, summonInvite.z + 1.1);
+              setSummonInvite(null);
+            }}
+            className="rounded-full bg-[#fbbf24] px-2.5 py-0.5 text-[10px] font-black text-[#140d21] hover:bg-[#fde68a]"
+          >
+            Join
+          </button>
+          <button
+            type="button"
+            onClick={() => setSummonInvite(null)}
+            className="text-white/60 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Live Mini-Map Radar */}
+      {showMinimap && !dockCollapsed && (
+        <div className="pointer-events-auto absolute bottom-20 right-3 z-20 w-[168px] rounded-2xl border border-[#c4b5fd]/30 bg-[#120b1f]/92 p-2 shadow-2xl">
+          <div className="mb-1 flex items-center justify-between text-[10px] font-extrabold text-[#c4b5fd]">
+            <span>Villa Radar</span>
+            <span className="text-white/50">Click dot</span>
+          </div>
+          <svg viewBox="-20 -16 40 56" className="h-[144px] w-full rounded-xl bg-[#090512] border border-white/10">
+            {/* Hall */}
+            <rect x="-18" y="-14" width="36" height="28" fill="#1e1333" stroke="#5b21b6" strokeWidth="0.4" />
+            {/* Cinema Stage */}
+            <rect x="-7" y="-13.6" width="14" height="1.5" fill="#a855f7" />
+            {/* Bar / Marco */}
+            <circle cx="10.2" cy="-10.2" r="1.4" fill="#fbbf24" />
+            {/* Pool */}
+            <rect x="-15.7" y="23.7" width="12.2" height="8.6" rx="0.8" fill="#0ea5e9" fillOpacity="0.6" stroke="#38bdf8" strokeWidth="0.3" />
+            {/* Firepit */}
+            <circle cx="8.8" cy="29" r="2.2" fill="#f97316" fillOpacity="0.7" />
+            {/* Trampoline */}
+            <circle cx="0" cy="33.5" r="1.8" fill="#10b981" fillOpacity="0.6" />
+            {/* Remote Peers (click to teleport!) */}
+            {remotePeersSnapshot.map((p) => (
+              <g
+                key={p.uid}
+                className="cursor-pointer"
+                onClick={() => {
+                  controllerRef.current?.teleportTo(p.x + 1.0, p.z + 1.0);
+                  showNotice(`Teleported to ${p.displayName}`, '⚡');
+                }}
+              >
+                <circle cx={Math.max(-18.5, Math.min(18.5, p.x))} cy={Math.max(-14.5, Math.min(38.5, p.z))} r="1.45" fill="#ec4899" stroke="#fff" strokeWidth="0.35" />
+                <title>Teleport to {p.displayName}</title>
+              </g>
+            ))}
+            {/* Self Dot */}
+            <circle
+              cx={Math.max(-18.5, Math.min(18.5, selfPos.x))}
+              cy={Math.max(-14.5, Math.min(38.5, selfPos.z))}
+              r="1.55"
+              fill="#48E58B"
+              stroke="#fff"
+              strokeWidth="0.4"
+            />
+          </svg>
+          <div className="mt-1 flex items-center justify-between text-[9px] font-bold text-white/55">
+            <span><span className="text-[#48E58B]">●</span> You</span>
+            <span><span className="text-[#ec4899]">●</span> Friends</span>
+            <span><span className="text-[#fbbf24]">●</span> Bar</span>
+          </div>
         </div>
       )}
 
@@ -1810,7 +2373,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
               Free Look ON · Move mouse to look around · Press V or Esc to exit
             </span>
           ) : (
-            'WASD · V look · Space jump · E sit · Q wave · F sip · C cheers · G dance · H hide'
+            'WASD · V look · P 1st-person · Space jump · E sit · Q wave · F sip · C cheers · G dance · H hide'
           )}
         </div>
       )}
@@ -2541,6 +3104,113 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
               );
             })}
           </div>
+
+          {/* Companion Pets, Orbiting Auras & Outfit Presets */}
+          <div className="mt-4 space-y-3 border-t border-white/10 pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[10px] font-black uppercase tracking-wider text-[#c4b5fd]">
+                Companion Pet
+              </span>
+              <button
+                type="button"
+                onClick={handleRandomizeLook}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-white/15"
+              >
+                <Shuffle className="h-3 w-3" />
+                <span>Randomize Look</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+              {WORLD_PETS.map((pet) => (
+                <button
+                  key={pet.id}
+                  type="button"
+                  onClick={() => handleSelectPet(pet.id)}
+                  className={`flex flex-col items-center rounded-xl border px-2 py-2 text-[10px] font-bold ${
+                    selfPetId === pet.id
+                      ? 'border-[#c4b5fd] bg-[#5b21b6]/45 text-white'
+                      : 'border-white/10 bg-white/[0.04] text-white/75 hover:bg-white/10'
+                  }`}
+                >
+                  <span className="text-lg">{pet.emoji}</span>
+                  <span className="mt-0.5 truncate">{pet.name}</span>
+                </button>
+              ))}
+            </div>
+
+            <div>
+              <div className="mb-1.5 text-[10px] font-black uppercase tracking-wider text-[#c4b5fd]">
+                Orbiting Aura
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+                {WORLD_AURAS.map((aura) => (
+                  <button
+                    key={aura.id}
+                    type="button"
+                    onClick={() => handleSelectAura(aura.id)}
+                    className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-[10px] font-bold ${
+                      selfAuraId === aura.id
+                        ? 'border-[#c4b5fd] bg-[#5b21b6]/45 text-white'
+                        : 'border-white/10 bg-white/[0.04] text-white/75 hover:bg-white/10'
+                    }`}
+                  >
+                    <span>{aura.emoji}</span>
+                    <span>{aura.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 text-[10px] font-black uppercase tracking-wider text-[#c4b5fd]">
+                Saved Outfit Presets ({outfitPresets.length}/5)
+              </div>
+              <div className="mb-2 flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={presetNameInput}
+                  onChange={(e) => setPresetNameInput(e.target.value)}
+                  placeholder="Preset name (e.g. Pool Party)..."
+                  maxLength={22}
+                  className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs text-white placeholder:text-white/40 focus:border-[#a855f7] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleSavePreset}
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#7c3aed] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#8b5cf6]"
+                >
+                  <Bookmark className="h-3 w-3" />
+                  <span>Save</span>
+                </button>
+              </div>
+              {outfitPresets.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {outfitPresets.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 pl-2.5 pr-1 py-1 text-[10px] font-bold"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleApplyPreset(p)}
+                        className="text-white hover:text-[#c4b5fd]"
+                      >
+                        {p.name}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePreset(p.id)}
+                        className="rounded p-0.5 text-white/45 hover:bg-white/10 hover:text-[#fb7185]"
+                        title="Delete preset"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
@@ -2642,17 +3312,82 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
             })}
           </div>
 
+          {/* Custom 3-Ingredient Drink Mixer */}
+          <div className="mt-3 rounded-xl border border-[#c4b5fd]/25 bg-black/30 p-2.5">
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-[10px] font-black uppercase tracking-wider text-[#c4b5fd]">
+                Custom Drink Mixer (pick up to 3)
+              </span>
+              <button
+                type="button"
+                disabled={mixerPicks.length === 0}
+                onClick={handleServeCustomMix}
+                className={`rounded-lg px-2.5 py-1 text-[10px] font-extrabold ${
+                  mixerPicks.length > 0
+                    ? 'bg-[#7c3aed] text-white hover:bg-[#8b5cf6]'
+                    : 'bg-white/5 text-white/35'
+                }`}
+              >
+                Shake Mix (20 🪙)
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {MIXER_INGREDIENTS.map((ing) => {
+                const picked = mixerPicks.includes(ing.id);
+                return (
+                  <button
+                    key={ing.id}
+                    type="button"
+                    onClick={() => handleToggleMixerIngredient(ing.id)}
+                    className={`rounded-lg border px-2 py-1 text-[10px] font-bold ${
+                      picked
+                        ? 'border-[#c4b5fd] bg-[#5b21b6]/60 text-white'
+                        : 'border-white/10 bg-white/5 text-white/75 hover:bg-white/10'
+                    }`}
+                  >
+                    {ing.emoji} {ing.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5 text-[11px]">
-            <span className="text-white/60">
-              Try sipping (<strong className="text-white">F</strong>), toasting (
-              <strong className="text-white">C</strong>), or dancing (
-              <strong className="text-white">G</strong>)!
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={dailyClaimed}
+                onClick={handleClaimDailyChest}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[10px] font-bold ${
+                  dailyClaimed
+                    ? 'border-white/10 bg-white/5 text-white/40'
+                    : 'border-[#48E58B]/50 bg-[#0e2a1d] text-[#86efac] hover:bg-[#143d2a]'
+                }`}
+              >
+                <Gift className="h-3 w-3" />
+                <span>{dailyClaimed ? 'Daily Claimed' : 'Daily Chest +150'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleTipMarco}
+                className="rounded-lg border border-[#f472b6]/40 bg-[#f472b6]/15 px-2.5 py-1 text-[10px] font-bold text-[#fbcfe8] hover:bg-[#f472b6]/25"
+              >
+                💖 Tip Marco (-10)
+              </button>
+              <button
+                type="button"
+                onClick={handleFreeWater}
+                className="rounded-lg border border-[#38bdf8]/40 bg-[#38bdf8]/15 px-2.5 py-1 text-[10px] font-bold text-[#bae6fd] hover:bg-[#38bdf8]/25"
+              >
+                💧 Free Water
+              </button>
+            </div>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => {
                   controllerRef.current?.triggerCheers();
+                  ambienceRef.current?.playSfx('cheers');
                   triggerReaction('🥂');
                 }}
                 className="rounded-lg border border-[#fbbf24]/30 bg-[#fbbf24]/15 px-2.5 py-1 text-[10px] font-bold text-[#fde68a] hover:bg-[#fbbf24]/25"
@@ -2969,6 +3704,294 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
               </form>
             </div>
           )}
+          {/* Ambient Soundscape Mixer */}
+          <div className="mt-3 border-t border-white/10 pt-2.5">
+            <div className="mb-1.5 text-[10px] font-black uppercase tracking-wider text-[#c4b5fd]">
+              Ambient Soundscape Mixer
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              {(
+                [
+                  { id: 'rain', label: 'Rain', emoji: '🌧️' },
+                  { id: 'fireplace', label: 'Fireplace', emoji: '🔥' },
+                  { id: 'waves', label: 'Ocean Waves', emoji: '🌊' },
+                  { id: 'crickets', label: 'Night Crickets', emoji: '🦗' },
+                ] as const
+              ).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() =>
+                    setAmbientSounds((prev) => ({ ...prev, [s.id]: !prev[s.id] }))
+                  }
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-bold ${
+                    ambientSounds[s.id]
+                      ? 'border-[#48E58B]/60 bg-[#0e2a1d] text-[#86efac]'
+                      : 'border-white/10 bg-white/5 text-white/70 hover:bg-white/10'
+                  }`}
+                >
+                  <span>{s.emoji}</span>
+                  <span>{s.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Party, Weather, Mini-Games & Guestbook Drawer */}
+      {!dockCollapsed && activeDrawer === 'party' && (
+        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 max-h-[68vh] w-[min(640px,95vw)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[#c4b5fd]/30 bg-[#140d21]/97 p-4 shadow-2xl">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#7c3aed]/25 text-[#c4b5fd]">
+                <PartyPopper className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold text-white">Villa Party &amp; Games</h3>
+                <p className="text-[11px] text-[#a78bfa]">
+                  Weather, live party effects, mini-games &amp; guestbook
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveDrawer('none')}
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 hover:bg-white/15"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mb-3 flex items-center gap-1.5 border-b border-white/10 pb-2.5">
+            {(
+              [
+                { id: 'fx', label: 'Weather & FX', icon: CloudRain },
+                { id: 'games', label: 'Mini-Games', icon: Dices },
+                { id: 'guestbook', label: 'Guestbook', icon: BookOpen },
+              ] as const
+            ).map((t) => {
+              const Icon = t.icon;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setPartyTab(t.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
+                    partyTab === t.id
+                      ? 'bg-[#7c3aed] text-white'
+                      : 'bg-white/5 text-white/75 hover:bg-white/10'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{t.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {partyTab === 'fx' && (
+            <div className="space-y-3">
+              <div>
+                <div className="mb-1.5 text-[10px] font-black uppercase tracking-wider text-[#c4b5fd]">
+                  Room-Synced Weather
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                  {WORLD_WEATHER_OPTIONS.map((w) => (
+                    <button
+                      key={w.id}
+                      type="button"
+                      onClick={() => handleChangeWeather(w.id)}
+                      className={`flex flex-col items-center rounded-xl border px-2 py-2.5 text-[11px] font-bold ${
+                        weather === w.id
+                          ? 'border-[#c4b5fd] bg-[#5b21b6]/55 text-white'
+                          : 'border-white/10 bg-white/5 text-white/75 hover:bg-white/10'
+                      }`}
+                    >
+                      <span className="text-xl">{w.emoji}</span>
+                      <span className="mt-1">{w.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 text-[10px] font-black uppercase tracking-wider text-[#c4b5fd]">
+                  Live Party Effects (Everyone Sees!)
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <button
+                    type="button"
+                    onClick={() => handleTriggerPartyFx('confetti')}
+                    className="vosk-press rounded-xl border border-[#f472b6]/40 bg-[#f472b6]/15 px-3 py-3 text-xs font-extrabold text-[#fbcfe8] hover:bg-[#f472b6]/25"
+                  >
+                    🎉 Confetti Cannon
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleTriggerPartyFx('fireworks')}
+                    className="vosk-press rounded-xl border border-[#fbbf24]/40 bg-[#fbbf24]/15 px-3 py-3 text-xs font-extrabold text-[#fde68a] hover:bg-[#fbbf24]/25"
+                  >
+                    🎆 Fireworks Show
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleTriggerPartyFx('lanterns')}
+                    className="vosk-press rounded-xl border border-[#fb923c]/40 bg-[#fb923c]/15 px-3 py-3 text-xs font-extrabold text-[#fed7aa] hover:bg-[#fb923c]/25"
+                  >
+                    🏮 Sky Lanterns
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleTriggerPartyFx('summon')}
+                    className="vosk-press rounded-xl border border-[#38bdf8]/40 bg-[#38bdf8]/15 px-3 py-3 text-xs font-extrabold text-[#bae6fd] hover:bg-[#38bdf8]/25"
+                  >
+                    📣 Summon Friends
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {partyTab === 'games' && (
+            <div className="space-y-3 text-xs">
+              {/* Truth or Dare */}
+              <div className="rounded-xl border border-white/10 bg-black/30 p-3">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="font-extrabold text-[#fde68a]">🎲 Truth or Dare Spinner</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const pick = TRUTH_OR_DARE_PROMPTS[Math.floor(Math.random() * TRUTH_OR_DARE_PROMPTS.length)];
+                      setTodResult(pick);
+                      setSelfBubble(pick);
+                      controllerRef.current?.setSelfBubble(pick);
+                    }}
+                    className="rounded-lg bg-[#7c3aed] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#8b5cf6]"
+                  >
+                    Spin
+                  </button>
+                </div>
+                {todResult && <p className="text-[11px] font-semibold text-white/90">{todResult}</p>}
+              </div>
+
+              {/* Trivia Quiz */}
+              <div className="rounded-xl border border-white/10 bg-black/30 p-3">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="font-extrabold text-[#c4b5fd]">🧠 Villa Trivia</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTriviaIdx((i) => (i + 1) % VILLA_TRIVIA.length);
+                      setTriviaResult(null);
+                    }}
+                    className="text-[10px] font-bold text-white/60 hover:text-white"
+                  >
+                    Next Q →
+                  </button>
+                </div>
+                <p className="mb-2 font-bold text-white">{VILLA_TRIVIA[triviaIdx].q}</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {VILLA_TRIVIA[triviaIdx].options.map((opt, idx) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => {
+                        const ok = idx === VILLA_TRIVIA[triviaIdx].answer;
+                        setTriviaResult(ok ? 'Correct! +25 coins!' : 'Nope! Try the next one.');
+                        if (ok) {
+                          setBarCoins((c) => {
+                            const n = c + 25;
+                            saveBarCoins(n);
+                            return n;
+                          });
+                          ambienceRef.current?.playSfx('coin');
+                        }
+                      }}
+                      className="rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-[11px] font-bold text-white/85 hover:bg-white/15"
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+                {triviaResult && <p className="mt-2 text-[11px] font-bold text-[#86efac]">{triviaResult}</p>}
+              </div>
+
+              {/* Quick Randomizers: Dice, Coin, RPS */}
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const n = 1 + Math.floor(Math.random() * 6);
+                    setDiceResult(n);
+                    triggerReaction('🎲');
+                  }}
+                  className="rounded-xl border border-white/10 bg-white/5 p-2.5 text-center font-bold hover:bg-white/10"
+                >
+                  <div>🎲 Roll Dice</div>
+                  <div className="mt-1 text-lg text-[#fde68a]">{diceResult ?? '–'}</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const r = Math.random() < 0.5 ? 'Heads' : 'Tails';
+                    setCoinResult(r);
+                    ambienceRef.current?.playSfx('coin');
+                  }}
+                  className="rounded-xl border border-white/10 bg-white/5 p-2.5 text-center font-bold hover:bg-white/10"
+                >
+                  <div>🪙 Coin Flip</div>
+                  <div className="mt-1 text-sm text-[#c4b5fd]">{coinResult ?? '–'}</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const items = ['✊ Rock', '✋ Paper', '✌️ Scissors'];
+                    setRpsResult(items[Math.floor(Math.random() * items.length)]);
+                  }}
+                  className="rounded-xl border border-white/10 bg-white/5 p-2.5 text-center font-bold hover:bg-white/10"
+                >
+                  <div>✊ RPS</div>
+                  <div className="mt-1 text-xs text-[#86efac]">{rpsResult ?? '–'}</div>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {partyTab === 'guestbook' && (
+            <div className="space-y-2.5">
+              <form onSubmit={handlePostGuestbook} className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={guestbookInput}
+                  onChange={(e) => setGuestbookInput(e.target.value)}
+                  placeholder="Sign the villa guestbook..."
+                  maxLength={100}
+                  className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-white placeholder:text-white/40 focus:border-[#a855f7] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="rounded-xl bg-[#7c3aed] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#8b5cf6]"
+                >
+                  Sign
+                </button>
+              </form>
+              {guestbookNotes.length === 0 ? (
+                <p className="py-6 text-center text-xs text-white/55">
+                  No notes yet. Leave the first memory!
+                </p>
+              ) : (
+                <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                  {guestbookNotes.map((n) => (
+                    <div key={n.id} className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs">
+                      <span className="font-extrabold text-[#c4b5fd]">{n.author}: </span>
+                      <span className="text-white/90">{n.text}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -3110,6 +4133,17 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
               className="vosk-press hidden h-9 w-9 items-center justify-center rounded-xl text-white/85 hover:bg-white/10 md:flex"
             >
               <Music2 className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveDrawer((d) => (d === 'party' ? 'none' : 'party'))}
+              title="Party FX, Weather, Games & Guestbook"
+              className={`vosk-press flex h-9 w-9 items-center justify-center rounded-xl ${
+                activeDrawer === 'party' ? 'bg-[#ec4899] text-white' : 'text-[#fbcfe8]/90 hover:bg-white/10'
+              }`}
+            >
+              <PartyPopper className="h-4 w-4" />
             </button>
 
             <button

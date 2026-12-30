@@ -10,10 +10,22 @@ import {
   WorldLightingMood,
   WorldRemotePeerState,
   WorldScreenQuad,
+  WorldAuraId,
+  WorldCameraMode,
+  WorldGraphicsQuality,
+  WorldPetId,
+  WorldWeather,
   WorldZoneId,
   getWorldCharacter,
 } from './serverWorldRoom';
 import type { SpatialListenerPose } from './spatialSpeaker';
+import {
+  createAuraGroup,
+  createLedDanceFloor,
+  createPartyFxSystem,
+  createPetMesh,
+  createWeatherSystem,
+} from './villaExpansionFx';
 
 export interface ServerWorldSelfState {
   uid: string;
@@ -29,6 +41,10 @@ export interface ServerWorldSelfState {
   heldDrinkEmoji?: string;
   heldDrinkColor?: string;
   drinkEffect?: WorldDrinkEffect;
+  petId?: WorldPetId;
+  auraId?: WorldAuraId;
+  isSwimming?: boolean;
+  isTyping?: boolean;
   bubbleText?: string;
   reactionEmoji?: string;
 }
@@ -42,6 +58,16 @@ export interface ServerWorldController {
   setSelfDrink: (drink: { emoji: string; color: string; effect: WorldDrinkEffect } | null) => void;
   setNpcBubble: (text: string | undefined) => void;
   setSpeakerLevel: (energy: number, isPlaying: boolean) => void;
+  setSelfPet: (petId: WorldPetId) => void;
+  setSelfAura: (auraId: WorldAuraId) => void;
+  setWeather: (weather: WorldWeather) => void;
+  setCameraMode: (mode: WorldCameraMode) => void;
+  setQuality: (q: WorldGraphicsQuality) => void;
+  triggerConfetti: (x?: number, z?: number) => void;
+  triggerFireworks: () => void;
+  triggerLanterns: () => void;
+  teleportTo: (x: number, z: number) => void;
+  capturePhotoDataUrl: () => string;
   setFreeLookEnabled: (enabled: boolean) => void;
   toggleSit: () => boolean;
   triggerJump: () => void;
@@ -68,6 +94,7 @@ export interface ServerWorldCallbacks {
   onOpenSpeaker?: () => void;
   onOpenBar?: () => void;
   onOpenLocker?: () => void;
+  onSfx?: (kind: 'boing' | 'splash') => void;
   onCycleMood?: (next: WorldLightingMood) => void;
   onInteractNotice?: (text: string, emoji?: string) => void;
   onScreenQuad?: (quad: WorldScreenQuad) => void;
@@ -2983,9 +3010,126 @@ export function createServerWorldScene(
   scene.add(poolWater);
   interactables.push({
     object: poolWater,
-    label: 'Click Resort Pool to splash',
-    action: () => callbacks.onInteractNotice?.('Cool shimmering resort pool!', '💦'),
+    label: 'Click Resort Pool to splash & swim',
+    action: () => {
+      walkGoal = { x: POOL_CENTER_X, z: POOL_CENTER_Z };
+      callbacks.onInteractNotice?.('Heading into the pool! 💦', '🏊');
+    },
   });
+
+  // Pink Inflatable Pool Donut Float
+  const poolFloat = new THREE.Mesh(
+    new THREE.TorusGeometry(0.75, 0.24, 12, 24),
+    new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.28 })
+  );
+  poolFloat.rotation.x = Math.PI / 2;
+  poolFloat.position.set(POOL_CENTER_X + 2.2, 0.14, POOL_CENTER_Z - 1.2);
+  scene.add(poolFloat);
+
+  // Backyard Trampoline (super bounce when stepping on it!)
+  const trampX = 0;
+  const trampZ = 33.5;
+  const trampGroup = new THREE.Group();
+  const trampRim = new THREE.Mesh(
+    new THREE.TorusGeometry(2.1, 0.16, 10, 28),
+    new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.45 })
+  );
+  trampRim.rotation.x = Math.PI / 2;
+  trampRim.position.y = 0.56;
+  const trampMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+  const trampPad = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.05, 0.08, 24), trampMat);
+  trampPad.position.y = 0.55;
+  trampGroup.add(trampRim, trampPad);
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2;
+    const leg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.06, 0.56, 6),
+      new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.6 })
+    );
+    leg.position.set(Math.cos(ang) * 2.0, 0.28, Math.sin(ang) * 2.0);
+    trampGroup.add(leg);
+  }
+  trampGroup.position.set(trampX, 0, trampZ);
+  scene.add(trampGroup);
+  interactables.push({
+    object: trampPad,
+    label: 'Click Trampoline to bounce sky high!',
+    action: () => {
+      walkGoal = { x: trampX, z: trampZ };
+      callbacks.onInteractNotice?.('Running to the trampoline!', '🤸');
+    },
+  });
+
+  // Interactive Beach Ball (bump/kick physics!)
+  const ball = new THREE.Mesh(
+    new THREE.SphereGeometry(0.42, 16, 14),
+    new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xd97706, emissiveIntensity: 0.22, roughness: 0.35 })
+  );
+  ball.position.set(0.5, 0.42, 23.0);
+  ball.castShadow = true;
+  scene.add(ball);
+  const ballVel = { x: 0, y: 0, z: 0 };
+  interactables.push({
+    object: ball,
+    label: 'Click Beach Ball to kick it!',
+    action: () => {
+      const dx = ball.position.x - selfRig.root.position.x;
+      const dz = ball.position.z - selfRig.root.position.z;
+      const d = Math.hypot(dx, dz) || 1;
+      ballVel.x = (dx / d) * 8.5;
+      ballVel.z = (dz / d) * 8.5;
+      ballVel.y = 5.2;
+      callbacks.onSfx?.('boing');
+    },
+  });
+
+  // Weather, Party FX & Bass-Synced LED Dance Floor
+  const weatherSys = createWeatherSystem(scene);
+  const partyFx = createPartyFxSystem(scene);
+  const ledFloor = createLedDanceFloor(scene);
+
+  // Self Companion Pet & Orbiting Aura
+  let selfPetId: WorldPetId = 'none';
+  let selfPetMesh: THREE.Group | null = null;
+  let selfAuraId: WorldAuraId = 'none';
+  let selfAuraGroup: THREE.Group | null = null;
+  let cameraMode: WorldCameraMode = 'third';
+  let selfIsSwimming = false;
+  let wasSwimming = false;
+  let trampCooldown = 0;
+
+  const setSelfPet = (petId: WorldPetId) => {
+    if (selfPetId === petId) return;
+    selfPetId = petId;
+    if (selfPetMesh) {
+      scene.remove(selfPetMesh);
+      selfPetMesh = null;
+    }
+    const created = createPetMesh(petId);
+    if (created) {
+      created.position.set(selfRig.root.position.x + 1.1, selfRig.root.position.y, selfRig.root.position.z + 0.6);
+      scene.add(created);
+      selfPetMesh = created;
+    }
+  };
+
+  const setSelfAura = (auraId: WorldAuraId) => {
+    if (selfAuraId === auraId) return;
+    selfAuraId = auraId;
+    if (selfAuraGroup) {
+      selfRig.root.remove(selfAuraGroup);
+      selfAuraGroup = null;
+    }
+    const created = createAuraGroup(auraId);
+    if (created) {
+      selfRig.root.add(created);
+      selfAuraGroup = created;
+    }
+  };
+
+  // Remote peer pets & auras cache
+  const remotePets = new Map<string, { id: WorldPetId; mesh: THREE.Group }>();
+  const remoteAuras = new Map<string, { id: WorldAuraId; group: THREE.Group }>();
 
   // 4 Teak Sun Loungers + 2 Resort Umbrellas matching SEATS[27..30]
   [-13.8, -11.0, -8.2, -5.4].forEach((lx, idx) => {
@@ -3869,6 +4013,86 @@ export function createServerWorldScene(
     }
 
     updateAvatarRig(selfRig, dt);
+
+    // Update Self Companion Pet following smoothly behind
+    if (selfPetMesh) {
+      const behindX = selfRig.root.position.x - Math.sin(selfRig.targetRotY) * 1.15 + Math.cos(selfRig.targetRotY) * 0.65;
+      const behindZ = selfRig.root.position.z - Math.cos(selfRig.targetRotY) * 1.15 - Math.sin(selfRig.targetRotY) * 0.65;
+      selfPetMesh.position.x = THREE.MathUtils.damp(selfPetMesh.position.x, behindX, 4.5, dt);
+      selfPetMesh.position.z = THREE.MathUtils.damp(selfPetMesh.position.z, behindZ, 4.5, dt);
+      selfPetMesh.position.y =
+        selfRig.root.position.y +
+        (selfRig.jumpY > 0.05 ? selfRig.jumpY * 0.85 : Math.abs(Math.sin(elapsed * 5.2)) * (selfRig.isMoving ? 0.16 : 0.05));
+      selfPetMesh.rotation.y = Math.atan2(
+        selfRig.root.position.x - selfPetMesh.position.x,
+        selfRig.root.position.z - selfPetMesh.position.z
+      );
+    }
+    if (selfAuraGroup) {
+      selfAuraGroup.rotation.y += dt * 1.45;
+      selfAuraGroup.position.y = Math.sin(elapsed * 2.5) * 0.08;
+    }
+
+    // Pool swimming check & float animation
+    const inPoolX = Math.abs(selfRig.root.position.x - POOL_CENTER_X) < POOL_W * 0.48;
+    const inPoolZ = Math.abs(selfRig.root.position.z - POOL_CENTER_Z) < POOL_D * 0.48;
+    selfIsSwimming = inPoolX && inPoolZ && !selfRig.isSitting;
+    if (selfIsSwimming) {
+      selfRig.bodyGroup.position.y = -0.35 + Math.sin(elapsed * 4.2) * 0.08;
+      if (!wasSwimming) callbacks.onSfx?.('splash');
+    } else if (wasSwimming) {
+      selfRig.bodyGroup.position.y = 0;
+    }
+    wasSwimming = selfIsSwimming;
+    poolFloat.position.y = 0.14 + Math.sin(elapsed * 2.0) * 0.05;
+    poolFloat.rotation.z = Math.sin(elapsed * 1.4) * 0.06;
+
+    // Trampoline super bounce!
+    trampCooldown = Math.max(0, trampCooldown - dt);
+    if (
+      trampCooldown <= 0 &&
+      Math.hypot(selfRig.root.position.x - trampX, selfRig.root.position.z - trampZ) < 1.95 &&
+      selfRig.jumpY < 0.25 &&
+      !selfRig.isSitting
+    ) {
+      selfRig.jumpVel = 10.6;
+      trampCooldown = 0.55;
+      callbacks.onSfx?.('boing');
+    }
+
+    // Interactive beach ball physics
+    const bdx = ball.position.x - selfRig.root.position.x;
+    const bdz = ball.position.z - selfRig.root.position.z;
+    const bd = Math.hypot(bdx, bdz);
+    if (bd < 0.95 && bd > 0.01 && selfRig.isMoving) {
+      ballVel.x += (bdx / bd) * 3.8 * dt * 15;
+      ballVel.z += (bdz / bd) * 3.8 * dt * 15;
+      ballVel.y = Math.max(ballVel.y, 2.2);
+    }
+    ballVel.y -= 13.5 * dt;
+    ball.position.x += ballVel.x * dt;
+    ball.position.y += ballVel.y * dt;
+    ball.position.z += ballVel.z * dt;
+    if (ball.position.y < 0.42) {
+      ball.position.y = 0.42;
+      ballVel.y = Math.abs(ballVel.y) * 0.55;
+      if (ballVel.y < 0.35) ballVel.y = 0;
+    }
+    ballVel.x *= 0.975;
+    ballVel.z *= 0.975;
+    ball.rotation.x += ballVel.z * dt * 1.2;
+    ball.rotation.z -= ballVel.x * dt * 1.2;
+    // Keep ball inside yard bounds
+    if (Math.abs(ball.position.x) > YARD_HALF_W - 1.5) ballVel.x *= -0.7;
+    if (ball.position.z < HALL_HALF_D + 0.8 || ball.position.z > 42) ballVel.z *= -0.7;
+    ball.position.x = Math.max(-YARD_HALF_W + 1.5, Math.min(YARD_HALF_W - 1.5, ball.position.x));
+    ball.position.z = Math.max(HALL_HALF_D + 0.8, Math.min(42, ball.position.z));
+
+    // Weather, Party FX & Bass-Synced LED Dance Floor
+    weatherSys.update(dt, elapsed, selfRig.root.position.x, selfRig.root.position.z);
+    partyFx.update(dt);
+    ledFloor.update(dt, elapsed, speakerEnergyCurrent, speakerIsPlaying);
+
     // Living NPC Bartender Marco turns gently toward visitors & shakes cocktail
     const md = Math.hypot(selfRig.root.position.x - marcoRig.targetX, selfRig.root.position.z - marcoRig.targetZ);
     if (md < 9) {
@@ -3883,7 +4107,19 @@ export function createServerWorldScene(
       marcoRig.rightArm.rotation.x = THREE.MathUtils.damp(marcoRig.rightArm.rotation.x, -0.35, 8, dt);
     }
     updateAvatarRig(marcoRig, dt);
-    remoteRigs.forEach((rig) => updateAvatarRig(rig, dt));
+    remoteRigs.forEach((rig, uid) => {
+      updateAvatarRig(rig, dt);
+      const rp = remotePets.get(uid);
+      if (rp) {
+        const bx = rig.root.position.x - Math.sin(rig.targetRotY) * 1.15;
+        const bz = rig.root.position.z - Math.cos(rig.targetRotY) * 1.15;
+        rp.mesh.position.x = THREE.MathUtils.damp(rp.mesh.position.x, bx, 4.2, dt);
+        rp.mesh.position.z = THREE.MathUtils.damp(rp.mesh.position.z, bz, 4.2, dt);
+        rp.mesh.position.y = rig.root.position.y + Math.abs(Math.sin(elapsed * 4.5)) * 0.08;
+      }
+      const ra = remoteAuras.get(uid);
+      if (ra) ra.group.rotation.y += dt * 1.45;
+    });
 
     // Animated Theater Curtains slide cleanly outside the giant unobstructed screen
     const curtainsOpen =
@@ -3941,6 +4177,22 @@ export function createServerWorldScene(
     } else if (camPreset === 'overview') {
       _targetCamPos.set(-15.2, 7.6, 11.4);
       _targetLook.set(1.5, 2.4, -3.5);
+    } else if (cameraMode === 'drone') {
+      const rx = selfRig.root.position.x;
+      const rz = selfRig.root.position.z;
+      const ang = elapsed * 0.28;
+      _targetCamPos.set(rx + Math.sin(ang) * 14, 9.5 + Math.sin(elapsed * 0.4) * 1.5, rz + Math.cos(ang) * 14);
+      _targetLook.set(rx, 1.8, rz);
+    } else if (cameraMode === 'first') {
+      const rx = selfRig.root.position.x;
+      const ry = selfRig.root.position.y + 1.42 + selfRig.jumpY * 0.5;
+      const rz = selfRig.root.position.z;
+      _targetCamPos.set(rx, ry, rz);
+      _targetLook.set(
+        rx - Math.sin(orbitYaw) * 6,
+        ry - Math.sin(orbitPitch) * 3.5,
+        rz - Math.cos(orbitYaw) * 6
+      );
     } else {
       const rx = selfRig.root.position.x;
       const ry = selfRig.root.position.y;
@@ -3964,6 +4216,7 @@ export function createServerWorldScene(
       _targetLook.set(rx, ry + 1.18 + selfRig.jumpY * 0.4, rz);
     }
 
+    selfRig.root.visible = cameraMode !== 'first';
     camera.position.x = THREE.MathUtils.damp(camera.position.x, _targetCamPos.x, 7.5, dt);
     camera.position.y = THREE.MathUtils.damp(camera.position.y, _targetCamPos.y, 7.5, dt);
     camera.position.z = THREE.MathUtils.damp(camera.position.z, _targetCamPos.z, 7.5, dt);
@@ -4097,6 +4350,9 @@ export function createServerWorldScene(
         isSpeaking: selfRig.isSpeaking,
         isDancing: selfRig.isDancing,
         isSipping: selfRig.isSipping,
+        petId: selfPetId,
+        auraId: selfAuraId,
+        isSwimming: selfIsSwimming,
         heldDrinkEmoji: selfRig.heldDrinkEmoji,
         heldDrinkColor: selfRig.heldDrinkColor,
         drinkEffect: selfRig.drinkEffect,
@@ -4152,6 +4408,44 @@ export function createServerWorldScene(
     setSpeakerLevel: (energy, isPlaying) => {
       speakerEnergyTarget = Math.max(0, Math.min(1, energy));
       speakerIsPlaying = isPlaying;
+    },
+    setSelfPet,
+    setSelfAura,
+    setWeather: (weather) => weatherSys.setWeather(weather),
+    setCameraMode: (mode) => {
+      cameraMode = mode;
+      if (mode === 'third') camPreset = 'follow';
+    },
+    setQuality: (q) => {
+      if (q === 'lite') {
+        renderer.setPixelRatio(1);
+        renderer.shadowMap.enabled = false;
+      } else if (q === 'balanced') {
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        renderer.shadowMap.enabled = true;
+      } else {
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.shadowMap.enabled = true;
+      }
+    },
+    triggerConfetti: (x, z) => {
+      partyFx.triggerConfetti(x ?? selfRig.root.position.x, z ?? selfRig.root.position.z);
+    },
+    triggerFireworks: () => partyFx.triggerFireworks(0, POOL_CENTER_Z),
+    triggerLanterns: () => partyFx.triggerLanterns(0, POOL_CENTER_Z),
+    teleportTo: (x, z) => {
+      walkGoal = null;
+      selfRig.isSitting = false;
+      selfRig.targetX = x;
+      selfRig.targetZ = z;
+      selfRig.root.position.x = x;
+      selfRig.root.position.z = z;
+      selfRig.targetY = 0;
+      selfRig.root.position.y = 0;
+    },
+    capturePhotoDataUrl: () => {
+      renderer.render(scene, camera);
+      return renderer.domElement.toDataURL('image/png');
     },
     setFreeLookEnabled,
     toggleSit,
@@ -4220,16 +4514,59 @@ export function createServerWorldScene(
         rig.isDancing = Boolean(p.isDancing);
         rig.isSipping = Boolean(p.isSipping);
         rig.bubbleText =
-          p.bubbleText && p.bubbleAtMs && Date.now() - p.bubbleAtMs < 6500 ? p.bubbleText : undefined;
+          p.bubbleText && p.bubbleAtMs && Date.now() - p.bubbleAtMs < 6500
+            ? p.bubbleText
+            : p.isTyping
+            ? 'typing...'
+            : undefined;
         rig.reactionEmoji =
           p.reactionEmoji && p.reactionAtMs && Date.now() - p.reactionAtMs < 2800
             ? p.reactionEmoji
             : undefined;
+
+        const nextPetId: WorldPetId = p.petId ?? 'none';
+        const curPet = remotePets.get(p.uid);
+        if (curPet?.id !== nextPetId) {
+          if (curPet) {
+            scene.remove(curPet.mesh);
+            remotePets.delete(p.uid);
+          }
+          const createdPet = createPetMesh(nextPetId);
+          if (createdPet) {
+            createdPet.position.set(p.x + 1.0, rig.root.position.y, p.z + 0.5);
+            scene.add(createdPet);
+            remotePets.set(p.uid, { id: nextPetId, mesh: createdPet });
+          }
+        }
+
+        const nextAuraId: WorldAuraId = p.auraId ?? 'none';
+        const curAura = remoteAuras.get(p.uid);
+        if (curAura?.id !== nextAuraId) {
+          if (curAura) {
+            rig.root.remove(curAura.group);
+            remoteAuras.delete(p.uid);
+          }
+          const createdAura = createAuraGroup(nextAuraId);
+          if (createdAura) {
+            rig.root.add(createdAura);
+            remoteAuras.set(p.uid, { id: nextAuraId, group: createdAura });
+          }
+        }
       }
       remoteRigs.forEach((rig, uid) => {
         if (!seen.has(uid)) {
           scene.remove(rig.root);
           remoteRigs.delete(uid);
+          const rp = remotePets.get(uid);
+          if (rp) {
+            scene.remove(rp.mesh);
+            remotePets.delete(uid);
+          }
+          const ra = remoteAuras.get(uid);
+          if (ra) {
+            rig.root.remove(ra.group);
+            remoteAuras.delete(uid);
+          }
         }
       });
     },
@@ -4279,6 +4616,9 @@ export function createServerWorldScene(
       poolTex.dispose();
       skyTex.dispose();
       envTex.dispose();
+      weatherSys.dispose();
+      partyFx.dispose();
+      ledFloor.dispose();
       contactShadowTex.dispose();
       screenCanvasTex.dispose();
       activeVideoTex?.dispose();

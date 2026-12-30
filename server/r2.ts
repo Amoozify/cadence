@@ -1,9 +1,6 @@
 import crypto from 'crypto';
 import type { Express, Request, Response } from 'express';
-
-const DEFAULT_SUPABASE_URL = 'https://xbspfygsljovbiwbabac.supabase.co';
-const DEFAULT_SUPABASE_ANON_KEY =
-  'sb_publishable_Nn3l5t56ASoPHPZp0e3jNg_DcCYYBXN';
+import { verifyBearerToken } from './authVerify.ts';
 
 const MAX_CHAT_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
 const MAX_PROFILE_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
@@ -18,9 +15,6 @@ const ALLOWED_CATEGORIES = new Set<UploadCategory>([
   'story',
   'server',
 ]);
-
-const JWT_CACHE_TTL_MS = 3 * 60 * 1000;
-const jwtVerifyCache = new Map<string, { userId: string; expiresAt: number }>();
 
 const UNSAFE_INLINE_MIMES = new Set([
   'text/html',
@@ -226,58 +220,6 @@ function sanitizeContentType(
   return raw;
 }
 
-async function verifySupabaseBearerToken(
-  authHeader: string | undefined
-): Promise<{ userId: string } | null> {
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return null;
-  }
-  const token = authHeader.slice('Bearer '.length).trim();
-  if (!token || token.length < 20) {
-    return null;
-  }
-
-  const cacheKey = crypto.createHash('sha256').update(token).digest('hex');
-  const cached = jwtVerifyCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    return { userId: cached.userId };
-  }
-
-  const supabaseUrl = (
-    process.env.SUPABASE_URL?.trim() || DEFAULT_SUPABASE_URL
-  ).replace(/\/+$/, '');
-  const supabaseAnonKey =
-    process.env.SUPABASE_ANON_KEY?.trim() || DEFAULT_SUPABASE_ANON_KEY;
-
-  try {
-    const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
-      method: 'GET',
-      headers: {
-        apikey: supabaseAnonKey,
-        Authorization: `Bearer ${token}`,
-      },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { id?: unknown };
-    if (typeof data.id !== 'string' || !data.id.trim()) {
-      return null;
-    }
-    const userId = data.id.trim();
-    if (jwtVerifyCache.size >= 500) {
-      const oldest = jwtVerifyCache.keys().next().value;
-      if (typeof oldest === 'string') jwtVerifyCache.delete(oldest);
-    }
-    jwtVerifyCache.set(cacheKey, {
-      userId,
-      expiresAt: Date.now() + JWT_CACHE_TTL_MS,
-    });
-    return { userId };
-  } catch {
-    return null;
-  }
-}
-
 export function registerR2Routes(app: Express): void {
   app.post('/api/r2/presign', async (req: Request, res: Response) => {
     const config = getR2Config();
@@ -288,11 +230,12 @@ export function registerR2Routes(app: Express): void {
       return;
     }
 
-    const authUser = await verifySupabaseBearerToken(req.headers.authorization);
-    if (!authUser) {
-      res.status(401).json({ error: 'Authentication required.' });
+    const authResult = await verifyBearerToken(req.headers.authorization);
+    if ('error' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
       return;
     }
+    const authUser = { userId: authResult.userId };
 
     const body = (req.body ?? {}) as {
       filename?: unknown;

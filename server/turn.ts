@@ -1,14 +1,9 @@
-import crypto from 'crypto';
 import type { Express, Request, Response } from 'express';
-
-const DEFAULT_SUPABASE_URL = 'https://xbspfygsljovbiwbabac.supabase.co';
-const DEFAULT_SUPABASE_ANON_KEY =
-  'sb_publishable_Nn3l5t56ASoPHPZp0e3jNg_DcCYYBXN';
+import { verifyBearerToken } from './authVerify.ts';
 
 const TURN_TTL_SECONDS = 43200; // 12 hours
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_CACHE_ENTRIES = 500;
-const JWT_CACHE_TTL_MS = 3 * 60 * 1000;
 
 interface TurnIceServer {
   urls: string | string[];
@@ -22,60 +17,7 @@ interface CacheEntry {
 }
 
 const credentialCache = new Map<string, CacheEntry>();
-const jwtVerifyCache = new Map<string, { userId: string; expiresAt: number }>();
 let cloudflareCookie = '';
-
-async function verifySupabaseBearerToken(
-  authHeader: string | undefined
-): Promise<{ userId: string } | null> {
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return null;
-  }
-  const token = authHeader.slice('Bearer '.length).trim();
-  if (!token || token.length < 20) {
-    return null;
-  }
-
-  const cacheKey = crypto.createHash('sha256').update(token).digest('hex');
-  const cached = jwtVerifyCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    return { userId: cached.userId };
-  }
-
-  const supabaseUrl = (
-    process.env.SUPABASE_URL?.trim() || DEFAULT_SUPABASE_URL
-  ).replace(/\/+$/, '');
-  const supabaseAnonKey =
-    process.env.SUPABASE_ANON_KEY?.trim() || DEFAULT_SUPABASE_ANON_KEY;
-
-  try {
-    const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
-      method: 'GET',
-      headers: {
-        apikey: supabaseAnonKey,
-        Authorization: `Bearer ${token}`,
-      },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { id?: unknown };
-    if (typeof data.id !== 'string' || !data.id.trim()) {
-      return null;
-    }
-    const userId = data.id.trim();
-    if (jwtVerifyCache.size >= MAX_CACHE_ENTRIES) {
-      const oldest = jwtVerifyCache.keys().next().value;
-      if (typeof oldest === 'string') jwtVerifyCache.delete(oldest);
-    }
-    jwtVerifyCache.set(cacheKey, {
-      userId,
-      expiresAt: Date.now() + JWT_CACHE_TTL_MS,
-    });
-    return { userId };
-  } catch {
-    return null;
-  }
-}
 
 function getCloudflareTurnConfig(): {
   keyId: string;
@@ -206,11 +148,12 @@ export function registerTurnRoutes(app: Express): void {
       return;
     }
 
-    const authUser = await verifySupabaseBearerToken(req.headers.authorization);
-    if (!authUser) {
-      res.status(401).json({ error: 'Authentication required.' });
+    const authResult = await verifyBearerToken(req.headers.authorization);
+    if ('error' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
       return;
     }
+    const authUser = { userId: authResult.userId };
 
     try {
       const result = await generateCloudflareTurnCredentials(authUser.userId);

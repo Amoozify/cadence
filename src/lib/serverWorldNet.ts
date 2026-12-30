@@ -1,8 +1,11 @@
 import { resolveRealtimeEndpointOrder } from './realtimeConfig';
 import type {
   ServerWorldDesign,
+  WorldGuestbookNote,
+  WorldPartyEvent,
   WorldRemotePeerState,
   WorldSpeakerState,
+  WorldWeather,
 } from './serverWorldRoom';
 
 export interface ServerWorldPeerMeta {
@@ -26,6 +29,9 @@ export interface ServerWorldNetCallbacks {
   onPeerLeave?: (uid: string) => void;
   onDesignUpdate?: (design: ServerWorldDesign, senderUid: string, updatedAt: number) => void;
   onSpeakerUpdate?: (speaker: WorldSpeakerState, senderUid: string) => void;
+  onPartyEvent?: (event: WorldPartyEvent, senderUid: string) => void;
+  onWeatherUpdate?: (weather: WorldWeather, senderUid: string) => void;
+  onGuestbookNote?: (note: WorldGuestbookNote, senderUid: string) => void;
   onChatMessage?: (msg: ServerWorldChatPacket) => void;
   onRequestState?: (requesterUid: string) => void;
 }
@@ -132,6 +138,27 @@ export class ServerWorldNetClient {
     this.sendBroadcast('world:speaker', {
       uid: this.selfMeta.uid,
       speaker,
+    });
+  }
+
+  public sendPartyEvent(event: WorldPartyEvent): void {
+    this.sendBroadcast('world:party', {
+      uid: this.selfMeta.uid,
+      event,
+    });
+  }
+
+  public sendWeather(weather: WorldWeather): void {
+    this.sendBroadcast('world:weather', {
+      uid: this.selfMeta.uid,
+      weather,
+    });
+  }
+
+  public sendGuestbookNote(note: WorldGuestbookNote): void {
+    this.sendBroadcast('world:guestbook', {
+      uid: this.selfMeta.uid,
+      note,
     });
   }
 
@@ -422,6 +449,27 @@ export class ServerWorldNetClient {
       const speaker = data.speaker as WorldSpeakerState | undefined;
       if (!speaker || typeof speaker.isPlaying !== 'boolean') return;
       this.callbacks.onSpeakerUpdate?.(speaker, uid);
+      return;
+    }
+    if (event === 'world:party') {
+      if (!uid || uid === this.selfMeta.uid) return;
+      const ev = data.event as WorldPartyEvent | undefined;
+      if (!ev?.kind) return;
+      this.callbacks.onPartyEvent?.(ev, uid);
+      return;
+    }
+    if (event === 'world:weather') {
+      if (!uid || uid === this.selfMeta.uid) return;
+      const w = data.weather as WorldWeather | undefined;
+      if (!w) return;
+      this.callbacks.onWeatherUpdate?.(w, uid);
+      return;
+    }
+    if (event === 'world:guestbook') {
+      if (!uid || uid === this.selfMeta.uid) return;
+      const note = data.note as WorldGuestbookNote | undefined;
+      if (!note?.text) return;
+      this.callbacks.onGuestbookNote?.(note, uid);
       return;
     }
     if (event === 'world:chat') {
