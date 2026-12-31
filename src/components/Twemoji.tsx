@@ -162,27 +162,35 @@ export function renderTextWithBlueLinks(
   return out.length > 0 ? out : [text];
 }
 
+export function isEmojiOnlyText(text: string, maxCount = 4): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  const allMatches = trimmed.match(EMOJI_SEGMENT_REGEX);
+  if (!allMatches || allMatches.length === 0 || allMatches.length > maxCount) {
+    return false;
+  }
+  const stripped = trimmed.replace(EMOJI_SEGMENT_REGEX, '').trim();
+  return stripped.length === 0;
+}
+
 export const TwemojiText: React.FC<{
   text: string;
   emojiClassName?: string;
   customEmojiClassName?: string;
+  jumboEmojiClassName?: string;
+  allowJumbo?: boolean;
   linkify?: boolean;
 }> = ({
   text,
-  emojiClassName = 'inline-block h-[1.25em] w-[1.25em] align-[-0.24em] mx-[0.06em]',
-  customEmojiClassName = 'inline-block h-[1.5em] w-[1.5em] align-[-0.34em] mx-[0.08em]',
+  emojiClassName = 'inline-block h-[1.35em] w-[1.35em] align-[-0.26em] mx-[0.06em]',
+  customEmojiClassName = 'inline-block h-[1.35em] w-[1.35em] align-[-0.26em] mx-[0.06em]',
+  jumboEmojiClassName = 'inline-block h-11 w-11 align-middle mx-0.5 my-0.5',
+  allowJumbo = false,
   linkify = true,
 }) => {
   if (!text) return null;
 
-  const trimmed = text.trim();
-  const stripped = trimmed.replace(EMOJI_SEGMENT_REGEX, '').trim();
-  const allMatches = trimmed.match(EMOJI_SEGMENT_REGEX);
-  const isJumboEmojiOnly =
-    stripped.length === 0 &&
-    allMatches !== null &&
-    allMatches.length > 0 &&
-    allMatches.length <= 4;
+  const isJumboEmojiOnly = allowJumbo && isEmojiOnlyText(text);
 
   const nodes: React.ReactNode[] = [];
   let lastIndex = 0;
@@ -202,9 +210,7 @@ export const TwemojiText: React.FC<{
     }
     const isCustom = token.startsWith('[[ce:');
     const resolvedClass = isJumboEmojiOnly
-      ? isCustom
-        ? 'inline-block h-10 w-10 align-middle mx-0.5 my-0.5'
-        : 'inline-block h-8 w-8 align-middle mx-0.5 my-0.5'
+      ? jumboEmojiClassName
       : isCustom
       ? customEmojiClassName
       : emojiClassName;

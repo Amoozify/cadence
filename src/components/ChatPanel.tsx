@@ -80,7 +80,7 @@ import { EmojiGifPicker, StickerMotionIcon } from './EmojiGifPicker';
 import { HubRoleBadge, VoskPlusBadge, VoskPlusIcon } from './OwnerBadge';
 import { getMemberHighestRole } from '../lib/rolesEngine';
 import { VcoinLogoIcon } from './QuestsView';
-import { TwemojiIcon, TwemojiText } from './Twemoji';
+import { TwemojiIcon, TwemojiText, isEmojiOnlyText } from './Twemoji';
 import { MusicShareEmbed } from './MusicShareEmbed';
 import { ReelShareEmbed } from './ReelShareEmbed';
 import { MovieShareEmbed } from './MovieShareEmbed';
@@ -1044,6 +1044,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   useEffect(() => {
     if (disableInputReason) {
       emitTypingState(false);
+      setComposerPickerTab(null);
+      setIsRecordingVoice(false);
+      setIsDraggingFile(false);
+      dragDepthRef.current = 0;
     }
   }, [disableInputReason]);
 
@@ -1271,6 +1275,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   };
 
   const stageFiles = async (fileList: File[] | FileList) => {
+    if (disableInputReason) return;
     const files = Array.from(fileList);
     if (files.length === 0) return;
 
@@ -1294,6 +1299,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   };
 
   const insertEmojiAtCursor = (emoji: string) => {
+    if (disableInputReason) return;
     const root = inputRef.current;
     const sel =
       (root ? getSerializedSelectionRange(root) : null) ??
@@ -1310,6 +1316,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   };
 
   const sendStickerAttachment = (sticker: ReactionSticker) => {
+    if (disableInputReason) return;
     const att: ChatAttachment = {
       id: `stk-${Date.now()}`,
       name: `${sticker.label}.sticker`,
@@ -1337,6 +1344,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   };
 
   const sendGifUrlAttachment = (gifUrl: string) => {
+    if (disableInputReason) return;
     const att: ChatAttachment = {
       id: `gif-${Date.now()}`,
       name: 'animated.gif',
@@ -1865,7 +1873,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     return null;
   };
 
-  const renderMentionsAndEmoji = (segment: string, keyPrefix: string) => {
+  const renderMentionsAndEmoji = (
+    segment: string,
+    keyPrefix: string,
+    allowJumbo = false
+  ) => {
     const tokenRe =
       /(@(?:everyone|[a-z0-9_]+))(?=$|[\s.,!?:;'"()\[\]{}،؛])/gi;
     const nodes: React.ReactNode[] = [];
@@ -1951,21 +1963,17 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     return nodes.length > 0 ? (
       nodes
     ) : (
-      <TwemojiText key={`${keyPrefix}-all`} text={segment} linkify={false} />
+      <TwemojiText
+        key={`${keyPrefix}-all`}
+        text={segment}
+        allowJumbo={allowJumbo}
+        linkify={false}
+      />
     );
   };
 
   const renderMessageText = (text: string) => {
-    const trimmed = text.trim();
-    const ceMatches = trimmed.match(/\[\[ce:[^|\]]+\|https:\/\/[^\]\s]+\]\]/g);
-    const nonCeText = trimmed
-      .replace(/\[\[ce:[^|\]]+\|https:\/\/[^\]\s]+\]\]/g, '')
-      .trim();
-    const isJumboCustomEmojiOnly =
-      ceMatches !== null &&
-      ceMatches.length > 0 &&
-      ceMatches.length <= 4 &&
-      nonCeText.length === 0;
+    const isWholeMessageEmojiOnly = isEmojiOnlyText(text);
 
     const renderPlainSegment = (segment: string, segPrefix: string) => {
       const urlRe = /((?:https?:\/\/|www\.)[^\s<>"'`\]]+)/gi;
@@ -2048,7 +2056,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
       return parts.length > 0
         ? parts
-        : renderMentionsAndEmoji(segment, `${segPrefix}-s0`);
+        : renderMentionsAndEmoji(
+            segment,
+            `${segPrefix}-s0`,
+            isWholeMessageEmojiOnly
+          );
     };
 
     // Split out inline custom emoji tokens BEFORE URL linkification so their URLs stay intact
@@ -2072,9 +2084,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           key={`ce-ico-${idx}`}
           emoji={token}
           className={
-            isJumboCustomEmojiOnly
-              ? 'inline-block h-10 w-10 align-middle mx-0.5 my-0.5'
-              : 'inline-block h-[1.5em] w-[1.5em] align-[-0.34em] mx-[0.08em]'
+            isWholeMessageEmojiOnly
+              ? 'inline-block h-11 w-11 align-middle mx-0.5 my-0.5'
+              : 'inline-block h-[1.35em] w-[1.35em] align-[-0.26em] mx-[0.06em]'
           }
         />
       );
@@ -2295,6 +2307,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     <section
       aria-label={`Chat in ${mode === 'dm' ? dmDisplayLabel : title}`}
       onDragEnter={(e) => {
+        if (disableInputReason) return;
         if (e.dataTransfer?.types?.includes('Files')) {
           e.preventDefault();
           dragDepthRef.current += 1;
@@ -2302,11 +2315,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         }
       }}
       onDragOver={(e) => {
+        if (disableInputReason) return;
         if (e.dataTransfer?.types?.includes('Files')) {
           e.preventDefault();
         }
       }}
       onDragLeave={(e) => {
+        if (disableInputReason) return;
         if (e.dataTransfer?.types?.includes('Files')) {
           e.preventDefault();
           dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
@@ -2319,6 +2334,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         e.preventDefault();
         dragDepthRef.current = 0;
         setIsDraggingFile(false);
+        if (disableInputReason) return;
         if (e.dataTransfer?.files?.length) {
           void stageFiles(e.dataTransfer.files);
         }
@@ -3333,7 +3349,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       {msg.reactions &&
                         msg.reactions.length > 0 &&
                         onToggleReaction && (
-                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
                             {msg.reactions.map((rx) => {
                               const reacted = rx.userIds.includes(selfUid);
                               const rxKey = `${msg.id}::${rx.emoji}`;
@@ -3370,7 +3386,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                                         cur === rxKey ? null : cur
                                       )
                                     }
-                                    className={`inline-flex items-center gap-1 rounded-md border-[1.5px] px-2 py-0.5 text-xs font-bold ${
+                                    className={`inline-flex items-center gap-1.5 rounded-lg border-[1.5px] px-2.5 py-1 text-sm font-bold transition-transform hover:-translate-y-0.5 ${
                                       reacted
                                         ? 'border-[#11131C] bg-[#4B55F6] text-white dark:border-[#8B95FF]'
                                         : 'border-[#11131C] bg-white text-[#11131C] dark:border-[#353D5E] dark:bg-[#1A1F30] dark:text-[#F1F4FF]'
@@ -3379,10 +3395,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                                     <span className="inline-flex items-center">
                                       <TwemojiIcon
                                         emoji={rx.emoji}
-                                        className="h-4 w-4"
+                                        className="h-5 w-5"
                                       />
                                     </span>
-                                    <span className="font-mono text-[11px] tabular-nums">
+                                    <span className="font-mono text-[13px] leading-none tabular-nums">
                                       {rx.userIds.length}
                                     </span>
                                   </button>
@@ -3841,7 +3857,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         )}
 
         {/* Discord-style Floating Emoji & GIF Drawer */}
-        {composerPickerTab && (
+        {composerPickerTab && !disableInputReason && (
           <div className="absolute bottom-[calc(100%+8px)] right-3 z-40">
             <EmojiGifPicker
               initialTab={composerPickerTab}
@@ -3858,9 +3874,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           ref={fileInputRef}
           type="file"
           multiple
+          disabled={Boolean(disableInputReason)}
           className="hidden"
           onChange={(e) => {
-            if (e.target.files?.length) {
+            if (!disableInputReason && e.target.files?.length) {
               void stageFiles(e.target.files);
             }
             e.target.value = '';
@@ -4498,21 +4515,23 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           )}
 
           {/* GIFs & Stickers Drawer Button */}
-          <button
-            type="button"
-            onClick={() =>
-              setComposerPickerTab((cur) => (cur === 'gif' ? null : 'gif'))
-            }
-            aria-label="Open GIF and sticker picker"
-            title="GIFs & Stickers"
-            className={`flex h-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] px-2 font-mono text-[11px] font-extrabold dark:border-[#353D5E] ${
-              composerPickerTab === 'gif'
-                ? 'bg-[#4B55F6] text-white'
-                : 'bg-[#ECEEFF] text-[#11131C] hover:bg-[#DCE0FF] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]'
-            }`}
-          >
-            GIF
-          </button>
+          {!disableInputReason && (
+            <button
+              type="button"
+              onClick={() =>
+                setComposerPickerTab((cur) => (cur === 'gif' ? null : 'gif'))
+              }
+              aria-label="Open GIF and sticker picker"
+              title="GIFs & Stickers"
+              className={`flex h-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] px-2 font-mono text-[11px] font-extrabold dark:border-[#353D5E] ${
+                composerPickerTab === 'gif'
+                  ? 'bg-[#4B55F6] text-white'
+                  : 'bg-[#ECEEFF] text-[#11131C] hover:bg-[#DCE0FF] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]'
+              }`}
+            >
+              GIF
+            </button>
+          )}
 
           {/* Voice Note Recorder Button */}
           {!disableInputReason && (
@@ -4559,21 +4578,23 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           )}
 
           {/* Complete Discord Emoji Pack Drawer Button */}
-          <button
-            type="button"
-            onClick={() =>
-              setComposerPickerTab((cur) => (cur === 'emoji' ? null : 'emoji'))
-            }
-            aria-label="Open emoji picker"
-            title="Emoji Pack"
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] dark:border-[#353D5E] ${
-              composerPickerTab === 'emoji'
-                ? 'bg-[#4B55F6] text-white'
-                : 'bg-[#ECEEFF] text-[#11131C] hover:bg-[#DCE0FF] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]'
-            }`}
-          >
-            <Smile className="h-4 w-4" />
-          </button>
+          {!disableInputReason && (
+            <button
+              type="button"
+              onClick={() =>
+                setComposerPickerTab((cur) => (cur === 'emoji' ? null : 'emoji'))
+              }
+              aria-label="Open emoji picker"
+              title="Emoji Pack"
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] dark:border-[#353D5E] ${
+                composerPickerTab === 'emoji'
+                  ? 'bg-[#4B55F6] text-white'
+                  : 'bg-[#ECEEFF] text-[#11131C] hover:bg-[#DCE0FF] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]'
+              }`}
+            >
+              <Smile className="h-4 w-4" />
+            </button>
+          )}
 
           <button
             type="submit"

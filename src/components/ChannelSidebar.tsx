@@ -83,6 +83,7 @@ import {
 import { ThemeMode } from '../utils/theme';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, VoskPlusBadge, VoskPlusIcon } from './OwnerBadge';
+import { TwemojiText } from './Twemoji';
 import { UserProfilePopover } from './UserProfilePopover';
 import { VcoinLogoIcon } from './QuestsView';
 import {
@@ -532,12 +533,12 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   return (
     <aside
       aria-label="Channel and message navigation"
-      className="flex h-full w-56 shrink-0 flex-col border-r-2 border-[#11131C] bg-[#D0D6FF] dark:border-[#323958] dark:bg-[#171B2A] lg:w-64"
+      className="flex h-full w-56 shrink-0 flex-col border-r border-[#11131C]/15 bg-[#D0D6FF] antialiased dark:border-white/[0.06] dark:bg-[#171B2A] lg:w-[240px]"
     >
       {/* Top Search / Server Header */}
       <div
-        className={`relative border-b-2 border-[#11131C] dark:border-[#323958] ${
-          mode === 'server' && server?.bannerUrl && !isLoading ? 'p-0' : 'p-3'
+        className={`relative border-b border-[#11131C]/15 dark:border-white/[0.06] ${
+          mode === 'server' && server?.bannerUrl && !isLoading ? 'p-0' : 'px-2.5 py-2'
         }`}
       >
         {mode === 'server' && server && isLoading ? (
@@ -577,15 +578,15 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                 />
                 <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/20 to-black/35" />
-                <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 px-3.5 py-2.5">
-                  <h2 className="truncate font-display text-sm font-extrabold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]">
+                <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 px-3 py-2">
+                  <h2 className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]">
                     {server.name}
                   </h2>
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-black/35 text-white/90 transition-colors group-hover:bg-black/55">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-black/35 text-white/90 transition-colors group-hover:bg-black/55">
                     {serverMenuOpen ? (
-                      <X className="h-4 w-4" />
+                      <X className="h-3.5 w-3.5" />
                     ) : (
-                      <ChevronDown className="h-4 w-4" />
+                      <ChevronDown className="h-3.5 w-3.5" />
                     )}
                   </span>
                 </div>
@@ -596,29 +597,29 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 onClick={() => setServerMenuOpen((v) => !v)}
                 aria-expanded={serverMenuOpen}
                 aria-label={`${server.name} server menu`}
-                className="vosk-press group flex w-full items-center justify-between gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-[#BFC7FF]/60 dark:hover:bg-[#22283F]"
+                className="group flex w-full items-center justify-between gap-2 rounded-[6px] px-1.5 py-1 text-left transition-colors hover:bg-[#BFC7FF]/55 dark:hover:bg-white/[0.06]"
               >
                 <span className="flex min-w-0 items-center gap-2">
                   {server.iconUrl ? (
                     <img
                       src={server.iconUrl}
                       alt={server.name}
-                      className="h-6 w-6 shrink-0 rounded-md border-[1.5px] border-[#11131C] bg-white object-cover dark:border-[#353D5E] dark:bg-[#242A42]"
+                      className="h-5 w-5 shrink-0 rounded-[5px] border border-[#11131C]/20 bg-white object-cover dark:border-white/10 dark:bg-[#242A42]"
                     />
                   ) : (
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#4B55F6] font-display text-[10px] font-extrabold text-white dark:border-[#353D5E]">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] bg-[#4B55F6] text-[9px] font-bold text-white">
                       {server.shortCode}
                     </span>
                   )}
-                  <h2 className="truncate font-display text-sm font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
+                  <h2 className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-[#11131C] dark:text-[#F2F3F5]">
                     {server.name}
                   </h2>
                 </span>
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#3B4260] transition-colors group-hover:text-[#11131C] dark:text-[#A5B0D6] dark:group-hover:text-white">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[#4E5569] transition-colors group-hover:text-[#11131C] dark:text-[#949BA4] dark:group-hover:text-[#F2F3F5]">
                   {serverMenuOpen ? (
-                    <X className="h-4 w-4" />
+                    <X className="h-3.5 w-3.5" />
                   ) : (
-                    <ChevronDown className="h-4 w-4" />
+                    <ChevronDown className="h-3.5 w-3.5" />
                   )}
                 </span>
               </button>
@@ -837,7 +838,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
             )}
             </div>
 
-            <div className={server.bannerUrl ? 'p-3 pb-2.5' : ''}>
+            <div className={server.bannerUrl ? 'px-2 py-1.5' : 'pt-1'}>
 
             {(() => {
               const mergedMap = new Map<string, { uid: string; displayName: string; avatarUrl?: string }>();
@@ -867,21 +868,21 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowWorldModal(true)}
-                  className="vosk-press group flex w-full items-center justify-between gap-2 rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] px-2.5 py-1.5 text-left text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-colors hover:bg-white dark:border-[#323A58] dark:bg-[#191E30] dark:text-[#E5EAFF] dark:shadow-none dark:hover:border-[#49547F] dark:hover:bg-[#22283F]"
+                  className="group flex w-full items-center justify-between gap-2 rounded-[6px] px-2 py-[5px] text-left text-[#4E5569] transition-colors hover:bg-[#BFC7FF]/45 hover:text-[#11131C] dark:text-[#949BA4] dark:hover:bg-white/[0.06] dark:hover:text-[#F2F3F5]"
                 >
                   <span className="flex min-w-0 items-center gap-2">
-                    <span className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[#11131C]/15 bg-[#D8DDFD] text-[#3740C4] dark:border-white/10 dark:bg-[#252C46] dark:text-[#C7CEFF]">
-                      <Home className="h-3.5 w-3.5" />
+                    <span className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center text-[#5A627A] group-hover:text-[#11131C] dark:text-[#80848E] dark:group-hover:text-[#DBDEE1]">
+                      <Home className="h-[16px] w-[16px] stroke-[1.75]" />
                       {insideList.length > 0 && (
-                        <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-[#ECEEFF] bg-[#48E58B] dark:border-[#191E30]" />
+                        <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-[#48E58B]" />
                       )}
                     </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-xs font-bold leading-tight">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-medium leading-[18px]">
                         Server World
                       </span>
                       {insideList.length > 0 && (
-                        <span className="block truncate text-[10px] font-medium leading-tight text-[#4B5270] dark:text-[#8E98BF]">
+                        <span className="block truncate text-[10.5px] font-normal leading-tight text-[#6B7280] dark:text-[#80848E]">
                           {insideList.length} inside
                         </span>
                       )}
@@ -894,7 +895,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                         <span
                           key={u.uid}
                           title={u.displayName}
-                          className="relative flex h-6 w-6 items-center justify-center overflow-hidden rounded-full border-2 border-[#ECEEFF] bg-[#5865F2] text-[9px] font-extrabold text-white dark:border-[#191E30]"
+                          className="relative flex h-5 w-5 items-center justify-center overflow-hidden rounded-full border border-[#D0D6FF] bg-[#5865F2] text-[8px] font-bold text-white dark:border-[#171B2A]"
                         >
                           {u.avatarUrl ? (
                             <img
@@ -908,13 +909,13 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                         </span>
                       ))}
                       {extraCount > 0 && (
-                        <span className="relative flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-[#ECEEFF] bg-[#11131C] px-1 text-[9px] font-bold text-white dark:border-[#191E30] dark:bg-[#2F3756]">
+                        <span className="relative flex h-5 min-w-5 items-center justify-center rounded-full border border-[#D0D6FF] bg-[#11131C] px-1 text-[8px] font-semibold text-white dark:border-[#171B2A] dark:bg-[#2F3756]">
                           +{extraCount}
                         </span>
                       )}
                     </span>
                   ) : (
-                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#4B5270] transition-transform group-hover:translate-x-0.5 dark:text-[#7F89B0]" />
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:opacity-100" />
                   )}
                 </button>
               );
@@ -977,21 +978,21 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
       </div>
 
       {/* Main List */}
-      <div className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+      <div className="flex-1 space-y-3 overflow-y-auto px-2 py-2.5">
         {mode === 'home' ? (
           <>
-            <div className="space-y-1.5">
+            <div className="space-y-0.5">
               <button
                 type="button"
                 onClick={onSelectFriends}
                 aria-current={destination.kind === 'friends' ? 'page' : undefined}
-                className={`vosk-press flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-bold transition-all ${
+                className={`flex w-full items-center gap-2 rounded-[6px] px-2 py-[6px] text-left text-[13px] font-medium transition-colors ${
                   destination.kind === 'friends'
-                    ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
-                    : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'
+                    ? 'bg-[#4B55F6]/15 font-semibold text-[#11131C] dark:bg-white/[0.11] dark:text-[#F2F3F5]'
+                    : 'text-[#4E5569] hover:bg-[#BFC7FF]/45 hover:text-[#11131C] dark:text-[#949BA4] dark:hover:bg-white/[0.06] dark:hover:text-[#DBDEE1]'
                 }`}
               >
-                <Users className="h-4 w-4 shrink-0" />
+                <Users className="h-4 w-4 shrink-0 stroke-[1.75]" />
                 <span>Friends</span>
               </button>
 
@@ -1000,35 +1001,31 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   type="button"
                   onClick={onSelectQuests}
                   aria-current={destination.kind === 'quests' ? 'page' : undefined}
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-bold transition-all ${
+                  className={`flex w-full items-center justify-between gap-2 rounded-[6px] px-2 py-[6px] text-left text-[13px] font-medium transition-colors ${
                     destination.kind === 'quests'
-                      ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
-                      : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'
+                      ? 'bg-[#4B55F6]/15 font-semibold text-[#11131C] dark:bg-white/[0.11] dark:text-[#F2F3F5]'
+                      : 'text-[#4E5569] hover:bg-[#BFC7FF]/45 hover:text-[#11131C] dark:text-[#949BA4] dark:hover:bg-white/[0.06] dark:hover:text-[#DBDEE1]'
                   }`}
                 >
-                  <span className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex min-w-0 items-center gap-2">
                     <Trophy
-                      className={`h-4 w-4 shrink-0 ${
+                      className={`h-4 w-4 shrink-0 stroke-[1.75] ${
                         destination.kind === 'quests'
-                          ? 'text-[#FDE047]'
-                          : 'text-[#D97706] dark:text-[#FDE047]'
+                          ? 'text-[#D97706] dark:text-[#FDE047]'
+                          : 'text-[#D97706]/85 dark:text-[#FDE047]/85'
                       }`}
                     />
                     <span className="truncate">Quests</span>
                   </span>
                   <span className="flex shrink-0 items-center gap-1">
                     {questsClaimableCount > 0 ? (
-                      <span className="rounded-full border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E]">
+                      <span className="rounded-full bg-[#48E58B] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#11131C] tabular-nums">
                         {questsClaimableCount}
                       </span>
                     ) : vcoinBalance > 0 ? (
                       <span
                         title={`${vcoinBalance.toLocaleString()} Vcoin`}
-                        className={`inline-flex items-center gap-1 font-mono text-[10px] font-extrabold tabular-nums ${
-                          destination.kind === 'quests'
-                            ? 'text-[#FDE047]'
-                            : 'text-[#92400E] dark:text-[#FDE047]'
-                        }`}
+                        className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-[#92400E] tabular-nums dark:text-[#FDE047]"
                       >
                         <VcoinLogoIcon className="h-3.5 w-3.5 shrink-0" />
                         <span>{vcoinBalance.toLocaleString()}</span>
@@ -1043,30 +1040,24 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   type="button"
                   onClick={onSelectShop}
                   aria-current={destination.kind === 'shop' ? 'page' : undefined}
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-bold transition-all ${
+                  className={`flex w-full items-center justify-between gap-2 rounded-[6px] px-2 py-[6px] text-left text-[13px] font-medium transition-colors ${
                     destination.kind === 'shop'
-                      ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
-                      : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'
+                      ? 'bg-[#4B55F6]/15 font-semibold text-[#11131C] dark:bg-white/[0.11] dark:text-[#F2F3F5]'
+                      : 'text-[#4E5569] hover:bg-[#BFC7FF]/45 hover:text-[#11131C] dark:text-[#949BA4] dark:hover:bg-white/[0.06] dark:hover:text-[#DBDEE1]'
                   }`}
                 >
-                  <span className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex min-w-0 items-center gap-2">
                     <ShoppingBag
-                      className={`h-4 w-4 shrink-0 ${
+                      className={`h-4 w-4 shrink-0 stroke-[1.75] ${
                         destination.kind === 'shop'
-                          ? 'text-[#FF9F68]'
-                          : 'text-[#EA580C] dark:text-[#FF9F68]'
+                          ? 'text-[#EA580C] dark:text-[#FF9F68]'
+                          : 'text-[#EA580C]/85 dark:text-[#FF9F68]/85'
                       }`}
                     />
                     <span className="truncate">Shop</span>
                   </span>
                   {ownedDecorationsCount > 0 ? (
-                    <span
-                      className={`font-mono text-[10px] font-extrabold tabular-nums ${
-                        destination.kind === 'shop'
-                          ? 'text-[#FF9F68]'
-                          : 'text-[#4B5270] dark:text-[#8E98C2]'
-                      }`}
-                    >
+                    <span className="font-mono text-[10.5px] font-medium text-[#6B7280] tabular-nums dark:text-[#80848E]">
                       {ownedDecorationsCount}
                     </span>
                   ) : null}
@@ -1080,13 +1071,13 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   aria-current={
                     destination.kind === 'voskplus' ? 'page' : undefined
                   }
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-bold transition-all ${
+                  className={`flex w-full items-center justify-between gap-2 rounded-[6px] px-2 py-[6px] text-left text-[13px] font-medium transition-colors ${
                     destination.kind === 'voskplus'
-                      ? 'border-2 border-[#11131C] bg-gradient-to-r from-[#5B3DF5] via-[#7C3AED] to-[#A855F7] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#A855F7]/70 dark:shadow-[2px_2px_0px_#06070C]'
-                      : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'
+                      ? 'bg-gradient-to-r from-[#5B3DF5] via-[#7C3AED] to-[#A855F7] text-white'
+                      : 'text-[#4E5569] hover:bg-[#BFC7FF]/45 hover:text-[#11131C] dark:text-[#949BA4] dark:hover:bg-white/[0.06] dark:hover:text-[#DBDEE1]'
                   }`}
                 >
-                  <span className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex min-w-0 items-center gap-2">
                     <VoskPlusIcon
                       className={`h-4 w-4 shrink-0 ${
                         destination.kind === 'voskplus'
@@ -1098,7 +1089,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   </span>
                   {activeVoskPlusTier ? (
                     <span
-                      className={`font-mono text-[10px] font-extrabold tracking-wider uppercase ${
+                      className={`font-mono text-[10px] font-bold tracking-wider uppercase ${
                         destination.kind === 'voskplus'
                           ? 'text-[#FEF08A]'
                           : 'text-[#7C3AED] dark:text-[#C084FC]'
@@ -1114,13 +1105,13 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 <button
                   type="button"
                   onClick={onOpenGifts}
-                  className="flex w-full items-center justify-between gap-2 rounded-lg border-2 border-[#11131C] bg-gradient-to-r from-[#FEF08A] to-[#FDE047] px-3 py-2 text-left text-sm font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[2px_2px_0px_#06070C]"
+                  className="flex w-full items-center justify-between gap-2 rounded-[6px] border border-[#11131C]/20 bg-gradient-to-r from-[#FEF08A] to-[#FDE047] px-2 py-[6px] text-left text-[13px] font-semibold text-[#11131C]"
                 >
-                  <span className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex min-w-0 items-center gap-2">
                     <Gift className="h-4 w-4 shrink-0 text-[#B45309]" />
                     <span className="truncate">Gift Box</span>
                   </span>
-                  <span className="shrink-0 rounded-full border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] tabular-nums">
+                  <span className="shrink-0 rounded-full bg-[#48E58B] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#11131C] tabular-nums">
                     {pendingGiftCount} New
                   </span>
                 </button>
@@ -1128,10 +1119,10 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
             </div>
 
             <section aria-labelledby="dm-heading">
-              <div className="mb-2 flex items-center justify-between px-1">
+              <div className="mb-1 flex items-center justify-between px-1">
                 <h3
                   id="dm-heading"
-                  className="text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase dark:text-[#8E98C2]"
+                  className="text-[10.5px] font-semibold tracking-[0.03em] text-[#4E5569] uppercase dark:text-[#949BA4]"
                 >
                   Direct Messages
                 </h3>
@@ -1139,18 +1130,18 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   type="button"
                   onClick={onOpenQuickSearch}
                   aria-label="Start direct message"
-                  className="flex h-5 w-5 items-center justify-center rounded text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]"
+                  className="flex h-5 w-5 items-center justify-center rounded text-[#4E5569] hover:text-[#11131C] dark:text-[#949BA4] dark:hover:text-[#F2F3F5]"
                 >
-                  <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                  <Plus className="h-3.5 w-3.5 stroke-[2]" />
                 </button>
               </div>
 
               {dmPeers.length === 0 ? (
-                <p className="px-2 py-3 text-xs font-medium text-[#4B5270] dark:text-[#8E98C2]">
+                <p className="px-2 py-2.5 text-xs font-normal text-[#4B5270] dark:text-[#80848E]">
                   No conversations yet. Search for a member or add a friend.
                 </p>
               ) : (
-                <ul className="space-y-1">
+                <ul className="space-y-0.5">
                   {dmPeers.map((peer) => {
                     const isActive =
                       destination.kind === 'dm' && destination.peerUid === peer.uid;
@@ -1168,53 +1159,45 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                         <button
                           type="button"
                           onClick={() => onSelectDm(peer.uid)}
-                          className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors ${
+                          className={`flex w-full items-center gap-2 rounded-[6px] px-2 py-[5px] text-left transition-colors ${
                             isActive
-                              ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
+                              ? 'bg-[#4B55F6]/15 text-[#11131C] dark:bg-white/[0.11] dark:text-[#F2F3F5]'
                               : unreadCount > 0
-                              ? 'border-2 border-[#F43F5E]/40 bg-[#FFE4E8]/55 text-[#11131C] hover:bg-[#FFE4E8] dark:border-[#F43F5E]/50 dark:bg-[#3A1924]/70 dark:text-[#F1F4FF] dark:hover:bg-[#491F2E]'
-                              : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'
+                              ? 'bg-[#FFE4E8]/45 text-[#11131C] hover:bg-[#FFE4E8] dark:bg-[#F43F5E]/10 dark:text-[#F2F3F5] dark:hover:bg-[#F43F5E]/20'
+                              : 'text-[#4E5569] hover:bg-[#BFC7FF]/45 hover:text-[#11131C] dark:text-[#949BA4] dark:hover:bg-white/[0.06] dark:hover:text-[#DBDEE1]'
                           }`}
                         >
                           <DecoratedAvatar
                             src={peer.avatar}
                             alt={peer.displayName}
                             decorationId={peer.avatarDecoration}
-                            sizeClass="h-7 w-7"
-                            imgClassName="border-[1.5px] border-[#11131C] dark:border-[#07090E]"
+                            sizeClass="h-6 w-6"
+                            imgClassName="border border-[#11131C]/20 dark:border-black/40"
                             statusDotClass={STATUS_DOT[peer.status]}
                           />
                           <span className="min-w-0 flex-1">
-                            <span className="flex items-center gap-1.5">
-                              <span className="truncate text-xs font-bold">
+                            <span className="flex items-center gap-1 [&_svg]:h-3.5 [&_svg]:w-3.5">
+                              <span className={`truncate text-[13px] leading-[17px] ${isActive || unreadCount > 0 ? 'font-medium' : 'font-normal'}`}>
                                 {peer.displayName}
                               </span>
                               <HubRoleBadge role={peer.hubRole} isOwner={peer.isOwner} size="xs" />
                               <VoskPlusBadge tier={peer.voskPlusTier} size="xs" />
                             </span>
                             {peer.gameActivity ? (
-                              <span
-                                className={`block truncate text-[10px] font-bold ${
-                                  isActive ? 'text-[#86EFAC]' : 'text-[#15803D] dark:text-[#48E58B]'
-                                }`}
-                              >
+                              <span className="block truncate text-[10.5px] font-medium text-[#15803D] dark:text-[#48E58B]">
                                 Playing {peer.gameActivity.name}
                               </span>
                             ) : (
                               peer.customStatus && (
-                                <span
-                                  className={`block truncate text-[10px] font-medium ${
-                                    isActive ? 'text-white/80' : 'text-[#4B5270] dark:text-[#8E98C2]'
-                                  }`}
-                                >
+                                <span className="block truncate text-[10.5px] font-normal text-[#6B7280] dark:text-[#80848E]">
                                   {peer.customStatus}
                                 </span>
                               )
                             )}
                           </span>
                           {unreadCount > 0 && (
-                            <span className="shrink-0 rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E]">
-                              +{unreadCount > 99 ? '99' : unreadCount}
+                            <span className="shrink-0 rounded-full bg-[#F43F5E] px-1.5 py-[1px] font-mono text-[10px] font-bold text-white tabular-nums">
+                              {unreadCount > 99 ? '99+' : unreadCount}
                             </span>
                           )}
                         </button>
@@ -1381,26 +1364,26 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                       onUpdateServerLayout?.(nextSrv);
                     }
                   }}
-                  className={`group relative flex w-full items-center gap-1 rounded-lg transition-colors ${
+                  className={`group relative flex w-full items-center rounded-[6px] transition-colors ${
                     canDragReorder ? 'select-none' : ''
                   } ${isBeingDragged ? 'opacity-45' : ''} ${
                     isViewed
-                      ? 'border-2 border-[#11131C] bg-[#4B55F6] font-bold text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
+                      ? 'bg-[#4B55F6]/15 font-medium text-[#11131C] dark:bg-white/[0.11] dark:text-[#F2F3F5]'
                       : unreadCount > 0
-                      ? 'border-2 border-[#F43F5E]/40 bg-[#FFE4E8]/55 font-extrabold text-[#11131C] hover:bg-[#FFE4E8] dark:border-[#F43F5E]/50 dark:bg-[#3A1924]/70 dark:text-[#F1F4FF] dark:hover:bg-[#491F2E]'
-                      : 'border-2 border-transparent font-semibold text-[#2B314C] hover:bg-[#BFC7FF] hover:text-[#11131C] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
+                      ? 'font-semibold text-[#11131C] hover:bg-[#BFC7FF]/45 dark:text-[#F2F3F5] dark:hover:bg-white/[0.06]'
+                      : 'font-medium text-[#4E5569] hover:bg-[#BFC7FF]/45 hover:text-[#11131C] dark:text-[#949BA4] dark:hover:bg-white/[0.06] dark:hover:text-[#DBDEE1]'
                   }`}
                 >
                   {dropPos === 'before' && (
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute -top-1 left-1 right-1 z-20 h-0.5 rounded-full bg-[#48E58B] shadow-[0_0_6px_#48E58B]"
+                      className="pointer-events-none absolute -top-0.5 left-1 right-1 z-20 h-0.5 rounded-full bg-[#48E58B] shadow-[0_0_6px_#48E58B]"
                     />
                   )}
                   {dropPos === 'after' && (
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute -bottom-1 left-1 right-1 z-20 h-0.5 rounded-full bg-[#48E58B] shadow-[0_0_6px_#48E58B]"
+                      className="pointer-events-none absolute -bottom-0.5 left-1 right-1 z-20 h-0.5 rounded-full bg-[#48E58B] shadow-[0_0_6px_#48E58B]"
                     />
                   )}
                   <div
@@ -1413,48 +1396,59 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                         onSelectTextChannel(server.id, tc.id);
                       }
                     }}
-                    className={`flex min-w-0 flex-1 items-center justify-between gap-2 px-2.5 py-1.5 text-left text-sm ${
+                    className={`flex min-w-0 flex-1 items-center justify-between gap-1.5 px-2 py-[5px] text-left text-[13px] leading-[18px] ${
                       canDragReorder
                         ? 'cursor-grab active:cursor-grabbing'
                         : 'cursor-pointer'
                     }`}
                   >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <Hash
-                        className={`h-4 w-4 shrink-0 ${
-                          isViewed
-                            ? 'text-white/90'
-                            : unreadCount > 0
-                            ? 'text-[#F43F5E]'
-                            : 'text-[#4B5270] dark:text-[#8E98C2]'
-                        }`}
-                      />
-                      <span className="truncate">{tc.name}</span>
-                      {isWriteRestricted && (
-                        <span
-                          title={`Only ${writeSummary} can send messages`}
-                          className="shrink-0"
-                        >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        title={
+                          isWriteRestricted
+                            ? `Only ${writeSummary} can send messages`
+                            : undefined
+                        }
+                        className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center"
+                      >
+                        <Hash
+                          className={`h-[16px] w-[16px] stroke-[1.85] ${
+                            isViewed
+                              ? 'text-[#11131C] dark:text-[#DBDEE1]'
+                              : unreadCount > 0
+                              ? 'text-[#F43F5E]'
+                              : 'text-[#6B7280] dark:text-[#80848E]'
+                          }`}
+                        />
+                        {isWriteRestricted && (
                           <Lock
-                            className={`h-3 w-3 ${
+                            className={`absolute -right-[2px] -top-[1px] h-[9px] w-[9px] stroke-[2.5] ${
                               isViewed
-                                ? 'text-white/80'
-                                : 'text-[#4B5270] dark:text-[#8E98C2]'
+                                ? 'text-[#11131C] dark:text-[#DBDEE1]'
+                                : 'text-[#6B7280] dark:text-[#80848E]'
                             }`}
                           />
-                        </span>
-                      )}
+                        )}
+                      </span>
+                      <span className="truncate tracking-[-0.005em]">
+                        <TwemojiText
+                          text={tc.name}
+                          linkify={false}
+                          emojiClassName="inline-block h-[15px] w-[15px] align-[-2.5px] mr-0.5"
+                          customEmojiClassName="inline-block h-[15px] w-[15px] align-[-2.5px] mr-0.5"
+                        />
+                      </span>
                     </span>
                     {unreadCount > 0 && (
                       <span
-                        className={`shrink-0 rounded-full border-[1.5px] border-[#11131C] px-1.5 py-0.5 font-mono text-[10px] font-extrabold shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E] ${
+                        className={`shrink-0 rounded-full px-1.5 py-[1px] font-mono text-[10px] font-bold tabular-nums ${
                           mentionCount > 0
                             ? 'bg-[#FDE047] text-[#11131C]'
                             : 'bg-[#F43F5E] text-white'
                         }`}
                       >
-                        {mentionCount > 0 ? '@' : '+'}
-                        {unreadCount > 99 ? '99' : unreadCount}
+                        {mentionCount > 0 ? '@' : ''}
+                        {unreadCount > 99 ? '99+' : unreadCount}
                       </span>
                     )}
                   </div>
@@ -1467,13 +1461,13 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                       }}
                       aria-label={`Edit #${tc.name}`}
                       title={`Edit #${tc.name}`}
-                      className={`pointer-events-none mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 ${
+                      className={`mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded transition-opacity focus-visible:pointer-events-auto focus-visible:opacity-100 ${
                         isViewed
-                          ? 'text-white/90 hover:bg-white/20'
-                          : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
+                          ? 'text-[#4E5569] opacity-85 hover:text-[#11131C] dark:text-[#B5BAC1] dark:hover:text-white'
+                          : 'pointer-events-none text-[#4E5569] opacity-0 hover:text-[#11131C] group-hover:pointer-events-auto group-hover:opacity-100 dark:text-[#949BA4] dark:hover:text-white'
                       }`}
                     >
-                      <Settings className="h-3.5 w-3.5" />
+                      <Settings className="h-[13.5px] w-[13.5px] stroke-[1.85]" />
                     </button>
                   )}
                 </div>
@@ -1669,29 +1663,31 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                       onUpdateServerLayout?.(nextSrv);
                     }
                   }}
-                  className={`relative space-y-1 ${
+                  className={`relative space-y-0.5 ${
                     canDragReorder ? 'select-none' : ''
                   } ${isBeingDragged ? 'opacity-45' : ''}`}
                 >
                   {dropPos === 'before' && (
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute -top-1 left-1 right-1 z-20 h-0.5 rounded-full bg-[#48E58B] shadow-[0_0_6px_#48E58B]"
+                      className="pointer-events-none absolute -top-0.5 left-1 right-1 z-20 h-0.5 rounded-full bg-[#48E58B] shadow-[0_0_6px_#48E58B]"
                     />
                   )}
                   {dropPos === 'after' && (
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute -bottom-1 left-1 right-1 z-20 h-0.5 rounded-full bg-[#48E58B] shadow-[0_0_6px_#48E58B]"
+                      className="pointer-events-none absolute -bottom-0.5 left-1 right-1 z-20 h-0.5 rounded-full bg-[#48E58B] shadow-[0_0_6px_#48E58B]"
                     />
                   )}
                   <div
-                    className={`group flex w-full items-center gap-1 rounded-lg font-semibold transition-all ${
+                    className={`group flex w-full items-center rounded-[6px] font-medium transition-colors ${
                       isVoiceMemberDropHere
-                        ? 'border-2 border-dashed border-[#11131C] bg-[#48E58B]/25 text-[#11131C] ring-2 ring-[#48E58B] shadow-[2px_2px_0px_#11131C] dark:border-[#48E58B] dark:bg-[#48E58B]/20 dark:text-[#F1F4FF]'
+                        ? 'border border-dashed border-[#48E58B] bg-[#48E58B]/20 text-[#11131C] dark:text-[#F2F3F5]'
+                        : isConnectedVoice
+                        ? 'bg-[#4B55F6]/18 text-[#11131C] dark:bg-[#4B55F6]/25 dark:text-[#F2F3F5]'
                         : isActiveVoiceHighlight
-                        ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
-                        : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#B8C1E6] dark:hover:bg-[#242A42] dark:hover:text-[#F1F4FF]'
+                        ? 'bg-[#4B55F6]/15 text-[#11131C] dark:bg-white/[0.11] dark:text-[#F2F3F5]'
+                        : 'text-[#4E5569] hover:bg-[#BFC7FF]/45 hover:text-[#11131C] dark:text-[#949BA4] dark:hover:bg-white/[0.06] dark:hover:text-[#DBDEE1]'
                     }`}
                   >
                     <div
@@ -1704,32 +1700,57 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                           onJoinVoiceChannel(server.id, vc.id);
                         }
                       }}
-                      className={`flex min-w-0 flex-1 items-center justify-between px-2.5 py-2 text-left text-sm ${
+                      className={`flex min-w-0 flex-1 items-center justify-between gap-1.5 px-2 py-[5px] text-left text-[13px] leading-[18px] ${
                         canDragReorder
                           ? 'cursor-grab active:cursor-grabbing'
                           : 'cursor-pointer'
                       }`}
                     >
-                      <span className="flex min-w-0 items-center gap-2">
-                        {isChill ? (
-                          <Headphones
-                            className={`h-4 w-4 shrink-0 ${
-                              isActiveVoiceHighlight
-                                ? 'text-[#48E58B]'
-                                : 'text-[#4B55F6] dark:text-[#48E58B]'
-                            }`}
-                          />
-                        ) : (
-                          <Volume2
-                            className={`h-4 w-4 shrink-0 ${
-                              isActiveVoiceHighlight
-                                ? 'text-[#48E58B]'
-                                : 'text-[#394163] dark:text-[#8E98C2]'
-                            }`}
-                          />
-                        )}
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          title={
+                            isSpeakRestricted
+                              ? `Only ${speakSummary} can speak`
+                              : undefined
+                          }
+                          className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center"
+                        >
+                          {isChill ? (
+                            <Headphones
+                              className={`h-[16px] w-[16px] stroke-[1.8] ${
+                                isActiveVoiceHighlight
+                                  ? 'text-[#22C55E] dark:text-[#48E58B]'
+                                  : 'text-[#4B55F6] dark:text-[#48E58B]'
+                              }`}
+                            />
+                          ) : (
+                            <Volume2
+                              className={`h-[16px] w-[16px] stroke-[1.8] ${
+                                isActiveVoiceHighlight
+                                  ? 'text-[#22C55E] dark:text-[#48E58B]'
+                                  : 'text-[#6B7280] dark:text-[#80848E]'
+                              }`}
+                            />
+                          )}
+                          {isSpeakRestricted && (
+                            <Lock
+                              className={`absolute -right-[2px] -top-[1px] h-[9px] w-[9px] stroke-[2.5] ${
+                                isActiveVoiceHighlight
+                                  ? 'text-[#22C55E] dark:text-[#48E58B]'
+                                  : 'text-[#6B7280] dark:text-[#80848E]'
+                              }`}
+                            />
+                          )}
+                        </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate">{vc.name}</span>
+                          <span className="block truncate tracking-[-0.005em]">
+                            <TwemojiText
+                              text={vc.name}
+                              linkify={false}
+                              emojiClassName="inline-block h-[15px] w-[15px] align-[-2.5px] mr-0.5"
+                              customEmojiClassName="inline-block h-[15px] w-[15px] align-[-2.5px] mr-0.5"
+                            />
+                          </span>
                           {(() => {
                             void communityTick;
                             const st = server
@@ -1738,9 +1759,9 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             if (!st) return null;
                             return (
                               <span
-                                className={`block truncate text-[10px] font-bold leading-tight ${
+                                className={`block truncate text-[10.5px] font-medium leading-tight ${
                                   isActiveVoiceHighlight
-                                    ? 'text-[#48E58B]'
+                                    ? 'text-[#16A34A] dark:text-[#48E58B]'
                                     : 'text-[#4B55F6] dark:text-[#8B95FF]'
                                 }`}
                               >
@@ -1750,34 +1771,20 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             );
                           })()}
                         </span>
-                        {isSpeakRestricted && (
-                          <span
-                            title={`Only ${speakSummary} can speak`}
-                            className="shrink-0"
-                          >
-                            <Lock
-                              className={`h-3 w-3 ${
-                                isActiveVoiceHighlight
-                                  ? 'text-white/80'
-                                  : 'text-[#4B5270] dark:text-[#8E98C2]'
-                              }`}
-                            />
-                          </span>
-                        )}
                       </span>
                       {isVoiceMemberDropHere ? (
-                        <span className="shrink-0 rounded border border-[#11131C] bg-[#48E58B] px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase tracking-wide text-[#11131C] shadow-[1px_1px_0px_#11131C]">
+                        <span className="shrink-0 rounded bg-[#48E58B] px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-[#11131C]">
                           Move here
                         </span>
                       ) : (
                         connectedMembers.length > 0 && (
                           <span
-                            className={`shrink-0 font-mono text-[11px] font-bold tabular-nums ${
+                            className={`shrink-0 font-mono text-[11px] font-medium tabular-nums ${
                               isActiveVoiceHighlight
                                 ? isChill
-                                  ? 'text-[#48E58B]'
-                                  : 'text-white/90'
-                                : 'text-[#4B5270] dark:text-[#8E98C2]'
+                                  ? 'text-[#16A34A] dark:text-[#48E58B]'
+                                  : 'text-[#4E5569] dark:text-[#B5BAC1]'
+                                : 'text-[#6B7280] dark:text-[#80848E]'
                             }`}
                           >
                             {connectedMembers.length}
@@ -1794,19 +1801,19 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                         }}
                         aria-label={`Edit ${vc.name}`}
                         title={`Edit ${vc.name}`}
-                        className={`pointer-events-none mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 ${
+                        className={`mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded transition-opacity focus-visible:pointer-events-auto focus-visible:opacity-100 ${
                           isActiveVoiceHighlight
-                            ? 'text-white/90 hover:bg-white/20'
-                            : 'text-[#3B4260] hover:bg-white/70 hover:text-[#11131C] dark:text-[#8E98C2] dark:hover:bg-[#323958] dark:hover:text-white'
+                            ? 'text-[#4E5569] opacity-85 hover:text-[#11131C] dark:text-[#B5BAC1] dark:hover:text-white'
+                            : 'pointer-events-none text-[#4E5569] opacity-0 hover:text-[#11131C] group-hover:pointer-events-auto group-hover:opacity-100 dark:text-[#949BA4] dark:hover:text-white'
                         }`}
                       >
-                        <Settings className="h-3.5 w-3.5" />
+                        <Settings className="h-[13.5px] w-[13.5px] stroke-[1.85]" />
                       </button>
                     )}
                   </div>
 
                   {connectedMembers.length > 0 && (
-                    <ul className="space-y-1 pl-4 pt-0.5">
+                    <ul className="space-y-[2px] pl-6 pt-0.5">
                       {connectedMembers.map((member) => {
                         const isSelf = member.uid === selfMember.uid;
                         const canSpeakHere =
@@ -1894,68 +1901,70 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               ? `Drag to move ${member.displayName} to another voice channel · Click for profile`
                               : `Click to view ${member.displayName}'s profile`
                           }
-                          className={`group/member flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs transition-all duration-150 ${
+                          className={`group/member flex items-center justify-between gap-1.5 rounded-[5px] px-1.5 py-[3px] text-[12.5px] transition-colors ${
                             canDragThisMember
                               ? 'cursor-grab select-none active:cursor-grabbing'
                               : 'cursor-pointer'
                           } ${
                             isMemberBeingDragged
-                              ? 'scale-[0.98] opacity-45 ring-2 ring-dashed ring-[#4B55F6]'
+                              ? 'scale-[0.98] opacity-45 ring-1 ring-dashed ring-[#4B55F6]'
                               : isSpeaking
-                              ? 'bg-[#22C55E]/15 ring-2 ring-[#22C55E] shadow-[0_0_12px_rgba(34,197,94,0.45)] hover:bg-[#22C55E]/22 dark:bg-[#22C55E]/18 dark:ring-[#48E58B]'
-                              : 'hover:bg-white/80 hover:ring-1 hover:ring-[#11131C]/15 active:bg-white dark:hover:bg-[#242A42] dark:hover:ring-[#8B95FF]/35 dark:active:bg-[#2C3352]'
+                              ? 'bg-[#22C55E]/15 ring-1 ring-[#22C55E]/70 dark:bg-[#22C55E]/15 dark:ring-[#48E58B]/70'
+                              : 'hover:bg-[#BFC7FF]/45 dark:hover:bg-white/[0.06]'
                           }`}
                         >
-                          <div className="flex min-w-0 items-center gap-2">
+                          <div className="flex min-w-0 items-center gap-1.5">
                             <DecoratedAvatar
                               src={member.avatar}
                               alt={member.displayName}
                               decorationId={member.isBot ? null : member.avatarDecoration}
-                              sizeClass="h-6 w-6"
+                              sizeClass="h-[22px] w-[22px]"
                               isSpeaking={isSpeaking}
-                              imgClassName={`border-[1.5px] ${
+                              imgClassName={`border ${
                                 member.isBot
                                   ? member.uid === HIPHOP_BOT_UID
-                                    ? 'border-[#FF9F68] bg-white ring-2 ring-[#FF9F68]/45 dark:bg-[#242A42]'
+                                    ? 'border-[#FF9F68] bg-white ring-1 ring-[#FF9F68]/45 dark:bg-[#242A42]'
                                     : member.uid === ROCK_BOT_UID
-                                    ? 'border-[#FB7185] bg-white ring-2 ring-[#FB7185]/45 dark:bg-[#242A42]'
+                                    ? 'border-[#FB7185] bg-white ring-1 ring-[#FB7185]/45 dark:bg-[#242A42]'
                                     : member.uid === POP_BOT_UID
-                                    ? 'border-[#C084FC] bg-white ring-2 ring-[#C084FC]/45 dark:bg-[#242A42]'
+                                    ? 'border-[#C084FC] bg-white ring-1 ring-[#C084FC]/45 dark:bg-[#242A42]'
                                     : member.uid === METAL_BOT_UID
-                                    ? 'border-[#F59E0B] bg-white ring-2 ring-[#F59E0B]/45 dark:bg-[#242A42]'
-                                    : 'border-[#48E58B] bg-white ring-2 ring-[#48E58B]/40 dark:bg-[#242A42]'
+                                    ? 'border-[#F59E0B] bg-white ring-1 ring-[#F59E0B]/45 dark:bg-[#242A42]'
+                                    : 'border-[#48E58B] bg-white ring-1 ring-[#48E58B]/40 dark:bg-[#242A42]'
                                   : isSpeaking
                                   ? 'border-[#22C55E]'
-                                  : 'border-[#11131C] dark:border-[#07090E]'
+                                  : 'border-[#11131C]/30 dark:border-black/40'
                               }`}
                             />
                             <span
-                              className={`truncate font-bold transition-colors ${
+                              className={`truncate font-medium leading-[17px] transition-colors ${
                                 isSpeaking
                                   ? 'text-[#15803D] dark:text-[#48E58B]'
-                                  : 'text-[#11131C] group-hover/member:text-[#4B55F6] dark:text-[#F1F4FF] dark:group-hover/member:text-[#A5B4FC]'
+                                  : 'text-[#3B4260] group-hover/member:text-[#11131C] dark:text-[#B5BAC1] dark:group-hover/member:text-[#F2F3F5]'
                               }`}
                             >
                               {member.displayName}
                             </span>
                             {member.isBot && (
-                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[#11131C] bg-[#4B55F6] px-1 py-0.5 font-mono text-[9px] font-extrabold leading-none text-white dark:border-[#07090E]">
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[#4B55F6] px-1 py-[1px] font-mono text-[8.5px] font-bold leading-none text-white">
                                 <Bot className="h-2.5 w-2.5" />
                                 BOT
                               </span>
                             )}
-                            <HubRoleBadge
-                              role={member.hubRole}
-                              isOwner={member.isOwner}
-                              size="xs"
-                            />
-                            {!member.isBot && (
-                              <VoskPlusBadge tier={member.voskPlusTier} size="xs" />
-                            )}
+                            <span className="inline-flex shrink-0 items-center gap-1 empty:hidden [&_svg]:h-[14px] [&_svg]:w-[14px]">
+                              <HubRoleBadge
+                                role={member.hubRole}
+                                isOwner={member.isOwner}
+                                size="xs"
+                              />
+                              {!member.isBot && (
+                                <VoskPlusBadge tier={member.voskPlusTier} size="xs" />
+                              )}
+                            </span>
                             {isLiveSharing && (
                               <span
                                 title={`${member.displayName} is sharing their screen`}
-                                className="inline-flex shrink-0 items-center gap-1 rounded border border-[#11131C] bg-[#F43F5E] px-1 py-0.5 font-mono text-[9px] font-extrabold leading-none text-white shadow-[1px_1px_0px_#11131C] dark:border-[#07090E]"
+                                className="inline-flex shrink-0 items-center gap-1 rounded bg-[#F43F5E] px-1.5 py-[2px] font-mono text-[8.5px] font-bold leading-none text-white"
                               >
                                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
                                 LIVE
@@ -2214,25 +2223,25 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                         toggleCategoryCollapse(sectionId);
                       }
                     }}
-                    className={`group mb-1.5 flex items-center justify-between rounded-md px-1 py-0.5 transition-colors ${
+                    className={`group mb-0.5 flex items-center justify-between rounded-[4px] px-1 py-0.5 transition-colors ${
                       canDragReorder
-                        ? 'cursor-grab select-none hover:bg-[#BFC7FF]/45 active:cursor-grabbing dark:hover:bg-[#242A42]/80'
+                        ? 'cursor-grab select-none active:cursor-grabbing'
                         : 'cursor-pointer'
                     }`}
                   >
-                    <div className="flex min-w-0 items-center gap-1 text-[11px] font-extrabold tracking-wider text-[#2A304A] uppercase group-hover:text-[#11131C] dark:text-[#8E98C2] dark:group-hover:text-[#F1F4FF]">
+                    <div className="flex min-w-0 items-center gap-1 text-[10.5px] font-semibold tracking-[0.03em] text-[#4E5569] uppercase group-hover:text-[#11131C] dark:text-[#949BA4] dark:group-hover:text-[#DBDEE1]">
                       {isChillingBuiltin ? (
-                        <Music className="h-3.5 w-3.5 shrink-0 text-[#4B55F6] dark:text-[#48E58B]" />
+                        <Music className="h-3 w-3 shrink-0 text-[#4B55F6] dark:text-[#48E58B]" />
                       ) : isCollapsed ? (
-                        <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                        <ChevronRight className="h-3 w-3 shrink-0 stroke-[2]" />
                       ) : (
-                        <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                        <ChevronDown className="h-3 w-3 shrink-0 stroke-[2]" />
                       )}
                       <h3 id={headingId} className="truncate">
                         {sectionTitle}
                       </h3>
                       {canDragReorder && (
-                        <GripVertical className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-65" />
+                        <GripVertical className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-55" />
                       )}
                     </div>
 
@@ -2241,8 +2250,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                       onClick={(e) => e.stopPropagation()}
                     >
                       {isChillingBuiltin ? (
-                        <span className="rounded border border-[#11131C]/20 bg-[#48E58B]/25 px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#11131C] dark:border-[#48E58B]/40 dark:bg-[#48E58B]/15 dark:text-[#48E58B]">
-                          24/7 MUSIC
+                        <span className="rounded bg-[#48E58B]/15 px-1 py-[1px] font-mono text-[8.5px] font-bold text-[#15803D] dark:text-[#48E58B]">
+                          24/7
                         </span>
                       ) : (
                         canManageServer &&
@@ -2251,18 +2260,18 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             type="button"
                             onClick={() => onCreateChannel('text')}
                             aria-label="Create text channel"
-                            className="flex h-6 w-6 items-center justify-center rounded-md text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]"
+                            className="flex h-5 w-5 items-center justify-center rounded text-[#4E5569] hover:text-[#11131C] dark:text-[#949BA4] dark:hover:text-[#DBDEE1]"
                           >
-                            <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                            <Plus className="h-3.5 w-3.5 stroke-[2]" />
                           </button>
                         ) : isVoiceBuiltin ? (
                           <button
                             type="button"
                             onClick={() => onCreateChannel('voice')}
                             aria-label="Create voice channel"
-                            className="flex h-6 w-6 items-center justify-center rounded-md text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]"
+                            className="flex h-5 w-5 items-center justify-center rounded text-[#4E5569] hover:text-[#11131C] dark:text-[#949BA4] dark:hover:text-[#DBDEE1]"
                           >
-                            <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                            <Plus className="h-3.5 w-3.5 stroke-[2]" />
                           </button>
                         ) : (
                           customCat && (
@@ -2273,9 +2282,9 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               }
                               aria-label={`Create channel in ${sectionTitle}`}
                               title={`Create channel in ${sectionTitle}`}
-                              className="flex h-6 w-6 items-center justify-center rounded-md text-[#11131C] hover:bg-[#ECEEFF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]"
+                              className="flex h-5 w-5 items-center justify-center rounded text-[#4E5569] hover:text-[#11131C] dark:text-[#949BA4] dark:hover:text-[#DBDEE1]"
                             >
-                              <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                              <Plus className="h-3.5 w-3.5 stroke-[2]" />
                             </button>
                           )
                         ))
@@ -2285,10 +2294,10 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
 
                   {/* Channels inside this Category */}
                   {!isCollapsed && (
-                    <div className="space-y-1">
+                    <div className="space-y-[2px]">
                       {sectionTextChannels.length === 0 &&
                       sectionVoiceChannels.length === 0 ? (
-                        <p className="px-2 py-1 text-[11px] font-medium text-[#4B5270]/80 dark:text-[#8E98C2]/80">
+                        <p className="px-2 py-1 text-[11px] font-normal text-[#4B5270]/80 dark:text-[#80848E]/80">
                           {customCat ? 'Empty category' : 'No channels'}
                         </p>
                       ) : (
@@ -2327,32 +2336,32 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
 
       {/* Owner Admin Panel Entry (Pinned just above the User Dock) */}
       {isOwner && onOpenAdminPanel && (
-        <div className="shrink-0 border-t-2 border-[#11131C]/15 px-3 py-2.5 dark:border-[#323958]">
+        <div className="shrink-0 border-t border-[#11131C]/12 px-2 py-1.5 dark:border-white/[0.06]">
           <button
             type="button"
             onClick={onOpenAdminPanel}
             aria-current={destination.kind === 'admin' ? 'page' : undefined}
-            className={`flex w-full items-center justify-between gap-2 rounded-xl border-2 px-3 py-2 text-left text-xs font-extrabold transition-all ${
+            className={`flex w-full items-center justify-between gap-2 rounded-[6px] border px-2 py-[5px] text-left text-[12.5px] font-medium transition-colors ${
               destination.kind === 'admin'
-                ? 'border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#8B95FF] dark:shadow-[2px_2px_0px_#06070C]'
-                : 'border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 hover:bg-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C] dark:hover:bg-[#2C3352]'
+                ? 'border-[#4B55F6]/50 bg-[#4B55F6]/20 text-[#11131C] dark:border-[#8B95FF]/40 dark:bg-[#4B55F6]/25 dark:text-white'
+                : 'border-[#11131C]/12 bg-white/35 text-[#3B4260] hover:bg-white/60 hover:text-[#11131C] dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-[#B5BAC1] dark:hover:bg-white/[0.08] dark:hover:text-[#F2F3F5]'
             }`}
           >
             <span className="flex min-w-0 items-center gap-2">
               <ShieldCheck
-                className={`h-4 w-4 shrink-0 ${
+                className={`h-3.5 w-3.5 shrink-0 ${
                   destination.kind === 'admin'
-                    ? 'text-[#FEF08A]'
+                    ? 'text-[#4B55F6] dark:text-[#FEF08A]'
                     : 'text-[#4B55F6] dark:text-[#8B95FF]'
                 }`}
               />
               <span className="truncate">Admin Panel</span>
             </span>
             <span
-              className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase ${
+              className={`shrink-0 rounded px-1.5 py-[1px] font-mono text-[8.5px] font-bold uppercase ${
                 destination.kind === 'admin'
-                  ? 'bg-white/20 text-[#FEF08A]'
-                  : 'border border-[#11131C]/20 bg-[#FDE047] text-[#11131C] dark:border-[#07090E]'
+                  ? 'bg-[#4B55F6] text-white dark:bg-white/20 dark:text-[#FEF08A]'
+                  : 'bg-[#FDE047] text-[#11131C]'
               }`}
             >
               {selfMember.hubRole === 'manager' ? 'MANAGER' : 'ROOT'}
@@ -2362,7 +2371,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
       )}
 
       {/* Bottom Indigo User Dock matching Discord reference */}
-      <div className="relative border-t-2 border-[#11131C] bg-[#4B55F6] p-3 text-white dark:border-[#323958] dark:bg-[#333B9E]">
+      <div className="relative border-t border-[#11131C]/20 bg-[#4B55F6] p-2 text-white dark:border-white/[0.08] dark:bg-[#333B9E]">
         {isProfilePopoverOpen && (
           <UserProfilePopover
             selfMember={selfMember}

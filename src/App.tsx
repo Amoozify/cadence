@@ -153,6 +153,14 @@ import { LandingPage } from './components/LandingPage';
 import { AuthView } from './components/AuthView';
 import { OnboardingFlow } from './components/OnboardingFlow';
 import { ServerRail, UnreadDmNotification } from './components/ServerRail';
+import {
+  DEFAULT_SERVER_PREFERENCE,
+  ServerContextMenu,
+  ServerPreference,
+  isServerMuted,
+  loadServerPreferences,
+  saveServerPreferences,
+} from './components/ServerContextMenu';
 import { ChannelSidebar } from './components/ChannelSidebar';
 import { FriendsView } from './components/FriendsView';
 import {
@@ -1497,6 +1505,23 @@ export default function App() {
     x: number;
     y: number;
   } | null>(null);
+  const [serverMenuState, setServerMenuState] = useState<{
+    server: DiscordServer;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [serverPreferences, setServerPreferences] = useState<
+    Record<string, ServerPreference>
+  >(() => loadServerPreferences());
+
+  const mutedServerIds = useMemo(() => {
+    const map: Record<string, boolean> = {};
+    const now = Date.now();
+    for (const [id, pref] of Object.entries(serverPreferences)) {
+      if (isServerMuted(pref, now)) map[id] = true;
+    }
+    return map;
+  }, [serverPreferences]);
 
   const [lofiState, setLofiState] = useState<LofiPlayerState>(() =>
     lofiPlayer.getState()
@@ -10034,11 +10059,82 @@ export default function App() {
     member: MemberPresence,
     event: React.MouseEvent
   ) => {
+    setServerMenuState(null);
     setMemberMenuState({
       member,
       x: event.clientX,
       y: event.clientY,
     });
+  };
+
+  const handleOpenServerContextMenu = (
+    server: DiscordServer,
+    event: React.MouseEvent
+  ) => {
+    setMemberMenuState(null);
+    setServerMenuState({
+      server,
+      x: event.clientX,
+      y: event.clientY,
+    });
+  };
+
+  const handleUpdateServerPreference = (
+    serverId: string,
+    patch: Partial<ServerPreference>
+  ) => {
+    setServerPreferences((prev) => {
+      const current = prev[serverId] ?? DEFAULT_SERVER_PREFERENCE;
+      const next = {
+        ...prev,
+        [serverId]: { ...current, ...patch },
+      };
+      saveServerPreferences(next);
+      return next;
+    });
+    const srv = servers.find((s) => s.id === serverId);
+    if (patch.mutedUntilMs !== undefined) {
+      setAppNoticeToast({
+        id: `srv-mute-${Date.now()}`,
+        message:
+          patch.mutedUntilMs === null
+            ? `Unmuted ${srv?.name ?? 'server'}.`
+            : `Muted ${srv?.name ?? 'server'}.`,
+      });
+    } else if (patch.notificationLevel !== undefined) {
+      const label =
+        patch.notificationLevel === 'all'
+          ? 'All Messages'
+          : patch.notificationLevel === 'mentions'
+          ? 'Only @mentions'
+          : 'Nothing';
+      setAppNoticeToast({
+        id: `srv-notif-${Date.now()}`,
+        message: `${srv?.name ?? 'Server'} notifications: ${label}.`,
+      });
+    } else if (patch.hideMutedChannels !== undefined) {
+      setAppNoticeToast({
+        id: `srv-hide-${Date.now()}`,
+        message: patch.hideMutedChannels
+          ? `Muted channels hidden in ${srv?.name ?? 'server'}.`
+          : `Showing all channels in ${srv?.name ?? 'server'}.`,
+      });
+    }
+  };
+
+  const handleCopyServerId = async (srv: DiscordServer) => {
+    try {
+      await navigator.clipboard.writeText(srv.id);
+      setAppNoticeToast({
+        id: `copy-id-${Date.now()}`,
+        message: `Server ID copied!`,
+      });
+    } catch {
+      setAppNoticeToast({
+        id: `copy-id-${Date.now()}`,
+        message: `Server ID: ${srv.id}`,
+      });
+    }
   };
 
   const handleChangePeerLocalVolume = (peerUid: string, volume: number) => {
@@ -12168,6 +12264,8 @@ export default function App() {
           onSelectServer={(srvId) => triggerServerSwitch(srvId)}
           onOpenCreateServer={() => setIsCreateServerOpen(true)}
           onOpenDownloadDesktop={() => setIsDownloadDesktopOpen(true)}
+          onContextMenuServer={handleOpenServerContextMenu}
+          mutedServerIds={mutedServerIds}
         />
         {destination.kind !== 'explore' &&
           destination.kind !== 'movies' &&
@@ -12362,6 +12460,8 @@ export default function App() {
                 setIsMobileSidebarOpen(false);
                 setIsDownloadDesktopOpen(true);
               }}
+              onContextMenuServer={handleOpenServerContextMenu}
+              mutedServerIds={mutedServerIds}
             />
             <ChannelSidebar
               mode={navMode}
@@ -13125,6 +13225,71 @@ export default function App() {
               onTimeoutMember={handleTimeoutMember}
               onKickMember={handleKickMember}
               onBanMember={handleBanMember}
+            />
+          );
+        })()}
+
+      {serverMenuState &&
+        (() => {
+          const liveServer =
+            servers.find((s) => s.id === serverMenuState.server.id) ??
+            serverMenuState.server;
+          const ensureSelected = (srv: DiscordServer) => {
+            if (activeServer?.id !== srv.id || navMode !== 'server') {
+              triggerServerSwitch(srv.id);
+            }
+          };
+          return (
+            <ServerContextMenu
+              server={liveServer}
+              x={serverMenuState.x}
+              y={serverMenuState.y}
+              unreadCount={unreadByServer[liveServer.id] ?? 0}
+              canManage={canUserManageServer(liveServer)}
+              isOwner={
+                isSelfPrivileged || liveServer.ownerId === selfUid
+              }
+              preference={
+                serverPreferences[liveServer.id] ?? DEFAULT_SERVER_PREFERENCE
+              }
+              onClose={() => setServerMenuState(null)}
+              onMarkAsRead={handleMarkServerAsRead}
+              onInvite={(srv) => {
+                ensureSelected(srv);
+                setIsMobileSidebarOpen(false);
+                setIsInviteModalOpen(true);
+              }}
+              onUpdatePreference={handleUpdateServerPreference}
+              onOpenServerSettings={(srv) => {
+                ensureSelected(srv);
+                setIsMobileSidebarOpen(false);
+                setServerSettingsInitialTab('overview');
+                setIsServerSettingsOpen(true);
+              }}
+              onOpenPrivacySettings={() => {
+                setIsMobileSidebarOpen(false);
+                setSettingsInitialTab('privacy');
+                setIsSettingsOpen(true);
+              }}
+              onOpenEditServerProfile={() => {
+                setIsMobileSidebarOpen(false);
+                setSettingsInitialTab('profile');
+                setIsSettingsOpen(true);
+              }}
+              onCreateChannel={(srv) => {
+                ensureSelected(srv);
+                setIsMobileSidebarOpen(false);
+                setChannelModalTarget({ kind: 'choose' });
+              }}
+              onCreateCategory={(srv) => {
+                ensureSelected(srv);
+                setIsMobileSidebarOpen(false);
+                setServerSettingsInitialTab('channels');
+                setIsServerSettingsOpen(true);
+              }}
+              onCopyInviteLink={(srv) => void handleCopyServerLink(srv)}
+              onCopyServerId={(srv) => void handleCopyServerId(srv)}
+              onLeaveServer={handleLeaveServer}
             />
           );
         })()}

@@ -52,6 +52,11 @@ interface ServerRailProps {
   onSelectServer: (serverId: string) => void;
   onOpenCreateServer: () => void;
   onOpenDownloadDesktop?: () => void;
+  onContextMenuServer?: (
+    server: DiscordServer,
+    event: React.MouseEvent
+  ) => void;
+  mutedServerIds?: Record<string, boolean>;
 }
 
 const SERVER_COLORS = [
@@ -102,6 +107,8 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   onSelectServer,
   onOpenCreateServer,
   onOpenDownloadDesktop,
+  onContextMenuServer,
+  mutedServerIds = {},
 }) => {
   const isDesktopApp =
     typeof window !== 'undefined' &&
@@ -645,6 +652,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           ).length;
           const unreadCount = unreadByServer[srv.id] ?? 0;
           const mentionCount = mentionUnreadByServer[srv.id] ?? 0;
+          const isMuted = Boolean(mutedServerIds[srv.id]);
           const colorIdx = getServerColorIndex(srv.id, idx);
           const colorClass = SERVER_COLORS[colorIdx];
 
@@ -659,7 +667,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                     ? 'vosk-rail-active-pill h-7 border-[#11131C] bg-[#11131C] opacity-100 dark:border-[#353D5E] dark:bg-[#F1F4FF]'
                     : isHovered
                     ? 'vosk-rail-active-pill h-5 border-[#11131C] bg-[#11131C] opacity-100 dark:border-[#353D5E] dark:bg-[#F1F4FF]'
-                    : unreadCount > 0
+                    : unreadCount > 0 && !isMuted
                     ? mentionCount > 0
                       ? 'h-3.5 border-[#11131C] bg-[#FDE047] opacity-100 dark:border-[#07090E]'
                       : 'h-3.5 border-[#11131C] bg-[#F43F5E] opacity-100 dark:border-[#07090E]'
@@ -675,14 +683,23 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                   dismissServerHoverImmediately();
                   onSelectServer(srv.id);
                 }}
+                onContextMenu={(e) => {
+                  if (!onContextMenuServer) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  dismissServerHoverImmediately();
+                  onContextMenuServer(srv, e);
+                }}
                 onMouseEnter={(e) => showServerHover(srv.id, e.currentTarget)}
                 onMouseLeave={() => hideServerHover(srv.id)}
                 onBlur={() => hideServerHover(srv.id)}
                 aria-label={`Open ${srv.name}${
-                  unreadCount > 0 ? ` (${unreadCount} unread)` : ''
-                }`}
+                  isMuted ? ' (muted)' : ''
+                }${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
                 aria-current={isActive ? 'page' : undefined}
                 className={`ink-btn vosk-rail-server-btn relative flex h-11 w-11 shrink-0 items-center justify-center font-display text-xs font-bold tracking-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${
+                  isMuted && !isActive ? 'opacity-65 hover:opacity-100' : ''
+                } ${
                   srv.iconUrl
                     ? 'bg-white text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
                     : colorClass
@@ -705,7 +722,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                     {srv.shortCode}
                   </span>
                 )}
-                {unreadCount > 0 && (
+                {unreadCount > 0 && (!isMuted || mentionCount > 0) && (
                   <span
                     className={`absolute -top-1.5 -right-1.5 flex h-4 min-w-[18px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] px-1 font-mono text-[9px] font-extrabold shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E] ${
                       mentionCount > 0
