@@ -392,7 +392,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       const maj = Number.parseInt(parts[0] || '0', 10) || 0;
       const min = Number.parseInt(parts[1] || '0', 10) || 0;
       const pat = Number.parseInt(parts[2] || '0', 10) || 0;
-      if (maj === 1 && min === 2 && pat >= 2 && pat <= 6) {
+      if (maj < 1 || (maj === 1 && (min < 2 || (min === 2 && pat < 7)))) {
         const link = document.createElement('a');
         link.href = `/api/desktop/download?t=${Date.now()}`;
         const cleanTarget = desktopUpdateStatus.version?.replace(/^v/i, '') || '';

@@ -80,10 +80,7 @@ function compareSemverTuples(aRaw?: string | null, bRaw?: string | null): number
 
 function hasBrokenInAppUpdater(version?: string | null): boolean {
   if (!version) return false;
-  return (
-    compareSemverTuples(version, '1.2.2') >= 0 &&
-    compareSemverTuples(version, '1.2.6') <= 0
-  );
+  return compareSemverTuples(version, '1.2.7') < 0;
 }
 
 function formatVersionTag(raw?: string | null): string | null {
