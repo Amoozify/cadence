@@ -216,6 +216,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
         if (isNewer(meta.version, installedVersion)) {
           const runningMajor = getRunningElectronMajor();
           const canUsePatch =
+            compareSemver(installedVersion, '1.2.1') >= 0 &&
             Boolean(meta.patchUrl) &&
             (!meta.patchElectronMajor ||
               !runningMajor ||
@@ -387,23 +388,14 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       desktopUpdateStatus.currentVersion ||
       (await Promise.resolve(bridge?.getVersion?.()).catch(() => null)) ||
       null;
-    if (currentVer) {
+    const supportsPatch = (() => {
+      if (!currentVer) return false;
       const parts = currentVer.trim().replace(/^v/i, '').split('-')[0].split('.');
       const maj = Number.parseInt(parts[0] || '0', 10) || 0;
       const min = Number.parseInt(parts[1] || '0', 10) || 0;
       const pat = Number.parseInt(parts[2] || '0', 10) || 0;
-      if (maj < 1 || (maj === 1 && (min < 2 || (min === 2 && pat < 7)))) {
-        const link = document.createElement('a');
-        link.href = `/api/desktop/download?t=${Date.now()}`;
-        const cleanTarget = desktopUpdateStatus.version?.replace(/^v/i, '') || '';
-        if (cleanTarget) link.download = `Voskchat-Setup-${cleanTarget}.exe`;
-        link.rel = 'noopener noreferrer';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        return;
-      }
-    }
+      return maj > 1 || (maj === 1 && (min > 2 || (min === 2 && pat >= 1)));
+    })();
     if (!bridge?.installUpdate) {
       onOpenDownloadDesktop?.();
       return;
@@ -420,7 +412,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       version: desktopUpdateStatus.version ?? null,
       name: desktopUpdateStatus.name ?? null,
       size: desktopUpdateStatus.size ?? null,
-      isPatch: Boolean(desktopUpdateStatus.isPatch),
+      isPatch: supportsPatch && Boolean(desktopUpdateStatus.isPatch),
       electronMajor,
     };
     try {

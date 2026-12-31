@@ -78,9 +78,9 @@ function compareSemverTuples(aRaw?: string | null, bRaw?: string | null): number
   return 0;
 }
 
-function hasBrokenInAppUpdater(version?: string | null): boolean {
+function supportsAsarDeltaPatch(version?: string | null): boolean {
   if (!version) return false;
-  return compareSemverTuples(version, '1.2.7') < 0;
+  return compareSemverTuples(version, '1.2.1') >= 0;
 }
 
 function formatVersionTag(raw?: string | null): string | null {
@@ -89,25 +89,11 @@ function formatVersionTag(raw?: string | null): string | null {
   return clean.startsWith('v') || clean.startsWith('V') ? `v${clean.slice(1)}` : `v${clean}`;
 }
 
-function triggerInstallerDownload(filename?: string | null): void {
-  if (typeof document === 'undefined') return;
-  const link = document.createElement('a');
-  link.href = `/api/desktop/download?t=${Date.now()}`;
-  if (filename) {
-    link.download = filename;
-  }
-  link.rel = 'noopener noreferrer';
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-}
-
 export const DesktopUpdateBanner: React.FC = () => {
   const [bridge] = useState<DesktopUpdateBridge | null>(() => getUpdateBridge());
   const [status, setStatus] = useState<DesktopUpdateStatus | null>(null);
   const [currentVersion, setCurrentVersion] = useState<string | null>(null);
   const [localDismissed, setLocalDismissed] = useState(false);
-  const [manualDownloadStarted, setManualDownloadStarted] = useState(false);
 
   useEffect(() => {
     if (!bridge) return;
@@ -171,6 +157,7 @@ export const DesktopUpdateBanner: React.FC = () => {
               if (isNewerSemver(meta.version, resolvedVersion)) {
                 const runningMajor = getRunningElectronMajor(bridge);
                 const canUsePatch =
+                  supportsAsarDeltaPatch(resolvedVersion) &&
                   Boolean(meta.patchUrl) &&
                   (!meta.patchElectronMajor ||
                     !runningMajor ||
@@ -292,8 +279,6 @@ export const DesktopUpdateBanner: React.FC = () => {
   const isError = status.state === 'error';
   const progress = Math.max(0, Math.min(100, Math.round(status.progress ?? 0)));
   const effectiveCurrent = status.currentVersion || currentVersion;
-  const needsManualInstaller =
-    !isDownloading && !isInstalling && hasBrokenInAppUpdater(effectiveCurrent);
   const currentTag = formatVersionTag(effectiveCurrent);
   const targetTag = formatVersionTag(status.version);
   const versionLabel =
@@ -302,20 +287,13 @@ export const DesktopUpdateBanner: React.FC = () => {
       : targetTag;
 
   const handleUpdate = () => {
-    if (needsManualInstaller) {
-      setManualDownloadStarted(true);
-      const installerName = targetTag
-        ? `Voskchat-Setup-${targetTag.replace(/^v/i, '')}.exe`
-        : 'Voskchat-Setup.exe';
-      triggerInstallerDownload(installerName);
-      return;
-    }
+    const canPatch = supportsAsarDeltaPatch(effectiveCurrent) && Boolean(status.isPatch);
     void bridge?.installUpdate?.({
       url: status.url ?? null,
       version: status.version ?? null,
       name: status.name ?? null,
       size: status.size ?? null,
-      isPatch: Boolean(status.isPatch),
+      isPatch: canPatch,
       electronMajor: getRunningElectronMajor(bridge),
     });
   };
@@ -356,11 +334,7 @@ export const DesktopUpdateBanner: React.FC = () => {
               ? `Downloading update... ${progress}%`
               : isError
                 ? status.error || 'Update download failed. Please retry.'
-                : manualDownloadStarted
-                  ? 'Installer downloading — run it once to finish updating'
-                  : needsManualInstaller
-                    ? 'Update required — run setup once to fix auto-update'
-                    : 'New update released! Please update'}
+                : 'New update released! Please update'}
         </p>
 
         {versionLabel && !isError && (
@@ -382,9 +356,7 @@ export const DesktopUpdateBanner: React.FC = () => {
             ) : (
               <Download className="h-3 w-3 stroke-[2.5]" />
             )}
-            <span>
-              {isError ? 'Retry' : needsManualInstaller ? 'Download' : 'Update'}
-            </span>
+            <span>{isError ? 'Retry' : 'Update'}</span>
           </button>
         )}
 
