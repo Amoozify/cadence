@@ -127,18 +127,6 @@ export const AppLoadingSplash: React.FC<AppLoadingSplashProps> = ({
     >
       {/* Animated pixel mascot centerpiece */}
       <div className="relative z-10 flex flex-col items-center justify-center">
-        <span
-          aria-hidden="true"
-          className="vosk-star-twinkle pointer-events-none absolute -left-8 -top-3 h-2 w-2 bg-[#E9D5FF]"
-        />
-        <span
-          aria-hidden="true"
-          className="vosk-star-twinkle pointer-events-none absolute -right-7 top-1 h-1.5 w-1.5 bg-[#FDE047] [animation-delay:0.7s]"
-        />
-        <span
-          aria-hidden="true"
-          className="vosk-star-twinkle pointer-events-none absolute -right-9 bottom-6 h-2 w-2 bg-[#C084FC] [animation-delay:1.3s]"
-        />
         <div className="flex items-center justify-center drop-shadow-[0_0_26px_rgba(168,85,247,0.5)]">
           <PixelMascotLogo size={108} animated />
         </div>
