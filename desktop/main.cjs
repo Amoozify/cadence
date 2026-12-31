@@ -91,6 +91,7 @@ const TOAST_GAP = 8;
 const TOAST_PADDING = 16;
 const TOAST_MAX_STACK = 4;
 const TOAST_DURATION_MS = 6500;
+let pendingSelectedDisplaySource = null;
 
 function readConfigFile() {
   try {
@@ -276,26 +277,35 @@ function configurePermissions(appUrl) {
     return Boolean(isTrusted && ALLOWED_PERMISSIONS.has(permission));
   });
 
-  appSession.setDisplayMediaRequestHandler(
-    async (_request, callback) => {
-      try {
-        const sources = await desktopCapturer.getSources({
-          types: ['screen', 'window'],
-          thumbnailSize: { width: 320, height: 180 },
-        });
-        const primaryScreen =
-          sources.find((s) => s.id.startsWith('screen:')) || sources[0];
-        if (primaryScreen) {
-          callback({ video: primaryScreen, audio: 'loopback' });
-        } else {
-          callback({});
-        }
-      } catch {
+  appSession.setDisplayMediaRequestHandler(async (_request, callback) => {
+    try {
+      const selected = pendingSelectedDisplaySource;
+      pendingSelectedDisplaySource = null;
+      if (!selected || !selected.id || Date.now() > selected.expiresAt) {
         callback({});
+        return;
       }
-    },
-    { useSystemPicker: true }
-  );
+      const sources = await desktopCapturer.getSources({
+        types: ['screen', 'window'],
+        thumbnailSize: { width: 1, height: 1 },
+      });
+      const matched = sources.find((s) => s.id === selected.id);
+      if (!matched) {
+        callback({});
+        return;
+      }
+      const response = { video: matched };
+      if (
+        selected.withAudio &&
+        (process.platform === 'win32' || process.platform === 'darwin')
+      ) {
+        response.audio = 'loopback';
+      }
+      callback(response);
+    } catch {
+      callback({});
+    }
+  });
 }
 
 function loadOfflineFallback(win, appUrl, reason) {
@@ -1913,9 +1923,15 @@ function dispatchToastPayload(payload) {
 
 function showDesktopToast(rawPayload) {
   if (!rawPayload || typeof rawPayload !== 'object') return false;
+  const kind =
+    rawPayload.kind === 'channel'
+      ? 'channel'
+      : rawPayload.kind === 'game'
+        ? 'game'
+        : 'dm';
   const payload = {
     id: String(rawPayload.id || Date.now()).slice(0, 120),
-    kind: rawPayload.kind === 'channel' ? 'channel' : 'dm',
+    kind,
     authorUid: String(rawPayload.authorUid || '').slice(0, 128),
     authorName: String(rawPayload.authorName || 'Voskchat').slice(0, 80),
     authorAvatar: sanitizeToastAvatar(rawPayload.authorAvatar),
@@ -1925,8 +1941,16 @@ function showDesktopToast(rawPayload) {
       rawPayload.authorStatus === 'offline'
         ? rawPayload.authorStatus
         : 'online',
-    contextLabel: String(rawPayload.contextLabel || 'Direct Message').slice(0, 80),
+    contextLabel: String(
+      rawPayload.contextLabel || (kind === 'game' ? 'Playing' : 'Direct Message')
+    ).slice(0, 80),
     preview: String(rawPayload.preview || 'Sent a message').slice(0, 240),
+    gameName:
+      kind === 'game' && rawPayload.gameName
+        ? String(rawPayload.gameName).slice(0, 80)
+        : '',
+    gameCoverUrl:
+      kind === 'game' ? sanitizeToastAvatar(rawPayload.gameCoverUrl) : '',
     serverId: rawPayload.serverId ? String(rawPayload.serverId).slice(0, 128) : null,
     channelId: rawPayload.channelId ? String(rawPayload.channelId).slice(0, 128) : null,
     durationMs: TOAST_DURATION_MS,
@@ -2026,6 +2050,48 @@ function registerIpc() {
       ? gameDetector.removeCustomGame(exeName)
       : { ok: false, customGames: {} }
   );
+  ipcMain.handle('vosk:get-display-sources', async () => {
+    try {
+      const sources = await desktopCapturer.getSources({
+        types: ['window', 'screen'],
+        thumbnailSize: { width: 480, height: 270 },
+        fetchWindowIcons: true,
+      });
+      return sources
+        .filter((s) => {
+          if (!s || !s.id) return false;
+          if (s.id.startsWith('window:') && !String(s.name || '').trim()) {
+            return false;
+          }
+          return true;
+        })
+        .map((s) => ({
+          id: s.id,
+          name: String(s.name || (s.id.startsWith('screen:') ? 'Screen' : 'Window')),
+          kind: s.id.startsWith('screen:') ? 'screen' : 'window',
+          thumbnail: s.thumbnail && !s.thumbnail.isEmpty() ? s.thumbnail.toDataURL() : '',
+          appIcon: s.appIcon && !s.appIcon.isEmpty() ? s.appIcon.toDataURL() : '',
+        }));
+    } catch {
+      return [];
+    }
+  });
+  ipcMain.handle('vosk:select-display-source', (_event, payload) => {
+    if (!payload || typeof payload.sourceId !== 'string' || !payload.sourceId.trim()) {
+      pendingSelectedDisplaySource = null;
+      return { ok: false };
+    }
+    pendingSelectedDisplaySource = {
+      id: payload.sourceId.trim(),
+      withAudio: payload.withAudio !== false,
+      expiresAt: Date.now() + 15000,
+    };
+    return { ok: true };
+  });
+  ipcMain.handle('vosk:clear-display-source', () => {
+    pendingSelectedDisplaySource = null;
+    return true;
+  });
   ipcMain.handle('vosk:is-window-focused', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return false;
     return mainWindow.isVisible() && !mainWindow.isMinimized() && mainWindow.isFocused();
@@ -2140,9 +2206,15 @@ function registerIpc() {
     const scope =
       payload.scope === '1h' || payload.scope === 'forever' ? payload.scope : 'thread';
     if (mainWindow && !mainWindow.isDestroyed()) {
+      const muteKind =
+        payload.kind === 'channel'
+          ? 'channel'
+          : payload.kind === 'game'
+            ? 'game'
+            : 'dm';
       mainWindow.webContents.send('vosk:notification-mute', {
         scope,
-        kind: payload.kind === 'channel' ? 'channel' : 'dm',
+        kind: muteKind,
         authorUid: payload.authorUid ? String(payload.authorUid).slice(0, 128) : '',
         authorName: payload.authorName ? String(payload.authorName).slice(0, 80) : '',
         contextLabel: payload.contextLabel ? String(payload.contextLabel).slice(0, 80) : '',

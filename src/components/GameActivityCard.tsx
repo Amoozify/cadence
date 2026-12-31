@@ -35,7 +35,7 @@ export function formatShortPlaytime(startedAtMs: number, nowMs: number): string 
   return 'Just started';
 }
 
-interface GameCoverCacheEntry {
+export interface GameCoverCacheEntry {
   coverUrl: string | null;
   fallbackUrl: string | null;
   proxyUrl: string | null;
@@ -54,7 +54,7 @@ function pickInitialStage(entry: GameCoverCacheEntry): 'primary' | 'fallback' | 
   return 'none';
 }
 
-function fetchGameCover(name: string): Promise<GameCoverCacheEntry> {
+export function fetchGameCover(name: string): Promise<GameCoverCacheEntry> {
   const key = name.trim().toLowerCase();
   const cached = gameCoverClientCache.get(key);
   if (cached && cached.expiresAt > Date.now()) {

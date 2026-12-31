@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BellOff, Reply, Send, X } from 'lucide-react';
+import { BellOff, Gamepad2, Reply, Send, X } from 'lucide-react';
 import { PresenceStatus } from '../types/voice';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 
 export interface IncomingMessageToastItem {
   id: string;
-  kind: 'dm' | 'channel';
+  kind: 'dm' | 'channel' | 'game';
   authorUid: string;
   authorName: string;
   authorAvatar: string;
@@ -13,6 +13,8 @@ export interface IncomingMessageToastItem {
   authorStatus?: PresenceStatus;
   contextLabel: string;
   preview: string;
+  gameName?: string;
+  gameCoverUrl?: string | null;
   serverId?: string;
   channelId?: string;
   createdAtMs: number;
@@ -48,10 +50,12 @@ const IncomingMessageToastCard: React.FC<ToastCardProps> = ({
   const [muteOpen, setMuteOpen] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [gameImgFailed, setGameImgFailed] = useState(false);
   const remainingRef = useRef(TOAST_DURATION_MS);
   const startedAtRef = useRef(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
+  const isGameNotif = item.kind === 'game';
   const isPaused = hovered || replyOpen || muteOpen || Boolean(feedback);
 
   useEffect(() => {
@@ -118,14 +122,40 @@ const IncomingMessageToastCard: React.FC<ToastCardProps> = ({
           onClick={() => onOpen(item)}
           className="flex min-w-0 flex-1 items-start gap-3 text-left"
         >
-          <DecoratedAvatar
-            src={item.authorAvatar}
-            alt={item.authorName}
-            decorationId={item.authorDecoration}
-            sizeClass="h-11 w-11"
-            imgClassName="border-2 border-white/20 bg-[#1E2235]"
-            statusDotClass={STATUS_DOT[item.authorStatus ?? 'online']}
-          />
+          {isGameNotif ? (
+            <div className="relative h-11 w-11 shrink-0">
+              {item.gameCoverUrl && !gameImgFailed ? (
+                <img
+                  src={item.gameCoverUrl}
+                  alt={item.gameName || item.authorName}
+                  referrerPolicy="no-referrer"
+                  onError={() => setGameImgFailed(true)}
+                  className="h-11 w-11 rounded-[11px] border-2 border-white/20 bg-[#1A1F33] object-cover shadow-[0_3px_10px_rgba(0,0,0,0.35)]"
+                />
+              ) : (
+                <span className="flex h-11 w-11 items-center justify-center rounded-[11px] border-2 border-white/20 bg-gradient-to-br from-[#4B55F6] via-[#7C3AED] to-[#48E58B] text-white shadow-[0_3px_10px_rgba(0,0,0,0.35)]">
+                  <Gamepad2 className="h-5 w-5" />
+                </span>
+              )}
+              {item.authorAvatar && (
+                <img
+                  src={item.authorAvatar}
+                  alt={item.authorName}
+                  referrerPolicy="no-referrer"
+                  className="absolute -bottom-1 -right-1 h-[21px] w-[21px] rounded-full border-2 border-[#161824] bg-[#23283D] object-cover shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
+                />
+              )}
+            </div>
+          ) : (
+            <DecoratedAvatar
+              src={item.authorAvatar}
+              alt={item.authorName}
+              decorationId={item.authorDecoration}
+              sizeClass="h-11 w-11"
+              imgClassName="border-2 border-white/20 bg-[#1E2235]"
+              statusDotClass={STATUS_DOT[item.authorStatus ?? 'online']}
+            />
+          )}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <p className="min-w-0 flex-1 truncate text-[13px] font-extrabold text-white">
@@ -161,7 +191,7 @@ const IncomingMessageToastCard: React.FC<ToastCardProps> = ({
           {(onQuickReply || onMute) && (
             <div className="flex items-center justify-between gap-2 pl-1">
               <div className="flex items-center gap-1.5">
-                {onQuickReply && (
+                {onQuickReply && !isGameNotif && (
                   <button
                     type="button"
                     onClick={() => {
@@ -241,7 +271,11 @@ const IncomingMessageToastCard: React.FC<ToastCardProps> = ({
                 onClick={() => triggerMute('thread')}
                 className="rounded-lg border border-[#FDE047]/35 bg-[#FDE047]/10 px-2.5 py-1 text-[10.5px] font-bold text-[#FDE68A] hover:bg-[#FDE047]/25 hover:text-white"
               >
-                {item.kind === 'channel' ? 'Mute channel' : 'Mute this chat'}
+                {item.kind === 'channel'
+                  ? 'Mute channel'
+                  : item.kind === 'game'
+                    ? 'Mute player'
+                    : 'Mute this chat'}
               </button>
               <button
                 type="button"

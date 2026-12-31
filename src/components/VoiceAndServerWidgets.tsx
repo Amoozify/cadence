@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bell,
   Calendar,
@@ -616,17 +617,22 @@ export const VoiceStatusEditorModal: React.FC<{
     });
   };
 
-  return (
-    <div className="fixed inset-0 z-[125] flex items-center justify-center bg-[#0B0D14]/65 p-4 backdrop-blur-xs">
-      <div className="ink-card w-full max-w-md rounded-2xl bg-white p-5 dark:bg-[#171B2B]">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="font-display text-base font-extrabold text-[#11131C] dark:text-white">
+  const modalContent = (
+    <div
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-[125] flex items-center justify-center bg-[#0B0D14]/65 p-4 backdrop-blur-xs"
+    >
+      <div className="ink-card max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 dark:bg-[#171B2B]">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h3 className="min-w-0 truncate font-display text-base font-extrabold text-[#11131C] dark:text-white">
             Set Status · #{channelName}
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="cursor-pointer rounded-lg p-1 text-[#64748B] hover:bg-black/5 dark:hover:bg-white/10"
+            className="shrink-0 cursor-pointer rounded-lg p-1 text-[#64748B] hover:bg-black/5 dark:hover:bg-white/10"
           >
             <X className="h-4 w-4" />
           </button>
@@ -754,22 +760,22 @@ export const VoiceStatusEditorModal: React.FC<{
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => {
               onClear();
               onClose();
             }}
-            className="cursor-pointer rounded-xl px-3 py-1.5 text-xs font-bold text-[#F43F5E] hover:bg-[#F43F5E]/10"
+            className="shrink-0 cursor-pointer rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap text-[#F43F5E] hover:bg-[#F43F5E]/10"
           >
             Clear
           </button>
-          <div className="flex gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="cursor-pointer rounded-xl border border-[#11131C]/20 px-3 py-1.5 text-xs font-bold text-[#64748B]"
+              className="shrink-0 cursor-pointer rounded-xl border border-[#11131C]/20 px-3 py-1.5 text-xs font-bold whitespace-nowrap text-[#64748B]"
             >
               Cancel
             </button>
@@ -779,7 +785,7 @@ export const VoiceStatusEditorModal: React.FC<{
                 onSave(emoji, text.trim());
                 onClose();
               }}
-              className="ink-btn cursor-pointer rounded-xl bg-[#4B55F6] px-4 py-1.5 text-xs font-extrabold text-white"
+              className="ink-btn shrink-0 cursor-pointer rounded-xl bg-[#4B55F6] px-4 py-1.5 text-xs font-extrabold whitespace-nowrap text-white"
             >
               Save Status
             </button>
@@ -815,6 +821,10 @@ export const VoiceStatusEditorModal: React.FC<{
       )}
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 };
 
 // ============================================================================

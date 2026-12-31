@@ -198,6 +198,11 @@ import {
 import { ServerSettingsModal } from './components/ServerSettingsModal';
 import { EditChannelModal } from './components/EditChannelModal';
 import { DownloadDesktopModal } from './components/DownloadDesktopModal';
+import {
+  DesktopDisplaySource,
+  DesktopScreenPickerModal,
+} from './components/DesktopScreenPickerModal';
+import { fetchGameCover } from './components/GameActivityCard';
 import { VcoinGiftModal } from './components/VcoinGiftModal';
 import { SendVcoinGiftModal } from './components/SendVcoinGiftModal';
 import { ShopView } from './components/ShopView';
@@ -1033,7 +1038,7 @@ export default function App() {
 
   const isThreadOrGlobalMuted = useCallback(
     (
-      kind: 'dm' | 'channel',
+      kind: 'dm' | 'channel' | 'game',
       authorUid: string,
       serverId?: string | null,
       channelId?: string | null
@@ -1043,6 +1048,12 @@ export default function App() {
         notificationMutePrefs.globalMutedUntilMs > Date.now()
       ) {
         return true;
+      }
+      if (kind === 'game') {
+        return (
+          notificationMutePrefs.mutedThreads.includes(`game:${authorUid}`) ||
+          notificationMutePrefs.mutedThreads.includes(`dm:${authorUid}`)
+        );
       }
       const key =
         kind === 'dm'
@@ -1058,7 +1069,7 @@ export default function App() {
   const applyNotificationMute = useCallback(
     (payload: {
       scope?: 'thread' | '1h' | 'forever';
-      kind?: 'dm' | 'channel';
+      kind?: 'dm' | 'channel' | 'game';
       authorUid?: string;
       serverId?: string | null;
       channelId?: string | null;
@@ -1076,11 +1087,13 @@ export default function App() {
         }));
       } else {
         const key =
-          payload.kind === 'dm' && payload.authorUid
-            ? `dm:${payload.authorUid}`
-            : payload.serverId && payload.channelId
-              ? `ch:${payload.serverId}:${payload.channelId}`
-              : '';
+          payload.kind === 'game' && payload.authorUid
+            ? `game:${payload.authorUid}`
+            : payload.kind === 'dm' && payload.authorUid
+              ? `dm:${payload.authorUid}`
+              : payload.serverId && payload.channelId
+                ? `ch:${payload.serverId}:${payload.channelId}`
+                : '';
         if (key) {
           persistNotificationMutePrefs((prev) => ({
             ...prev,
@@ -1110,7 +1123,7 @@ export default function App() {
         voskDesktop?: {
           onNotificationClick?: (
             cb: (payload: {
-              kind?: 'dm' | 'channel';
+              kind?: 'dm' | 'channel' | 'game';
               authorUid?: string;
               serverId?: string | null;
               channelId?: string | null;
@@ -1128,7 +1141,7 @@ export default function App() {
           onNotificationMute?: (
             cb: (payload: {
               scope?: 'thread' | '1h' | 'forever';
-              kind?: 'dm' | 'channel';
+              kind?: 'dm' | 'channel' | 'game';
               authorUid?: string;
               serverId?: string | null;
               channelId?: string | null;
@@ -1143,7 +1156,7 @@ export default function App() {
       typeof bridge.onNotificationClick === 'function'
         ? bridge.onNotificationClick((payload) => {
             if (!payload) return;
-            if (payload.kind === 'dm' && payload.authorUid) {
+            if ((payload.kind === 'dm' || payload.kind === 'game') && payload.authorUid) {
               setNavMode('home');
               setDestination({ kind: 'dm', peerUid: payload.authorUid });
             } else if (payload.serverId && payload.channelId) {
@@ -1268,6 +1281,7 @@ export default function App() {
     kind: 'text' | 'voice';
   } | null>(null);
   const [isScreenSharePickerModalOpen, setIsScreenSharePickerModalOpen] = useState(false);
+  const [isDesktopScreenPickerOpen, setIsDesktopScreenPickerOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<
     'profile' | 'voice' | 'keybinds' | 'notifications' | 'privacy' | 'invoices'
   >('profile');
@@ -1396,6 +1410,9 @@ export default function App() {
   );
   const knownStubIdsRef = useRef<Set<string>>(new Set());
   const knownDmIdsRef = useRef<Set<string>>(new Set());
+  const prevRemoteGameMapRef = useRef<Map<string, string>>(new Map());
+  const gameNotifInitializedRef = useRef(false);
+  const gameNotifCooldownRef = useRef<Map<string, number>>(new Map());
   const initialGlobalSyncedRef = useRef(false);
   const activeMsgServerIdRef = useRef<string>(DEFAULT_COMMUNITY_SERVER.id);
   const refreshGlobalFnRef = useRef<((full?: boolean) => void) | null>(null);
@@ -8151,6 +8168,173 @@ export default function App() {
     isThreadOrGlobalMuted,
   ]);
 
+  // Steam-style game launch notifications when a remote PC user starts playing a game
+  useEffect(() => {
+    if (!authReady || !authUser || !presenceSynced) {
+      return;
+    }
+
+    const prevMap = prevRemoteGameMapRef.current;
+
+    if (!gameNotifInitializedRef.current) {
+      Object.values(livePresenceMap).forEach((live) => {
+        if (!live?.uid || live.uid === selfUid) return;
+        const gName = live.gameActivity?.name?.trim();
+        if (gName) {
+          prevMap.set(live.uid, gName.toLowerCase());
+        }
+      });
+      gameNotifInitializedRef.current = true;
+      return;
+    }
+
+    const nowMs = Date.now();
+    const audioMuted = isDeafened || userProfile?.soundEnabled === false;
+    const isWindowFocused =
+      typeof document !== 'undefined' && !document.hidden && document.hasFocus();
+
+    const toAbsoluteUrl = (raw?: string | null): string => {
+      const trimmed = (raw || '').trim();
+      if (!trimmed) return '';
+      if (
+        trimmed.startsWith('https://') ||
+        trimmed.startsWith('http://') ||
+        trimmed.startsWith('data:image/')
+      ) {
+        return trimmed;
+      }
+      if (trimmed.startsWith('/') && typeof window !== 'undefined') {
+        try {
+          return new URL(trimmed, window.location.origin).toString();
+        } catch {
+          return trimmed;
+        }
+      }
+      return trimmed;
+    };
+
+    const newlyLaunched: Array<{
+      uid: string;
+      gameName: string;
+      presetCoverUrl?: string;
+      startedAtMs: number;
+      status: PresenceStatus;
+    }> = [];
+
+    const activeUids = new Set<string>();
+    Object.values(livePresenceMap).forEach((live) => {
+      if (!live?.uid || live.uid === selfUid) return;
+      activeUids.add(live.uid);
+      const gName = live.gameActivity?.name?.trim();
+      if (!gName) {
+        prevMap.delete(live.uid);
+        return;
+      }
+      const normGame = gName.toLowerCase();
+      const prevGame = prevMap.get(live.uid);
+      prevMap.set(live.uid, normGame);
+
+      if (prevGame === normGame) return;
+      if (blockedUidSet.has(live.uid)) return;
+
+      const startedAtMs = Number(live.gameActivity?.startedAtMs) || nowMs;
+      // Avoid stale "started playing" alerts when a peer comes online mid-session
+      if (nowMs - startedAtMs > 120_000) return;
+
+      const cooldownKey = `${live.uid}::${normGame}`;
+      const lastSentAt = gameNotifCooldownRef.current.get(cooldownKey) ?? 0;
+      if (nowMs - lastSentAt < 5 * 60 * 1000) return;
+      if (isThreadOrGlobalMuted('game', live.uid)) return;
+
+      gameNotifCooldownRef.current.set(cooldownKey, nowMs);
+      newlyLaunched.push({
+        uid: live.uid,
+        gameName: gName,
+        presetCoverUrl: live.gameActivity?.coverUrl,
+        startedAtMs,
+        status: live.status ?? 'online',
+      });
+    });
+
+    for (const trackedUid of Array.from(prevMap.keys())) {
+      if (!activeUids.has(trackedUid)) {
+        prevMap.delete(trackedUid);
+      }
+    }
+
+    if (newlyLaunched.length === 0) return;
+
+    newlyLaunched.forEach((evt) => {
+      const player = membersRef.current.find((m) => m.uid === evt.uid);
+      const authorName = player?.displayName || 'Player';
+      const authorAvatar = toAbsoluteUrl(
+        player?.avatar || CARTOON_AVATAR_PRESETS[0].image
+      );
+
+      const dispatchGameToast = (resolvedCoverUrl: string | null) => {
+        playChatMessageCue(audioMuted, false);
+        const payload: Omit<IncomingMessageToastItem, 'exiting'> = {
+          id: `game-${evt.uid}-${evt.startedAtMs}-${evt.gameName.toLowerCase().replace(/\s+/g, '-')}`,
+          kind: 'game',
+          authorUid: evt.uid,
+          authorName,
+          authorAvatar,
+          authorDecoration: player?.avatarDecoration ?? null,
+          authorStatus: player?.status ?? evt.status,
+          contextLabel: 'Playing',
+          preview: `Started playing ${evt.gameName}`,
+          gameName: evt.gameName,
+          gameCoverUrl: resolvedCoverUrl ? toAbsoluteUrl(resolvedCoverUrl) : null,
+          createdAtMs: Date.now(),
+        };
+
+        const desktopBridge = (
+          window as unknown as {
+            voskDesktop?: {
+              isDesktop?: boolean;
+              showNotification?: (p: typeof payload) => Promise<boolean>;
+            };
+          }
+        ).voskDesktop;
+
+        if (
+          desktopBridge?.isDesktop &&
+          typeof desktopBridge.showNotification === 'function' &&
+          !isWindowFocused
+        ) {
+          void desktopBridge.showNotification(payload).catch(() => undefined);
+        } else {
+          enqueueIncomingMessageToast(payload);
+        }
+      };
+
+      if (evt.presetCoverUrl) {
+        dispatchGameToast(evt.presetCoverUrl);
+        return;
+      }
+
+      void fetchGameCover(evt.gameName)
+        .then((entry) => {
+          const bestCover = entry.coverUrl || entry.fallbackUrl || entry.proxyUrl || null;
+          dispatchGameToast(bestCover);
+        })
+        .catch(() => {
+          dispatchGameToast(null);
+        });
+    });
+  }, [
+    authReady,
+    authUser,
+    presenceSynced,
+    livePresenceMap,
+    selfUid,
+    blockedUidSet,
+    isDeafened,
+    userProfile?.soundEnabled,
+    isThreadOrGlobalMuted,
+    enqueueIncomingMessageToast,
+  ]);
+
   useEffect(() => {
     if (!mentionToast) return;
     const timer = window.setTimeout(() => {
@@ -9215,6 +9399,112 @@ export default function App() {
     };
   }, [activeVoice, isSettingsOpen, voiceSettings]);
 
+  const attachAndStartScreenStream = (stream: MediaStream) => {
+    const vTrack = stream.getVideoTracks()[0];
+    if (vTrack && 'contentHint' in vTrack) {
+      try {
+        // 'motion' keeps stable 30 FPS instead of Chromium throttling to ~6-15 FPS
+        vTrack.contentHint = 'motion';
+      } catch {
+        // Ignore unsupported contentHint
+      }
+    }
+    const aTrack = stream.getAudioTracks()[0];
+    if (aTrack && 'contentHint' in aTrack) {
+      try {
+        aTrack.contentHint = 'music';
+      } catch {
+        // Ignore unsupported contentHint
+      }
+    }
+
+    vTrack?.addEventListener('ended', () => {
+      setScreenStream(null);
+      setIsSharingScreen(false);
+      if (authUser) {
+        pushSelfLiveTrack({ isSharingScreen: false });
+        void syncMemberPresence(authUser.uid, { isSharingScreen: false });
+      }
+    });
+
+    setScreenStream(stream);
+    setIsSharingScreen(true);
+    if (authUser) {
+      pushSelfLiveTrack({ isSharingScreen: true });
+      void syncMemberPresence(authUser.uid, { isSharingScreen: true });
+    }
+  };
+
+  const handleSelectDesktopScreenSource = async (
+    source: DesktopDisplaySource,
+    withAudio: boolean
+  ) => {
+    setIsDesktopScreenPickerOpen(false);
+    const desktopBridge = (
+      window as unknown as {
+        voskDesktop?: {
+          selectDisplaySource?: (p: { sourceId: string; withAudio: boolean }) => Promise<unknown>;
+          clearDisplaySource?: () => Promise<unknown>;
+        };
+      }
+    ).voskDesktop;
+
+    if (!desktopBridge?.selectDisplaySource || !navigator.mediaDevices?.getDisplayMedia) {
+      return;
+    }
+
+    try {
+      await desktopBridge.selectDisplaySource({
+        sourceId: source.id,
+        withAudio,
+      });
+
+      const audioConstraints = withAudio
+        ? {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          }
+        : false;
+
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            frameRate: { ideal: 30, min: 30, max: 60 },
+            width: { ideal: 1920, max: 2560 },
+            height: { ideal: 1080, max: 1440 },
+          },
+          audio: audioConstraints,
+        });
+      } catch {
+        try {
+          await desktopBridge.selectDisplaySource({
+            sourceId: source.id,
+            withAudio,
+          });
+          stream = await navigator.mediaDevices.getDisplayMedia({
+            video: true,
+            audio: withAudio,
+          });
+        } catch {
+          await desktopBridge.selectDisplaySource({
+            sourceId: source.id,
+            withAudio: false,
+          });
+          stream = await navigator.mediaDevices.getDisplayMedia({
+            video: true,
+            audio: false,
+          });
+        }
+      }
+
+      attachAndStartScreenStream(stream);
+    } catch {
+      void desktopBridge.clearDisplaySource?.();
+    }
+  };
+
   const handleToggleScreenShare = async () => {
     if (!isSharingScreen && isActiveVoiceChilling) {
       return;
@@ -9227,6 +9517,24 @@ export default function App() {
         pushSelfLiveTrack({ isSharingScreen: false });
         void syncMemberPresence(authUser.uid, { isSharingScreen: false });
       }
+      return;
+    }
+
+    // On desktop Electron app, open our Discord-style window/screen picker first
+    // so users choose exactly which application or display to share instead of auto-streaming the full screen.
+    const desktopBridge = (
+      window as unknown as {
+        voskDesktop?: {
+          isDesktop?: boolean;
+          getDisplaySources?: () => Promise<DesktopDisplaySource[]>;
+        };
+      }
+    ).voskDesktop;
+    if (
+      desktopBridge?.isDesktop &&
+      typeof desktopBridge.getDisplaySources === 'function'
+    ) {
+      setIsDesktopScreenPickerOpen(true);
       return;
     }
 
@@ -9275,39 +9583,7 @@ export default function App() {
           }
         }
 
-        const vTrack = stream.getVideoTracks()[0];
-        if (vTrack && 'contentHint' in vTrack) {
-          try {
-            // 'motion' keeps stable 30 FPS instead of Chromium throttling to ~6-15 FPS
-            vTrack.contentHint = 'motion';
-          } catch {
-            // Ignore unsupported contentHint
-          }
-        }
-        const aTrack = stream.getAudioTracks()[0];
-        if (aTrack && 'contentHint' in aTrack) {
-          try {
-            aTrack.contentHint = 'music';
-          } catch {
-            // Ignore unsupported contentHint
-          }
-        }
-
-        vTrack?.addEventListener('ended', () => {
-          setScreenStream(null);
-          setIsSharingScreen(false);
-          if (authUser) {
-            pushSelfLiveTrack({ isSharingScreen: false });
-            void syncMemberPresence(authUser.uid, { isSharingScreen: false });
-          }
-        });
-
-        setScreenStream(stream);
-        setIsSharingScreen(true);
-        if (authUser) {
-          pushSelfLiveTrack({ isSharingScreen: true });
-          void syncMemberPresence(authUser.uid, { isSharingScreen: true });
-        }
+        attachAndStartScreenStream(stream);
         return;
       } catch (err: unknown) {
         const error = err as Error | undefined;
@@ -12812,7 +13088,7 @@ export default function App() {
           hasMentionToast={Boolean(mentionToast)}
           onOpen={(target) => {
             dismissIncomingMessageToast(target.id);
-            if (target.kind === 'dm') {
+            if (target.kind === 'dm' || target.kind === 'game') {
               setNavMode('home');
               setDestination({ kind: 'dm', peerUid: target.authorUid });
             } else if (target.serverId && target.channelId) {
@@ -12821,6 +13097,7 @@ export default function App() {
           }}
           onDismiss={dismissIncomingMessageToast}
           onQuickReply={(target, text) => {
+            if (target.kind === 'game') return;
             notificationReplyHandlerRef.current({
               kind: target.kind,
               authorUid: target.authorUid,
@@ -13118,6 +13395,15 @@ export default function App() {
         <ScreenSharePickerModal
           onClose={() => setIsScreenSharePickerModalOpen(false)}
           onStartFallback={handleStartFallbackScreenShare}
+        />
+      )}
+
+      {isDesktopScreenPickerOpen && (
+        <DesktopScreenPickerModal
+          onClose={() => setIsDesktopScreenPickerOpen(false)}
+          onSelect={(source, withAudio) => {
+            void handleSelectDesktopScreenSource(source, withAudio);
+          }}
         />
       )}
 

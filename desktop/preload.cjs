@@ -50,6 +50,10 @@ contextBridge.exposeInMainWorld('voskDesktop', {
     ipcRenderer.invoke('vosk:add-custom-game', exeName, title),
   removeCustomGame: (exeName) =>
     ipcRenderer.invoke('vosk:remove-custom-game', exeName),
+  getDisplaySources: () => ipcRenderer.invoke('vosk:get-display-sources'),
+  selectDisplaySource: (payload) =>
+    ipcRenderer.invoke('vosk:select-display-source', payload),
+  clearDisplaySource: () => ipcRenderer.invoke('vosk:clear-display-source'),
   isWindowFocused: () => ipcRenderer.invoke('vosk:is-window-focused'),
   showNotification: (payload) =>
     ipcRenderer.invoke('vosk:show-notification', payload),

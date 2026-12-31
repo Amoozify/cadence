@@ -23,6 +23,7 @@ const ALLOWED_IMAGE_HOSTS = new Set([
   'steamcdn-a.akamaihd.net',
   'shared.fastly.steamstatic.com',
   'upload.wikimedia.org',
+  'thumb.wikimedia.org',
 ]);
 const coverCache = new Map<string, CacheEntry>();
 
@@ -364,4 +365,46 @@ export async function resolveGameCover(rawName: string): Promise<GameCoverResult
   };
   setCachedResult(queryNorm, result);
   return result;
+}
+
+export async function GET(request: Request): Promise<Response> {
+  const reqUrl = new URL(request.url);
+  const wantsProxy = reqUrl.searchParams.get('proxy') === '1';
+
+  if (wantsProxy) {
+    const targetUrl = (reqUrl.searchParams.get('url') || '').trim();
+    if (!targetUrl) {
+      return Response.json({ error: 'Missing cover URL.' }, { status: 400 });
+    }
+    const proxied = await fetchProxiedGameCover(targetUrl);
+    if (proxied.status !== 200 || !proxied.body) {
+      return Response.json(
+        { error: proxied.error || 'Cover proxy failed.' },
+        { status: proxied.status }
+      );
+    }
+    return new Response(new Uint8Array(proxied.body), {
+      status: 200,
+      headers: {
+        'Content-Type': proxied.contentType || 'image/jpeg',
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=604800',
+      },
+    });
+  }
+
+  const name = (reqUrl.searchParams.get('name') || '').trim();
+  if (!name) {
+    return Response.json({ error: 'Missing game name.' }, { status: 400 });
+  }
+
+  const result = await resolveGameCover(name);
+  return Response.json(result, {
+    status: 200,
+    headers: {
+      'Cache-Control': result.coverUrl
+        ? 'public, s-maxage=86400, stale-while-revalidate=604800'
+        : 'no-store, max-age=0',
+    },
+  });
 }
