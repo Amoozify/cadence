@@ -94,6 +94,7 @@ export const DesktopUpdateBanner: React.FC = () => {
   const [status, setStatus] = useState<DesktopUpdateStatus | null>(null);
   const [currentVersion, setCurrentVersion] = useState<string | null>(null);
   const [localDismissed, setLocalDismissed] = useState(false);
+  const [installerUrl, setInstallerUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (!bridge) return;
@@ -272,11 +273,31 @@ export const DesktopUpdateBanner: React.FC = () => {
     };
   }, [isVisible]);
 
+  const isError = status?.state === 'error';
+
+  useEffect(() => {
+    if (!isError || installerUrl) return;
+    let cancelled = false;
+    fetch('/api/desktop/download?meta=1', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { url?: string | null } | null) => {
+        if (!cancelled && data?.url && typeof data.url === 'string') {
+          setInstallerUrl(data.url);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [isError, installerUrl]);
+
   if (!isVisible || !status) return null;
 
   const isDownloading = status.state === 'downloading';
   const isInstalling = status.state === 'installing';
-  const isError = status.state === 'error';
+  const isHelperError = Boolean(
+    isError && status.error && /helper/i.test(status.error)
+  );
   const progress = Math.max(0, Math.min(100, Math.round(status.progress ?? 0)));
   const effectiveCurrent = status.currentVersion || currentVersion;
   const currentTag = formatVersionTag(effectiveCurrent);
@@ -285,6 +306,11 @@ export const DesktopUpdateBanner: React.FC = () => {
     currentTag && targetTag && currentTag !== targetTag
       ? `${currentTag} → ${targetTag}`
       : targetTag;
+
+  const fallbackExeUrl =
+    installerUrl ||
+    (status.url && /\.exe(\?|$)/i.test(status.url) ? status.url : null) ||
+    'https://github.com/Amoozify/cadence/releases/latest';
 
   const handleUpdate = () => {
     const canPatch = supportsAsarDeltaPatch(effectiveCurrent) && Boolean(status.isPatch);
@@ -333,7 +359,9 @@ export const DesktopUpdateBanner: React.FC = () => {
             : isDownloading
               ? `Downloading update... ${progress}%`
               : isError
-                ? status.error || 'Update download failed. Please retry.'
+                ? isHelperError
+                  ? 'Auto-update helper failed — download the .exe installer directly.'
+                  : status.error || 'Update download failed. Please retry.'
                 : 'New update released! Please update'}
         </p>
 
@@ -345,6 +373,18 @@ export const DesktopUpdateBanner: React.FC = () => {
       </div>
 
       <div className="relative z-10 flex shrink-0 items-center gap-1.5">
+        {isError && (
+          <a
+            href={fallbackExeUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="vosk-press inline-flex items-center gap-1.5 rounded-lg border-2 border-[#11131C] bg-white px-2.5 py-1 font-display text-[11px] font-extrabold text-[#11131C] shadow-[2px_2px_0_#11131C] hover:bg-[#F1F5F9] sm:text-xs"
+          >
+            <Download className="h-3 w-3 stroke-[2.5]" />
+            <span>Download .exe</span>
+          </a>
+        )}
+
         {!isDownloading && !isInstalling && (
           <button
             type="button"

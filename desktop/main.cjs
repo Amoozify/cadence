@@ -1209,6 +1209,81 @@ function launchWindowsAsarPatchUpdater(newAsarPath, targetAsarPath) {
     });
 }
 
+function launchWindowsCmdPatchFallback(newAsarPath, targetAsarPath) {
+  const tempDir = app.getPath('temp');
+  const scriptPath = path.join(tempDir, `voskchat-apply-patch-${process.pid}.cmd`);
+  const startedFlag = path.join(tempDir, `voskchat-updater-cmd-${process.pid}.started`);
+  const currentExe = app.isPackaged ? app.getPath('exe') : '';
+
+  try {
+    if (rawFs.existsSync(startedFlag)) rawFs.unlinkSync(startedFlag);
+  } catch {
+    // Ignore stale flag cleanup errors
+  }
+
+  const cmdLines = [
+    '@echo off',
+    'setlocal',
+    '> "%VOSK_STARTED_FLAG%" echo ok',
+    'for /l %%i in (1,1,12) do (',
+    '  tasklist /FI "PID eq %VOSK_TARGET_PID%" 2>nul | find "%VOSK_TARGET_PID%" >nul',
+    '  if errorlevel 1 goto :do_copy',
+    '  ping -n 2 127.0.0.1 >nul',
+    ')',
+    ':do_copy',
+    'taskkill /F /IM Voskchat.exe >nul 2>&1',
+    'ping -n 2 127.0.0.1 >nul',
+    'for /l %%a in (1,1,10) do (',
+    '  copy /Y "%VOSK_SRC_ASAR%" "%VOSK_DST_ASAR%" >nul 2>&1 && goto :relaunch',
+    '  taskkill /F /IM Voskchat.exe >nul 2>&1',
+    '  ping -n 2 127.0.0.1 >nul',
+    ')',
+    ':relaunch',
+    'if exist "%VOSK_EXE_PATH%" start "" "%VOSK_EXE_PATH%" --updated-relaunch',
+    'del /F /Q "%VOSK_SRC_ASAR%" >nul 2>&1',
+    'del /F /Q "%VOSK_STARTED_FLAG%" >nul 2>&1',
+    'del /F /Q "%~f0" >nul 2>&1',
+  ];
+
+  rawFs.writeFileSync(scriptPath, `${cmdLines.join('\r\n')}\r\n`, 'utf8');
+  appendUpdaterLog(`Spawning CMD ASAR patch fallback: script=${scriptPath} dst=${targetAsarPath}`);
+
+  return new Promise((resolve, reject) => {
+    try {
+      const cmdExe = process.env.ComSpec || 'cmd.exe';
+      const child = spawn(cmdExe, ['/d', '/c', scriptPath], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+        env: buildCleanUpdaterEnv({
+          VOSK_TARGET_PID: String(process.pid),
+          VOSK_SRC_ASAR: newAsarPath,
+          VOSK_DST_ASAR: targetAsarPath,
+          VOSK_EXE_PATH: currentExe,
+          VOSK_STARTED_FLAG: startedFlag,
+        }),
+      });
+      let settled = false;
+      child.once('error', (err) => {
+        if (settled) return;
+        settled = true;
+        appendUpdaterLog(`CMD ASAR fallback spawn error: ${err?.message || err}`);
+        reject(err);
+      });
+      child.once('spawn', () => {
+        if (settled) return;
+        settled = true;
+        child.unref();
+        appendUpdaterLog(`CMD ASAR fallback spawned ok pid=${child.pid}`);
+        resolve({ startedFlagPath: startedFlag, mode: 'asar-cmd-file' });
+      });
+    } catch (err) {
+      appendUpdaterLog(`CMD ASAR fallback sync throw: ${err?.message || err}`);
+      reject(err);
+    }
+  });
+}
+
 async function downloadAndInstallUpdate(candidate = null) {
   if (isDownloadingUpdate || updateState.state === 'installing') {
     return { ok: false, error: 'Update is already in progress.' };
@@ -1389,26 +1464,65 @@ async function downloadAndInstallUpdate(candidate = null) {
         triggerSelfExit();
       }, 450);
     } else {
-      const waitStartedAt = Date.now();
-      const waitForHelper = () => {
-        if (rawFs.existsSync(startedFlagPath)) {
+      const waitForFlag = (flagPath, timeoutMs, onConfirmed, onTimeout) => {
+        const waitStartedAt = Date.now();
+        const tick = () => {
+          if (rawFs.existsSync(flagPath)) {
+            onConfirmed();
+            return;
+          }
+          if (Date.now() - waitStartedAt >= timeoutMs) {
+            onTimeout();
+            return;
+          }
+          setTimeout(tick, 150);
+        };
+        setTimeout(tick, 250);
+      };
+
+      const failHelper = () => {
+        isDownloadingUpdate = false;
+        broadcastUpdateState({
+          state: 'error',
+          progress: 0,
+          error: 'Could not start update helper. Please retry.',
+        });
+      };
+
+      waitForFlag(
+        startedFlagPath,
+        12000,
+        () => {
           appendUpdaterLog('Patch helper confirmed running; exiting app for swap.');
           triggerSelfExit();
-          return;
+        },
+        () => {
+          appendUpdaterLog('PS1 patch helper did not confirm within 12s; trying CMD fallback.');
+          if (!targetIsPatch) {
+            failHelper();
+            return;
+          }
+          const targetAsarPath = path.join(process.resourcesPath, 'app.asar');
+          launchWindowsCmdPatchFallback(destPath, targetAsarPath)
+            .then((cmdInfo) => {
+              waitForFlag(
+                cmdInfo.startedFlagPath,
+                5000,
+                () => {
+                  appendUpdaterLog('CMD fallback confirmed running; exiting app for swap.');
+                  triggerSelfExit();
+                },
+                () => {
+                  appendUpdaterLog('CMD fallback did not confirm within 5s; aborting auto-exit.');
+                  failHelper();
+                }
+              );
+            })
+            .catch(() => {
+              failHelper();
+            });
         }
-        if (Date.now() - waitStartedAt >= 5000) {
-          appendUpdaterLog('Patch helper did not confirm startup within 5s; aborting auto-exit.');
-          isDownloadingUpdate = false;
-          broadcastUpdateState({
-            state: 'error',
-            progress: 0,
-            error: 'Could not start update helper. Please retry.',
-          });
-          return;
-        }
-        setTimeout(waitForHelper, 150);
-      };
-      setTimeout(waitForHelper, 250);
+      );
     }
 
     return { ok: true };
