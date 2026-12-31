@@ -69,36 +69,90 @@ function getRunningElectronMajor(bridge: DesktopUpdateBridge | null): number | n
   return null;
 }
 
+function compareSemverTuples(aRaw?: string | null, bRaw?: string | null): number {
+  const a = parseSemverTuple(aRaw);
+  const b = parseSemverTuple(bRaw);
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return 0;
+}
+
+function hasBrokenInAppUpdater(version?: string | null): boolean {
+  if (!version) return false;
+  return (
+    compareSemverTuples(version, '1.2.2') >= 0 &&
+    compareSemverTuples(version, '1.2.6') <= 0
+  );
+}
+
+function formatVersionTag(raw?: string | null): string | null {
+  if (!raw || !raw.trim()) return null;
+  const clean = raw.trim();
+  return clean.startsWith('v') || clean.startsWith('V') ? `v${clean.slice(1)}` : `v${clean}`;
+}
+
+function triggerInstallerDownload(filename?: string | null): void {
+  if (typeof document === 'undefined') return;
+  const link = document.createElement('a');
+  link.href = `/api/desktop/download?t=${Date.now()}`;
+  if (filename) {
+    link.download = filename;
+  }
+  link.rel = 'noopener noreferrer';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
 export const DesktopUpdateBanner: React.FC = () => {
   const [bridge] = useState<DesktopUpdateBridge | null>(() => getUpdateBridge());
   const [status, setStatus] = useState<DesktopUpdateStatus | null>(null);
+  const [currentVersion, setCurrentVersion] = useState<string | null>(null);
   const [localDismissed, setLocalDismissed] = useState(false);
+  const [manualDownloadStarted, setManualDownloadStarted] = useState(false);
 
   useEffect(() => {
     if (!bridge) return;
     let mounted = true;
-    let installedVersion = '1.0.0';
+    let resolvedVersion: string | null = null;
 
     Promise.resolve(bridge.getVersion?.())
       .then((ver) => {
         if (mounted && typeof ver === 'string' && ver.trim()) {
-          installedVersion = ver.trim();
+          resolvedVersion = ver.trim();
+          setCurrentVersion(resolvedVersion);
         }
       })
       .catch(() => undefined)
-      .finally(() => {
+      .finally(async () => {
         if (!mounted) return;
-        bridge
-          .getUpdateStatus?.()
-          .then((initial) => {
-            if (mounted && initial) {
+        try {
+          const initial = await bridge.getUpdateStatus?.();
+          if (mounted && initial) {
+            if (!resolvedVersion && initial.currentVersion?.trim()) {
+              resolvedVersion = initial.currentVersion.trim();
+              setCurrentVersion(resolvedVersion);
+            }
+            if (
+              resolvedVersion &&
+              initial.state === 'available' &&
+              initial.version &&
+              !isNewerSemver(initial.version, resolvedVersion)
+            ) {
+              setStatus({ ...initial, state: 'up-to-date', currentVersion: resolvedVersion });
+            } else {
               setStatus(initial);
               if (initial.state === 'available' && !initial.dismissed) {
                 setLocalDismissed(false);
               }
             }
-          })
-          .catch(() => undefined);
+          }
+        } catch {
+          // Ignore initial status read errors
+        }
+
+        if (!mounted || !resolvedVersion) return;
 
         fetch(`/api/desktop/download?meta=1&t=${Date.now()}`, { cache: 'no-store' })
           .then((res) => (res.ok ? res.json() : null))
@@ -116,8 +170,8 @@ export const DesktopUpdateBanner: React.FC = () => {
                 patchElectronMajor?: number | null;
               } | null
             ) => {
-              if (!mounted || !meta?.available || !meta.version) return;
-              if (isNewerSemver(meta.version, installedVersion)) {
+              if (!mounted || !meta?.available || !meta.version || !resolvedVersion) return;
+              if (isNewerSemver(meta.version, resolvedVersion)) {
                 const runningMajor = getRunningElectronMajor(bridge);
                 const canUsePatch =
                   Boolean(meta.patchUrl) &&
@@ -145,7 +199,7 @@ export const DesktopUpdateBanner: React.FC = () => {
                   }
                   return {
                     state: 'available',
-                    currentVersion: installedVersion,
+                    currentVersion: resolvedVersion,
                     version: meta.version,
                     name: chosenName ?? null,
                     size: typeof chosenSize === 'number' ? chosenSize : null,
@@ -153,6 +207,12 @@ export const DesktopUpdateBanner: React.FC = () => {
                     isPatch: canUsePatch,
                   };
                 });
+              } else {
+                setStatus((prev) =>
+                  prev?.state === 'downloading' || prev?.state === 'installing'
+                    ? prev
+                    : { state: 'up-to-date', currentVersion: resolvedVersion, version: meta.version }
+                );
               }
             }
           )
@@ -161,18 +221,38 @@ export const DesktopUpdateBanner: React.FC = () => {
 
     const unsubscribe = bridge.onUpdateStatus?.((next) => {
       if (!mounted || !next) return;
+      const nextCurrent = next.currentVersion?.trim() || resolvedVersion;
+      if (next.currentVersion?.trim()) {
+        resolvedVersion = next.currentVersion.trim();
+        setCurrentVersion(resolvedVersion);
+      }
       setStatus((prev) => {
+        if (
+          next.state === 'available' &&
+          nextCurrent &&
+          next.version &&
+          !isNewerSemver(next.version, nextCurrent)
+        ) {
+          return { ...next, state: 'up-to-date', currentVersion: nextCurrent };
+        }
         if (
           prev?.state === 'available' &&
           prev.version &&
-          (next.state === 'up-to-date' ||
-            (next.state === 'available' &&
-              next.version &&
-              isNewerSemver(prev.version, next.version)))
+          next.state === 'up-to-date' &&
+          (!nextCurrent || isNewerSemver(prev.version, nextCurrent))
         ) {
           return prev;
         }
-        return next;
+        if (
+          prev?.state === 'available' &&
+          prev.version &&
+          next.state === 'available' &&
+          next.version &&
+          isNewerSemver(prev.version, next.version)
+        ) {
+          return prev;
+        }
+        return nextCurrent ? { ...next, currentVersion: nextCurrent } : next;
       });
       if (next.state === 'downloading' || next.state === 'installing') {
         setLocalDismissed(false);
@@ -214,13 +294,25 @@ export const DesktopUpdateBanner: React.FC = () => {
   const isInstalling = status.state === 'installing';
   const isError = status.state === 'error';
   const progress = Math.max(0, Math.min(100, Math.round(status.progress ?? 0)));
-  const versionLabel = status.version
-    ? status.version.startsWith('v')
-      ? status.version
-      : `v${status.version}`
-    : null;
+  const effectiveCurrent = status.currentVersion || currentVersion;
+  const needsManualInstaller =
+    !isDownloading && !isInstalling && hasBrokenInAppUpdater(effectiveCurrent);
+  const currentTag = formatVersionTag(effectiveCurrent);
+  const targetTag = formatVersionTag(status.version);
+  const versionLabel =
+    currentTag && targetTag && currentTag !== targetTag
+      ? `${currentTag} → ${targetTag}`
+      : targetTag;
 
   const handleUpdate = () => {
+    if (needsManualInstaller) {
+      setManualDownloadStarted(true);
+      const installerName = targetTag
+        ? `Voskchat-Setup-${targetTag.replace(/^v/i, '')}.exe`
+        : 'Voskchat-Setup.exe';
+      triggerInstallerDownload(installerName);
+      return;
+    }
     void bridge?.installUpdate?.({
       url: status.url ?? null,
       version: status.version ?? null,
@@ -267,7 +359,11 @@ export const DesktopUpdateBanner: React.FC = () => {
               ? `Downloading update... ${progress}%`
               : isError
                 ? status.error || 'Update download failed. Please retry.'
-                : 'New update released! Please update'}
+                : manualDownloadStarted
+                  ? 'Installer downloading — run it once to finish updating'
+                  : needsManualInstaller
+                    ? 'Update required — run setup once to fix auto-update'
+                    : 'New update released! Please update'}
         </p>
 
         {versionLabel && !isError && (
@@ -289,7 +385,9 @@ export const DesktopUpdateBanner: React.FC = () => {
             ) : (
               <Download className="h-3 w-3 stroke-[2.5]" />
             )}
-            <span>{isError ? 'Retry' : 'Update'}</span>
+            <span>
+              {isError ? 'Retry' : needsManualInstaller ? 'Download' : 'Update'}
+            </span>
           </button>
         )}
 

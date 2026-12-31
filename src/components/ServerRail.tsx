@@ -179,19 +179,23 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
     };
 
-    const isNewer = (candidate?: string | null, current?: string | null): boolean => {
-      const a = parseSemver(candidate);
-      const b = parseSemver(current);
+    const compareSemver = (aRaw?: string | null, bRaw?: string | null): number => {
+      const a = parseSemver(aRaw);
+      const b = parseSemver(bRaw);
       for (let i = 0; i < 3; i += 1) {
-        if (a[i] !== b[i]) return a[i] > b[i];
+        if (a[i] !== b[i]) return a[i] - b[i];
       }
-      return false;
+      return 0;
     };
 
+    const isNewer = (candidate?: string | null, current?: string | null): boolean =>
+      compareSemver(candidate, current) > 0;
+
     let mounted = true;
-    let installedVersion = '1.0.0';
+    let installedVersion: string | null = null;
 
     const syncFromServer = async () => {
+      if (!installedVersion) return;
       try {
         const res = await fetch(`/api/desktop/download?meta=1&t=${Date.now()}`, {
           cache: 'no-store',
@@ -208,7 +212,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           patchSize?: number | null;
           patchElectronMajor?: number | null;
         };
-        if (!mounted || !meta?.available || !meta.version) return;
+        if (!mounted || !meta?.available || !meta.version || !installedVersion) return;
         if (isNewer(meta.version, installedVersion)) {
           const runningMajor = getRunningElectronMajor();
           const canUsePatch =
@@ -245,6 +249,12 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               isPatch: canUsePatch,
             };
           });
+        } else {
+          setDesktopUpdateStatus((prev) =>
+            prev?.state === 'downloading' || prev?.state === 'installing'
+              ? prev
+              : { state: 'up-to-date', currentVersion: installedVersion, version: meta.version }
+          );
         }
       } catch {
         // Ignore transient offline errors
@@ -263,31 +273,68 @@ export const ServerRail: React.FC<ServerRailProps> = ({
         }
       })
       .catch(() => undefined)
-      .finally(() => {
+      .finally(async () => {
         if (!mounted) return;
-        bridge
-          .getUpdateStatus?.()
-          .then((initial) => {
-            if (mounted && initial) setDesktopUpdateStatus(initial);
-          })
-          .catch(() => undefined);
+        try {
+          const initial = await bridge.getUpdateStatus?.();
+          if (mounted && initial) {
+            if (!installedVersion && initial.currentVersion?.trim()) {
+              installedVersion = initial.currentVersion.trim();
+            }
+            if (
+              installedVersion &&
+              initial.state === 'available' &&
+              initial.version &&
+              !isNewer(initial.version, installedVersion)
+            ) {
+              setDesktopUpdateStatus({
+                ...initial,
+                state: 'up-to-date',
+                currentVersion: installedVersion,
+              });
+            } else {
+              setDesktopUpdateStatus(initial);
+            }
+          }
+        } catch {
+          // Ignore initial status read errors
+        }
         runCheck();
       });
 
     const unsubscribe = bridge.onUpdateStatus?.((next) => {
       if (!mounted || !next) return;
+      const nextCurrent = next.currentVersion?.trim() || installedVersion;
+      if (next.currentVersion?.trim()) {
+        installedVersion = next.currentVersion.trim();
+      }
       setDesktopUpdateStatus((prev) => {
+        if (
+          next.state === 'available' &&
+          nextCurrent &&
+          next.version &&
+          !isNewer(next.version, nextCurrent)
+        ) {
+          return { ...next, state: 'up-to-date', currentVersion: nextCurrent };
+        }
         if (
           prev?.state === 'available' &&
           prev.version &&
-          (next.state === 'up-to-date' ||
-            (next.state === 'available' &&
-              next.version &&
-              isNewer(prev.version, next.version)))
+          next.state === 'up-to-date' &&
+          (!nextCurrent || isNewer(prev.version, nextCurrent))
         ) {
           return prev;
         }
-        return next;
+        if (
+          prev?.state === 'available' &&
+          prev.version &&
+          next.state === 'available' &&
+          next.version &&
+          isNewer(prev.version, next.version)
+        ) {
+          return prev;
+        }
+        return nextCurrent ? { ...next, currentVersion: nextCurrent } : next;
       });
     });
 
@@ -323,6 +370,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       window as unknown as {
         voskDesktop?: {
           electronMajor?: number | null;
+          getVersion?: () => Promise<string>;
           checkForUpdate?: () => Promise<DesktopUpdateStatus>;
           installUpdate?: (candidate?: {
             url?: string | null;
@@ -335,6 +383,27 @@ export const ServerRail: React.FC<ServerRailProps> = ({
         };
       }
     ).voskDesktop;
+    const currentVer =
+      desktopUpdateStatus.currentVersion ||
+      (await Promise.resolve(bridge?.getVersion?.()).catch(() => null)) ||
+      null;
+    if (currentVer) {
+      const parts = currentVer.trim().replace(/^v/i, '').split('-')[0].split('.');
+      const maj = Number.parseInt(parts[0] || '0', 10) || 0;
+      const min = Number.parseInt(parts[1] || '0', 10) || 0;
+      const pat = Number.parseInt(parts[2] || '0', 10) || 0;
+      if (maj === 1 && min === 2 && pat >= 2 && pat <= 6) {
+        const link = document.createElement('a');
+        link.href = `/api/desktop/download?t=${Date.now()}`;
+        const cleanTarget = desktopUpdateStatus.version?.replace(/^v/i, '') || '';
+        if (cleanTarget) link.download = `Voskchat-Setup-${cleanTarget}.exe`;
+        link.rel = 'noopener noreferrer';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        return;
+      }
+    }
     if (!bridge?.installUpdate) {
       onOpenDownloadDesktop?.();
       return;
