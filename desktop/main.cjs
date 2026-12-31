@@ -912,10 +912,6 @@ function getPowerShellExePath() {
   return rawFs.existsSync(full) ? full : 'powershell.exe';
 }
 
-function encodePowerShellScript(script) {
-  return Buffer.from(script, 'utf16le').toString('base64');
-}
-
 function buildCleanUpdaterEnv(extraEnv = {}) {
   const cleanEnv = { ...process.env, ...extraEnv };
   delete cleanEnv.ELECTRON_RUN_AS_NODE;
@@ -933,8 +929,48 @@ function appendUpdaterLog(line) {
   }
 }
 
+function spawnDetachedPowerShellFile(scriptPath, extraEnv = {}) {
+  const psExe = getPowerShellExePath();
+  const args = [
+    '-NoProfile',
+    '-NonInteractive',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-WindowStyle',
+    'Hidden',
+    '-File',
+    scriptPath,
+  ];
+  return new Promise((resolve, reject) => {
+    try {
+      const child = spawn(psExe, args, {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+        env: buildCleanUpdaterEnv(extraEnv),
+      });
+      let settled = false;
+      child.once('error', (err) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      });
+      child.once('spawn', () => {
+        if (settled) return;
+        settled = true;
+        child.unref();
+        resolve(child.pid);
+      });
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
 function launchWindowsSilentUpdater(installerPath) {
-  const args = ['/S', '--updated', '--force-run'];
+  // Exact electron-updater NsisUpdater.ts flag triad:
+  // --updated marks update mode, /S runs silently, --force-run forces relaunch after /S.
+  const args = ['--updated', '/S', '--force-run'];
   appendUpdaterLog(`Launching NSIS installer directly: ${installerPath} ${args.join(' ')}`);
   return new Promise((resolve, reject) => {
     try {
@@ -948,31 +984,38 @@ function launchWindowsSilentUpdater(installerPath) {
         if (settled) return;
         settled = true;
         appendUpdaterLog(`Direct NSIS spawn error: ${err?.message || err}`);
-        // Fall back to elevated Start-Process if direct spawn fails (e.g. EACCES)
         try {
-          const ps = [
-            "$ErrorActionPreference = 'Stop'",
-            "Start-Process -FilePath $env:VOSK_INSTALLER_PATH -ArgumentList @('/S','--updated','--force-run') -Verb RunAs",
-          ].join('\n');
-          const elevChild = spawn(
-            getPowerShellExePath(),
-            [
-              '-NoProfile',
-              '-NonInteractive',
-              '-WindowStyle',
-              'Hidden',
-              '-EncodedCommand',
-              encodePowerShellScript(ps),
-            ],
-            {
-              detached: true,
-              stdio: 'ignore',
-              windowsHide: true,
-              env: buildCleanUpdaterEnv({ VOSK_INSTALLER_PATH: installerPath }),
-            }
-          );
-          elevChild.unref();
-          resolve({ startedFlagPath: null, mode: 'exe-elevated' });
+          const tempDir = app.getPath('temp');
+          const scriptPath = path.join(tempDir, `voskchat-apply-exe-${process.pid}.ps1`);
+          const logPath = path.join(tempDir, 'voskchat-updater.log');
+          const psScript = [
+            "$ErrorActionPreference = 'Continue'",
+            '$inst = $env:VOSK_INSTALLER_PATH',
+            '$log = $env:VOSK_LOG_FILE',
+            'function Write-Log($msg) {',
+            '  try { Add-Content -LiteralPath $log -Value ("[" + (Get-Date -Format "yyyy-MM-dd HH:mm:ss") + "] " + $msg) -Encoding UTF8 } catch {}',
+            '}',
+            'try {',
+            '  Write-Log ("Elevated NSIS launch: " + $inst)',
+            "  Start-Process -FilePath $inst -ArgumentList @('--updated', '/S', '--force-run') -Verb RunAs",
+            '} catch {',
+            '  Write-Log ("Elevated NSIS error: " + $_.Exception.Message)',
+            '}',
+            'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue',
+          ].join('\r\n');
+          rawFs.writeFileSync(scriptPath, `\uFEFF${psScript}`, 'utf8');
+          spawnDetachedPowerShellFile(scriptPath, {
+            VOSK_INSTALLER_PATH: installerPath,
+            VOSK_LOG_FILE: logPath,
+          })
+            .then((pid) => {
+              appendUpdaterLog(`Elevated NSIS helper spawned ok pid=${pid}`);
+              resolve({ startedFlagPath: null, mode: 'exe-elevated' });
+            })
+            .catch((elevErr) => {
+              appendUpdaterLog(`Elevated NSIS helper error: ${elevErr?.message || elevErr}`);
+              reject(elevErr);
+            });
         } catch (elevErr) {
           reject(elevErr);
         }
@@ -993,31 +1036,141 @@ function launchWindowsSilentUpdater(installerPath) {
 
 function buildAsarPatchPowerShellScript() {
   return [
-    "$ErrorActionPreference='Continue'",
-    '$p=[int]$env:VOSK_TARGET_PID;$s=$env:VOSK_SRC_ASAR;$d=$env:VOSK_DST_ASAR;$e=$env:VOSK_EXE_PATH;$l=$env:VOSK_LOG_FILE;$f=$env:VOSK_STARTED_FLAG',
-    'function L($m){try{Add-Content -LiteralPath $l -Value ("["+(Get-Date -Format "HH:mm:ss")+"] "+$m) -Encoding UTF8}catch{}}',
-    "try{[IO.File]::WriteAllText($f,'ok')}catch{}",
-    'L "ASAR start pid=$p dst=$d"',
-    'for($i=0;$i -lt 40;$i++){$v=0;try{$null=[Diagnostics.Process]::GetProcessById($p);$v=1}catch{};if(!$v){break};Start-Sleep -Milliseconds 250}',
-    'Get-Process -Name Voskchat -EA 0|Stop-Process -Force -EA 0;Start-Sleep -Milliseconds 600',
-    '$ok=$false',
-    'for($a=0;$a -lt 15;$a++){try{[IO.File]::Copy($s,$d,$true);$ok=$true;break}catch{L "copy $a $($_.Exception.Message)";Get-Process -Name Voskchat -EA 0|Stop-Process -Force -EA 0;Start-Sleep -Milliseconds 350}}',
-    'if(-not $ok){try{$ps=Join-Path $PSHome "powershell.exe";$es=$s.Replace("\'","\'\'");$ed=$d.Replace("\'","\'\'");$b=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("[IO.File]::Copy(\'$es\',\'$ed\',`$true)"));$ep=Start-Process -FilePath $ps -ArgumentList "-NoProfile","-NonInteractive","-WindowStyle","Hidden","-EncodedCommand",$b -Verb RunAs -PassThru -Wait;$ok=($ep -and $ep.ExitCode -eq 0);L "elev=$($ep.ExitCode)"}catch{L "elevErr $($_.Exception.Message)"}}',
-    'L "copied=$ok";Start-Sleep -Milliseconds 450',
-    '$x=$null;foreach($c in @($e,"$env:LOCALAPPDATA\\Programs\\Voskchat\\Voskchat.exe","$env:ProgramFiles\\Voskchat\\Voskchat.exe","${env:ProgramFiles(x86)}\\Voskchat\\Voskchat.exe")){if($c -and (Test-Path -LiteralPath $c)){$x=$c;break}}',
-    'L "exe=$x"',
-    'if($x){$w=Split-Path -Parent $x;$nm=[IO.Path]::GetFileNameWithoutExtension($x);try{$i=New-Object Diagnostics.ProcessStartInfo;$i.FileName=$x;$i.Arguments="--updated-relaunch";$i.WorkingDirectory=$w;$i.UseShellExecute=$true;$i.WindowStyle=[Diagnostics.ProcessWindowStyle]::Normal;$n=[Diagnostics.Process]::Start($i);L "start pid=$($n.Id)"}catch{L "startErr $($_.Exception.Message)"};Start-Sleep -Milliseconds 1800;if(-not(Get-Process -Name $nm -EA 0)){L "fallback explorer";try{Start-Process explorer.exe -ArgumentList (\'"\'+$x+\'"\')}catch{L "expErr $($_.Exception.Message)"}}}',
-    'Remove-Item -LiteralPath $s,$f -Force -EA 0;L "done"',
-  ].join('\n');
+    "$ErrorActionPreference = 'Continue'",
+    '$targetPid = [int]$env:VOSK_TARGET_PID',
+    '$srcAsar = $env:VOSK_SRC_ASAR',
+    '$dstAsar = $env:VOSK_DST_ASAR',
+    '$exePath = $env:VOSK_EXE_PATH',
+    '$logFile = $env:VOSK_LOG_FILE',
+    '$startedFlag = $env:VOSK_STARTED_FLAG',
+    'function Write-Log($msg) {',
+    '  try { Add-Content -LiteralPath $logFile -Value ("[" + (Get-Date -Format "yyyy-MM-dd HH:mm:ss") + "] " + $msg) -Encoding UTF8 } catch {}',
+    '}',
+    "try { [System.IO.File]::WriteAllText($startedFlag, 'ok') } catch {}",
+    'Write-Log ("ASAR helper start pid=" + $targetPid + " src=" + $srcAsar + " dst=" + $dstAsar + " exe=" + $exePath)',
+    'for ($i = 0; $i -lt 40; $i++) {',
+    '  $alive = $false',
+    '  try { $null = [System.Diagnostics.Process]::GetProcessById($targetPid); $alive = $true } catch {}',
+    '  if (-not $alive) { break }',
+    '  Start-Sleep -Milliseconds 250',
+    '}',
+    'if ($exePath) {',
+    '  try {',
+    '    Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exePath } | Stop-Process -Force -ErrorAction SilentlyContinue',
+    '  } catch {}',
+    '}',
+    'Get-Process -Name Voskchat -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
+    'Start-Sleep -Milliseconds 500',
+    '$srcLen = 0',
+    'if ($srcAsar -and (Test-Path -LiteralPath $srcAsar)) {',
+    '  try { $srcLen = (Get-Item -LiteralPath $srcAsar).Length } catch {}',
+    '}',
+    'Write-Log ("Staging size bytes=" + $srcLen)',
+    '$copied = $false',
+    'if ($srcLen -gt 4096) {',
+    '  for ($attempt = 0; $attempt -lt 15; $attempt++) {',
+    '    try {',
+    '      if (Test-Path -LiteralPath $dstAsar) {',
+    '        $item = Get-Item -LiteralPath $dstAsar -Force -ErrorAction SilentlyContinue',
+    '        if ($item -and $item.IsReadOnly) { $item.IsReadOnly = $false }',
+    '      }',
+    '      [System.IO.File]::Copy($srcAsar, $dstAsar, $true)',
+    '      $dstLen = (Get-Item -LiteralPath $dstAsar).Length',
+    '      if ($dstLen -eq $srcLen) {',
+    '        $copied = $true',
+    '        Write-Log ("Copy verified attempt=" + $attempt + " bytes=" + $dstLen)',
+    '        break',
+    '      }',
+    '    } catch {',
+    '      Write-Log ("Copy retry " + $attempt + " error: " + $_.Exception.Message)',
+    '      Get-Process -Name Voskchat -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
+    '      Start-Sleep -Milliseconds 350',
+    '    }',
+    '  }',
+    '  if (-not $copied) {',
+    '    $elevScript = $null',
+    '    try {',
+    '      $psExe = Join-Path $PSHome "powershell.exe"',
+    '      if (-not (Test-Path -LiteralPath $psExe)) { $psExe = "powershell.exe" }',
+    '      $elevScript = Join-Path $env:TEMP ("voskchat-elev-copy-" + $targetPid + ".ps1")',
+    '      $es = $srcAsar.Replace("\'", "\'\'")',
+    '      $ed = $dstAsar.Replace("\'", "\'\'")',
+    '      $elevLines = @(',
+    "        \"`$ErrorActionPreference = 'Stop'\",",
+    '        "if (Test-Path -LiteralPath \'$ed\') { `$it = Get-Item -LiteralPath \'$ed\' -Force -ErrorAction SilentlyContinue; if (`$it -and `$it.IsReadOnly) { `$it.IsReadOnly = `$false } }",',
+    '        "[System.IO.File]::Copy(\'$es\', \'$ed\', `$true)"',
+    '      )',
+    '      [System.IO.File]::WriteAllText($elevScript, ($elevLines -join "`r`n"), (New-Object System.Text.UTF8Encoding($true)))',
+    "      $ep = Start-Process -FilePath $psExe -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', $elevScript) -Verb RunAs -PassThru -Wait",
+    '      $dstLen = 0',
+    '      try { $dstLen = (Get-Item -LiteralPath $dstAsar).Length } catch {}',
+    '      $copied = ($ep -and $ep.ExitCode -eq 0 -and $dstLen -eq $srcLen)',
+    '      Write-Log ("Elevated copy exit=" + $ep.ExitCode + " dstBytes=" + $dstLen + " verified=" + $copied)',
+    '    } catch {',
+    '      Write-Log ("Elevated copy error: " + $_.Exception.Message)',
+    '    } finally {',
+    '      if ($elevScript) { Remove-Item -LiteralPath $elevScript -Force -ErrorAction SilentlyContinue }',
+    '    }',
+    '  }',
+    '} else {',
+    '  Write-Log "Staging file missing or too small; skipping copy"',
+    '}',
+    'Start-Sleep -Milliseconds 350',
+    '$launchExe = $null',
+    '$candidates = @(',
+    '  $exePath,',
+    "  (Join-Path $env:LOCALAPPDATA 'Programs\\Voskchat\\Voskchat.exe'),",
+    "  (Join-Path $env:ProgramFiles 'Voskchat\\Voskchat.exe'),",
+    "  (Join-Path ${env:ProgramFiles(x86)} 'Voskchat\\Voskchat.exe')",
+    ')',
+    'foreach ($c in $candidates) {',
+    '  if ($c -and (Test-Path -LiteralPath $c)) {',
+    '    $launchExe = $c',
+    '    break',
+    '  }',
+    '}',
+    'Write-Log ("Relaunch target=" + $launchExe)',
+    'if ($launchExe) {',
+    '  $launchDir = Split-Path -Parent $launchExe',
+    '  $exeName = [System.IO.Path]::GetFileNameWithoutExtension($launchExe)',
+    '  try {',
+    "    $p1 = Start-Process -FilePath $launchExe -WorkingDirectory $launchDir -ArgumentList '--updated-relaunch' -PassThru",
+    '    Write-Log ("Start-Process with arg pid=" + $p1.Id)',
+    '  } catch {',
+    '    Write-Log ("Start-Process with arg error: " + $_.Exception.Message)',
+    '  }',
+    '  Start-Sleep -Milliseconds 1800',
+    '  if (-not (Get-Process -Name $exeName -ErrorAction SilentlyContinue)) {',
+    '    try {',
+    '      $p2 = Start-Process -FilePath $launchExe -WorkingDirectory $launchDir -PassThru',
+    '      Write-Log ("Fallback Start-Process plain pid=" + $p2.Id)',
+    '    } catch {',
+    '      Write-Log ("Fallback Start-Process plain error: " + $_.Exception.Message)',
+    '    }',
+    '    Start-Sleep -Milliseconds 1800',
+    '  }',
+    '  if (-not (Get-Process -Name $exeName -ErrorAction SilentlyContinue)) {',
+    '    try {',
+    '      Start-Process -FilePath "explorer.exe" -ArgumentList (\'"\' + $launchExe + \'"\')',
+    '      Write-Log "Fallback explorer.exe invoked"',
+    '    } catch {',
+    '      Write-Log ("Fallback explorer.exe error: " + $_.Exception.Message)',
+    '    }',
+    '  }',
+    '}',
+    'if ($copied -and $srcAsar) { Remove-Item -LiteralPath $srcAsar -Force -ErrorAction SilentlyContinue }',
+    'if ($startedFlag) { Remove-Item -LiteralPath $startedFlag -Force -ErrorAction SilentlyContinue }',
+    'Write-Log ("ASAR helper done copied=" + $copied)',
+    'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue',
+  ].join('\r\n');
 }
 
 function launchWindowsAsarPatchUpdater(newAsarPath, targetAsarPath) {
   const tempDir = app.getPath('temp');
+  const scriptPath = path.join(tempDir, `voskchat-apply-patch-${process.pid}.ps1`);
   const logPath = path.join(tempDir, 'voskchat-updater.log');
   const startedFlag = path.join(tempDir, `voskchat-updater-${process.pid}.started`);
   const currentExe = app.isPackaged ? app.getPath('exe') : '';
-  const encodedScript = encodePowerShellScript(buildAsarPatchPowerShellScript());
-  const psExe = getPowerShellExePath();
 
   try {
     if (rawFs.existsSync(startedFlag)) rawFs.unlinkSync(startedFlag);
@@ -1025,52 +1178,25 @@ function launchWindowsAsarPatchUpdater(newAsarPath, targetAsarPath) {
     // Ignore stale flag cleanup errors
   }
 
-  appendUpdaterLog(`Spawning ASAR patch helper: dst=${targetAsarPath}`);
-  return new Promise((resolve, reject) => {
-    try {
-      const child = spawn(
-        psExe,
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-WindowStyle',
-          'Hidden',
-          '-EncodedCommand',
-          encodedScript,
-        ],
-        {
-          detached: true,
-          stdio: 'ignore',
-          windowsHide: true,
-          env: buildCleanUpdaterEnv({
-            VOSK_TARGET_PID: String(process.pid),
-            VOSK_SRC_ASAR: newAsarPath,
-            VOSK_DST_ASAR: targetAsarPath,
-            VOSK_EXE_PATH: currentExe,
-            VOSK_LOG_FILE: logPath,
-            VOSK_STARTED_FLAG: startedFlag,
-          }),
-        }
-      );
-      let settled = false;
-      child.once('error', (err) => {
-        if (settled) return;
-        settled = true;
-        appendUpdaterLog(`ASAR helper spawn error: ${err?.message || err}`);
-        reject(err);
-      });
-      child.once('spawn', () => {
-        if (settled) return;
-        settled = true;
-        appendUpdaterLog(`ASAR helper spawned ok pid=${child.pid}`);
-        child.unref();
-        resolve({ startedFlagPath: startedFlag, mode: 'asar-ps-encoded' });
-      });
-    } catch (err) {
-      appendUpdaterLog(`ASAR helper sync throw: ${err?.message || err}`);
-      reject(err);
-    }
-  });
+  rawFs.writeFileSync(scriptPath, `\uFEFF${buildAsarPatchPowerShellScript()}`, 'utf8');
+  appendUpdaterLog(`Spawning plain PS1 ASAR patch helper: script=${scriptPath} dst=${targetAsarPath}`);
+
+  return spawnDetachedPowerShellFile(scriptPath, {
+    VOSK_TARGET_PID: String(process.pid),
+    VOSK_SRC_ASAR: newAsarPath,
+    VOSK_DST_ASAR: targetAsarPath,
+    VOSK_EXE_PATH: currentExe,
+    VOSK_LOG_FILE: logPath,
+    VOSK_STARTED_FLAG: startedFlag,
+  })
+    .then((pid) => {
+      appendUpdaterLog(`Plain PS1 ASAR helper spawned ok pid=${pid}`);
+      return { startedFlagPath: startedFlag, mode: 'asar-ps1-file' };
+    })
+    .catch((err) => {
+      appendUpdaterLog(`Plain PS1 ASAR helper spawn error: ${err?.message || err}`);
+      throw err;
+    });
 }
 
 async function downloadAndInstallUpdate(candidate = null) {
