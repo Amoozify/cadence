@@ -599,12 +599,73 @@ export interface ServerWorldOccupant {
   displayName: string;
 }
 
+interface SharedWorldPresenceEntry {
+  occupants: ServerWorldOccupant[];
+  listeners: Set<(occupants: ServerWorldOccupant[]) => void>;
+  cleanup: () => void;
+}
+
+const sharedWorldPresencePool = new Map<string, SharedWorldPresenceEntry>();
+const lastKnownWorldOccupants = new Map<string, ServerWorldOccupant[]>();
+
+export function getCachedServerWorldOccupants(
+  serverId: string
+): ServerWorldOccupant[] {
+  return lastKnownWorldOccupants.get(serverId) ?? [];
+}
+
 /**
  * Passive, read-only presence subscriber for a server's 3D World room.
  * Joins the room's realtime topic WITHOUT tracking self, so the sidebar button
- * can display real-time avatars of everyone currently inside that Server World.
+ * and server rail tooltip share one socket and display real-time avatars instantly.
  */
 export function subscribeServerWorldPresence(
+  serverId: string,
+  onChange: (occupants: ServerWorldOccupant[]) => void
+): () => void {
+  const existing = sharedWorldPresencePool.get(serverId);
+  if (existing) {
+    existing.listeners.add(onChange);
+    onChange(existing.occupants);
+    return () => {
+      existing.listeners.delete(onChange);
+      if (existing.listeners.size === 0) {
+        sharedWorldPresencePool.delete(serverId);
+        existing.cleanup();
+      }
+    };
+  }
+
+  const cached = lastKnownWorldOccupants.get(serverId) ?? [];
+  const entry: SharedWorldPresenceEntry = {
+    occupants: cached,
+    listeners: new Set([onChange]),
+    cleanup: () => undefined,
+  };
+  sharedWorldPresencePool.set(serverId, entry);
+  if (cached.length > 0) {
+    onChange(cached);
+  }
+
+  const stopRaw = createRawServerWorldPresenceSubscription(serverId, (next) => {
+    entry.occupants = next;
+    lastKnownWorldOccupants.set(serverId, next);
+    for (const listener of entry.listeners) {
+      listener(next);
+    }
+  });
+  entry.cleanup = stopRaw;
+
+  return () => {
+    entry.listeners.delete(onChange);
+    if (entry.listeners.size === 0) {
+      sharedWorldPresencePool.delete(serverId);
+      entry.cleanup();
+    }
+  };
+}
+
+function createRawServerWorldPresenceSubscription(
   serverId: string,
   onChange: (occupants: ServerWorldOccupant[]) => void
 ): () => void {

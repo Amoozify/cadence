@@ -5,6 +5,7 @@ import {
   Disc3,
   Download,
   Globe,
+  Home,
   Loader2,
   MonitorUp,
   Plus,
@@ -17,6 +18,11 @@ import { DesktopUpdateStatus } from './DesktopUpdateBanner';
 import { ReelsIcon } from './ReelsIcon';
 import { GamesIcon } from './GamesIcon';
 import { DiscordServer, MemberPresence } from '../types/voice';
+import {
+  ServerWorldOccupant,
+  getCachedServerWorldOccupants,
+  subscribeServerWorldPresence,
+} from '../lib/serverWorldNet';
 import {
   APP_ICON_CHANGED_EVENT,
   AppIconId,
@@ -546,19 +552,74 @@ export const ServerRail: React.FC<ServerRailProps> = ({
     setHoveredServerState(null);
   };
 
+  const [worldOccupantsByServer, setWorldOccupantsByServer] = useState<
+    Record<string, ServerWorldOccupant[]>
+  >({});
+
+  const pendingHoverServerId = hoveredServerState?.serverId ?? null;
+  const primaryServerId = servers[0]?.id ?? null;
+
+  useEffect(() => {
+    const serverIds = new Set<string>();
+    if (primaryServerId) serverIds.add(primaryServerId);
+    if (activeServerId) serverIds.add(activeServerId);
+    if (pendingHoverServerId) serverIds.add(pendingHoverServerId);
+    if (serverIds.size === 0) return;
+
+    const unsubs: Array<() => void> = [];
+    for (const srvId of serverIds) {
+      const cached = getCachedServerWorldOccupants(srvId);
+      if (cached.length > 0) {
+        setWorldOccupantsByServer((prev) =>
+          prev[srvId] === cached ? prev : { ...prev, [srvId]: cached }
+        );
+      }
+      unsubs.push(
+        subscribeServerWorldPresence(srvId, (occupants) => {
+          setWorldOccupantsByServer((prev) => ({
+            ...prev,
+            [srvId]: occupants,
+          }));
+        })
+      );
+    }
+
+    return () => {
+      for (const unsub of unsubs) unsub();
+    };
+  }, [primaryServerId, activeServerId, pendingHoverServerId]);
+
+  const isMemberInServerVoice = (
+    m: MemberPresence,
+    srv: DiscordServer
+  ): boolean =>
+    m.activeVoiceServerId === srv.id &&
+    m.activeVoiceChannelId !== '' &&
+    srv.voiceChannels.some((vc) => vc.id === m.activeVoiceChannelId);
+
   const hoveredServer = hoveredServerState
     ? servers.find((s) => s.id === hoveredServerState.serverId) ?? null
     : null;
   const hoveredVoiceMembers = hoveredServer
-    ? members.filter(
-        (m) =>
-          m.activeVoiceServerId === hoveredServer.id &&
-          m.activeVoiceChannelId !== ''
-      )
+    ? members.filter((m) => isMemberInServerVoice(m, hoveredServer))
     : [];
   const hoveredScreenMembers = hoveredVoiceMembers.filter(
     (m) => m.isSharingScreen
   );
+  const hoveredWorldRaw = hoveredServer
+    ? worldOccupantsByServer[hoveredServer.id] ??
+      getCachedServerWorldOccupants(hoveredServer.id)
+    : [];
+  const hoveredWorldMembers = hoveredServer
+    ? hoveredWorldRaw.map((occ) => {
+        const matched = members.find((m) => m.uid === occ.uid);
+        return {
+          uid: occ.uid,
+          displayName: matched?.displayName || occ.displayName || 'Friend',
+          avatar: matched?.avatar || '',
+        };
+      })
+    : [];
   const hoveredOnlineMembers = hoveredServer
     ? members.filter(
         (m) =>
@@ -647,8 +708,12 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       >
         {servers.map((srv, idx) => {
           const isActive = !isHomeActive && srv.id === activeServerId;
-          const activeVoiceCount = members.filter(
-            (m) => m.activeVoiceServerId === srv.id && m.activeVoiceChannelId !== ''
+          const activeVoiceCount = members.filter((m) =>
+            isMemberInServerVoice(m, srv)
+          ).length;
+          const worldCount = (
+            worldOccupantsByServer[srv.id] ??
+            getCachedServerWorldOccupants(srv.id)
           ).length;
           const unreadCount = unreadByServer[srv.id] ?? 0;
           const mentionCount = mentionUnreadByServer[srv.id] ?? 0;
@@ -734,7 +799,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                     {unreadCount > 99 ? '99' : unreadCount}
                   </span>
                 )}
-                {activeVoiceCount > 0 && (
+                {activeVoiceCount > 0 ? (
                   <span
                     title={
                       activeVoiceServerId === srv.id
@@ -748,7 +813,15 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                     )}
                     <span>{activeVoiceCount}</span>
                   </span>
-                )}
+                ) : worldCount > 0 ? (
+                  <span
+                    title={`${worldCount} in Server World`}
+                    className="absolute -bottom-1 -right-1 flex h-4 min-w-[18px] items-center justify-center gap-0.5 rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums dark:border-[#07090E]"
+                  >
+                    <Home className="h-2.5 w-2.5 shrink-0" />
+                    <span>{worldCount}</span>
+                  </span>
+                ) : null}
               </button>
             </div>
           );
@@ -1105,8 +1178,48 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               </div>
             )}
 
-            {/* Fallback when nobody is in voice yet */}
-            {hoveredVoiceMembers.length === 0 && (
+            {/* Server World Users Row */}
+            {hoveredWorldMembers.length > 0 && (
+              <div
+                className="mt-2 flex items-center gap-2.5"
+                title="In Server World"
+              >
+                <Home
+                  className="h-4 w-4 shrink-0 text-[#48E58B]"
+                  aria-label="In Server World"
+                />
+                <div className="flex items-center">
+                  <div className="flex -space-x-2">
+                    {hoveredWorldMembers.slice(0, 5).map((m) =>
+                      m.avatar ? (
+                        <img
+                          key={`wh-${m.uid}`}
+                          src={m.avatar}
+                          alt={m.displayName}
+                          className="h-6 w-6 rounded-full border-2 border-[#181B28] bg-white object-cover"
+                        />
+                      ) : (
+                        <span
+                          key={`wh-${m.uid}`}
+                          title={m.displayName}
+                          className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#181B28] bg-[#4B55F6] text-[9px] font-bold text-white"
+                        >
+                          {(m.displayName || '?').slice(0, 1).toUpperCase()}
+                        </span>
+                      )
+                    )}
+                  </div>
+                  <span className="ml-1 inline-flex h-6 min-w-[26px] items-center justify-center rounded-full border border-white/10 bg-[#0D1017] px-2 font-mono text-[11px] font-extrabold text-white tabular-nums">
+                    {hoveredWorldMembers.length > 5
+                      ? `+${hoveredWorldMembers.length - 5}`
+                      : hoveredWorldMembers.length}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Fallback when nobody is in voice or Server World yet */}
+            {hoveredVoiceMembers.length === 0 && hoveredWorldMembers.length === 0 && (
               <div className="mt-2 flex items-center gap-2 text-[11px] font-semibold text-[#94A3B8]">
                 <Users className="h-3.5 w-3.5 shrink-0 text-[#48E58B]" />
                 {hoveredOnlineMembers.length > 0 ? (

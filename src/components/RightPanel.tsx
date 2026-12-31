@@ -633,9 +633,13 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   }
 
   if (mode === 'friends') {
-    const activeInVoice = members.filter(
-      (m) => m.uid !== selfUid && m.activeVoiceChannelId !== ''
-    );
+    const activeInVoice = members.filter((m) => {
+      if (m.uid === selfUid || !m.activeVoiceChannelId) return false;
+      const srv = servers.find((s) => s.id === m.activeVoiceServerId);
+      return Boolean(
+        srv?.voiceChannels.some((v) => v.id === m.activeVoiceChannelId)
+      );
+    });
 
     return (
       <aside
