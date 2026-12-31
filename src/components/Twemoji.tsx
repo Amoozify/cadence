@@ -172,7 +172,7 @@ export function renderTextWithBlueLinks(
   return out.length > 0 ? out : [text];
 }
 
-export function isEmojiOnlyText(text: string, maxCount = 4): boolean {
+export function isEmojiOnlyText(text: string, maxCount = 12): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
   const allMatches = trimmed.match(EMOJI_SEGMENT_REGEX);
@@ -194,7 +194,7 @@ export const TwemojiText: React.FC<{
   text,
   emojiClassName = 'inline-block h-[1.35em] w-[1.35em] align-[-0.26em] mx-[0.06em]',
   customEmojiClassName = 'inline-block h-[1.35em] w-[1.35em] align-[-0.26em] mx-[0.06em]',
-  jumboEmojiClassName = 'inline-block h-11 w-11 align-middle mx-0.5 my-0.5',
+  jumboEmojiClassName = 'inline-block h-12 w-12 align-middle mx-0.5 my-0.5',
   allowJumbo = false,
   linkify = true,
 }) => {

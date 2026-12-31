@@ -2074,7 +2074,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           <React.Fragment key={`${segPrefix}-seg-${cursor}`}>
             {renderMentionsAndEmoji(
               segment.slice(cursor),
-              `${segPrefix}-s${cursor}`
+              `${segPrefix}-s${cursor}`,
+              isWholeMessageEmojiOnly
             )}
           </React.Fragment>
         );
@@ -2111,7 +2112,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           emoji={token}
           className={
             isWholeMessageEmojiOnly
-              ? 'inline-block h-11 w-11 align-middle mx-0.5 my-0.5'
+              ? 'inline-block h-12 w-12 align-middle mx-0.5 my-0.5'
               : 'inline-block h-[1.35em] w-[1.35em] align-[-0.26em] mx-[0.06em]'
           }
         />
