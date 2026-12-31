@@ -1506,14 +1506,14 @@ export class VoiceWebRtcManager {
     };
     try {
       if ('playoutDelayHint' in rx) {
-        rx.playoutDelayHint = 0.0;
+        rx.playoutDelayHint = 0.04;
       }
     } catch {
       // Ignore unsupported playoutDelayHint
     }
     try {
       if ('jitterBufferTarget' in rx) {
-        rx.jitterBufferTarget = 0;
+        rx.jitterBufferTarget = 40;
       }
     } catch {
       // Ignore unsupported jitterBufferTarget
@@ -2080,15 +2080,15 @@ export class VoiceWebRtcManager {
 
     const buffered = this.ws ? this.ws.bufferedAmount : 0;
     const prioritizeVoice = this.anyPeerNeedsRelay();
-    // Must exceed a single 720p WebP frame size so pipelining 2-3 frames actually works
-    if (buffered > (prioritizeVoice ? 140_000 : 220_000)) {
+    // Allow smooth pipelining of 2-3 game frames without starving voice
+    if (buffered > (prioritizeVoice ? 190_000 : 290_000)) {
       return;
     }
 
-    const baseMinInterval = prioritizeVoice ? 42 : 33;
+    const baseMinInterval = prioritizeVoice ? 46 : 40;
     const rttPaced =
-      this.screenRelayRttMs > 280
-        ? Math.min(110, Math.round(this.screenRelayRttMs / maxInFlight))
+      this.screenRelayRttMs > 260
+        ? Math.min(120, Math.round(this.screenRelayRttMs / maxInFlight))
         : baseMinInterval;
     const minInterval = Math.max(baseMinInterval, rttPaced);
     if (!force && now - this.screenRelayLastSentAt < minInterval) {
@@ -2262,47 +2262,34 @@ export class VoiceWebRtcManager {
       const isSharpFrame = force || sendStillRefine;
       const isBigMotion = !isSharpFrame && (changedRatio >= 0.025 || buffered > 64_000);
       let encoded: { w: number; h: number; data: string } | null;
-      let softLimit: number;
       let hardLimit: number;
 
       if (isSharpFrame) {
-        // Gear 2: Crisp still/keyframe capped under 220-260 KB so it never stalls the WebSocket
+        // Gear 2: Crisp still/keyframe in a single pass with one fallback if oversized
         encoded = prioritizeVoice
-          ? encodeAt(1600, mime === 'image/webp' ? 0.8 : 0.74, true)
-          : encodeAt(1920, mime === 'image/webp' ? 0.82 : 0.76, true);
-        softLimit = prioritizeVoice ? 170_000 : 210_000;
-        hardLimit = prioritizeVoice ? 220_000 : 260_000;
-        if (encoded && encoded.data.length > softLimit) {
-          encoded = encodeAt(prioritizeVoice ? 1440 : 1600, 0.74, true);
-        }
+          ? encodeAt(1280, mime === 'image/webp' ? 0.78 : 0.72, true)
+          : encodeAt(1600, mime === 'image/webp' ? 0.8 : 0.74, true);
+        hardLimit = prioritizeVoice ? 260_000 : 320_000;
         if (encoded && encoded.data.length > hardLimit) {
-          encoded = encodeAt(1280, 0.68, true);
+          encoded = encodeAt(1152, 0.66, false);
         }
       } else if (isBigMotion) {
-        // Gear 1 (Fast motion: nimble WebP frames targeting 20-30 FPS)
+        // Gear 1: Single-pass nimble WebP frame for smooth 3D game motion (no triple-encode stutter!)
         encoded = prioritizeVoice
-          ? encodeAt(1152, mime === 'image/webp' ? 0.56 : 0.52, false)
-          : encodeAt(1280, mime === 'image/webp' ? 0.6 : 0.55, false);
-        softLimit = 85_000;
-        hardLimit = 120_000;
-        if (encoded && encoded.data.length > softLimit) {
-          encoded = encodeAt(1024, 0.54, false);
-        }
+          ? encodeAt(960, mime === 'image/webp' ? 0.54 : 0.5, false)
+          : encodeAt(1152, mime === 'image/webp' ? 0.58 : 0.52, false);
+        hardLimit = 185_000;
         if (encoded && encoded.data.length > hardLimit) {
-          encoded = encodeAt(960, 0.5, false);
+          encoded = encodeAt(854, 0.48, false);
         }
       } else {
-        // Gear 1 (Subtle motion: mouse move, cursor blink, typing)
+        // Subtle motion: mouse move, cursor blink, typing
         encoded = prioritizeVoice
-          ? encodeAt(1152, mime === 'image/webp' ? 0.62 : 0.56)
-          : encodeAt(1280, mime === 'image/webp' ? 0.68 : 0.62);
-        softLimit = 100_000;
-        hardLimit = 145_000;
-        if (encoded && encoded.data.length > softLimit) {
-          encoded = encodeAt(1080, 0.58);
-        }
+          ? encodeAt(1080, mime === 'image/webp' ? 0.64 : 0.58, false)
+          : encodeAt(1280, mime === 'image/webp' ? 0.68 : 0.62, false);
+        hardLimit = 210_000;
         if (encoded && encoded.data.length > hardLimit) {
-          encoded = encodeAt(960, 0.52);
+          encoded = encodeAt(960, 0.54, false);
         }
       }
 

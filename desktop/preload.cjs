@@ -49,4 +49,13 @@ contextBridge.exposeInMainWorld('voskDesktop', {
     ipcRenderer.invoke('vosk:add-custom-game', exeName, title),
   removeCustomGame: (exeName) =>
     ipcRenderer.invoke('vosk:remove-custom-game', exeName),
+  isWindowFocused: () => ipcRenderer.invoke('vosk:is-window-focused'),
+  showNotification: (payload) =>
+    ipcRenderer.invoke('vosk:show-notification', payload),
+  onNotificationClick: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('vosk:notification-clicked', handler);
+    return () => ipcRenderer.removeListener('vosk:notification-clicked', handler);
+  },
 });

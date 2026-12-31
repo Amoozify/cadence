@@ -17,7 +17,6 @@ import { ProfileBadgeTray } from './OwnerBadge';
 import { resolveProfileThemeStyle } from '../utils/profileThemes';
 import { ListeningActivityCard } from './ListeningActivityCard';
 import { GameActivityCard } from './GameActivityCard';
-import { MediaShelfCard } from './HangoutProfileAndVoiceWidgets';
 
 interface UserProfilePopoverProps {
   selfMember: MemberPresence;
@@ -411,8 +410,6 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
           textColor={profileThemeStyle?.textColor}
           subTextColor={profileThemeStyle?.subTextColor}
         />
-
-        <MediaShelfCard userUid={selfMember.uid} editable compact className="mt-1.5" />
 
         {/* Full-width Edit Profile Button */}
         <button

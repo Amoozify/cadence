@@ -25,7 +25,6 @@ import { ProfileBadgeTray } from './OwnerBadge';
 import { resolveProfileThemeStyle } from '../utils/profileThemes';
 import { ListeningActivityCard } from './ListeningActivityCard';
 import { GameActivityCard } from './GameActivityCard';
-import { MediaShelfCard } from './HangoutProfileAndVoiceWidgets';
 import { getMemberRoles } from '../lib/rolesEngine';
 
 interface MemberProfileCardProps {
@@ -566,13 +565,6 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
               subTextColor={profileThemeStyle?.subTextColor}
             />
           )}
-
-          <MediaShelfCard
-            userUid={member.uid}
-            editable={isSelf}
-            compact
-            className="mt-3"
-          />
 
           {/* Mutual Servers Bar */}
           <div

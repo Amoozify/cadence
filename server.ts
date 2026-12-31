@@ -32,6 +32,7 @@ import {
   resolveYouTubeTrending,
 } from './api/youtube.ts';
 import { resolveDesktopInstaller } from './api/desktop/download.ts';
+import { resolveGameCover } from './api/game-cover.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -951,6 +952,20 @@ async function startServer() {
       error: info.reason || 'no_release',
       message: 'No Windows .exe installer release is published yet.',
     });
+  });
+
+  app.get('/api/game-cover', async (req: Request, res: Response) => {
+    const name = typeof req.query.name === 'string' ? req.query.name.trim() : '';
+    if (!name) {
+      res.status(400).json({ error: 'Missing game name.' });
+      return;
+    }
+    const result = await resolveGameCover(name);
+    res.setHeader(
+      'Cache-Control',
+      result.coverUrl ? 'public, max-age=86400' : 'public, max-age=1800'
+    );
+    res.json(result);
   });
 
   app.all('/api/*', (_req: Request, res: Response) => {

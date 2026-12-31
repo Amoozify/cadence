@@ -5,12 +5,15 @@ import {
   Disc3,
   Download,
   Globe,
+  Loader2,
   MonitorUp,
   Plus,
+  RefreshCw,
   Tv,
   Users,
   Volume2,
 } from 'lucide-react';
+import { DesktopUpdateStatus } from './DesktopUpdateBanner';
 import { ReelsIcon } from './ReelsIcon';
 import { GamesIcon } from './GamesIcon';
 import { DiscordServer, MemberPresence } from '../types/voice';
@@ -107,6 +110,9 @@ export const ServerRail: React.FC<ServerRailProps> = ({
     }
   });
 
+  const [desktopUpdateStatus, setDesktopUpdateStatus] =
+    useState<DesktopUpdateStatus | null>(null);
+
   useEffect(() => {
     const onIconChanged = (ev: Event) => {
       const next = (ev as CustomEvent<AppIconId>).detail;
@@ -115,6 +121,64 @@ export const ServerRail: React.FC<ServerRailProps> = ({
     window.addEventListener(APP_ICON_CHANGED_EVENT, onIconChanged);
     return () => window.removeEventListener(APP_ICON_CHANGED_EVENT, onIconChanged);
   }, []);
+
+  useEffect(() => {
+    if (!isDesktopApp || typeof window === 'undefined') return;
+    const bridge = (
+      window as unknown as {
+        voskDesktop?: {
+          isDesktop?: boolean;
+          getUpdateStatus?: () => Promise<DesktopUpdateStatus>;
+          onUpdateStatus?: (cb: (status: DesktopUpdateStatus) => void) => () => void;
+          installUpdate?: () => Promise<{ ok: boolean; error?: string }>;
+        };
+      }
+    ).voskDesktop;
+    if (!bridge) return;
+
+    let mounted = true;
+    bridge
+      .getUpdateStatus?.()
+      .then((initial) => {
+        if (mounted && initial) setDesktopUpdateStatus(initial);
+      })
+      .catch(() => undefined);
+
+    const unsubscribe = bridge.onUpdateStatus?.((next) => {
+      if (mounted && next) setDesktopUpdateStatus(next);
+    });
+
+    return () => {
+      mounted = false;
+      unsubscribe?.();
+    };
+  }, [isDesktopApp]);
+
+  const showDesktopUpdateIcon =
+    isDesktopApp &&
+    Boolean(desktopUpdateStatus) &&
+    (desktopUpdateStatus?.state === 'available' ||
+      desktopUpdateStatus?.state === 'downloading' ||
+      desktopUpdateStatus?.state === 'installing' ||
+      desktopUpdateStatus?.state === 'error');
+
+  const handleInstallDesktopUpdate = () => {
+    if (!desktopUpdateStatus) return;
+    if (
+      desktopUpdateStatus.state === 'downloading' ||
+      desktopUpdateStatus.state === 'installing'
+    ) {
+      return;
+    }
+    const bridge = (
+      window as unknown as {
+        voskDesktop?: {
+          installUpdate?: () => Promise<{ ok: boolean; error?: string }>;
+        };
+      }
+    ).voskDesktop;
+    void bridge?.installUpdate?.();
+  };
 
   const toggleAppsCollapsed = () => {
     setAreAppsCollapsed((prev) => {
@@ -588,8 +652,8 @@ export const ServerRail: React.FC<ServerRailProps> = ({
         )}
       </nav>
 
-      {/* Web-only Download Desktop App Button at Bottom */}
-      {!isDesktopApp && onOpenDownloadDesktop && (
+      {/* Web-only Download Desktop App Button OR PC Desktop In-Place Update Icon at Bottom */}
+      {!isDesktopApp && onOpenDownloadDesktop ? (
         <div className="mt-2 flex w-full shrink-0 flex-col items-center">
           <div
             className="mb-2.5 h-[2px] w-7 shrink-0 rounded-full bg-[#11131C]/15 dark:bg-white/15"
@@ -605,7 +669,81 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             <Download className="h-5 w-5 stroke-[2.25]" />
           </button>
         </div>
-      )}
+      ) : showDesktopUpdateIcon && desktopUpdateStatus ? (
+        (() => {
+          const isBusy =
+            desktopUpdateStatus.state === 'downloading' ||
+            desktopUpdateStatus.state === 'installing';
+          const isErr = desktopUpdateStatus.state === 'error';
+          const pct = Math.max(
+            0,
+            Math.min(100, Math.round(desktopUpdateStatus.progress ?? 0))
+          );
+          const versionTag = desktopUpdateStatus.version
+            ? desktopUpdateStatus.version.startsWith('v')
+              ? desktopUpdateStatus.version
+              : `v${desktopUpdateStatus.version}`
+            : '';
+          const label = isBusy
+            ? desktopUpdateStatus.state === 'installing'
+              ? 'Installing update & restarting...'
+              : `Downloading update ${pct}%`
+            : isErr
+              ? 'Update failed — Click to retry'
+              : `New Desktop Update${versionTag ? ` (${versionTag})` : ''} — Click to update`;
+
+          return (
+            <div className="mt-2 flex w-full shrink-0 flex-col items-center">
+              <div
+                className="mb-2.5 h-[2px] w-7 shrink-0 rounded-full bg-[#11131C]/15 dark:bg-white/15"
+                aria-hidden="true"
+              />
+              <button
+                type="button"
+                onClick={handleInstallDesktopUpdate}
+                disabled={isBusy}
+                aria-label={label}
+                title={label}
+                className={`vosk-press relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 ${
+                  isErr
+                    ? 'bg-[#3A1E28] text-[#FB7185] hover:rounded-[14px] hover:bg-[#F43F5E] hover:text-white focus-visible:ring-[#FB7185]'
+                    : isBusy
+                      ? 'cursor-wait bg-[#143329] text-[#48E58B] ring-2 ring-[#48E58B]/60'
+                      : 'bg-[#1E2438] text-[#48E58B] hover:rounded-[14px] hover:bg-[#48E58B] hover:text-[#11131C] focus-visible:ring-[#48E58B]'
+                }`}
+              >
+                {isBusy ? (
+                  desktopUpdateStatus.state === 'downloading' && pct > 0 ? (
+                    <span className="font-mono text-[10px] font-extrabold tabular-nums">
+                      {pct}%
+                    </span>
+                  ) : (
+                    <Loader2 className="h-5 w-5 animate-spin stroke-[2.25]" />
+                  )
+                ) : isErr ? (
+                  <RefreshCw className="h-5 w-5 stroke-[2.25]" />
+                ) : (
+                  <Download className="h-5 w-5 stroke-[2.25]" />
+                )}
+                {!isBusy && (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -right-0.5 -top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full ring-2 ring-[#C8CEFF] dark:ring-[#131622] ${
+                      isErr ? 'bg-[#F43F5E]' : 'bg-[#48E58B]'
+                    }`}
+                  >
+                    <span
+                      className={`h-2 w-2 animate-ping rounded-full ${
+                        isErr ? 'bg-[#FB7185]' : 'bg-[#86EFAC]'
+                      }`}
+                    />
+                  </span>
+                )}
+              </button>
+            </div>
+          );
+        })()
+      ) : null}
 
       {/* Discord-style Floating Server Activity Hover Popover */}
       {hoveredServer && hoveredServerState && (

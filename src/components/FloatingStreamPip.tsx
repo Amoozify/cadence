@@ -13,6 +13,7 @@ import {
   StreamViewersBadge,
   useStreamQualityStats,
 } from './StreamOverlays';
+import { RelayFrameCanvas } from './RelayFrameCanvas';
 
 export interface FloatingStreamItem {
   uid: string;
@@ -103,7 +104,6 @@ export const FloatingStreamPip: React.FC<FloatingStreamPipProps> = ({
   const [hasRelayImg, setHasRelayImg] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const relayImgRef = useRef<HTMLImageElement | null>(null);
   const dragRef = useRef<{
     startX: number;
     startY: number;
@@ -188,42 +188,11 @@ export const FloatingStreamPip: React.FC<FloatingStreamPipProps> = ({
     };
   }, [active?.uid, active?.stream, peerUid, onP2pVideoLive]);
 
-  // Seed / clear relay image
   useEffect(() => {
-    const img = relayImgRef.current;
-    const url = active?.relayFrameUrl ?? null;
-    if (!url) {
+    if (!active?.relayFrameUrl && !subscribeRelayFrame) {
       setHasRelayImg(false);
-      if (img) img.removeAttribute('src');
-      return;
     }
-    if (img && !img.getAttribute('src')) {
-      img.src = url;
-    }
-    setHasRelayImg(true);
-  }, [active?.uid, active?.relayFrameUrl]);
-
-  // Direct DOM subscription for relay frames (zero React re-renders per frame)
-  useEffect(() => {
-    if (!peerUid || !subscribeRelayFrame) return;
-    let mounted = true;
-    let announced = false;
-    const unsubscribe = subscribeRelayFrame(peerUid, (dataUrl) => {
-      if (!mounted) return;
-      const img = relayImgRef.current;
-      if (img) {
-        img.src = dataUrl;
-      }
-      if (!announced) {
-        announced = true;
-        setHasRelayImg(true);
-      }
-    });
-    return () => {
-      mounted = false;
-      unsubscribe();
-    };
-  }, [peerUid, subscribeRelayFrame]);
+  }, [active?.uid, active?.relayFrameUrl, subscribeRelayFrame]);
 
   if (!active) return null;
 
@@ -301,11 +270,12 @@ export const FloatingStreamPip: React.FC<FloatingStreamPipProps> = ({
             showRelay ? 'opacity-0' : 'opacity-100'
           }`}
         />
-        <img
-          ref={relayImgRef}
-          decoding="async"
-          alt={active.title}
-          draggable={false}
+        <RelayFrameCanvas
+          peerUid={peerUid}
+          relayFrameUrl={active.relayFrameUrl}
+          subscribeRelayFrame={subscribeRelayFrame}
+          onHasFrameChange={setHasRelayImg}
+          ariaLabel={active.title}
           className={`absolute inset-0 h-full w-full object-contain ${
             showRelay ? 'opacity-100' : 'pointer-events-none opacity-0'
           }`}

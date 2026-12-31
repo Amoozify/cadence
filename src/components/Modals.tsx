@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Bell,
   Check,
   ChevronLeft,
   Copy,
@@ -17,13 +18,16 @@ import {
   Plus,
   Receipt,
   Search,
+  Shield,
   ShoppingBag,
   Sparkles,
   Trash2,
   Upload,
+  User,
   UserPlus,
   Volume2,
   X,
+  Zap,
 } from 'lucide-react';
 import { uploadProfileMedia } from '../lib/supabaseStorage';
 import {
@@ -1007,6 +1011,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
     initialTab && initialTab !== 'profile' ? 'detail' : 'menu'
   );
   const [invoiceSearch, setInvoiceSearch] = useState('');
+  const [settingsSearch, setSettingsSearch] = useState('');
   const [copiedInvoiceId, setCopiedInvoiceId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1272,6 +1277,16 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
   const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
   const bannerFileInputRef = useRef<HTMLInputElement | null>(null);
 
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !recordingKeyFor && !cropAvatarSrc) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [onClose, recordingKeyFor, cropAvatarSrc]);
+
   const handleApplyCroppedAvatar = async (croppedDataUrl: string) => {
     setCropAvatarSrc(null);
     setError(null);
@@ -1396,809 +1411,873 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
     { id: '#EC4899', label: 'Hot Pink', bg: '#EC4899' },
   ];
 
+  const navGroups: Array<{
+    label: string;
+    items: Array<{
+      id: typeof tab;
+      label: string;
+      icon: React.FC<{ className?: string }>;
+      badge?: string | number;
+      accent?: 'default' | 'danger' | 'green';
+    }>;
+  }> = [
+    {
+      label: 'User Settings',
+      items: [
+        { id: 'profile', label: 'Profile', icon: User },
+        { id: 'account', label: 'Security', icon: Shield },
+        { id: 'connections', label: 'Connections', icon: Link2 },
+      ],
+    },
+    {
+      label: 'App Settings',
+      items: [
+        { id: 'appearance', label: 'Appearance', icon: Palette },
+        { id: 'voice', label: 'Voice & Media', icon: Mic },
+        { id: 'keybinds', label: 'Keybinds', icon: Keyboard },
+        { id: 'notifications', label: 'Notifications', icon: Bell },
+        { id: 'privacy', label: 'Privacy & Safety', icon: Lock },
+      ],
+    },
+    {
+      label: 'Billing & Plus',
+      items: [
+        {
+          id: 'invoices',
+          label: 'Invoices',
+          icon: Receipt,
+          badge: purchaseInvoices.length > 0 ? purchaseInvoices.length : undefined,
+          accent: 'green',
+        },
+        { id: 'nitro', label: 'Voskchat Plus', icon: Zap, accent: 'danger' },
+      ],
+    },
+  ];
+
+  const normalizedSearch = settingsSearch.trim().toLowerCase();
+  const filteredNavGroups = navGroups
+    .map((g) => ({
+      ...g,
+      items: normalizedSearch
+        ? g.items.filter((item) => item.label.toLowerCase().includes(normalizedSearch))
+        : g.items,
+    }))
+    .filter((g) => g.items.length > 0);
+
+  const tabMeta: Record<typeof tab, { title: string; subtitle: string }> = {
+    profile: {
+      title: 'Profile',
+      subtitle: 'Identity, avatar and theme — this is how you pop out to everyone else.',
+    },
+    account: {
+      title: 'Security',
+      subtitle: 'Manage your account credentials, contact visibility and 2FA protection.',
+    },
+    connections: {
+      title: 'Connections',
+      subtitle: 'Link external accounts to display activity and badges on your profile.',
+    },
+    appearance: {
+      title: 'Appearance',
+      subtitle: 'Tune your visual theme, world palette, app icon and developer options.',
+    },
+    voice: {
+      title: 'Voice & Media',
+      subtitle: 'Choose your mic, speaker devices, volume levels and input mode.',
+    },
+    keybinds: {
+      title: 'Keybinds',
+      subtitle: 'Assign quick keyboard shortcuts for push-to-talk, mute and deafen.',
+    },
+    notifications: {
+      title: 'Notifications',
+      subtitle: 'Control sound cues and alerts across calls and messages.',
+    },
+    privacy: {
+      title: 'Privacy & Safety',
+      subtitle: 'Manage who can reach you and keep direct messages safe.',
+    },
+    invoices: {
+      title: 'Invoices',
+      subtitle: 'Browse your decoration receipts, spending summary and Invoice IDs.',
+    },
+    nitro: {
+      title: 'Voskchat Plus',
+      subtitle: 'Manage perks, custom themes and server boosts.',
+    },
+  };
+
+  const statusMeta =
+    draft.status === 'online'
+      ? { label: 'Online', dot: 'bg-[#22C55E]', text: 'text-[#4ADE80]' }
+      : draft.status === 'idle'
+      ? { label: 'Idle', dot: 'bg-[#F59E0B]', text: 'text-[#FBBF24]' }
+      : draft.status === 'dnd'
+      ? { label: 'Do not disturb', dot: 'bg-[#EF4444]', text: 'text-[#F87171]' }
+      : { label: 'Invisible', dot: 'bg-[#6B7280]', text: 'text-[#9CA3AF]' };
+
+  const cardPreviewTheme = resolveProfileThemeStyle(draft.profileTheme);
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="user-settings-title"
-      className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden bg-[#1E2235]"
+      className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden bg-[#12141B] text-[#E6E9F2]"
     >
-      <div className="flex h-full w-full overflow-hidden rounded-none border-0 bg-[#1E2235] text-white">
-        {/* Left Sidebar navigation matching Discord settings (full-screen menu on mobile) */}
+      <div className="flex h-full w-full overflow-hidden">
+        {/* Sleek Left Sidebar */}
         <aside
           aria-label="User settings navigation"
           className={`${
             mobilePanel === 'menu' ? 'flex' : 'hidden'
-          } w-full shrink-0 flex-col justify-between overflow-y-auto border-r-0 border-[#11131C] bg-[#171A29] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:flex md:w-64 md:border-r-2 md:pb-4`}
+          } w-full shrink-0 flex-col justify-between overflow-y-auto border-r border-white/[0.06] bg-[#0F1117] px-3.5 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:flex md:w-[252px] md:px-4 md:py-6`}
         >
-          <div className="space-y-6">
-            {/* Mobile-only Settings Menu Header */}
-            <div className="flex items-center justify-between border-b border-white/10 pb-3 md:hidden">
-              <span className="font-display text-base font-extrabold text-white">
-                Settings
-              </span>
+          <div className="space-y-5">
+            {/* Mobile Header */}
+            <div className="flex items-center justify-between border-b border-white/[0.06] pb-3 md:hidden">
+              <span className="text-base font-bold tracking-tight text-white">Settings</span>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Close settings"
-                className="flex h-8 w-8 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8]"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-[#9CA3B5] hover:bg-white/10 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div>
-              <p className="px-3 pb-2 font-mono text-[10px] font-extrabold tracking-wider text-[#8A95C5] uppercase">
-                User Settings
-              </p>
-              <nav aria-label="Settings sections" className="space-y-1">
-                <button
-                  type="button"
-                  onClick={() => selectSettingsTab('profile')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
-                    tab === 'profile'
-                      ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
-                      : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
-                  }`}
-                >
-                  <span>Edit Profile & Vibe</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectSettingsTab('account')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
-                    tab === 'account'
-                      ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
-                      : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
-                  }`}
-                >
-                  <span>My Account & Security</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectSettingsTab('connections')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
-                    tab === 'connections'
-                      ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
-                      : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
-                  }`}
-                >
-                  <span>Connected Accounts</span>
-                </button>
-              </nav>
+            {/* Sidebar Search */}
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6F7689]" />
+              <input
+                type="text"
+                value={settingsSearch}
+                onChange={(e) => setSettingsSearch(e.target.value)}
+                placeholder="Search"
+                aria-label="Search settings"
+                className="h-9 w-full rounded-lg border border-white/[0.07] bg-white/[0.03] pl-9 pr-3 text-[13px] text-white placeholder:text-[#6F7689] transition-colors focus:border-white/20 focus:bg-white/[0.05] focus:outline-none"
+              />
             </div>
 
-            <div className="border-t border-white/10 pt-4">
-              <p className="px-3 pb-2 font-mono text-[10px] font-extrabold tracking-wider text-[#8A95C5] uppercase">
-                App Settings
-              </p>
-              <nav aria-label="App settings sections" className="space-y-1">
-                <button
-                  type="button"
-                  onClick={() => selectSettingsTab('appearance')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
-                    tab === 'appearance'
-                      ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
-                      : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
-                  }`}
-                >
-                  <span>Appearance & Themes</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectSettingsTab('voice')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
-                    tab === 'voice'
-                      ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
-                      : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
-                  }`}
-                >
-                  <span>Voice & Video</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectSettingsTab('keybinds')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
-                    tab === 'keybinds'
-                      ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
-                      : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
-                  }`}
-                >
-                  <span>Keybinds</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectSettingsTab('notifications')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
-                    tab === 'notifications'
-                      ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
-                      : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
-                  }`}
-                >
-                  <span>Notifications</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectSettingsTab('privacy')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
-                    tab === 'privacy'
-                      ? 'bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C]'
-                      : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
-                  }`}
-                >
-                  <span>Privacy & Safety</span>
-                </button>
-              </nav>
-            </div>
-
-            <div className="border-t border-white/10 pt-4">
-              <p className="px-3 pb-2 font-mono text-[10px] font-extrabold tracking-wider text-[#8A95C5] uppercase">
-                Billing & Nitro
-              </p>
-              <div className="space-y-1">
-                <button
-                  type="button"
-                  onClick={() => selectSettingsTab('invoices')}
-                  className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
-                    tab === 'invoices'
-                      ? 'bg-[#48E58B] text-[#11131C] shadow-[2px_2px_0px_#11131C]'
-                      : 'text-[#C5CDFA] hover:bg-[#252B43] hover:text-white'
-                  }`}
-                >
-                  <span className="flex items-center gap-2">
-                    <Receipt className="h-3.5 w-3.5" />
-                    <span>Purchase Invoices</span>
-                  </span>
-                  {purchaseInvoices.length > 0 && (
-                    <span
-                      className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-extrabold tabular-nums ${
-                        tab === 'invoices'
-                          ? 'bg-[#11131C] text-[#48E58B]'
-                          : 'bg-[#252B43] text-[#48E58B]'
-                      }`}
-                    >
-                      {purchaseInvoices.length}
-                    </span>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => selectSettingsTab('nitro')}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-extrabold transition-colors md:py-2 ${
-                    tab === 'nitro'
-                      ? 'bg-[#F43F5E] text-white shadow-[2px_2px_0px_#11131C]'
-                      : 'text-[#F43F5E] hover:bg-[#252B43]'
-                  }`}
-                >
-                  <span>⚡ Voskchat Nitro &amp; Boosts</span>
-                </button>
-              </div>
+            {/* Grouped Navigation */}
+            <div className="space-y-5">
+              {filteredNavGroups.length === 0 ? (
+                <p className="px-2.5 text-xs text-[#6F7689]">No matching sections.</p>
+              ) : (
+                filteredNavGroups.map((group) => (
+                  <div key={group.label}>
+                    <p className="px-2.5 pb-1.5 text-[10px] font-semibold tracking-[0.09em] text-[#6F7689] uppercase">
+                      {group.label}
+                    </p>
+                    <nav aria-label={group.label} className="space-y-0.5">
+                      {group.items.map((item) => {
+                        const Icon = item.icon;
+                        const active = tab === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => selectSettingsTab(item.id)}
+                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors ${
+                              active
+                                ? 'bg-white/[0.09] font-semibold text-white'
+                                : item.accent === 'danger'
+                                ? 'font-medium text-[#FB7185] hover:bg-white/[0.04]'
+                                : 'font-medium text-[#9CA3B5] hover:bg-white/[0.04] hover:text-white'
+                            }`}
+                          >
+                            <span className="flex min-w-0 items-center gap-2.5">
+                              <Icon
+                                className={`h-4 w-4 shrink-0 ${
+                                  active
+                                    ? 'text-white'
+                                    : item.accent === 'danger'
+                                    ? 'text-[#FB7185]'
+                                    : 'text-[#777E91]'
+                                }`}
+                              />
+                              <span className="truncate">{item.label}</span>
+                            </span>
+                            {item.badge !== undefined && (
+                              <span className="rounded-md bg-[#48E58B]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#48E58B] tabular-nums">
+                                {item.badge}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </nav>
+                  </div>
+                ))
+              )}
             </div>
           </div>
 
-          <div className="mt-6 border-t border-white/10 pt-4">
+          <div className="mt-6 border-t border-white/[0.06] pt-3">
             <button
               type="button"
               onClick={onSignOut}
-              className="flex w-full items-center gap-2 rounded-xl border-[1.5px] border-[#11131C] bg-[#FFE4E8] px-3 py-2.5 text-xs font-extrabold text-[#9F1239] shadow-[2px_2px_0px_#11131C] hover:bg-[#F43F5E] hover:text-white"
+              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-[#F87171] transition-colors hover:bg-[#F87171]/10"
             >
               <LogOut className="h-4 w-4" />
-              <span>Log Out</span>
+              <span>Sign Out</span>
             </button>
           </div>
         </aside>
 
-        {/* Main Content Body (full-screen detail on mobile with Back button) */}
+        {/* Main Content Pane */}
         <div
           className={`${
             mobilePanel === 'detail' ? 'flex' : 'hidden'
-          } min-w-0 flex-1 flex-col overflow-hidden bg-[#1E2235] md:flex`}
+          } relative min-w-0 flex-1 flex-col overflow-hidden bg-[#161821] md:flex`}
         >
-          <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b-2 border-[#11131C] px-3 sm:px-6">
-            <div className="flex min-w-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setMobilePanel('menu')}
-                aria-label="Back to settings menu"
-                className="flex h-8 shrink-0 items-center gap-1 rounded-lg border-[1.5px] border-white/20 bg-[#252B43] px-2 text-xs font-extrabold text-white hover:bg-[#313857] md:hidden"
-              >
-                <ChevronLeft className="h-4 w-4" />
-                <span>Back</span>
-              </button>
-              <h2
-                id="user-settings-title"
-                className="truncate font-display text-sm font-extrabold text-white sm:text-base"
-              >
-                {tab === 'profile'
-                  ? 'User Profile & Customization'
-                  : tab === 'account'
-                  ? 'My Account & Security'
-                  : tab === 'connections'
-                  ? 'Connected Accounts'
-                  : tab === 'appearance'
-                  ? 'Appearance & Themes'
-                  : tab === 'voice'
-                  ? 'Voice & Video Settings'
-                  : tab === 'keybinds'
-                  ? 'Keybinds & Push to Talk'
-                  : tab === 'notifications'
-                  ? 'Notification & Sound Cues'
-                  : tab === 'privacy'
-                  ? 'Privacy & Safety'
-                  : tab === 'invoices'
-                  ? 'Purchase History & Invoices'
-                  : 'Voskchat Nitro & Server Boosts'}
-              </h2>
-            </div>
+          {/* Mobile Sub-header */}
+          <div className="flex h-12 shrink-0 items-center justify-between border-b border-white/[0.06] px-4 md:hidden">
+            <button
+              type="button"
+              onClick={() => setMobilePanel('menu')}
+              aria-label="Back to settings menu"
+              className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-[#C9CFDF] hover:bg-white/[0.06]"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              <span>Back</span>
+            </button>
             <button
               type="button"
               onClick={onClose}
               aria-label="Close settings"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8]"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 text-[#9CA3B5] hover:bg-white/10 hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
-          </header>
+          </div>
+
+          {/* Floating Desktop ESC Close Button */}
+          <div className="absolute right-6 top-6 z-10 hidden flex-col items-center gap-1 md:flex">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close settings"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/[0.14] bg-white/[0.03] text-[#A8AFC2] transition-colors hover:border-white/30 hover:bg-white/[0.08] hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <span className="font-mono text-[10px] font-semibold tracking-wider text-[#6F7689]">
+              ESC
+            </span>
+          </div>
 
           <form
             onSubmit={handleSubmit}
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
-            <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4 sm:p-6">
-            {tab === 'profile' ? (
-              <div className="space-y-6">
-                {/* Banner Customization */}
-                <div>
-                  <label className="mb-2 block text-xs font-extrabold tracking-wide text-[#8A95C5] uppercase">
-                    Profile Banner
-                  </label>
-                  <input
-                    ref={bannerFileInputRef}
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = '';
-                      void handleUploadFile(file, 'banner');
-                    }}
-                  />
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => bannerFileInputRef.current?.click()}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        bannerFileInputRef.current?.click();
-                      }
-                    }}
-                    className="group relative h-24 w-full cursor-pointer overflow-hidden rounded-xl border-2 border-[#11131C] bg-[#171A29] bg-cover bg-center shadow-[3px_3px_0px_#11131C]"
-                    style={{
-                      backgroundImage: draft.banner
-                        ? `url(${draft.banner})`
-                        : 'linear-gradient(135deg, #4B55F6, #8B5CF6)',
-                    }}
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 md:px-12 md:py-10 md:pr-20">
+              <div className="mx-auto w-full max-w-[960px]">
+                {/* Page Heading */}
+                <div className="mb-8">
+                  <h2
+                    id="user-settings-title"
+                    className="text-2xl font-bold tracking-tight text-white"
                   >
-                    <div className="absolute inset-0 flex items-center justify-center bg-[#11131C]/35 opacity-0 transition-opacity group-hover:opacity-100">
-                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#11131C] bg-white px-3 py-1.5 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C]">
-                        <ImagePlus className="h-3.5 w-3.5" />
-                        <span>Click to upload banner</span>
-                      </span>
-                    </div>
-                  </div>
-                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={uploadingBanner}
-                      onClick={() => bannerFileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#4B55F6] px-3.5 py-2 text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] hover:bg-[#3B44D9] disabled:opacity-60"
-                    >
-                      {uploadingBanner ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Upload className="h-3.5 w-3.5" />
-                      )}
-                      <span>
-                        {uploadingBanner
-                          ? 'Uploading Banner...'
-                          : 'Upload Banner from Computer'}
-                      </span>
-                    </button>
-                    {draft.banner && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraft((d) => ({ ...d, banner: '' }))
-                        }
-                        className="inline-flex items-center gap-1 rounded-xl border-2 border-[#11131C] bg-[#171A29] px-3 py-2 text-xs font-bold text-[#FCA5A5] shadow-[2px_2px_0px_#11131C] hover:bg-[#252B43]"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>Remove</span>
-                      </button>
-                    )}
-                    <span className="text-[11px] font-medium text-[#8A95C5]">
-                      PNG, JPG, GIF, or WebP
-                    </span>
-                  </div>
+                    {tabMeta[tab].title}
+                  </h2>
+                  <p className="mt-1 text-[13px] text-[#8E95A8]">
+                    {tabMeta[tab].subtitle}
+                  </p>
                 </div>
 
-                {/* Avatar selection & direct file upload */}
-                <div>
-                  <label className="mb-2 block text-xs font-extrabold tracking-wide text-[#8A95C5] uppercase">
-                    Profile Avatar
-                  </label>
-                  <input
-                    ref={avatarFileInputRef}
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = '';
-                      void handleUploadFile(file, 'avatar');
-                    }}
-                  />
-                  <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border-2 border-[#11131C] bg-[#171A29] p-3 shadow-[2px_2px_0px_#11131C]">
-                    <img
-                      src={draft.avatar}
-                      alt="Current avatar preview"
-                      className="h-14 w-14 shrink-0 rounded-full border-2 border-[#48E58B] bg-white object-cover"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-extrabold text-white">
-                        Upload Photo or GIF
-                      </p>
-                      <p className="text-[11px] text-[#8A95C5]">
-                        Pick any picture or animated GIF directly from your computer.
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      {draft.avatar && (
-                        <button
-                          type="button"
-                          disabled={uploadingAvatar}
-                          onClick={() => setCropAvatarSrc(draft.avatar)}
-                          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 disabled:opacity-60"
-                        >
-                          <Crop className="h-3.5 w-3.5" />
-                          <span>Crop</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={uploadingAvatar}
-                        onClick={() => avatarFileInputRef.current?.click()}
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-3.5 py-2 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C] hover:-translate-y-0.5 disabled:opacity-60"
-                      >
-                        {uploadingAvatar ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Upload className="h-3.5 w-3.5" />
-                        )}
-                        <span>
-                          {uploadingAvatar ? 'Uploading...' : 'Choose File'}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
+                {tab === 'profile' ? (
+                  <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_292px]">
+                    {/* Left Form Column */}
+                    <div className="min-w-0 divide-y divide-white/[0.06]">
+                      {/* Identity */}
+                      <section className="space-y-4 pb-7">
+                        <h3 className="text-sm font-bold text-white">Identity</h3>
+                        <div>
+                          <label className="mb-1.5 block text-[10px] font-semibold tracking-[0.08em] text-[#8E95A8] uppercase">
+                            Display Name
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={ACCOUNT_LIMITS.DISPLAY_NAME_MAX}
+                            value={draft.displayName}
+                            onChange={(e) =>
+                              setDraft((d) => ({ ...d, displayName: e.target.value }))
+                            }
+                            className="h-10 w-full rounded-lg border border-white/[0.1] bg-[#0F1117] px-3.5 text-sm text-white placeholder:text-[#5F6678] transition-colors focus:border-[#7C82F8] focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1.5 block text-[10px] font-semibold tracking-[0.08em] text-[#8E95A8] uppercase">
+                            Username
+                          </label>
+                          <div className="relative">
+                            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-sm text-[#6F7689]">
+                              @
+                            </span>
+                            <input
+                              type="text"
+                              maxLength={ACCOUNT_LIMITS.USERNAME_MAX}
+                              value={draft.username}
+                              onChange={(e) =>
+                                setDraft((d) => ({
+                                  ...d,
+                                  username: sanitizeUsername(e.target.value),
+                                }))
+                              }
+                              className="h-10 w-full rounded-lg border border-white/[0.1] bg-[#0F1117] pl-8 pr-3.5 font-mono text-sm text-white placeholder:text-[#5F6678] transition-colors focus:border-[#7C82F8] focus:outline-none"
+                            />
+                          </div>
+                          <p className="mt-1.5 text-[11px] text-[#6F7689]">
+                            3–24 characters · lowercase a–z, 0–9, underscore and dot.
+                          </p>
+                        </div>
+                      </section>
 
-                  <p className="mb-2 text-[11px] font-bold text-[#8A95C5]">
-                    Or Pick a Cartoon Preset
-                  </p>
-                  <div className="flex flex-wrap items-center gap-3">
-                    {CARTOON_AVATAR_PRESETS.map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() =>
-                          setDraft((d) => ({ ...d, avatar: preset.image }))
-                        }
-                        className={`group relative rounded-full border-2 border-[#11131C] p-0.5 transition-transform hover:scale-105 ${
-                          draft.avatar === preset.image
-                            ? 'bg-[#48E58B] ring-4 ring-[#48E58B]/30'
-                            : 'bg-white'
-                        }`}
-                      >
-                        <img
-                          src={preset.image}
-                          alt={preset.label}
-                          className="h-14 w-14 rounded-full object-cover"
+                      {/* Avatar */}
+                      <section className="py-7">
+                        <h3 className="mb-3.5 text-sm font-bold text-white">Avatar</h3>
+                        <input
+                          ref={avatarFileInputRef}
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            void handleUploadFile(file, 'avatar');
+                          }}
                         />
-                        <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border border-[#11131C] bg-[#4B55F6] text-[10px] text-white">
-                          ✨
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                        <div className="flex flex-wrap items-center gap-4">
+                          <img
+                            src={draft.avatar}
+                            alt="Current avatar preview"
+                            className="h-16 w-16 shrink-0 rounded-full border border-white/[0.1] bg-[#232635] object-cover"
+                          />
+                          <div className="min-w-0 flex-1 space-y-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={uploadingAvatar}
+                                onClick={() => avatarFileInputRef.current?.click()}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.07] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/[0.12] disabled:opacity-60"
+                              >
+                                {uploadingAvatar ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Upload className="h-3.5 w-3.5" />
+                                )}
+                                <span>{uploadingAvatar ? 'Uploading...' : 'Change Avatar'}</span>
+                              </button>
+                              {draft.avatar && (
+                                <button
+                                  type="button"
+                                  disabled={uploadingAvatar}
+                                  onClick={() => setCropAvatarSrc(draft.avatar)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-transparent px-3 py-2 text-xs font-medium text-[#A8AFC2] transition-colors hover:bg-white/[0.05] hover:text-white disabled:opacity-60"
+                                >
+                                  <Crop className="h-3.5 w-3.5" />
+                                  <span>Crop</span>
+                                </button>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-[#6F7689]">
+                              PNG, JPG, GIF or WebP — you can crop after picking.
+                            </p>
+                          </div>
+                        </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-[#C5CDFA]">
-                      Display Name
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={ACCOUNT_LIMITS.DISPLAY_NAME_MAX}
-                      value={draft.displayName}
-                      onChange={(e) =>
-                        setDraft((d) => ({ ...d, displayName: e.target.value }))
-                      }
-                      className="h-11 w-full rounded-xl border-2 border-[#11131C] bg-[#171A29] px-3.5 text-sm font-semibold text-white shadow-[2px_2px_0px_#11131C] focus:outline-none"
-                    />
-                  </div>
+                        <div className="mt-4">
+                          <p className="mb-2 text-[11px] font-medium text-[#7D8496]">
+                            Or choose a preset
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            {CARTOON_AVATAR_PRESETS.map((preset) => (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                onClick={() =>
+                                  setDraft((d) => ({ ...d, avatar: preset.image }))
+                                }
+                                title={preset.label}
+                                className={`rounded-full p-0.5 transition-transform hover:scale-105 ${
+                                  draft.avatar === preset.image
+                                    ? 'ring-2 ring-[#48E58B]'
+                                    : 'ring-1 ring-white/10 hover:ring-white/30'
+                                }`}
+                              >
+                                <img
+                                  src={preset.image}
+                                  alt={preset.label}
+                                  className="h-10 w-10 rounded-full object-cover"
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </section>
 
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-[#C5CDFA]">
-                      Username
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={ACCOUNT_LIMITS.USERNAME_MAX}
-                      value={draft.username}
-                      onChange={(e) =>
-                        setDraft((d) => ({
-                          ...d,
-                          username: sanitizeUsername(e.target.value),
-                        }))
-                      }
-                      className="h-11 w-full rounded-xl border-2 border-[#11131C] bg-[#171A29] px-3.5 font-mono text-sm font-bold text-white shadow-[2px_2px_0px_#11131C] focus:outline-none"
-                    />
-                  </div>
-                </div>
+                      {/* Banner image */}
+                      <section className="py-7">
+                        <h3 className="mb-3 text-sm font-bold text-white">Banner image</h3>
+                        <input
+                          ref={bannerFileInputRef}
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            void handleUploadFile(file, 'banner');
+                          }}
+                        />
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => bannerFileInputRef.current?.click()}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              bannerFileInputRef.current?.click();
+                            }
+                          }}
+                          className="group relative h-24 w-full max-w-[360px] cursor-pointer overflow-hidden rounded-xl border border-white/[0.1] bg-[#0F1117] bg-cover bg-center"
+                          style={{
+                            backgroundImage: draft.banner
+                              ? `url(${draft.banner})`
+                              : cardPreviewTheme
+                              ? cardPreviewTheme.cardBackground
+                              : 'linear-gradient(135deg, #272A3A 0%, #151722 100%)',
+                          }}
+                        >
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 transition-opacity group-hover:opacity-100">
+                            <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-black/70 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm">
+                              <ImagePlus className="h-3.5 w-3.5" />
+                              <span>{uploadingBanner ? 'Uploading...' : 'Change Banner'}</span>
+                            </span>
+                          </div>
+                        </div>
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={uploadingBanner}
+                            onClick={() => bannerFileInputRef.current?.click()}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/[0.1] disabled:opacity-60"
+                          >
+                            {uploadingBanner ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Upload className="h-3.5 w-3.5" />
+                            )}
+                            <span>{uploadingBanner ? 'Uploading...' : 'Upload Banner'}</span>
+                          </button>
+                          {draft.banner && (
+                            <button
+                              type="button"
+                              onClick={() => setDraft((d) => ({ ...d, banner: '' }))}
+                              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#FCA5A5] hover:bg-[#F87171]/10"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>Remove</span>
+                            </button>
+                          )}
+                          <span className="text-[11px] text-[#6F7689]">
+                            PNG, JPG, GIF or WebP
+                          </span>
+                        </div>
+                      </section>
 
-                {/* About Me / Bio */}
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-[#C5CDFA]">
-                    About Me / Bio (Markdown Supported)
-                  </label>
-                  <textarea
-                    rows={3}
-                    maxLength={190}
-                    value={draft.aboutMe}
-                    onChange={(e) =>
-                      setDraft((d) => ({ ...d, aboutMe: e.target.value }))
-                    }
-                    placeholder="Tell the world about yourself, your tech stack, or gaming setup..."
-                    className="w-full rounded-xl border-2 border-[#11131C] bg-[#171A29] p-3 text-sm text-white shadow-[2px_2px_0px_#11131C] focus:outline-none"
-                  />
-                  <p className="mt-1 text-[11px] text-[#8A95C5]">
-                    You can use markdown and links in your bio. (190 characters max)
-                  </p>
-                </div>
+                      {/* About me */}
+                      <section className="py-7">
+                        <h3 className="text-sm font-bold text-white">About me</h3>
+                        <p className="mt-1 mb-3 text-xs text-[#7D8496]">
+                          A short description others see in member lists and on your profile. Markdown and links are supported.
+                        </p>
+                        <div className="relative">
+                          <textarea
+                            rows={3}
+                            maxLength={190}
+                            value={draft.aboutMe}
+                            onChange={(e) =>
+                              setDraft((d) => ({ ...d, aboutMe: e.target.value }))
+                            }
+                            placeholder="Tell everyone a little about yourself..."
+                            className="w-full resize-none rounded-lg border border-white/[0.1] bg-[#0F1117] p-3 pb-7 text-sm text-white placeholder:text-[#5F6678] transition-colors focus:border-[#7C82F8] focus:outline-none"
+                          />
+                          <span className="pointer-events-none absolute bottom-2.5 right-3 font-mono text-[10px] text-[#6F7689] tabular-nums">
+                            {draft.aboutMe.length}/190
+                          </span>
+                        </div>
+                      </section>
 
-                {/* Profile Card Theme (10 Presets + Custom + Color Picker) */}
-                <div>
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <label className="text-xs font-extrabold tracking-wide text-[#8A95C5] uppercase">
-                      Profile Card Theme
-                    </label>
-                    <span className="font-mono text-[10px] font-bold text-[#A5AEFF]">
-                      Visible to everyone
-                    </span>
-                  </div>
+                      {/* Custom Status / Quick Vibe */}
+                      <section className="py-7">
+                        <h3 className="mb-1 text-sm font-bold text-white">Custom Status</h3>
+                        <p className="mb-3 text-xs text-[#7D8496]">
+                          Shows as your vibe bubble on your profile card.
+                        </p>
+                        <input
+                          type="text"
+                          maxLength={ACCOUNT_LIMITS.CUSTOM_STATUS_MAX}
+                          value={draft.customStatus}
+                          onChange={(e) =>
+                            setDraft((d) => ({ ...d, customStatus: e.target.value }))
+                          }
+                          placeholder="What's the vibe today?"
+                          className="h-10 w-full rounded-lg border border-white/[0.1] bg-[#0F1117] px-3.5 text-sm text-white placeholder:text-[#5F6678] focus:border-[#7C82F8] focus:outline-none"
+                        />
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          {ANIMATED_VIBES.map((vibe) => (
+                            <button
+                              key={vibe}
+                              type="button"
+                              onClick={() => setDraft((d) => ({ ...d, customStatus: vibe }))}
+                              className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                                draft.customStatus === vibe
+                                  ? 'border-white/25 bg-white/[0.12] text-white'
+                                  : 'border-white/[0.07] bg-white/[0.03] text-[#9CA3B5] hover:bg-white/[0.07] hover:text-white'
+                              }`}
+                            >
+                              {vibe}
+                            </button>
+                          ))}
+                        </div>
+                      </section>
 
-                  {/* Mini Live Preview Card */}
-                  {(() => {
-                    const previewStyle = resolveProfileThemeStyle(draft.profileTheme);
-                    return (
+                      {/* Profile Card Theme */}
+                      <section className="py-7">
+                        <div className="mb-3 flex items-center justify-between gap-2">
+                          <h3 className="text-sm font-bold text-white">Profile Theme</h3>
+                          <span className="text-[11px] text-[#6F7689]">Visible to everyone</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCustomThemeOpen(false);
+                              setDraft((d) => ({ ...d, profileTheme: null }));
+                            }}
+                            className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition-colors ${
+                              !draft.profileTheme
+                                ? 'border-[#48E58B]/70 bg-white/[0.08] text-white'
+                                : 'border-white/[0.08] bg-[#0F1117] text-[#A8AFC2] hover:border-white/20 hover:text-white'
+                            }`}
+                          >
+                            <span className="h-4 w-4 shrink-0 rounded-full border border-white/20 bg-[#232635]" />
+                            <span className="truncate">Default</span>
+                          </button>
+
+                          {PROFILE_THEME_PRESETS.map((preset) => {
+                            const active = draft.profileTheme === preset.id;
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                onClick={() => {
+                                  setCustomThemeOpen(false);
+                                  setCustomPrimaryColor(preset.primary);
+                                  setCustomSecondaryColor(preset.secondary);
+                                  setDraft((d) => ({ ...d, profileTheme: preset.id }));
+                                }}
+                                className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition-colors ${
+                                  active
+                                    ? 'border-[#48E58B]/70 bg-white/[0.08] text-white'
+                                    : 'border-white/[0.08] bg-[#0F1117] text-[#A8AFC2] hover:border-white/20 hover:text-white'
+                                }`}
+                              >
+                                <span
+                                  className="h-4 w-4 shrink-0 rounded-full border border-white/15"
+                                  style={{
+                                    backgroundImage: `linear-gradient(135deg, ${preset.primary} 0%, ${preset.secondary} 100%)`,
+                                  }}
+                                />
+                                <span className="truncate">{preset.name}</span>
+                              </button>
+                            );
+                          })}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCustomThemeOpen(true);
+                              setDraft((d) => ({
+                                ...d,
+                                profileTheme: buildCustomProfileTheme(
+                                  customPrimaryColor,
+                                  customSecondaryColor
+                                ),
+                              }));
+                            }}
+                            className={`flex items-center gap-2 rounded-lg border border-dashed px-2.5 py-2 text-left text-xs font-medium transition-colors ${
+                              draft.profileTheme?.startsWith('custom:') || customThemeOpen
+                                ? 'border-[#48E58B]/70 bg-white/[0.08] text-white'
+                                : 'border-white/20 bg-[#0F1117] text-[#A5AEFF] hover:border-white/35'
+                            }`}
+                          >
+                            <span
+                              className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#4B55F6] text-white"
+                              style={
+                                draft.profileTheme?.startsWith('custom:')
+                                  ? {
+                                      backgroundImage: `linear-gradient(135deg, ${customPrimaryColor} 0%, ${customSecondaryColor} 100%)`,
+                                    }
+                                  : undefined
+                              }
+                            >
+                              <Plus className="h-3 w-3" />
+                            </span>
+                            <span className="truncate">Custom</span>
+                          </button>
+                        </div>
+
+                        {customThemeOpen && (
+                          <div className="mt-3 flex flex-wrap items-center gap-4 rounded-lg border border-white/[0.08] bg-[#0F1117] p-3">
+                            <label className="flex items-center gap-2.5 text-xs text-[#C5CDFA]">
+                              <input
+                                type="color"
+                                value={customPrimaryColor}
+                                onChange={(e) => {
+                                  const nextPrimary = e.target.value;
+                                  setCustomPrimaryColor(nextPrimary);
+                                  setDraft((d) => ({
+                                    ...d,
+                                    profileTheme: buildCustomProfileTheme(
+                                      nextPrimary,
+                                      customSecondaryColor
+                                    ),
+                                  }));
+                                }}
+                                className="h-8 w-10 cursor-pointer rounded border border-white/15 bg-transparent"
+                              />
+                              <span>
+                                Top Color
+                                <span className="block font-mono text-[10px] text-[#6F7689]">
+                                  {customPrimaryColor.toUpperCase()}
+                                </span>
+                              </span>
+                            </label>
+                            <label className="flex items-center gap-2.5 text-xs text-[#C5CDFA]">
+                              <input
+                                type="color"
+                                value={customSecondaryColor}
+                                onChange={(e) => {
+                                  const nextSecondary = e.target.value;
+                                  setCustomSecondaryColor(nextSecondary);
+                                  setDraft((d) => ({
+                                    ...d,
+                                    profileTheme: buildCustomProfileTheme(
+                                      customPrimaryColor,
+                                      nextSecondary
+                                    ),
+                                  }));
+                                }}
+                                className="h-8 w-10 cursor-pointer rounded border border-white/15 bg-transparent"
+                              />
+                              <span>
+                                Bottom Color
+                                <span className="block font-mono text-[10px] text-[#6F7689]">
+                                  {customSecondaryColor.toUpperCase()}
+                                </span>
+                              </span>
+                            </label>
+                          </div>
+                        )}
+                      </section>
+
+                      {/* Accent & Effect */}
+                      <section className="space-y-5 py-7">
+                        <div>
+                          <h3 className="mb-2.5 text-sm font-bold text-white">Accent Color</h3>
+                          <div className="flex flex-wrap gap-2">
+                            {ACCENT_COLORS.map((col) => (
+                              <button
+                                key={col.id}
+                                type="button"
+                                onClick={() => setDraft((d) => ({ ...d, accentColor: col.id }))}
+                                className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                                  draft.accentColor === col.id
+                                    ? 'border-white/40 bg-white/[0.1] text-white'
+                                    : 'border-white/[0.08] bg-[#0F1117] text-[#A8AFC2] hover:border-white/20 hover:text-white'
+                                }`}
+                              >
+                                <span
+                                  className="h-2.5 w-2.5 rounded-full"
+                                  style={{ backgroundColor: col.bg }}
+                                />
+                                <span>{col.label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <h3 className="mb-2.5 text-sm font-bold text-white">Profile Effect</h3>
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            {PROFILE_EFFECTS.map((eff) => (
+                              <button
+                                key={eff.id}
+                                type="button"
+                                onClick={() => setDraft((d) => ({ ...d, profileEffect: eff.id }))}
+                                className={`flex flex-col rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                                  draft.profileEffect === eff.id
+                                    ? 'border-[#7C82F8]/70 bg-[#4B55F6]/15 text-white'
+                                    : 'border-white/[0.08] bg-[#0F1117] text-[#A8AFC2] hover:border-white/20 hover:text-white'
+                                }`}
+                              >
+                                <span className="text-xs font-semibold">{eff.label}</span>
+                                <span className="text-[11px] text-[#7D8496]">{eff.desc}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </section>
+
+                      {/* Purchases shortcut */}
+                      <section className="pt-7">
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#101219] p-4">
+                          <div className="flex items-center gap-3">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#48E58B]/10 text-[#48E58B]">
+                              <Receipt className="h-4 w-4" />
+                            </span>
+                            <div>
+                              <p className="text-xs font-semibold text-white">
+                                Shop Purchases &amp; Invoices ({purchaseInvoices.length})
+                              </p>
+                              <p className="font-mono text-[11px] text-[#7D8496]">
+                                {purchaseInvoices[0]
+                                  ? `Latest: ${purchaseInvoices[0].itemName} · ${purchaseInvoices[0].invoiceId}`
+                                  : 'View your Vcoin decoration receipts and Invoice IDs'}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setTab('invoices')}
+                            className="rounded-lg border border-white/[0.1] bg-white/[0.06] px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/[0.12]"
+                          >
+                            View Invoices
+                          </button>
+                        </div>
+                      </section>
+                    </div>
+
+                    {/* Right Sticky Live Preview Column */}
+                    <div className="lg:sticky lg:top-2 lg:self-start">
+                      <p className="mb-2.5 text-[10px] font-semibold tracking-[0.09em] text-[#7D8496] uppercase">
+                        Preview
+                      </p>
                       <div
                         style={
-                          previewStyle
+                          cardPreviewTheme
                             ? {
-                                backgroundImage: previewStyle.cardBackground,
-                                color: previewStyle.textColor,
-                                borderColor: previewStyle.isDarkText ? '#11131C' : previewStyle.accent,
+                                backgroundImage: cardPreviewTheme.cardBackground,
+                                color: cardPreviewTheme.textColor,
+                                borderColor: cardPreviewTheme.surfaceBorder,
                               }
                             : undefined
                         }
-                        className="mb-3 overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#242A42] p-3.5 shadow-[3px_3px_0px_#11131C]"
+                        className="overflow-hidden rounded-2xl border border-white/[0.09] bg-[#101218] shadow-[0_20px_50px_-20px_rgba(0,0,0,0.75)]"
                       >
-                        <div className="flex items-center gap-3">
-                          <img
-                            src={draft.avatar}
-                            alt=""
-                            className="h-11 w-11 shrink-0 rounded-full border-2 border-[#11131C] bg-white object-cover"
-                          />
-                          <div className="min-w-0 flex-1">
+                        {/* Preview Banner */}
+                        <div
+                          className="h-24 w-full bg-cover bg-center"
+                          style={{
+                            backgroundImage: draft.banner
+                              ? `url(${draft.banner})`
+                              : `linear-gradient(135deg, ${draft.accentColor || '#4B55F6'}88 0%, #1F1B2E 100%)`,
+                          }}
+                        />
+
+                        <div className="px-4 pb-4">
+                          {/* Avatar + Status + Vibe Bubble */}
+                          <div className="-mt-9 flex items-end gap-2.5">
+                            <div className="relative shrink-0">
+                              <img
+                                src={draft.avatar}
+                                alt={draft.displayName}
+                                className="h-[68px] w-[68px] rounded-full border-4 border-[#101218] bg-[#232635] object-cover"
+                              />
+                              <span
+                                className={`absolute bottom-0.5 right-0.5 h-4 w-4 rounded-full border-[3px] border-[#101218] ${statusMeta.dot}`}
+                              />
+                            </div>
+                            <div className="mb-2 min-w-0 flex-1">
+                              <div className="inline-flex max-w-full items-center gap-1 rounded-full border border-white/[0.1] bg-[#1A1D27]/95 px-2.5 py-1 text-[11px] text-[#C9CFDF] shadow-sm">
+                                <span className="truncate">
+                                  {draft.customStatus || "What's the vibe today?"}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Name & Handle */}
+                          <div className="mt-3">
                             <p
-                              style={previewStyle ? { color: previewStyle.textColor } : undefined}
-                              className="truncate font-display text-sm font-extrabold text-white"
+                              style={cardPreviewTheme ? { color: cardPreviewTheme.textColor } : undefined}
+                              className="truncate text-base font-bold leading-tight text-white"
                             >
                               {draft.displayName || 'Your Name'}
                             </p>
                             <p
-                              style={previewStyle ? { color: previewStyle.subTextColor } : undefined}
-                              className="truncate font-mono text-[11px] font-semibold text-[#C5CDFA]"
+                              style={cardPreviewTheme ? { color: cardPreviewTheme.subTextColor } : undefined}
+                              className="mt-0.5 truncate text-xs text-[#9CA3B5]"
                             >
                               @{draft.username || 'you'} ·{' '}
-                              {previewStyle ? previewStyle.name : 'Classic Card'}
+                              <span className={cardPreviewTheme ? '' : statusMeta.text}>
+                                {statusMeta.label}
+                              </span>
                             </p>
+                          </div>
+
+                          {/* Bio Snippet */}
+                          {draft.aboutMe.trim() && (
+                            <p
+                              style={cardPreviewTheme ? { color: cardPreviewTheme.subTextColor } : undefined}
+                              className="mt-3 line-clamp-3 border-t border-white/[0.07] pt-3 text-xs leading-relaxed text-[#B6BCCF]"
+                            >
+                              {draft.aboutMe}
+                            </p>
+                          )}
+
+                          {/* Quick message bar visual */}
+                          <div className="mt-3.5 rounded-lg border border-white/[0.08] bg-black/25 px-3 py-2 text-xs text-[#6F7689]">
+                            Message @{draft.username || 'you'}
                           </div>
                         </div>
                       </div>
-                    );
-                  })()}
-
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {/* Reset / Default option */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCustomThemeOpen(false);
-                        setDraft((d) => ({ ...d, profileTheme: null }));
-                      }}
-                      className={`flex items-center gap-2 rounded-xl border-2 px-2.5 py-2 text-left text-xs font-bold transition-all ${
-                        !draft.profileTheme
-                          ? 'border-[#48E58B] bg-[#252B43] text-white ring-2 ring-[#48E58B]/40'
-                          : 'border-[#11131C] bg-[#171A29] text-[#C5CDFA] hover:bg-[#252B43]'
-                      }`}
-                    >
-                      <span className="h-5 w-5 shrink-0 rounded-full border border-white/25 bg-[#242A42]" />
-                      <span className="truncate">Default</span>
-                    </button>
-
-                    {/* 10 Handcrafted Gradient Models */}
-                    {PROFILE_THEME_PRESETS.map((preset) => {
-                      const active = draft.profileTheme === preset.id;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => {
-                            setCustomThemeOpen(false);
-                            setCustomPrimaryColor(preset.primary);
-                            setCustomSecondaryColor(preset.secondary);
-                            setDraft((d) => ({ ...d, profileTheme: preset.id }));
-                          }}
-                          className={`flex items-center gap-2 rounded-xl border-2 px-2.5 py-2 text-left text-xs font-bold transition-all ${
-                            active
-                              ? 'border-white bg-[#252B43] text-white ring-2 ring-[#48E58B]/50'
-                              : 'border-[#11131C] bg-[#171A29] text-[#C5CDFA] hover:bg-[#252B43]'
-                          }`}
-                        >
-                          <span
-                            className="h-5 w-5 shrink-0 rounded-full border border-[#11131C]"
-                            style={{
-                              backgroundImage: `linear-gradient(135deg, ${preset.primary} 0%, ${preset.secondary} 100%)`,
-                            }}
-                          />
-                          <span className="truncate">{preset.name}</span>
-                        </button>
-                      );
-                    })}
-
-                    {/* + Custom Color Picker Trigger */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCustomThemeOpen(true);
-                        setDraft((d) => ({
-                          ...d,
-                          profileTheme: buildCustomProfileTheme(
-                            customPrimaryColor,
-                            customSecondaryColor
-                          ),
-                        }));
-                      }}
-                      className={`flex items-center gap-2 rounded-xl border-2 border-dashed px-2.5 py-2 text-left text-xs font-extrabold transition-all ${
-                        draft.profileTheme?.startsWith('custom:') || customThemeOpen
-                          ? 'border-[#48E58B] bg-[#252B43] text-white'
-                          : 'border-[#4B55F6] bg-[#171A29] text-[#A5AEFF] hover:bg-[#252B43]'
-                      }`}
-                    >
-                      <span
-                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#11131C] bg-[#4B55F6] text-white"
-                        style={
-                          draft.profileTheme?.startsWith('custom:')
-                            ? {
-                                backgroundImage: `linear-gradient(135deg, ${customPrimaryColor} 0%, ${customSecondaryColor} 100%)`,
-                              }
-                            : undefined
-                        }
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                      </span>
-                      <span className="truncate">Custom Color</span>
-                    </button>
-                  </div>
-
-                  {customThemeOpen && (
-                    <div className="mt-3 flex flex-wrap items-center gap-4 rounded-xl border-2 border-[#11131C] bg-[#171A29] p-3">
-                      <label className="flex items-center gap-2.5 text-xs font-bold text-[#C5CDFA]">
-                        <input
-                          type="color"
-                          value={customPrimaryColor}
-                          onChange={(e) => {
-                            const nextPrimary = e.target.value;
-                            setCustomPrimaryColor(nextPrimary);
-                            setDraft((d) => ({
-                              ...d,
-                              profileTheme: buildCustomProfileTheme(
-                                nextPrimary,
-                                customSecondaryColor
-                              ),
-                            }));
-                          }}
-                          className="h-9 w-11 cursor-pointer rounded-lg border border-white/20 bg-transparent"
-                        />
-                        <span>
-                          Top Color
-                          <span className="block font-mono text-[10px] text-[#8A95C5]">
-                            {customPrimaryColor.toUpperCase()}
-                          </span>
-                        </span>
-                      </label>
-
-                      <label className="flex items-center gap-2.5 text-xs font-bold text-[#C5CDFA]">
-                        <input
-                          type="color"
-                          value={customSecondaryColor}
-                          onChange={(e) => {
-                            const nextSecondary = e.target.value;
-                            setCustomSecondaryColor(nextSecondary);
-                            setDraft((d) => ({
-                              ...d,
-                              profileTheme: buildCustomProfileTheme(
-                                customPrimaryColor,
-                                nextSecondary
-                              ),
-                            }));
-                          }}
-                          className="h-9 w-11 cursor-pointer rounded-lg border border-white/20 bg-transparent"
-                        />
-                        <span>
-                          Bottom Color
-                          <span className="block font-mono text-[10px] text-[#8A95C5]">
-                            {customSecondaryColor.toUpperCase()}
-                          </span>
-                        </span>
-                      </label>
-                    </div>
-                  )}
-                </div>
-
-                {/* Accent Color */}
-                <div>
-                  <label className="mb-2 block text-xs font-extrabold tracking-wide text-[#8A95C5] uppercase">
-                    Profile Accent Color
-                  </label>
-                  <div className="flex flex-wrap gap-3">
-                    {ACCENT_COLORS.map((col) => (
-                      <button
-                        key={col.id}
-                        type="button"
-                        onClick={() =>
-                          setDraft((d) => ({ ...d, accentColor: col.id }))
-                        }
-                        className={`flex items-center gap-2 rounded-xl border-2 border-[#11131C] px-3 py-2 text-xs font-bold shadow-[2px_2px_0px_#11131C] ${
-                          draft.accentColor === col.id
-                            ? 'ring-4 ring-white/30'
-                            : ''
-                        }`}
-                        style={{ backgroundColor: col.bg }}
-                      >
-                        <span className="h-3 w-3 rounded-full bg-white shadow-sm" />
-                        <span>{col.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Profile Effect / Vibe */}
-                <div>
-                  <label className="mb-2 block text-xs font-extrabold tracking-wide text-[#8A95C5] uppercase">
-                    Animated Profile Effect & Avatar Vibe
-                  </label>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {PROFILE_EFFECTS.map((eff) => (
-                      <button
-                        key={eff.id}
-                        type="button"
-                        onClick={() =>
-                          setDraft((d) => ({ ...d, profileEffect: eff.id }))
-                        }
-                        className={`flex flex-col rounded-xl border-2 border-[#11131C] p-3 text-left transition-all shadow-[2px_2px_0px_#11131C] ${
-                          draft.profileEffect === eff.id
-                            ? 'bg-[#4B55F6] text-white ring-2 ring-white/50'
-                            : 'bg-[#171A29] text-[#C5CDFA] hover:bg-[#252B43]'
-                        }`}
-                      >
-                        <span className="text-xs font-extrabold">{eff.label}</span>
-                        <span className="text-[11px] opacity-80">{eff.desc}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-[#C5CDFA]">
-                    Custom Status / Quick Vibe
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={ACCOUNT_LIMITS.CUSTOM_STATUS_MAX}
-                    value={draft.customStatus}
-                    onChange={(e) =>
-                      setDraft((d) => ({ ...d, customStatus: e.target.value }))
-                    }
-                    placeholder="e.g. ⚡ Gaming & Hacking"
-                    className="h-11 w-full rounded-xl border-2 border-[#11131C] bg-[#171A29] px-3.5 text-sm font-medium text-white shadow-[2px_2px_0px_#11131C] focus:outline-none"
-                  />
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {ANIMATED_VIBES.map((vibe) => (
-                      <button
-                        key={vibe}
-                        type="button"
-                        onClick={() =>
-                          setDraft((d) => ({ ...d, customStatus: vibe }))
-                        }
-                        className="rounded-lg border border-white/15 bg-[#171A29] px-2.5 py-1 text-[11px] font-bold text-[#C5CDFA] hover:bg-[#4B55F6] hover:text-white"
-                      >
-                        {vibe}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Quick Shortcut to Shop Purchase Invoices */}
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-4 shadow-[3px_3px_0px_#11131C]">
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#103227] text-[#48E58B]">
-                      <Receipt className="h-5 w-5" />
-                    </span>
-                    <div>
-                      <p className="text-xs font-extrabold text-white">
-                        Shop Purchases &amp; Invoices ({purchaseInvoices.length})
-                      </p>
-                      <p className="font-mono text-[11px] text-[#8A95C5]">
-                        {purchaseInvoices[0]
-                          ? `Latest: ${purchaseInvoices[0].itemName} · ${purchaseInvoices[0].invoiceId}`
-                          : 'View your Vcoin decoration receipts and Invoice IDs'}
-                      </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setTab('invoices')}
-                    className="ink-btn rounded-xl bg-[#48E58B] px-3.5 py-2 text-xs font-extrabold text-[#11131C]"
-                  >
-                    View Invoices
-                  </button>
-                </div>
-              </div>
-            ) : tab === 'account' ? (
+                ) : tab === 'account' ? (
               <div className="space-y-4">
-                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
-                  <p className="font-mono text-[10px] font-extrabold tracking-wider text-[#8A95C5] uppercase">
+                <div className="rounded-xl border border-white/[0.07] bg-[#141720] p-5">
+                  <p className="font-mono text-[10px] font-semibold tracking-wider text-[#8C93A6] uppercase">
                     Account Information
                   </p>
                   <div className="mt-4 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3.5">
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-[#8A95C5]">Username</p>
-                        <p className="truncate font-mono text-sm font-extrabold text-white">
+                        <p className="text-xs font-medium text-[#8C93A6]">Username</p>
+                        <p className="mt-0.5 truncate font-mono text-sm font-semibold text-white">
                           @{draft.username}
                         </p>
                       </div>
-                      <span className="shrink-0 rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white">
+                      <span className="shrink-0 rounded-md border border-emerald-400/20 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
                         Verified Tag
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3.5">
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-[#8A95C5]">Email Address</p>
-                        <p className="truncate font-mono text-sm font-semibold text-white">
+                        <p className="text-xs font-medium text-[#8C93A6]">Email Address</p>
+                        <p className="mt-0.5 truncate font-mono text-sm font-medium text-white">
                           {emailRevealed ? profile.email : '••••••••••••@gmail.com'}
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setEmailRevealed(!emailRevealed)}
-                        className="shrink-0 rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#4B55F6]"
+                        className="shrink-0 rounded-lg border border-white/[0.1] bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-[#DDE2EE] transition-colors hover:bg-white/[0.1] hover:text-white"
                       >
                         {emailRevealed ? 'Hide' : 'Reveal'}
                       </button>
@@ -2206,15 +2285,15 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-[#8A95C5]">Phone Number</p>
-                        <p className="truncate font-mono text-sm font-semibold text-white">
+                        <p className="text-xs font-medium text-[#8C93A6]">Phone Number</p>
+                        <p className="mt-0.5 truncate font-mono text-sm font-medium text-white">
                           {phoneRevealed ? '+1 (555) 382-9028' : '+1 ••••••••• 9028'}
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setPhoneRevealed(!phoneRevealed)}
-                        className="shrink-0 rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#4B55F6]"
+                        className="shrink-0 rounded-lg border border-white/[0.1] bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-[#DDE2EE] transition-colors hover:bg-white/[0.1] hover:text-white"
                       >
                         {phoneRevealed ? 'Hide' : 'Reveal'}
                       </button>
@@ -2222,39 +2301,41 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
-                  <h3 className="font-display text-sm font-extrabold text-white">
+                <div className="rounded-xl border border-white/[0.07] bg-[#141720] p-5">
+                  <h3 className="text-sm font-semibold text-white">
                     Password & Authentication
                   </h3>
-                  <div className="mt-4 flex items-center justify-between">
+                  <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <p className="text-xs font-bold text-white">Two-Factor Authentication (2FA)</p>
-                      <p className="text-xs text-[#8A95C5]">Protect your server ownership with authenticator app.</p>
+                      <p className="text-xs font-medium text-white">Two-Factor Authentication (2FA)</p>
+                      <p className="mt-0.5 text-xs text-[#8C93A6]">Protect your server ownership with authenticator app.</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => setTwoFaEnabled(!twoFaEnabled)}
-                      className={`rounded-xl border-2 border-[#11131C] px-4 py-2 text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
-                        twoFaEnabled ? 'bg-[#48E58B] text-[#11131C]' : 'bg-[#F43F5E] text-white'
+                      className={`rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                        twoFaEnabled
+                          ? 'border-emerald-400/25 bg-[#48E58B] text-[#0E1310] hover:bg-[#5EF09D]'
+                          : 'border-rose-400/25 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
                       }`}
                     >
-                      {twoFaEnabled ? 'Enabled 🛡️' : 'Disabled'}
+                      {twoFaEnabled ? 'Enabled' : 'Disabled'}
                     </button>
                   </div>
                 </div>
 
-                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
-                  <h3 className="font-display text-sm font-extrabold text-[#F43F5E]">
+                <div className="rounded-xl border border-rose-500/20 bg-rose-500/[0.04] p-5">
+                  <h3 className="text-sm font-semibold text-rose-400">
                     Account Management
                   </h3>
-                  <p className="mt-1 text-xs text-[#8A95C5]">
+                  <p className="mt-1 text-xs text-[#9CA3B5]">
                     Disable your account or permanently delete your Voskchat profile and messages.
                   </p>
                   <div className="mt-4 flex gap-3">
                     <button
                       type="button"
                       onClick={onSignOut}
-                      className="rounded-xl border-2 border-[#11131C] bg-[#FFE4E8] px-4 py-2 text-xs font-extrabold text-[#9F1239] shadow-[2px_2px_0px_#11131C]"
+                      className="rounded-lg border border-rose-500/30 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-300 transition-colors hover:bg-rose-500/25 hover:text-rose-200"
                     >
                       Disable Account
                     </button>
@@ -2263,23 +2344,25 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
               </div>
             ) : tab === 'connections' ? (
               <div className="space-y-4">
-                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
-                  <h3 className="font-display text-sm font-extrabold text-white">
+                <div className="rounded-xl border border-white/[0.07] bg-[#141720] p-5">
+                  <h3 className="text-sm font-semibold text-white">
                     Connected Accounts & Integrations
                   </h3>
-                  <p className="mt-1 text-xs text-[#8A95C5]">
+                  <p className="mt-1 text-xs text-[#8C93A6]">
                     Link your external accounts to display badges on your profile card.
                   </p>
 
-                  <div className="mt-4 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#1E2235] p-3">
+                  <div className="mt-4 divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.07] bg-[#101218]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3.5">
                       <div className="flex min-w-0 items-center gap-3">
-                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-black font-extrabold text-white">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-black text-xs font-bold text-white ring-1 ring-white/10">
                           GH
                         </span>
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-white">GitHub</p>
-                          <p className="truncate text-[11px] text-[#48E58B]">Connected successfully</p>
+                          <p className="text-xs font-semibold text-white">GitHub</p>
+                          <p className="truncate text-[11px] text-[#48E58B]">
+                            {connectedServices.github ? 'Connected successfully' : 'Not connected'}
+                          </p>
                         </div>
                       </div>
                       <button
@@ -2287,20 +2370,26 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                         onClick={() =>
                           setConnectedServices((s) => ({ ...s, github: !s.github }))
                         }
-                        className="shrink-0 rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#F43F5E]"
+                        className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                          connectedServices.github
+                            ? 'border-white/[0.1] bg-white/[0.05] text-[#DDE2EE] hover:border-rose-400/30 hover:bg-rose-500/15 hover:text-rose-300'
+                            : 'border-emerald-400/20 bg-[#48E58B] text-[#0E1310] hover:bg-[#5EF09D]'
+                        }`}
                       >
                         {connectedServices.github ? 'Disconnect' : 'Connect'}
                       </button>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#1E2235] p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3.5">
                       <div className="flex min-w-0 items-center gap-3">
-                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#5865F2] font-extrabold text-white">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#5865F2] text-xs font-bold text-white">
                           DC
                         </span>
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-white">Discord</p>
-                          <p className="truncate text-[11px] text-[#8A95C5]">Sync roles & friends</p>
+                          <p className="text-xs font-semibold text-white">Discord</p>
+                          <p className="truncate text-[11px] text-[#8C93A6]">
+                            {connectedServices.discord ? 'Synced roles & friends' : 'Sync roles & friends'}
+                          </p>
                         </div>
                       </div>
                       <button
@@ -2308,20 +2397,26 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                         onClick={() =>
                           setConnectedServices((s) => ({ ...s, discord: !s.discord }))
                         }
-                        className="shrink-0 rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#48E58B]"
+                        className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                          connectedServices.discord
+                            ? 'border-white/[0.1] bg-white/[0.05] text-[#DDE2EE] hover:border-rose-400/30 hover:bg-rose-500/15 hover:text-rose-300'
+                            : 'border-emerald-400/20 bg-[#48E58B] text-[#0E1310] hover:bg-[#5EF09D]'
+                        }`}
                       >
                         {connectedServices.discord ? 'Disconnect' : 'Connect'}
                       </button>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#1E2235] p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3.5">
                       <div className="flex min-w-0 items-center gap-3">
-                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1DB954] font-extrabold text-white">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#1DB954] text-xs font-bold text-white">
                           SP
                         </span>
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-white">Spotify</p>
-                          <p className="truncate text-[11px] text-[#48E58B]">Display listening activity</p>
+                          <p className="text-xs font-semibold text-white">Spotify</p>
+                          <p className="truncate text-[11px] text-[#48E58B]">
+                            {connectedServices.spotify ? 'Display listening activity' : 'Not connected'}
+                          </p>
                         </div>
                       </div>
                       <button
@@ -2329,7 +2424,11 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                         onClick={() =>
                           setConnectedServices((s) => ({ ...s, spotify: !s.spotify }))
                         }
-                        className="shrink-0 rounded-xl border border-white/20 bg-[#252B43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#F43F5E]"
+                        className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                          connectedServices.spotify
+                            ? 'border-white/[0.1] bg-white/[0.05] text-[#DDE2EE] hover:border-rose-400/30 hover:bg-rose-500/15 hover:text-rose-300'
+                            : 'border-emerald-400/20 bg-[#48E58B] text-[#0E1310] hover:bg-[#5EF09D]'
+                        }`}
                       >
                         {connectedServices.spotify ? 'Disconnect' : 'Connect'}
                       </button>
@@ -2339,11 +2438,11 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
               </div>
             ) : tab === 'appearance' ? (
               <div className="space-y-4">
-                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
-                  <h3 className="font-display text-sm font-extrabold text-white">
+                <div className="rounded-xl border border-white/[0.07] bg-[#141720] p-5">
+                  <h3 className="text-sm font-semibold text-white">
                     Theme & Style Mode
                   </h3>
-                  <p className="mt-1 text-xs text-[#8A95C5]">
+                  <p className="mt-1 text-xs text-[#8C93A6]">
                     Select your custom app interface aesthetic.
                   </p>
                   <div className="mt-4 grid gap-3 sm:grid-cols-3">
@@ -2356,14 +2455,14 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                           onApplyWorldTheme?.(VOSK_PLUS_THEMES[0]);
                         }
                       }}
-                      className={`flex flex-col rounded-xl border-2 border-[#11131C] p-3 text-left shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 ${
+                      className={`flex flex-col rounded-xl border p-3.5 text-left transition-colors ${
                         draft.theme === 'periwinkle' && activeWorldTheme !== 'purple_glass'
-                          ? 'bg-[#4B55F6] text-white'
-                          : 'bg-[#1E2235] text-[#C5CDFA]'
+                          ? 'border-[#636BFF] bg-[#4B55F6]/20 text-white'
+                          : 'border-white/[0.07] bg-[#101218] text-[#B8BFD1] hover:border-white/[0.15] hover:text-white'
                       }`}
                     >
-                      <span className="text-xs font-extrabold">Periwinkle Light</span>
-                      <span className="text-[11px] opacity-85">Bright studio periwinkle &amp; crisp ink</span>
+                      <span className="text-xs font-semibold">Periwinkle Light</span>
+                      <span className="mt-0.5 text-[11px] opacity-75">Bright studio periwinkle &amp; crisp ink</span>
                     </button>
                     <button
                       type="button"
@@ -2374,14 +2473,14 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                           onApplyWorldTheme?.(VOSK_PLUS_THEMES[0]);
                         }
                       }}
-                      className={`flex flex-col rounded-xl border-2 border-[#11131C] p-3 text-left shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 ${
+                      className={`flex flex-col rounded-xl border p-3.5 text-left transition-colors ${
                         draft.theme === 'midnight' && activeWorldTheme !== 'purple_glass'
-                          ? 'bg-[#11131C] text-white ring-2 ring-[#48E58B]'
-                          : 'bg-[#1E2235] text-[#C5CDFA]'
+                          ? 'border-[#48E58B]/60 bg-[#48E58B]/10 text-white'
+                          : 'border-white/[0.07] bg-[#101218] text-[#B8BFD1] hover:border-white/[0.15] hover:text-white'
                       }`}
                     >
-                      <span className="text-xs font-extrabold">Midnight Dark</span>
-                      <span className="text-[11px] opacity-85">Deep slate night mode &amp; emerald accents</span>
+                      <span className="text-xs font-semibold">Midnight Dark</span>
+                      <span className="mt-0.5 text-[11px] opacity-75">Deep slate night mode &amp; emerald accents</span>
                     </button>
                     <button
                       type="button"
@@ -2393,26 +2492,26 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                           onApplyWorldTheme?.(pg);
                         }
                       }}
-                      className={`relative flex flex-col overflow-hidden rounded-xl border p-3 text-left backdrop-blur-md transition-transform hover:-translate-y-0.5 ${
+                      className={`relative flex flex-col overflow-hidden rounded-xl border p-3.5 text-left backdrop-blur-md transition-colors ${
                         activeWorldTheme === 'purple_glass'
-                          ? 'border-[#C4B5FD] bg-gradient-to-br from-[#4C1D95]/85 via-[#2E1065]/80 to-[#160A2B]/90 text-white ring-2 ring-[#C084FC] shadow-[0_8px_24px_-8px_rgba(168,85,247,0.75)]'
-                          : 'border-[#A78BFA]/30 bg-gradient-to-br from-[#2E1065]/65 to-[#160A2B]/80 text-[#E9D5FF] hover:border-[#C084FC]/60'
+                          ? 'border-[#C4B5FD] bg-gradient-to-br from-[#4C1D95]/80 via-[#2E1065]/75 to-[#160A2B]/90 text-white'
+                          : 'border-[#A78BFA]/25 bg-gradient-to-br from-[#2E1065]/50 to-[#160A2B]/70 text-[#E9D5FF] hover:border-[#C084FC]/50'
                       }`}
                     >
-                      <span className="text-xs font-extrabold">Purple Glass ✨</span>
-                      <span className="text-[11px] opacity-85">Frosted obsidian-violet glass UI</span>
+                      <span className="text-xs font-semibold">Purple Glass</span>
+                      <span className="mt-0.5 text-[11px] opacity-75">Frosted obsidian-violet glass UI</span>
                     </button>
                   </div>
                 </div>
 
-                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
+                <div className="rounded-xl border border-white/[0.07] bg-[#141720] p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h3 className="flex items-center gap-2 font-display text-sm font-extrabold text-white">
+                      <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
                         <Palette className="h-4 w-4 text-[#A5AEFF]" />
                         <span>World Themes ({VOSK_PLUS_THEMES.length})</span>
                       </h3>
-                      <p className="mt-1 text-xs text-[#8A95C5]">
+                      <p className="mt-1 text-xs text-[#8C93A6]">
                         Recolor the entire app in both Light and Dark mode. Pick any world below to apply instantly.
                       </p>
                     </div>
@@ -2420,7 +2519,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                       <button
                         type="button"
                         onClick={() => onApplyWorldTheme(VOSK_PLUS_THEMES[0])}
-                        className="rounded-xl border border-white/15 bg-[#252B43] px-3 py-1.5 text-[11px] font-bold text-[#DDE2FF] transition-colors hover:border-[#48E58B] hover:text-white"
+                        className="rounded-lg border border-white/[0.1] bg-white/[0.05] px-3 py-1.5 text-[11px] font-medium text-[#DDE2EE] transition-colors hover:bg-white/[0.1] hover:text-white"
                       >
                         Reset to Classic
                       </button>
@@ -2442,14 +2541,14 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                             }
                             onApplyWorldTheme?.(preset);
                           }}
-                          className={`flex items-center gap-3 rounded-xl border-2 p-2.5 text-left transition-colors ${
+                          className={`flex items-center gap-3 rounded-xl border p-2.5 text-left transition-colors ${
                             isActive
-                              ? 'border-[#48E58B] bg-[#242B49] text-white shadow-[2px_2px_0px_#06070C]'
-                              : 'border-[#11131C] bg-[#1E2235] text-[#C5CDFA] hover:border-[#6366F1] hover:bg-[#252B43]'
+                              ? 'border-[#48E58B]/60 bg-[#48E58B]/[0.08] text-white'
+                              : 'border-white/[0.07] bg-[#101218] text-[#B8BFD1] hover:border-white/[0.16] hover:bg-white/[0.03]'
                           }`}
                         >
                           <div
-                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-gradient-to-br ${preset.previewAtmosphereClass}`}
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/[0.1] bg-gradient-to-br ${preset.previewAtmosphereClass}`}
                           >
                             {isActive ? (
                               <Check className="h-4 w-4 text-white drop-shadow" />
@@ -2460,21 +2559,21 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
 
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="truncate text-xs font-extrabold text-white">
+                              <span className="truncate text-xs font-semibold text-white">
                                 {preset.name}
                               </span>
-                              <span className="shrink-0 font-mono text-[9px] font-bold uppercase tracking-wider text-[#A5AEFF]">
+                              <span className="shrink-0 font-mono text-[9px] font-semibold uppercase tracking-wider text-[#9CA5C9]">
                                 {isActive ? 'Active' : locked ? 'Vosk+' : preset.requiresVoskPlus ? 'Ready' : 'Free'}
                               </span>
                             </div>
-                            <p className="truncate text-[10px] text-[#8A95C5]">
+                            <p className="truncate text-[10px] text-[#8C93A6]">
                               {preset.subtitle}
                             </p>
                             <div className="mt-1 flex items-center gap-1">
                               {preset.swatchClasses.map((swatch, idx) => (
                                 <span
                                   key={idx}
-                                  className={`h-2.5 w-4 rounded-sm border border-black/40 ${swatch}`}
+                                  className={`h-2 w-3.5 rounded-sm border border-black/30 ${swatch}`}
                                 />
                               ))}
                             </div>
@@ -2485,14 +2584,14 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                   </div>
 
                   {!hasVoskPlus && onOpenVoskPlus && (
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#4B55F6]/40 bg-[#4B55F6]/10 px-3.5 py-2.5">
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#4B55F6]/30 bg-[#4B55F6]/10 px-3.5 py-2.5">
                       <p className="text-xs font-medium text-[#DDE2FF]">
                         Unlock all {VOSK_PLUS_THEMES.length} full-app World Themes with Vosk+.
                       </p>
                       <button
                         type="button"
                         onClick={onOpenVoskPlus}
-                        className="rounded-lg border-2 border-[#11131C] bg-[#4B55F6] px-3 py-1 text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] hover:bg-[#3B44D9]"
+                        className="rounded-lg bg-[#4B55F6] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#3B44D9]"
                       >
                         Open Vosk+
                       </button>
@@ -2505,36 +2604,38 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                   onOpenVoskPlus={onOpenVoskPlus}
                 />
 
-                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
-                  <h3 className="font-display text-sm font-extrabold text-white">
+                <div className="rounded-xl border border-white/[0.07] bg-[#141720] p-5">
+                  <h3 className="text-sm font-semibold text-white">
                     Advanced Developer Tools
                   </h3>
-                  <div className="mt-3 flex items-center justify-between">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <p className="text-xs font-bold text-white">Developer Mode</p>
-                      <p className="text-xs text-[#8A95C5]">Exposes copy ID buttons in context menus and channel lists.</p>
+                      <p className="text-xs font-medium text-white">Developer Mode</p>
+                      <p className="mt-0.5 text-xs text-[#8C93A6]">Exposes copy ID buttons in context menus and channel lists.</p>
                     </div>
                     <button
                       type="button"
                       onClick={() =>
                         setDraft((d) => ({ ...d, developerMode: !d.developerMode }))
                       }
-                      className={`rounded-xl border-2 border-[#11131C] px-4 py-2 text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
-                        draft.developerMode ? 'bg-[#48E58B] text-[#11131C]' : 'bg-[#252B43] text-white'
+                      className={`rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                        draft.developerMode
+                          ? 'border-emerald-400/25 bg-[#48E58B] text-[#0E1310] hover:bg-[#5EF09D]'
+                          : 'border-white/[0.1] bg-white/[0.05] text-[#DDE2EE] hover:bg-white/[0.1]'
                       }`}
                     >
-                      {draft.developerMode ? 'Enabled ⚡' : 'Disabled'}
+                      {draft.developerMode ? 'Enabled' : 'Disabled'}
                     </button>
                   </div>
                 </div>
               </div>
             ) : tab === 'voice' ? (
               <div className="space-y-4">
-                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
-                  <h3 className="font-display text-sm font-extrabold text-white">
+                <div className="rounded-xl border border-white/[0.07] bg-[#141720] p-5">
+                  <h3 className="text-sm font-semibold text-white">
                     Voice Input Mode
                   </h3>
-                  <p className="mt-1 text-xs text-[#8A95C5]">
+                  <p className="mt-1 text-xs text-[#8C93A6]">
                     Choose between open mic (Voice Activity) or holding a key to speak (Push to Talk).
                   </p>
 
@@ -2547,17 +2648,17 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                           inputMode: 'voice_activity',
                         }))
                       }
-                      className={`flex flex-col rounded-xl border-2 border-[#11131C] p-3.5 text-left shadow-[2px_2px_0px_#11131C] transition-colors ${
+                      className={`flex flex-col rounded-xl border p-3.5 text-left transition-colors ${
                         voiceDraft.inputMode === 'voice_activity'
-                          ? 'bg-[#4B55F6] text-white ring-2 ring-white/40'
-                          : 'bg-[#1E2235] text-[#C5CDFA] hover:bg-[#252B43]'
+                          ? 'border-[#636BFF]/70 bg-[#4B55F6]/15 text-white'
+                          : 'border-white/[0.07] bg-[#101218] text-[#B8BFD1] hover:border-white/[0.15] hover:text-white'
                       }`}
                     >
-                      <span className="flex items-center gap-1.5 text-xs font-extrabold">
+                      <span className="flex items-center gap-1.5 text-xs font-semibold">
                         <Mic className="h-3.5 w-3.5" />
                         <span>Voice Activity</span>
                       </span>
-                      <span className="mt-1 text-[11px] opacity-85">
+                      <span className="mt-1 text-[11px] opacity-75">
                         Mic automatically transmits whenever you speak.
                       </span>
                     </button>
@@ -2570,30 +2671,30 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                           inputMode: 'push_to_talk',
                         }))
                       }
-                      className={`flex flex-col rounded-xl border-2 border-[#11131C] p-3.5 text-left shadow-[2px_2px_0px_#11131C] transition-colors ${
+                      className={`flex flex-col rounded-xl border p-3.5 text-left transition-colors ${
                         voiceDraft.inputMode === 'push_to_talk'
-                          ? 'bg-[#48E58B] text-[#11131C] ring-2 ring-white/40'
-                          : 'bg-[#1E2235] text-[#C5CDFA] hover:bg-[#252B43]'
+                          ? 'border-[#48E58B]/60 bg-[#48E58B]/10 text-white'
+                          : 'border-white/[0.07] bg-[#101218] text-[#B8BFD1] hover:border-white/[0.15] hover:text-white'
                       }`}
                     >
-                      <span className="flex items-center gap-1.5 text-xs font-extrabold">
+                      <span className="flex items-center gap-1.5 text-xs font-semibold">
                         <Keyboard className="h-3.5 w-3.5" />
                         <span>Push to Talk</span>
                       </span>
-                      <span className="mt-1 text-[11px] opacity-85">
+                      <span className="mt-1 text-[11px] opacity-75">
                         Hold [{voiceDraft.pttKeyLabel || 'V'}] to transmit in voice channels.
                       </span>
                     </button>
                   </div>
 
                   {voiceDraft.inputMode === 'push_to_talk' && (
-                    <div className="mt-4 space-y-3 rounded-xl border border-white/10 bg-[#1E2235] p-3.5">
+                    <div className="mt-4 space-y-3 rounded-xl border border-white/[0.07] bg-[#101218] p-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <p className="text-xs font-extrabold text-white">
+                          <p className="text-xs font-semibold text-white">
                             Push-to-Talk Shortcut
                           </p>
-                          <p className="text-[11px] text-[#8A95C5]">
+                          <p className="text-[11px] text-[#8C93A6]">
                             Click the button and press any key on your keyboard.
                           </p>
                         </div>
@@ -2604,10 +2705,10 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                               cur === 'ptt' ? null : 'ptt'
                             )
                           }
-                          className={`rounded-xl border-2 border-[#11131C] px-3.5 py-2 font-mono text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
+                          className={`rounded-lg px-3.5 py-2 font-mono text-xs font-semibold transition-colors ${
                             recordingKeyFor === 'ptt'
                               ? 'animate-pulse bg-[#F43F5E] text-white'
-                              : 'bg-[#48E58B] text-[#11131C]'
+                              : 'bg-[#48E58B] text-[#0E1310] hover:bg-[#5EF09D]'
                           }`}
                         >
                           {recordingKeyFor === 'ptt'
@@ -2617,7 +2718,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                       </div>
 
                       <div>
-                        <div className="mb-1 flex justify-between text-xs font-bold text-[#C5CDFA]">
+                        <div className="mb-1 flex justify-between text-xs font-medium text-[#B8BFD1]">
                           <span>Push-to-Talk Release Delay</span>
                           <span>{voiceDraft.pttReleaseDelayMs} ms</span>
                         </div>
@@ -2640,13 +2741,13 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                   )}
                 </div>
 
-                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
-                  <h3 className="font-display text-sm font-extrabold text-white">
+                <div className="rounded-xl border border-white/[0.07] bg-[#141720] p-5">
+                  <h3 className="text-sm font-semibold text-white">
                     Voice & Video Settings (WebRTC Engine)
                   </h3>
                   <div className="mt-4 space-y-4">
                     <div>
-                      <label className="mb-1.5 block text-xs font-bold text-[#C5CDFA]">
+                      <label className="mb-1.5 block text-xs font-medium text-[#B8BFD1]">
                         Input Device (Microphone)
                       </label>
                       <select
@@ -2658,7 +2759,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                             void startMicTest(nextId);
                           }
                         }}
-                        className="h-11 w-full rounded-xl border-2 border-[#11131C] bg-[#1E2235] px-3 text-sm font-semibold text-white shadow-[2px_2px_0px_#11131C]"
+                        className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#101218] px-3 text-sm font-medium text-white focus:border-white/25 focus:outline-none"
                       >
                         <option value="default">Default Microphone (System Default)</option>
                         {inputDevices
@@ -2672,17 +2773,17 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                     </div>
 
                     <div>
-                      <label className="mb-1.5 block text-xs font-bold text-[#C5CDFA]">
+                      <label className="mb-1.5 block text-xs font-medium text-[#B8BFD1]">
                         Output Device (Speaker / Headphones)
                       </label>
-                      <select className="h-11 w-full rounded-xl border-2 border-[#11131C] bg-[#1E2235] px-3 text-sm font-semibold text-white shadow-[2px_2px_0px_#11131C]">
+                      <select className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#101218] px-3 text-sm font-medium text-white focus:border-white/25 focus:outline-none">
                         <option>Default Output (System Audio / Headphones)</option>
                         <option>Wireless Gaming Headset</option>
                       </select>
                     </div>
 
                     <div>
-                      <div className="flex justify-between text-xs font-bold text-[#C5CDFA] mb-1">
+                      <div className="mb-1 flex justify-between text-xs font-medium text-[#B8BFD1]">
                         <span>Input Volume</span>
                         <span>{micVolume}%</span>
                       </div>
@@ -2697,7 +2798,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                     </div>
 
                     <div>
-                      <div className="flex justify-between text-xs font-bold text-[#C5CDFA] mb-1">
+                      <div className="mb-1 flex justify-between text-xs font-medium text-[#B8BFD1]">
                         <span>Output Volume</span>
                         <span>{outputVolume}%</span>
                       </div>
@@ -2707,7 +2808,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                         max="100"
                         value={outputVolume}
                         onChange={(e) => setOutputVolume(Number(e.target.value))}
-                        className="w-full accent-[#4B55F6]"
+                        className="w-full accent-[#636BFF]"
                       />
                     </div>
 
@@ -2722,17 +2823,17 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                               void startMicTest();
                             }
                           }}
-                          className={`shrink-0 rounded-xl border-2 border-[#11131C] px-4 py-2.5 text-xs font-extrabold shadow-[2px_2px_0px_#11131C] transition-colors ${
+                          className={`shrink-0 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
                             micTesting
-                              ? 'bg-[#F43F5E] text-white'
-                              : 'bg-[#48E58B] text-[#11131C] hover:bg-[#5EF09D]'
+                              ? 'bg-[#F43F5E] text-white hover:bg-[#E11D48]'
+                              : 'bg-[#48E58B] text-[#0E1310] hover:bg-[#5EF09D]'
                           }`}
                         >
                           {micTesting ? 'Stop Testing' : 'Let’s Check (Mic Test)'}
                         </button>
 
                         <div
-                          className="flex h-9 flex-1 items-center gap-[3px] overflow-hidden rounded-xl border border-white/10 bg-[#111420] px-2.5"
+                          className="flex h-9 flex-1 items-center gap-[3px] overflow-hidden rounded-lg border border-white/[0.08] bg-[#101218] px-2.5"
                           role="meter"
                           aria-label="Microphone input level"
                           aria-valuemin={0}
@@ -2751,7 +2852,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                                     ? hot
                                       ? 'bg-[#FACC15] shadow-[0_0_6px_rgba(250,204,21,0.55)]'
                                       : 'bg-[#48E58B] shadow-[0_0_6px_rgba(72,229,139,0.5)]'
-                                    : 'bg-[#2C3148]'
+                                    : 'bg-white/[0.08]'
                                 }`}
                               />
                             );
@@ -2760,13 +2861,13 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                       </div>
 
                       {micTestError ? (
-                        <p className="mt-2.5 text-xs font-semibold text-[#F87171]">
+                        <p className="mt-2.5 text-xs font-medium text-[#F87171]">
                           {micTestError}
                         </p>
                       ) : micTesting ? (
                         <p
-                          className={`mt-2.5 text-xs font-semibold ${
-                            micTestDetected ? 'text-[#48E58B]' : 'text-[#8A95C5]'
+                          className={`mt-2.5 text-xs font-medium ${
+                            micTestDetected ? 'text-[#48E58B]' : 'text-[#8C93A6]'
                           }`}
                         >
                           {micTestDetected
@@ -2774,7 +2875,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                             : 'Speak into your microphone to see the green bar move.'}
                         </p>
                       ) : (
-                        <p className="mt-2 text-[11px] font-medium text-[#7C86B2]">
+                        <p className="mt-2 text-[11px] text-[#7A8194]">
                           Click Let’s Check and speak to verify your microphone input works.
                         </p>
                       )}
@@ -2784,13 +2885,13 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
               </div>
             ) : tab === 'keybinds' ? (
               <div className="space-y-4">
-                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
+                <div className="rounded-xl border border-white/[0.07] bg-[#141720] p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h3 className="font-display text-sm font-extrabold text-white">
+                      <h3 className="text-sm font-semibold text-white">
                         Voice Keybinds & Push to Talk
                       </h3>
-                      <p className="mt-1 text-xs text-[#8A95C5]">
+                      <p className="mt-1 text-xs text-[#8C93A6]">
                         Bind keyboard keys for Push to Talk, Mute, and Deafen while in voice channels.
                       </p>
                     </div>
@@ -2805,10 +2906,10 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                               : 'push_to_talk',
                         }))
                       }
-                      className={`rounded-xl border-2 border-[#11131C] px-3.5 py-2 text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
+                      className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
                         voiceDraft.inputMode === 'push_to_talk'
-                          ? 'bg-[#48E58B] text-[#11131C]'
-                          : 'bg-[#252B43] text-white'
+                          ? 'border-emerald-400/25 bg-[#48E58B] text-[#0E1310] hover:bg-[#5EF09D]'
+                          : 'border-white/[0.1] bg-white/[0.05] text-[#DDE2EE] hover:bg-white/[0.1]'
                       }`}
                     >
                       {voiceDraft.inputMode === 'push_to_talk'
@@ -2817,14 +2918,14 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                     </button>
                   </div>
 
-                  <div className="mt-5 space-y-3">
+                  <div className="mt-5 divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.07] bg-[#101218]">
                     {/* Push to Talk Keybind */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#1E2235] p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 p-3.5">
                       <div>
-                        <p className="text-xs font-extrabold text-white">
+                        <p className="text-xs font-semibold text-white">
                           Push to Talk
                         </p>
-                        <p className="text-[11px] text-[#8A95C5]">
+                        <p className="text-[11px] text-[#8C93A6]">
                           Hold this key to talk when Push to Talk mode is enabled.
                         </p>
                       </div>
@@ -2836,7 +2937,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                               cur === 'ptt' ? null : 'ptt'
                             )
                           }
-                          className={`min-w-[130px] rounded-xl border-2 border-[#11131C] px-3.5 py-2 font-mono text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
+                          className={`min-w-[126px] rounded-lg px-3.5 py-2 font-mono text-xs font-semibold transition-colors ${
                             recordingKeyFor === 'ptt'
                               ? 'animate-pulse bg-[#F43F5E] text-white'
                               : 'bg-[#4B55F6] text-white hover:bg-[#3D46DC]'
@@ -2855,7 +2956,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                               pttKeyLabel: DEFAULT_VOICE_KEYBIND_SETTINGS.pttKeyLabel,
                             }))
                           }
-                          className="rounded-lg border border-white/15 bg-[#171A29] px-2.5 py-2 text-[11px] font-bold text-[#C5CDFA] hover:bg-[#252B43]"
+                          className="rounded-lg border border-white/[0.09] bg-white/[0.04] px-2.5 py-2 text-[11px] font-medium text-[#B8BFD1] transition-colors hover:bg-white/[0.09] hover:text-white"
                         >
                           Reset
                         </button>
@@ -2863,12 +2964,12 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                     </div>
 
                     {/* Toggle Mute Keybind */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#1E2235] p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 p-3.5">
                       <div>
-                        <p className="text-xs font-extrabold text-white">
+                        <p className="text-xs font-semibold text-white">
                           Toggle Mute
                         </p>
-                        <p className="text-[11px] text-[#8A95C5]">
+                        <p className="text-[11px] text-[#8C93A6]">
                           Quickly mute or unmute your microphone with one keypress.
                         </p>
                       </div>
@@ -2880,10 +2981,10 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                               cur === 'mute' ? null : 'mute'
                             )
                           }
-                          className={`min-w-[130px] rounded-xl border-2 border-[#11131C] px-3.5 py-2 font-mono text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
+                          className={`min-w-[126px] rounded-lg border px-3.5 py-2 font-mono text-xs font-semibold transition-colors ${
                             recordingKeyFor === 'mute'
-                              ? 'animate-pulse bg-[#F43F5E] text-white'
-                              : 'bg-[#252B43] text-white hover:bg-[#333B5C]'
+                              ? 'animate-pulse border-transparent bg-[#F43F5E] text-white'
+                              : 'border-white/[0.1] bg-white/[0.05] text-white hover:bg-white/[0.1]'
                           }`}
                         >
                           {recordingKeyFor === 'mute'
@@ -2900,7 +3001,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                                 toggleMuteKeyLabel: '',
                               }))
                             }
-                            className="rounded-lg border border-white/15 bg-[#171A29] px-2.5 py-2 text-[11px] font-bold text-[#FCA5A5] hover:bg-[#252B43]"
+                            className="rounded-lg border border-white/[0.09] bg-white/[0.04] px-2.5 py-2 text-[11px] font-medium text-rose-300 transition-colors hover:bg-rose-500/15"
                           >
                             Clear
                           </button>
@@ -2909,12 +3010,12 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                     </div>
 
                     {/* Toggle Deafen Keybind */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#1E2235] p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 p-3.5">
                       <div>
-                        <p className="text-xs font-extrabold text-white">
+                        <p className="text-xs font-semibold text-white">
                           Toggle Deafen
                         </p>
-                        <p className="text-[11px] text-[#8A95C5]">
+                        <p className="text-[11px] text-[#8C93A6]">
                           Quickly deafen or undeafen incoming voice audio.
                         </p>
                       </div>
@@ -2926,10 +3027,10 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                               cur === 'deafen' ? null : 'deafen'
                             )
                           }
-                          className={`min-w-[130px] rounded-xl border-2 border-[#11131C] px-3.5 py-2 font-mono text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
+                          className={`min-w-[126px] rounded-lg border px-3.5 py-2 font-mono text-xs font-semibold transition-colors ${
                             recordingKeyFor === 'deafen'
-                              ? 'animate-pulse bg-[#F43F5E] text-white'
-                              : 'bg-[#252B43] text-white hover:bg-[#333B5C]'
+                              ? 'animate-pulse border-transparent bg-[#F43F5E] text-white'
+                              : 'border-white/[0.1] bg-white/[0.05] text-white hover:bg-white/[0.1]'
                           }`}
                         >
                           {recordingKeyFor === 'deafen'
@@ -2946,7 +3047,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                                 toggleDeafenKeyLabel: '',
                               }))
                             }
-                            className="rounded-lg border border-white/15 bg-[#171A29] px-2.5 py-2 text-[11px] font-bold text-[#FCA5A5] hover:bg-[#252B43]"
+                            className="rounded-lg border border-white/[0.09] bg-white/[0.04] px-2.5 py-2 text-[11px] font-medium text-rose-300 transition-colors hover:bg-rose-500/15"
                           >
                             Clear
                           </button>
@@ -2956,8 +3057,8 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                   </div>
 
                   {/* Release Delay Slider */}
-                  <div className="mt-4 rounded-xl border border-white/10 bg-[#1E2235] p-3.5">
-                    <div className="mb-1 flex justify-between text-xs font-bold text-[#C5CDFA]">
+                  <div className="mt-4 rounded-xl border border-white/[0.07] bg-[#101218] p-3.5">
+                    <div className="mb-1 flex justify-between text-xs font-medium text-[#B8BFD1]">
                       <span>Push-to-Talk Release Delay</span>
                       <span>{voiceDraft.pttReleaseDelayMs} ms</span>
                     </div>
@@ -2975,7 +3076,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                       }
                       className="w-full accent-[#48E58B]"
                     />
-                    <p className="mt-1 text-[11px] text-[#8A95C5]">
+                    <p className="mt-1 text-[11px] text-[#8C93A6]">
                       Keeps your mic open briefly after releasing the key so words don&apos;t cut off.
                     </p>
                   </div>
@@ -2983,26 +3084,28 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
               </div>
             ) : tab === 'notifications' ? (
               <div className="space-y-4">
-                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
-                  <h3 className="font-display text-sm font-extrabold text-white">
+                <div className="rounded-xl border border-white/[0.07] bg-[#141720] p-5">
+                  <h3 className="text-sm font-semibold text-white">
                     Sound Cues & Desktop Alerts
                   </h3>
                   <div className="mt-4 space-y-4">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <p className="text-xs font-bold text-white">Sound Effects</p>
-                        <p className="text-xs text-[#8A95C5]">Play sound when joining/leaving voice rooms or receiving DMs.</p>
+                        <p className="text-xs font-medium text-white">Sound Effects</p>
+                        <p className="mt-0.5 text-xs text-[#8C93A6]">Play sound when joining/leaving voice rooms or receiving DMs.</p>
                       </div>
                       <button
                         type="button"
                         onClick={() =>
                           setDraft((d) => ({ ...d, soundEnabled: !d.soundEnabled }))
                         }
-                        className={`rounded-xl border-2 border-[#11131C] px-4 py-2 text-xs font-extrabold shadow-[2px_2px_0px_#11131C] ${
-                          draft.soundEnabled ? 'bg-[#48E58B] text-[#11131C]' : 'bg-[#252B43] text-white'
+                        className={`rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                          draft.soundEnabled
+                            ? 'border-emerald-400/25 bg-[#48E58B] text-[#0E1310] hover:bg-[#5EF09D]'
+                            : 'border-white/[0.1] bg-white/[0.05] text-[#DDE2EE] hover:bg-white/[0.1]'
                         }`}
                       >
-                        {draft.soundEnabled ? 'Enabled 🔔' : 'Muted'}
+                        {draft.soundEnabled ? 'Enabled' : 'Muted'}
                       </button>
                     </div>
                   </div>
@@ -3010,19 +3113,19 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
               </div>
             ) : tab === 'privacy' ? (
               <div className="space-y-4">
-                <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-5 shadow-[3px_3px_0px_#11131C]">
-                  <h3 className="font-display text-sm font-extrabold text-white">
+                <div className="rounded-xl border border-white/[0.07] bg-[#141720] p-5">
+                  <h3 className="text-sm font-semibold text-white">
                     Direct Message Privacy & Safety
                   </h3>
-                  <p className="mt-1 text-xs text-[#8A95C5]">
+                  <p className="mt-1 text-xs text-[#8C93A6]">
                     Manage who can message you and filter explicit media.
                   </p>
                   <div className="mt-4 space-y-3">
-                    <label className="flex items-center gap-3 text-xs font-bold text-white cursor-pointer">
+                    <label className="flex cursor-pointer items-center gap-3 text-xs font-medium text-[#E5E9F5]">
                       <input type="checkbox" defaultChecked className="h-4 w-4 rounded accent-[#4B55F6]" />
                       <span>Allow direct messages from server members</span>
                     </label>
-                    <label className="flex items-center gap-3 text-xs font-bold text-white cursor-pointer">
+                    <label className="flex cursor-pointer items-center gap-3 text-xs font-medium text-[#E5E9F5]">
                       <input type="checkbox" defaultChecked className="h-4 w-4 rounded accent-[#4B55F6]" />
                       <span>Keep me safe (Scan direct messages for explicit images)</span>
                     </label>
@@ -3049,31 +3152,31 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                   <div className="space-y-5">
                     {/* Summary Strip */}
                     <div className="grid gap-3 sm:grid-cols-3">
-                      <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-4 shadow-[3px_3px_0px_#11131C]">
-                        <p className="font-mono text-[10px] font-extrabold tracking-wider text-[#8A95C5] uppercase">
+                      <div className="rounded-xl border border-white/[0.07] bg-[#141720] p-4">
+                        <p className="font-mono text-[10px] font-semibold tracking-wider text-[#8C93A6] uppercase">
                           Total Invoices
                         </p>
-                        <p className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
+                        <p className="mt-1 text-2xl font-bold text-white tabular-nums">
                           {purchaseInvoices.length}
                         </p>
                       </div>
 
-                      <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-4 shadow-[3px_3px_0px_#11131C]">
-                        <p className="font-mono text-[10px] font-extrabold tracking-wider text-[#8A95C5] uppercase">
+                      <div className="rounded-xl border border-white/[0.07] bg-[#141720] p-4">
+                        <p className="font-mono text-[10px] font-semibold tracking-wider text-[#8C93A6] uppercase">
                           Total Vcoin Spent
                         </p>
-                        <p className="mt-1 flex items-center gap-1.5 font-display text-2xl font-extrabold text-[#FDE047] tabular-nums">
+                        <p className="mt-1 flex items-center gap-1.5 text-2xl font-bold text-[#FDE047] tabular-nums">
                           <VcoinLogoIcon className="h-5 w-5 shrink-0" />
                           <span>{totalSpent.toLocaleString()}</span>
                         </p>
                       </div>
 
-                      <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-4 shadow-[3px_3px_0px_#11131C]">
-                        <p className="font-mono text-[10px] font-extrabold tracking-wider text-[#8A95C5] uppercase">
+                      <div className="rounded-xl border border-white/[0.07] bg-[#141720] p-4">
+                        <p className="font-mono text-[10px] font-semibold tracking-wider text-[#8C93A6] uppercase">
                           Current Wallet
                         </p>
                         <div className="mt-1 flex items-center justify-between gap-2">
-                          <span className="flex items-center gap-1.5 font-display text-2xl font-extrabold text-[#48E58B] tabular-nums">
+                          <span className="flex items-center gap-1.5 text-2xl font-bold text-[#48E58B] tabular-nums">
                             <VcoinLogoIcon className="h-5 w-5 shrink-0" />
                             <span>{vcoinBalance.toLocaleString()}</span>
                           </span>
@@ -3081,7 +3184,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                             <button
                               type="button"
                               onClick={onOpenShop}
-                              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#252B43] px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-[#4B55F6]"
+                              className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.05] px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#4B55F6]"
                             >
                               <ShoppingBag className="h-3 w-3" />
                               <span>Shop</span>
@@ -3093,20 +3196,20 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
 
                     {/* Search Invoices */}
                     <div className="relative">
-                      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8A95C5]" />
+                      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6F7689]" />
                       <input
                         type="text"
                         value={invoiceSearch}
                         onChange={(e) => setInvoiceSearch(e.target.value)}
                         placeholder="Search by Invoice ID (e.g. INV-VSK-...) or item name..."
-                        className="h-10 w-full rounded-xl border-2 border-[#11131C] bg-[#171A29] pl-10 pr-9 font-mono text-xs font-semibold text-white placeholder:text-[#8A95C5] focus:border-[#48E58B] focus:outline-none"
+                        className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#101218] pl-10 pr-9 font-mono text-xs font-medium text-white placeholder:text-[#6F7689] focus:border-white/25 focus:outline-none"
                       />
                       {invoiceSearch && (
                         <button
                           type="button"
                           onClick={() => setInvoiceSearch('')}
                           aria-label="Clear invoice search"
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8A95C5] hover:text-white"
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8C93A6] hover:text-white"
                         >
                           <X className="h-4 w-4" />
                         </button>
@@ -3115,14 +3218,14 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
 
                     {/* Invoices List */}
                     {filteredInvoices.length === 0 ? (
-                      <div className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-10 text-center shadow-[3px_3px_0px_#11131C]">
-                        <Receipt className="mx-auto h-10 w-10 text-[#8A95C5] opacity-75" />
-                        <h3 className="mt-3 font-display text-base font-extrabold text-white">
+                      <div className="rounded-xl border border-white/[0.07] bg-[#141720] p-10 text-center">
+                        <Receipt className="mx-auto h-9 w-9 text-[#6F7689]" />
+                        <h3 className="mt-3 text-sm font-semibold text-white">
                           {purchaseInvoices.length === 0
                             ? 'No purchase invoices yet'
                             : 'No invoices match your search'}
                         </h3>
-                        <p className="mt-1 text-xs font-medium text-[#8A95C5]">
+                        <p className="mt-1 text-xs text-[#8C93A6]">
                           {purchaseInvoices.length === 0
                             ? 'When you unlock an avatar decoration in the Vcoin Shop, your Invoice ID and receipt will appear here.'
                             : 'Try clearing the search query to see all receipts.'}
@@ -3131,7 +3234,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                           <button
                             type="button"
                             onClick={onOpenShop}
-                            className="ink-btn mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#4B55F6] px-4 py-2 text-xs font-extrabold text-white"
+                            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#4B55F6] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#3B44D9]"
                           >
                             <Sparkles className="h-3.5 w-3.5" />
                             <span>Browse Decoration Shop</span>
@@ -3139,35 +3242,35 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                         )}
                       </div>
                     ) : (
-                      <div className="space-y-3">
+                      <div className="space-y-2.5">
                         {filteredInvoices.map((inv) => {
                           const isCopied = copiedInvoiceId === inv.invoiceId;
                           return (
                             <article
                               key={inv.invoiceId}
-                              className="rounded-2xl border-2 border-[#11131C] bg-[#171A29] p-4 shadow-[3px_3px_0px_#11131C]"
+                              className="rounded-xl border border-white/[0.07] bg-[#141720] p-4"
                             >
                               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                                 <div className="flex min-w-0 items-center gap-3.5">
-                                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-[#111420]">
+                                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#101218]">
                                     <DecoratedAvatar
                                       src={profile.avatar}
                                       alt={inv.itemName}
                                       decorationId={inv.itemId}
-                                      sizeClass="h-10 w-10"
-                                      imgClassName="border border-[#232736] bg-[#2D3244]"
+                                      sizeClass="h-9 w-9"
+                                      imgClassName="border border-white/10 bg-[#232736]"
                                     />
                                   </div>
                                   <div className="min-w-0">
                                     <div className="flex flex-wrap items-center gap-2">
-                                      <h4 className="truncate font-display text-sm font-extrabold text-white">
+                                      <h4 className="truncate text-sm font-semibold text-white">
                                         {inv.itemName}
                                       </h4>
-                                      <span className="rounded-md bg-[#103227] px-2 py-0.5 font-mono text-[9px] font-extrabold text-[#48E58B] uppercase">
+                                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#48E58B] uppercase">
                                         PAID
                                       </span>
                                     </div>
-                                    <p className="mt-0.5 text-[11px] font-semibold text-[#8A95C5]">
+                                    <p className="mt-0.5 text-[11px] text-[#8C93A6]">
                                       {inv.itemCategory} · Purchased by @{profile.username}
                                     </p>
                                     <p className="mt-0.5 font-mono text-[10px] text-[#64748B]">
@@ -3185,14 +3288,14 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                                   </div>
                                 </div>
 
-                                <div className="flex flex-row items-center justify-between gap-3 border-t border-white/10 pt-3 sm:flex-col sm:items-end sm:border-t-0 sm:pt-0">
-                                  <div className="flex items-center gap-1.5 font-display text-base font-extrabold text-[#FDE047] tabular-nums">
+                                <div className="flex flex-row items-center justify-between gap-3 border-t border-white/[0.06] pt-3 sm:flex-col sm:items-end sm:border-t-0 sm:pt-0">
+                                  <div className="flex items-center gap-1.5 text-sm font-bold text-[#FDE047] tabular-nums">
                                     <VcoinLogoIcon className="h-4 w-4 shrink-0" />
                                     <span>{inv.price.toLocaleString()} Vcoin</span>
                                   </div>
 
                                   <div className="flex items-center gap-1.5">
-                                    <span className="rounded-lg border border-white/10 bg-[#1E2235] px-2.5 py-1 font-mono text-[11px] font-extrabold text-[#A5AEFF]">
+                                    <span className="rounded-md border border-white/[0.08] bg-[#101218] px-2.5 py-1 font-mono text-[11px] font-medium text-[#A5AEFF]">
                                       {inv.invoiceId}
                                     </span>
                                     <button
@@ -3201,7 +3304,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                                         void handleCopyInvoice(inv.invoiceId)
                                       }
                                       aria-label={`Copy invoice ${inv.invoiceId}`}
-                                      className="flex h-7 items-center gap-1 rounded-lg border border-white/15 bg-[#252B43] px-2 font-mono text-[10px] font-bold text-white hover:bg-[#4B55F6]"
+                                      className="flex h-7 items-center gap-1 rounded-md border border-white/[0.1] bg-white/[0.05] px-2 font-mono text-[10px] font-medium text-white transition-colors hover:bg-[#4B55F6]"
                                     >
                                       {isCopied ? (
                                         <>
@@ -3228,19 +3331,19 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
               })()
             ) : (
               <div className="space-y-5">
-                <div className="rounded-2xl border-2 border-[#11131C] bg-gradient-to-r from-[#4B55F6] to-[#8B5CF6] p-6 text-white shadow-[4px_4px_0px_#11131C]">
-                  <span className="rounded-full bg-white/20 px-3 py-1 font-mono text-[10px] font-extrabold uppercase">
-                    Voskchat Nitro V1 Active
+                <div className="rounded-xl border border-white/[0.1] bg-gradient-to-r from-[#4B55F6]/90 to-[#7C3AED]/90 p-6 text-white">
+                  <span className="rounded-md bg-white/15 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wide">
+                    Voskchat Plus Active
                   </span>
-                  <h3 className="font-display text-xl font-black mt-2">Unlock Ultimate Chat & Voice Perks</h3>
-                  <p className="mt-1 text-xs text-white/80">
+                  <h3 className="mt-2.5 text-lg font-bold tracking-tight">Unlock Ultimate Chat &amp; Voice Perks</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-white/80">
                     Enjoy animated avatars, 500MB file uploads, HD video streaming, custom server boost badges, and custom per-server profiles.
                   </p>
                   <div className="mt-4 flex gap-3">
                     <button
                       type="button"
                       onClick={() => alert('Voskchat Nitro Boost Active! All premium features unlocked.')}
-                      className="rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-5 py-2.5 text-xs font-black text-[#11131C] shadow-[2px_2px_0px_#11131C]"
+                      className="rounded-lg bg-[#48E58B] px-4 py-2 text-xs font-bold text-[#0E1310] transition-colors hover:bg-[#5EF09D]"
                     >
                       Redeem Server Boost 🚀
                     </button>
@@ -3248,28 +3351,34 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                 </div>
               </div>
             )}
-
+              </div>
             </div>
 
-            <div className="shrink-0 border-t border-white/10 bg-[#1B1F32] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
-              {error && (
-                <p className="mb-2 text-xs font-bold text-[#F43F5E]">{error}</p>
-              )}
-              <div className="flex justify-end gap-2.5 sm:gap-3">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="ink-btn flex-1 rounded-xl bg-[#171A29] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#252B43] sm:flex-none sm:px-5"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="ink-btn flex-1 rounded-xl bg-[#48E58B] px-4 py-2.5 text-xs font-extrabold text-[#11131C] disabled:opacity-60 sm:flex-none sm:px-5"
-                >
-                  {saving ? 'Saving...' : 'Save Changes'}
-                </button>
+            <div className="shrink-0 border-t border-white/[0.06] bg-[#101218]/95 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md md:px-12">
+              <div className="mx-auto flex w-full max-w-[960px] flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                {error ? (
+                  <p className="text-xs font-semibold text-[#F87171]">{error}</p>
+                ) : (
+                  <span className="hidden text-[11px] text-[#6F7689] sm:inline">
+                    Changes save to your account when you click Save Changes.
+                  </span>
+                )}
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="flex-1 rounded-lg px-4 py-2 text-xs font-medium text-[#A8AFC2] transition-colors hover:bg-white/[0.06] hover:text-white sm:flex-none"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="flex-1 rounded-lg bg-[#48E58B] px-4 py-2 text-xs font-bold text-[#0E1310] transition-colors hover:bg-[#5EF09D] disabled:opacity-60 sm:flex-none"
+                  >
+                    {saving ? 'Saving...' : 'Save Changes'}
+                  </button>
+                </div>
               </div>
             </div>
           </form>

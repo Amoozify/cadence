@@ -123,6 +123,7 @@ export interface LiveListeningActivity {
 export interface LiveGameActivity {
   name: string;
   exeName?: string;
+  coverUrl?: string;
   startedAtMs: number;
   platform?: string;
   source?: 'desktop' | 'manual';

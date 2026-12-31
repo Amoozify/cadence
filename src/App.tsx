@@ -958,6 +958,34 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    const bridge = (
+      window as unknown as {
+        voskDesktop?: {
+          onNotificationClick?: (
+            cb: (payload: {
+              kind?: 'dm' | 'channel';
+              authorUid?: string;
+              serverId?: string | null;
+              channelId?: string | null;
+            }) => void
+          ) => () => void;
+        };
+      }
+    ).voskDesktop;
+    if (!bridge || typeof bridge.onNotificationClick !== 'function') return;
+
+    return bridge.onNotificationClick((payload) => {
+      if (!payload) return;
+      if (payload.kind === 'dm' && payload.authorUid) {
+        setNavMode('home');
+        setDestination({ kind: 'dm', peerUid: payload.authorUid });
+      } else if (payload.serverId && payload.channelId) {
+        triggerServerSwitch(payload.serverId, payload.channelId);
+      }
+    });
+  }, []);
+
   const setFloatingMusicEnabled = useCallback((next: boolean) => {
     setIsFloatingMusicEnabled(next);
     try {
@@ -7567,17 +7595,53 @@ export default function App() {
       }
     });
 
+    const isWindowFocused =
+      typeof document !== 'undefined' && !document.hidden && document.hasFocus();
+    const notifyIncoming = (payload: {
+      id: string;
+      kind: 'dm' | 'channel';
+      authorUid: string;
+      authorName: string;
+      authorAvatar: string;
+      authorDecoration?: string | null;
+      authorStatus?: PresenceStatus;
+      contextLabel: string;
+      preview: string;
+      serverId?: string;
+      channelId?: string;
+      createdAtMs: number;
+    }) => {
+      const desktopBridge = (
+        window as unknown as {
+          voskDesktop?: {
+            isDesktop?: boolean;
+            showNotification?: (p: typeof payload) => Promise<boolean>;
+          };
+        }
+      ).voskDesktop;
+
+      if (
+        desktopBridge?.isDesktop &&
+        typeof desktopBridge.showNotification === 'function' &&
+        !isWindowFocused
+      ) {
+        void desktopBridge.showNotification(payload).catch(() => undefined);
+      } else {
+        setIncomingMessageToast(payload);
+      }
+    };
+
     if (newDmFound) {
       const dm = newDmFound as DirectMessage;
       playDirectMessageCue(audioMuted);
       const isViewingSameDm =
         isChatViewVisible &&
-        !document.hidden &&
+        isWindowFocused &&
         destination.kind === 'dm' &&
         destination.peerUid === dm.fromUid;
       if (!isViewingSameDm) {
         const sender = allMembersWithSelf.find((m) => m.uid === dm.fromUid);
-        setIncomingMessageToast({
+        notifyIncoming({
           id: dm.id,
           kind: 'dm',
           authorUid: dm.fromUid,
@@ -7618,7 +7682,7 @@ export default function App() {
         newMentionStub = stub;
       } else {
         const chKey = `${stub.serverId}::${stub.channelId}`;
-        if (chKey !== activeTextKey || document.hidden) {
+        if (chKey !== activeTextKey || !isWindowFocused) {
           newBackgroundStub = stub;
         } else {
           newActiveChatStub = stub;
@@ -7634,26 +7698,28 @@ export default function App() {
         srv?.voiceChannels.find((v) => v.id === mStub.channelId);
 
       playEveryoneMentionCue(audioMuted);
-      setMentionToast({
-        id: mStub.id,
-        serverId: mStub.serverId,
-        channelId: mStub.channelId,
-        serverName: srv?.name ?? 'Server',
-        channelName: tc?.name ?? 'channel',
-        authorName: mStub.authorName ?? 'Someone',
-        preview: mStub.snippet ?? '@mention',
-        isEveryone: Boolean(mStub.hasEveryone),
-        createdAtMs: Date.now(),
-      });
+      if (isWindowFocused) {
+        setMentionToast({
+          id: mStub.id,
+          serverId: mStub.serverId,
+          channelId: mStub.channelId,
+          serverName: srv?.name ?? 'Server',
+          channelName: tc?.name ?? 'channel',
+          authorName: mStub.authorName ?? 'Someone',
+          preview: mStub.snippet ?? '@mention',
+          isEveryone: Boolean(mStub.hasEveryone),
+          createdAtMs: Date.now(),
+        });
+      }
       const isViewingMentionCh =
         isChatViewVisible &&
-        !document.hidden &&
+        isWindowFocused &&
         destination.kind === 'text' &&
         destination.serverId === mStub.serverId &&
         destination.channelId === mStub.channelId;
       if (!isViewingMentionCh) {
         const sender = allMembersWithSelf.find((m) => m.uid === mStub.authorId);
-        setIncomingMessageToast({
+        notifyIncoming({
           id: mStub.id,
           kind: 'channel',
           authorUid: mStub.authorId,
@@ -7683,7 +7749,7 @@ export default function App() {
         srv?.voiceChannels.find((v) => v.id === bStub.channelId);
       const sender = allMembersWithSelf.find((m) => m.uid === bStub.authorId);
       if (srv && !blockedUidSet.has(bStub.authorId)) {
-        setIncomingMessageToast({
+        notifyIncoming({
           id: bStub.id,
           kind: 'channel',
           authorUid: bStub.authorId,
@@ -12262,7 +12328,9 @@ export default function App() {
           <div
             role="status"
             aria-live="polite"
-            className="vosk-view-enter absolute bottom-4 left-[84px] z-50 flex w-[320px] max-w-[calc(100%-6rem)] items-center gap-3 rounded-xl border border-white/15 bg-[#141620]/95 px-3 py-2.5 text-white shadow-[0_16px_38px_rgba(0,0,0,0.55)] backdrop-blur-md"
+            className={`vosk-view-enter fixed right-4 z-[80] flex w-[320px] max-w-[calc(100vw-2rem)] items-center gap-3 rounded-xl border border-white/15 bg-[#141620]/95 px-3 py-2.5 text-white shadow-[0_16px_38px_rgba(0,0,0,0.55)] backdrop-blur-md ${
+              mentionToast ? 'bottom-[78px]' : 'bottom-4'
+            }`}
           >
             <button
               type="button"

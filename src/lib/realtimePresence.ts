@@ -1591,6 +1591,10 @@ export class RealtimePresenceClient {
           typeof ga.exeName === 'string' && ga.exeName.trim()
             ? ga.exeName.trim().slice(0, 80)
             : undefined,
+        coverUrl:
+          typeof ga.coverUrl === 'string' && /^https:\/\//i.test(ga.coverUrl.trim())
+            ? ga.coverUrl.trim().slice(0, 500)
+            : undefined,
         startedAtMs:
           Number.isFinite(Number(ga.startedAtMs)) && Number(ga.startedAtMs) > 0
             ? Number(ga.startedAtMs)

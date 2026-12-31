@@ -562,6 +562,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
             ref={serverMenuRef}
             className={server.bannerUrl ? 'relative' : 'relative space-y-2'}
           >
+            <div className="relative">
             {server.bannerUrl ? (
               <button
                 type="button"
@@ -628,7 +629,9 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               <div
                 role="menu"
                 aria-label={`${server.name} actions`}
-                className="vosk-view-enter absolute left-2 right-2 top-[calc(100%-4px)] z-[65] overflow-hidden rounded-xl border border-[#11131C]/15 bg-[#121318] p-1.5 text-[13px] font-medium text-[#E4E7F2] shadow-[0_18px_42px_rgba(0,0,0,0.65)] dark:border-white/10"
+                className={`vosk-view-enter absolute z-[65] overflow-hidden rounded-xl border border-[#11131C]/15 bg-[#121318] p-1.5 text-[13px] font-medium text-[#E4E7F2] shadow-[0_18px_42px_rgba(0,0,0,0.65)] dark:border-white/10 ${
+                  server.bannerUrl ? 'left-2 right-2 top-11' : 'left-0 right-0 top-full mt-1'
+                }`}
               >
                 <button
                   type="button"
@@ -832,6 +835,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 )}
               </div>
             )}
+            </div>
 
             <div className={server.bannerUrl ? 'p-3 pb-2.5' : ''}>
 

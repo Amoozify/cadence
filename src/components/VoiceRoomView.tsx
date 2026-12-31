@@ -50,6 +50,7 @@ import {
   StreamViewersBadge,
   useStreamQualityStats,
 } from './StreamOverlays';
+import { RelayFrameCanvas } from './RelayFrameCanvas';
 import {
   AudioProcessingModal,
   VoiceStatusEditorModal,
@@ -181,7 +182,6 @@ const ScreenShareVideoCard: React.FC<{
   }) => {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const videoRef = useRef<HTMLVideoElement | null>(null);
-    const relayImgRef = useRef<HTMLImageElement | null>(null);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [hasFrames, setHasFrames] = useState(false);
     const [hasRelayImg, setHasRelayImg] = useState(Boolean(relayFrameUrl));
@@ -195,38 +195,10 @@ const ScreenShareVideoCard: React.FC<{
     );
 
     useEffect(() => {
-      const img = relayImgRef.current;
-      if (!relayFrameUrl) {
+      if (!relayFrameUrl && !subscribeRelayFrame) {
         setHasRelayImg(false);
-        if (img) img.removeAttribute('src');
-        return;
       }
-      if (img && !img.getAttribute('src')) {
-        img.src = relayFrameUrl;
-      }
-      setHasRelayImg(true);
-    }, [relayFrameUrl]);
-
-    useEffect(() => {
-      if (!peerUid || !subscribeRelayFrame) return;
-      let active = true;
-      let announced = false;
-      const unsubscribe = subscribeRelayFrame(peerUid, (dataUrl) => {
-        if (!active) return;
-        const img = relayImgRef.current;
-        if (img) {
-          img.src = dataUrl;
-        }
-        if (!announced) {
-          announced = true;
-          setHasRelayImg(true);
-        }
-      });
-      return () => {
-        active = false;
-        unsubscribe();
-      };
-    }, [peerUid, subscribeRelayFrame]);
+    }, [relayFrameUrl, subscribeRelayFrame]);
 
   const confirmedTrackIdRef = useRef<string | null>(null);
 
@@ -414,10 +386,12 @@ const ScreenShareVideoCard: React.FC<{
               : 'opacity-100'
           }`}
         />
-        <img
-          ref={relayImgRef}
-          decoding="async"
-          alt={title}
+        <RelayFrameCanvas
+          peerUid={peerUid}
+          relayFrameUrl={relayFrameUrl}
+          subscribeRelayFrame={subscribeRelayFrame}
+          onHasFrameChange={setHasRelayImg}
+          ariaLabel={title}
           className={`absolute inset-0 h-full w-full object-contain ${
             !hasFrames && (hasRelayImg || Boolean(relayFrameUrl))
               ? 'opacity-100'
@@ -1138,10 +1112,6 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                 </aside>
               )}
             </div>
-
-            <div className="flex justify-center">
-              <VideoReactionBar onBurst={triggerVideoBurst} />
-            </div>
           </div>
         )}
 
@@ -1220,6 +1190,12 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {hasVisibleScreenShare && (
+          <div className="flex shrink-0 justify-center pt-0.5">
+            <VideoReactionBar onBurst={triggerVideoBurst} />
           </div>
         )}
 

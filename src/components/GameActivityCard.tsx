@@ -35,6 +35,46 @@ export function formatShortPlaytime(startedAtMs: number, nowMs: number): string 
   return 'Just started';
 }
 
+interface GameCoverCacheEntry {
+  coverUrl: string | null;
+  fallbackUrl: string | null;
+}
+
+const gameCoverClientCache = new Map<string, GameCoverCacheEntry>();
+const gameCoverInFlight = new Map<string, Promise<GameCoverCacheEntry>>();
+
+function fetchGameCover(name: string): Promise<GameCoverCacheEntry> {
+  const key = name.trim().toLowerCase();
+  const cached = gameCoverClientCache.get(key);
+  if (cached) return Promise.resolve(cached);
+
+  const pending = gameCoverInFlight.get(key);
+  if (pending) return pending;
+
+  const req = fetch(`/api/game-cover?name=${encodeURIComponent(name.trim())}`)
+    .then(async (res) => {
+      if (!res.ok) return { coverUrl: null, fallbackUrl: null };
+      const data = (await res.json()) as {
+        coverUrl?: string | null;
+        fallbackUrl?: string | null;
+      };
+      return {
+        coverUrl: typeof data.coverUrl === 'string' && data.coverUrl ? data.coverUrl : null,
+        fallbackUrl:
+          typeof data.fallbackUrl === 'string' && data.fallbackUrl ? data.fallbackUrl : null,
+      };
+    })
+    .catch(() => ({ coverUrl: null, fallbackUrl: null }))
+    .then((entry) => {
+      gameCoverClientCache.set(key, entry);
+      gameCoverInFlight.delete(key);
+      return entry;
+    });
+
+  gameCoverInFlight.set(key, req);
+  return req;
+}
+
 export const GameActivityCard: React.FC<GameActivityCardProps> = ({
   activity,
   compact = false,
@@ -44,6 +84,13 @@ export const GameActivityCard: React.FC<GameActivityCardProps> = ({
   className = '',
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [resolvedCover, setResolvedCover] = useState<GameCoverCacheEntry>({
+    coverUrl: activity?.coverUrl ?? null,
+    fallbackUrl: null,
+  });
+  const [imgStage, setImgStage] = useState<'primary' | 'fallback' | 'none'>(
+    activity?.coverUrl ? 'primary' : 'none'
+  );
 
   useEffect(() => {
     if (!activity?.startedAtMs) return;
@@ -52,10 +99,51 @@ export const GameActivityCard: React.FC<GameActivityCardProps> = ({
     return () => window.clearInterval(id);
   }, [activity?.startedAtMs, activity?.name]);
 
+  useEffect(() => {
+    if (!activity?.name) {
+      setResolvedCover({ coverUrl: null, fallbackUrl: null });
+      setImgStage('none');
+      return;
+    }
+
+    if (activity.coverUrl) {
+      setResolvedCover({ coverUrl: activity.coverUrl, fallbackUrl: null });
+      setImgStage('primary');
+      return;
+    }
+
+    const key = activity.name.trim().toLowerCase();
+    const cached = gameCoverClientCache.get(key);
+    if (cached) {
+      setResolvedCover(cached);
+      setImgStage(cached.coverUrl ? 'primary' : cached.fallbackUrl ? 'fallback' : 'none');
+      return;
+    }
+
+    let cancelled = false;
+    setImgStage('none');
+    void fetchGameCover(activity.name).then((entry) => {
+      if (cancelled) return;
+      setResolvedCover(entry);
+      setImgStage(entry.coverUrl ? 'primary' : entry.fallbackUrl ? 'fallback' : 'none');
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activity?.name, activity?.coverUrl]);
+
   if (!activity || !activity.name) return null;
 
   const elapsedClock = formatElapsedPlaytime(activity.startedAtMs, nowMs);
   const elapsedLabel = formatShortPlaytime(activity.startedAtMs, nowMs);
+
+  const activeImgUrl =
+    imgStage === 'primary'
+      ? resolvedCover.coverUrl
+      : imgStage === 'fallback'
+      ? resolvedCover.fallbackUrl
+      : null;
 
   return (
     <div
@@ -74,13 +162,36 @@ export const GameActivityCard: React.FC<GameActivityCardProps> = ({
       </div>
 
       <div className="flex items-center gap-2.5">
-        <div
-          className={`flex shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-gradient-to-br from-[#4B55F6] via-[#7C3AED] to-[#48E58B] text-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[1.5px_1.5px_0px_#06070C] ${
-            compact ? 'h-11 w-11' : 'h-13 w-13'
-          }`}
-        >
-          <Gamepad2 className={compact ? 'h-5 w-5' : 'h-6 w-6'} />
-        </div>
+        {activeImgUrl ? (
+          <div
+            className={`relative shrink-0 overflow-hidden rounded-xl border-2 border-[#11131C] bg-[#0F1220] shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[1.5px_1.5px_0px_#06070C] ${
+              compact ? 'h-12 w-[76px]' : 'h-14 w-[92px]'
+            }`}
+          >
+            <img
+              src={activeImgUrl}
+              alt={activity.name}
+              referrerPolicy="no-referrer"
+              loading="lazy"
+              onError={() => {
+                if (imgStage === 'primary' && resolvedCover.fallbackUrl) {
+                  setImgStage('fallback');
+                } else {
+                  setImgStage('none');
+                }
+              }}
+              className="h-full w-full object-cover"
+            />
+          </div>
+        ) : (
+          <div
+            className={`flex shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-gradient-to-br from-[#4B55F6] via-[#7C3AED] to-[#48E58B] text-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[1.5px_1.5px_0px_#06070C] ${
+              compact ? 'h-11 w-11' : 'h-13 w-13'
+            }`}
+          >
+            <Gamepad2 className={compact ? 'h-5 w-5' : 'h-6 w-6'} />
+          </div>
+        )}
 
         <div className="min-w-0 flex-1">
           <p

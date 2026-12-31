@@ -6,6 +6,7 @@ const {
   desktopCapturer,
   ipcMain,
   nativeImage,
+  screen,
   session,
   shell,
 } = require('electron');
@@ -68,6 +69,17 @@ let updateState = {
 let tray = null;
 let gameDetector = null;
 let isQuitting = false;
+let toastWindow = null;
+let toastWindowReady = false;
+let toastPendingPayload = null;
+let toastActivePayload = null;
+let toastHideTimer = null;
+let toastHovered = false;
+let toastRemainingMs = 5500;
+let toastTimerStartedAt = 0;
+const TOAST_WIDTH = 340;
+const TOAST_HEIGHT = 92;
+const TOAST_DURATION_MS = 5500;
 
 function readConfigFile() {
   try {
@@ -922,6 +934,169 @@ function createTray() {
   });
 }
 
+function sanitizeToastAvatar(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 100000) return '';
+  if (
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('data:image/')
+  ) {
+    return trimmed;
+  }
+  return '';
+}
+
+function clearToastTimer() {
+  if (toastHideTimer) {
+    clearTimeout(toastHideTimer);
+    toastHideTimer = null;
+  }
+}
+
+function positionToastWindow() {
+  if (!toastWindow || toastWindow.isDestroyed()) return;
+  const display = screen.getPrimaryDisplay();
+  const area = display?.workArea || { x: 0, y: 0, width: 1280, height: 720 };
+  const x = Math.round(area.x + area.width - TOAST_WIDTH - 12);
+  const y = Math.round(area.y + area.height - TOAST_HEIGHT - 12);
+  toastWindow.setBounds({ x, y, width: TOAST_WIDTH, height: TOAST_HEIGHT }, false);
+}
+
+function hideDesktopToast(immediate = false) {
+  clearToastTimer();
+  toastHovered = false;
+  toastPendingPayload = null;
+  if (!toastWindow || toastWindow.isDestroyed()) return;
+  if (!immediate) {
+    toastWindow.webContents.send('vosk:toast-hide');
+    setTimeout(() => {
+      if (toastWindow && !toastWindow.isDestroyed() && !toastPendingPayload) {
+        toastWindow.hide();
+      }
+    }, 240);
+  } else {
+    toastWindow.hide();
+  }
+}
+
+function closeToastWindow() {
+  clearToastTimer();
+  if (toastWindow && !toastWindow.isDestroyed()) {
+    toastWindow.destroy();
+  }
+  toastWindow = null;
+  toastWindowReady = false;
+  toastPendingPayload = null;
+  toastActivePayload = null;
+}
+
+function scheduleToastAutoHide(ms) {
+  clearToastTimer();
+  toastRemainingMs = Math.max(800, ms);
+  toastTimerStartedAt = Date.now();
+  toastHideTimer = setTimeout(() => {
+    toastHideTimer = null;
+    if (!toastHovered) {
+      hideDesktopToast(false);
+    }
+  }, toastRemainingMs);
+}
+
+function ensureToastWindow() {
+  if (toastWindow && !toastWindow.isDestroyed()) return toastWindow;
+  toastWindowReady = false;
+  toastWindow = new BrowserWindow({
+    width: TOAST_WIDTH,
+    height: TOAST_HEIGHT,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    focusable: false,
+    hasShadow: false,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'notification-preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  toastWindow.setAlwaysOnTop(true, 'screen-saver');
+  try {
+    toastWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  } catch {
+    // Ignore on platforms where not supported
+  }
+
+  toastWindow.webContents.once('did-finish-load', () => {
+    toastWindowReady = true;
+    if (toastPendingPayload && toastWindow && !toastWindow.isDestroyed()) {
+      const next = toastPendingPayload;
+      toastPendingPayload = null;
+      dispatchToastPayload(next);
+    }
+  });
+
+  toastWindow.on('closed', () => {
+    toastWindow = null;
+    toastWindowReady = false;
+  });
+
+  toastWindow.loadFile(path.join(__dirname, 'notification.html')).catch(() => undefined);
+  return toastWindow;
+}
+
+function dispatchToastPayload(payload) {
+  if (!toastWindow || toastWindow.isDestroyed()) return;
+  positionToastWindow();
+  toastActivePayload = payload;
+  toastHovered = false;
+  toastWindow.setAlwaysOnTop(true, 'screen-saver');
+  toastWindow.webContents.send('vosk:toast-payload', payload);
+  toastWindow.showInactive();
+  scheduleToastAutoHide(payload.durationMs || TOAST_DURATION_MS);
+}
+
+function showDesktopToast(rawPayload) {
+  if (!rawPayload || typeof rawPayload !== 'object') return false;
+  const payload = {
+    id: String(rawPayload.id || Date.now()).slice(0, 120),
+    kind: rawPayload.kind === 'channel' ? 'channel' : 'dm',
+    authorUid: String(rawPayload.authorUid || '').slice(0, 128),
+    authorName: String(rawPayload.authorName || 'Voskchat').slice(0, 80),
+    authorAvatar: sanitizeToastAvatar(rawPayload.authorAvatar),
+    authorStatus:
+      rawPayload.authorStatus === 'idle' ||
+      rawPayload.authorStatus === 'dnd' ||
+      rawPayload.authorStatus === 'offline'
+        ? rawPayload.authorStatus
+        : 'online',
+    contextLabel: String(rawPayload.contextLabel || 'Direct Message').slice(0, 80),
+    preview: String(rawPayload.preview || 'Sent a message').slice(0, 180),
+    serverId: rawPayload.serverId ? String(rawPayload.serverId).slice(0, 128) : null,
+    channelId: rawPayload.channelId ? String(rawPayload.channelId).slice(0, 128) : null,
+    durationMs: TOAST_DURATION_MS,
+  };
+
+  const win = ensureToastWindow();
+  if (!win) return false;
+  if (!toastWindowReady) {
+    toastPendingPayload = payload;
+    return true;
+  }
+  dispatchToastPayload(payload);
+  return true;
+}
+
 function registerIpc() {
   ipcMain.handle('vosk:window-minimize', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -987,6 +1162,45 @@ function registerIpc() {
       ? gameDetector.removeCustomGame(exeName)
       : { ok: false, customGames: {} }
   );
+  ipcMain.handle('vosk:is-window-focused', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    return mainWindow.isVisible() && !mainWindow.isMinimized() && mainWindow.isFocused();
+  });
+  ipcMain.handle('vosk:show-notification', (_event, payload) =>
+    showDesktopToast(payload)
+  );
+  ipcMain.on('vosk:toast-click', () => {
+    const clicked = toastActivePayload;
+    hideDesktopToast(true);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      if (clicked) {
+        mainWindow.webContents.send('vosk:notification-clicked', {
+          kind: clicked.kind,
+          authorUid: clicked.authorUid,
+          serverId: clicked.serverId,
+          channelId: clicked.channelId,
+        });
+      }
+    }
+  });
+  ipcMain.on('vosk:toast-dismiss', () => {
+    hideDesktopToast(false);
+  });
+  ipcMain.on('vosk:toast-hover', (_event, hovered) => {
+    toastHovered = Boolean(hovered);
+    if (toastHovered) {
+      if (toastHideTimer) {
+        const elapsed = Date.now() - toastTimerStartedAt;
+        toastRemainingMs = Math.max(800, toastRemainingMs - elapsed);
+        clearToastTimer();
+      }
+    } else if (toastWindow && !toastWindow.isDestroyed() && toastWindow.isVisible()) {
+      scheduleToastAutoHide(toastRemainingMs);
+    }
+  });
   ipcMain.handle('vosk:retry-connect', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       loadLiveApp(mainWindow, resolveAppUrl());
@@ -1067,6 +1281,7 @@ if (!gotSingleInstanceLock) {
     clearSplashTimers();
     clearUpdateTimers();
     closeSplashWindow();
+    closeToastWindow();
     if (gameDetector) {
       gameDetector.stop();
     }
