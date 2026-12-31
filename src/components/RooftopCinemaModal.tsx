@@ -416,7 +416,7 @@ export const RooftopCinemaModal: React.FC<RooftopCinemaModalProps> = ({
                 <input
                   value={customVideoUrl}
                   onChange={(e) => setCustomVideoUrl(e.target.value)}
-                  placeholder="Paste direct .mp4/.webm URL..."
+                  placeholder="Paste direct .mp4 / .webm / .mkv URL..."
                   className="h-9 min-w-0 flex-1 rounded-xl border border-[#353D5E] bg-[#0B0E1D] px-2.5 text-xs font-semibold text-white placeholder-[#64748B] focus:border-[#48E58B] focus:outline-none"
                 />
                 <button

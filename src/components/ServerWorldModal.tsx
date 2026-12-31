@@ -1874,7 +1874,27 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         } catch {
           // Will reset again on loadedmetadata
         }
-        await video.play();
+        try {
+          await video.play();
+        } catch (firstPlayErr) {
+          const isLocalMkv =
+            Boolean(opts?.isBlob) &&
+            Boolean(opts?.localFile) &&
+            /\.mkv$/i.test(opts?.localFile?.name || title);
+          if (isLocalMkv && opts?.localFile) {
+            const fallbackUrl = URL.createObjectURL(
+              new Blob([opts.localFile], { type: 'video/webm' })
+            );
+            if (fileUrlRef.current && fileUrlRef.current !== fallbackUrl) {
+              URL.revokeObjectURL(fileUrlRef.current);
+            }
+            fileUrlRef.current = fallbackUrl;
+            video.src = fallbackUrl;
+            await video.play();
+          } else {
+            throw firstPlayErr;
+          }
+        }
         if (needsStartResetRef.current && video.currentTime > 1.5) {
           video.currentTime = 0;
         }
@@ -1940,7 +1960,9 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         }
       } catch {
         needsStartResetRef.current = false;
-        setVideoError('Could not play that video stream. Try another title or an MP4/WebM file.');
+        setVideoError(
+          'Could not play that video. Make sure the file/link uses browser-supported codecs (H.264/VP9/AV1 + AAC/Opus) and allows playback.'
+        );
         controllerRef.current?.attachVideoElement(null);
         setVideoPlaying(false);
       }
@@ -2062,12 +2084,31 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
+    const lowerName = rawFile.name.toLowerCase();
+    let preparedFile = rawFile;
+    if (!rawFile.type || rawFile.type === 'application/octet-stream') {
+      const inferredMime = lowerName.endsWith('.mkv')
+        ? 'video/x-matroska'
+        : lowerName.endsWith('.webm')
+          ? 'video/webm'
+          : lowerName.endsWith('.mp4') || lowerName.endsWith('.m4v')
+            ? 'video/mp4'
+            : lowerName.endsWith('.mov')
+              ? 'video/quicktime'
+              : '';
+      if (inferredMime) {
+        preparedFile = new File([rawFile], rawFile.name, {
+          type: inferredMime,
+          lastModified: rawFile.lastModified,
+        });
+      }
+    }
     if (fileUrlRef.current) URL.revokeObjectURL(fileUrlRef.current);
-    const url = URL.createObjectURL(file);
+    const url = URL.createObjectURL(preparedFile);
     fileUrlRef.current = url;
-    void playStreamOnWall(url, file.name, { isBlob: true, localFile: file });
+    void playStreamOnWall(url, preparedFile.name, { isBlob: true, localFile: preparedFile });
     e.target.value = '';
   };
 
@@ -2473,7 +2514,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
       <input
         ref={fileInputRef}
         type="file"
-        accept="video/*"
+        accept="video/*,.mkv,.webm,.mp4,.mov,.m4v,.avi,.m3u8,video/x-matroska,video/webm,video/mp4"
         onChange={handleFileChange}
         className="hidden"
       />
@@ -3297,7 +3338,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
                   type="url"
                   value={videoUrlInput}
                   onChange={(e) => setVideoUrlInput(e.target.value)}
-                  placeholder="Paste direct .mp4 / .webm / .m3u8 link..."
+                  placeholder="Paste direct .mp4 / .webm / .mkv / .m3u8 link..."
                   className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-white placeholder:text-white/40 focus:border-[#a855f7] focus:outline-none"
                 />
                 <button
