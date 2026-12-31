@@ -80,7 +80,14 @@ import { EmojiGifPicker, StickerMotionIcon } from './EmojiGifPicker';
 import { HubRoleBadge, VoskPlusBadge, VoskPlusIcon } from './OwnerBadge';
 import { getMemberHighestRole } from '../lib/rolesEngine';
 import { VcoinLogoIcon } from './QuestsView';
-import { TwemojiIcon, TwemojiText, isEmojiOnlyText } from './Twemoji';
+import {
+  EMOJI_SEGMENT_PATTERN,
+  TwemojiIcon,
+  TwemojiText,
+  containsStandardEmoji,
+  getTwemojiUrl,
+  isEmojiOnlyText,
+} from './Twemoji';
 import { MusicShareEmbed } from './MusicShareEmbed';
 import { ReelShareEmbed } from './ReelShareEmbed';
 import { MovieShareEmbed } from './MovieShareEmbed';
@@ -302,6 +309,23 @@ function createInlineSuperEmojiImg(
   return img;
 }
 
+function createInlineTwemojiImg(emoji: string): HTMLImageElement {
+  const img = document.createElement('img');
+  img.src = getTwemojiUrl(emoji);
+  img.alt = emoji;
+  img.draggable = false;
+  img.setAttribute('contenteditable', 'false');
+  img.setAttribute('data-twemoji', '1');
+  img.setAttribute('referrerpolicy', 'no-referrer');
+  img.className =
+    'inline-block h-[22px] w-[22px] align-middle mx-[1px] -mt-[2px] object-contain select-none';
+  img.onerror = () => {
+    const fallback = document.createTextNode(emoji);
+    img.parentNode?.replaceChild(fallback, img);
+  };
+  return img;
+}
+
 function appendTextAndBreaks(parent: HTMLElement, segment: string) {
   const parts = segment.split('\n');
   parts.forEach((part, idx) => {
@@ -383,10 +407,10 @@ function getSerializedSelectionRange(
 function renderTextWithSuperEmojisInto(root: HTMLElement, text: string) {
   root.innerHTML = '';
   if (!text) return;
-  INLINE_CE_REGEX.lastIndex = 0;
+  const regex = new RegExp(EMOJI_SEGMENT_PATTERN, 'gu');
   let lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = INLINE_CE_REGEX.exec(text)) !== null) {
+  while ((match = regex.exec(text)) !== null) {
     const [full] = match;
     if (match.index > lastIndex) {
       appendTextAndBreaks(root, text.slice(lastIndex, match.index));
@@ -394,6 +418,8 @@ function renderTextWithSuperEmojisInto(root: HTMLElement, text: string) {
     const parsed = parseCustomEmojiToken(full);
     if (parsed) {
       root.appendChild(createInlineSuperEmojiImg(full, parsed.name, parsed.url));
+    } else if (containsStandardEmoji(full)) {
+      root.appendChild(createInlineTwemojiImg(full));
     } else {
       appendTextAndBreaks(root, full);
     }
@@ -4311,13 +4337,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               onInput={(e) => {
                 const el = e.currentTarget;
                 const rawVal = serializeRichComposer(el);
-                if (rawVal.includes('[[ce:')) {
-                  // Only re-render if a literal typed/raw [[ce:...]] token exists as plain text
-                  const hasLiteralToken = Array.from(el.childNodes).some(
-                    (n) =>
-                      n.nodeType === Node.TEXT_NODE &&
-                      (n.nodeValue ?? '').includes('[[ce:')
-                  );
+                const nativeEvent = e.nativeEvent as InputEvent;
+                if (!nativeEvent.isComposing) {
+                  const hasLiteralToken = Array.from(el.childNodes).some((n) => {
+                    if (n.nodeType !== Node.TEXT_NODE) return false;
+                    const val = n.nodeValue ?? '';
+                    return val.includes('[[ce:') || containsStandardEmoji(val);
+                  });
                   if (hasLiteralToken) {
                     const selRange = getSerializedSelectionRange(el);
                     applyDraftProgrammatically(

@@ -38,33 +38,66 @@ export function formatShortPlaytime(startedAtMs: number, nowMs: number): string 
 interface GameCoverCacheEntry {
   coverUrl: string | null;
   fallbackUrl: string | null;
+  proxyUrl: string | null;
+  expiresAt: number;
 }
 
+const CLIENT_HIT_TTL_MS = 24 * 60 * 60 * 1000;
+const CLIENT_MISS_TTL_MS = 60 * 1000;
 const gameCoverClientCache = new Map<string, GameCoverCacheEntry>();
 const gameCoverInFlight = new Map<string, Promise<GameCoverCacheEntry>>();
+
+function pickInitialStage(entry: GameCoverCacheEntry): 'primary' | 'fallback' | 'proxy' | 'none' {
+  if (entry.coverUrl) return 'primary';
+  if (entry.fallbackUrl) return 'fallback';
+  if (entry.proxyUrl) return 'proxy';
+  return 'none';
+}
 
 function fetchGameCover(name: string): Promise<GameCoverCacheEntry> {
   const key = name.trim().toLowerCase();
   const cached = gameCoverClientCache.get(key);
-  if (cached) return Promise.resolve(cached);
+  if (cached && cached.expiresAt > Date.now()) {
+    return Promise.resolve(cached);
+  }
 
   const pending = gameCoverInFlight.get(key);
   if (pending) return pending;
 
   const req = fetch(`/api/game-cover?name=${encodeURIComponent(name.trim())}`)
     .then(async (res) => {
-      if (!res.ok) return { coverUrl: null, fallbackUrl: null };
+      if (!res.ok) {
+        return {
+          coverUrl: null,
+          fallbackUrl: null,
+          proxyUrl: null,
+          expiresAt: Date.now() + CLIENT_MISS_TTL_MS,
+        };
+      }
       const data = (await res.json()) as {
         coverUrl?: string | null;
         fallbackUrl?: string | null;
+        proxyUrl?: string | null;
       };
+      const coverUrl =
+        typeof data.coverUrl === 'string' && data.coverUrl ? data.coverUrl : null;
+      const fallbackUrl =
+        typeof data.fallbackUrl === 'string' && data.fallbackUrl ? data.fallbackUrl : null;
+      const proxyUrl =
+        typeof data.proxyUrl === 'string' && data.proxyUrl ? data.proxyUrl : null;
       return {
-        coverUrl: typeof data.coverUrl === 'string' && data.coverUrl ? data.coverUrl : null,
-        fallbackUrl:
-          typeof data.fallbackUrl === 'string' && data.fallbackUrl ? data.fallbackUrl : null,
+        coverUrl,
+        fallbackUrl,
+        proxyUrl,
+        expiresAt: Date.now() + (coverUrl || fallbackUrl || proxyUrl ? CLIENT_HIT_TTL_MS : CLIENT_MISS_TTL_MS),
       };
     })
-    .catch(() => ({ coverUrl: null, fallbackUrl: null }))
+    .catch(() => ({
+      coverUrl: null,
+      fallbackUrl: null,
+      proxyUrl: null,
+      expiresAt: Date.now() + CLIENT_MISS_TTL_MS,
+    }))
     .then((entry) => {
       gameCoverClientCache.set(key, entry);
       gameCoverInFlight.delete(key);
@@ -87,8 +120,10 @@ export const GameActivityCard: React.FC<GameActivityCardProps> = ({
   const [resolvedCover, setResolvedCover] = useState<GameCoverCacheEntry>({
     coverUrl: activity?.coverUrl ?? null,
     fallbackUrl: null,
+    proxyUrl: null,
+    expiresAt: 0,
   });
-  const [imgStage, setImgStage] = useState<'primary' | 'fallback' | 'none'>(
+  const [imgStage, setImgStage] = useState<'primary' | 'fallback' | 'proxy' | 'none'>(
     activity?.coverUrl ? 'primary' : 'none'
   );
 
@@ -101,22 +136,27 @@ export const GameActivityCard: React.FC<GameActivityCardProps> = ({
 
   useEffect(() => {
     if (!activity?.name) {
-      setResolvedCover({ coverUrl: null, fallbackUrl: null });
+      setResolvedCover({ coverUrl: null, fallbackUrl: null, proxyUrl: null, expiresAt: 0 });
       setImgStage('none');
       return;
     }
 
     if (activity.coverUrl) {
-      setResolvedCover({ coverUrl: activity.coverUrl, fallbackUrl: null });
+      setResolvedCover({
+        coverUrl: activity.coverUrl,
+        fallbackUrl: null,
+        proxyUrl: null,
+        expiresAt: Date.now() + CLIENT_HIT_TTL_MS,
+      });
       setImgStage('primary');
       return;
     }
 
     const key = activity.name.trim().toLowerCase();
     const cached = gameCoverClientCache.get(key);
-    if (cached) {
+    if (cached && cached.expiresAt > Date.now()) {
       setResolvedCover(cached);
-      setImgStage(cached.coverUrl ? 'primary' : cached.fallbackUrl ? 'fallback' : 'none');
+      setImgStage(pickInitialStage(cached));
       return;
     }
 
@@ -125,7 +165,7 @@ export const GameActivityCard: React.FC<GameActivityCardProps> = ({
     void fetchGameCover(activity.name).then((entry) => {
       if (cancelled) return;
       setResolvedCover(entry);
-      setImgStage(entry.coverUrl ? 'primary' : entry.fallbackUrl ? 'fallback' : 'none');
+      setImgStage(pickInitialStage(entry));
     });
 
     return () => {
@@ -143,6 +183,8 @@ export const GameActivityCard: React.FC<GameActivityCardProps> = ({
       ? resolvedCover.coverUrl
       : imgStage === 'fallback'
       ? resolvedCover.fallbackUrl
+      : imgStage === 'proxy'
+      ? resolvedCover.proxyUrl
       : null;
 
   return (
@@ -165,7 +207,7 @@ export const GameActivityCard: React.FC<GameActivityCardProps> = ({
         {activeImgUrl ? (
           <div
             className={`relative shrink-0 overflow-hidden rounded-xl border-2 border-[#11131C] bg-[#0F1220] shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[1.5px_1.5px_0px_#06070C] ${
-              compact ? 'h-12 w-[76px]' : 'h-14 w-[92px]'
+              compact ? 'h-12 w-12' : 'h-14 w-14'
             }`}
           >
             <img
@@ -176,6 +218,11 @@ export const GameActivityCard: React.FC<GameActivityCardProps> = ({
               onError={() => {
                 if (imgStage === 'primary' && resolvedCover.fallbackUrl) {
                   setImgStage('fallback');
+                } else if (
+                  (imgStage === 'primary' || imgStage === 'fallback') &&
+                  resolvedCover.proxyUrl
+                ) {
+                  setImgStage('proxy');
                 } else {
                   setImgStage('none');
                 }

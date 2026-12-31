@@ -12,6 +12,7 @@ import {
   Send,
   ShieldAlert,
   Sliders,
+  Smile,
   Sparkles,
   Trash2,
   UserPlus,
@@ -20,6 +21,7 @@ import {
   VideoOff,
   Volume2,
   X,
+  Zap,
 } from 'lucide-react';
 import { DiscordServer, MemberPresence } from '../types/voice';
 import {
@@ -44,6 +46,8 @@ import {
 } from '../lib/communityFeaturesStore';
 import { WelcomeCardBanner } from './ChatRichWidgets';
 import { WelcomeCardPayload } from '../utils/chatPayloads';
+import { EmojiGifPicker } from './EmojiGifPicker';
+import { TwemojiIcon, TwemojiText } from './Twemoji';
 
 // ============================================================================
 // 1. GROUP DM VOICE & VIDEO CALL MODAL
@@ -580,10 +584,41 @@ export const VoiceStatusEditorModal: React.FC<{
 }) => {
   const [emoji, setEmoji] = useState(initialEmoji);
   const [text, setText] = useState(initialText);
+  const [pickerTarget, setPickerTarget] = useState<{
+    mode: 'icon' | 'text';
+    tab: 'emoji' | 'super';
+  } | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const selectionRef = useRef<{ start: number; end: number }>({
+    start: initialText.length,
+    end: initialText.length,
+  });
+
+  const isCustomSelected = Boolean(emoji) && !STATUS_EMOJIS.includes(emoji);
+
+  const captureSelection = () => {
+    const el = inputRef.current;
+    if (!el) return;
+    selectionRef.current = {
+      start: el.selectionStart ?? text.length,
+      end: el.selectionEnd ?? text.length,
+    };
+  };
+
+  const insertTokenIntoText = (token: string) => {
+    setText((prev) => {
+      const start = Math.min(selectionRef.current.start, prev.length);
+      const end = Math.min(selectionRef.current.end, prev.length);
+      const next = `${prev.slice(0, start)}${token}${prev.slice(end)}`;
+      const nextPos = start + token.length;
+      selectionRef.current = { start: nextPos, end: nextPos };
+      return next.slice(0, 400);
+    });
+  };
 
   return (
     <div className="fixed inset-0 z-[125] flex items-center justify-center bg-[#0B0D14]/65 p-4 backdrop-blur-xs">
-      <div className="ink-card w-full max-w-sm rounded-2xl bg-white p-5 dark:bg-[#171B2B]">
+      <div className="ink-card w-full max-w-md rounded-2xl bg-white p-5 dark:bg-[#171B2B]">
         <div className="mb-3 flex items-center justify-between">
           <h3 className="font-display text-base font-extrabold text-[#11131C] dark:text-white">
             Set Status · #{channelName}
@@ -597,30 +632,127 @@ export const VoiceStatusEditorModal: React.FC<{
           </button>
         </div>
 
-        <div className="mb-3 flex flex-wrap gap-1.5">
+        {/* Quick Preset Emojis + Full Emoji & Super Emoji Triggers */}
+        <div className="mb-3 flex flex-wrap items-center gap-1.5">
+          {isCustomSelected && (
+            <button
+              type="button"
+              onClick={() => setPickerTarget({ mode: 'icon', tab: 'emoji' })}
+              title="Selected status icon (click to change)"
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border-2 border-[#4B55F6] bg-[#EEF0FF] transition dark:bg-[#242B4F]"
+            >
+              <TwemojiIcon emoji={emoji} className="h-5 w-5" />
+            </button>
+          )}
           {STATUS_EMOJIS.map((em) => (
             <button
               key={em}
               type="button"
               onClick={() => setEmoji(em)}
-              className={`h-8 w-8 cursor-pointer rounded-lg border-2 text-base transition ${
+              className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border-2 transition ${
                 emoji === em
                   ? 'border-[#4B55F6] bg-[#EEF0FF] dark:bg-[#242B4F]'
                   : 'border-transparent hover:bg-black/5 dark:hover:bg-white/10'
               }`}
             >
-              {em}
+              <TwemojiIcon emoji={em} className="h-5 w-5" />
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setPickerTarget({ mode: 'icon', tab: 'emoji' })}
+            title="All Emojis"
+            className="flex h-9 cursor-pointer items-center gap-1 rounded-lg border-2 border-[#11131C]/15 bg-[#F4F6FF] px-2.5 text-xs font-extrabold text-[#11131C] transition hover:border-[#4B55F6] hover:bg-[#EEF0FF] dark:border-[#353D5E] dark:bg-[#1E2336] dark:text-[#E5EAFF] dark:hover:border-[#6B74FF]"
+          >
+            <Smile className="h-4 w-4 text-[#4B55F6] dark:text-[#8B95FF]" />
+            <span>Emoji</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPickerTarget({ mode: 'icon', tab: 'super' })}
+            title="Super Emojis (10K+)"
+            className="flex h-9 cursor-pointer items-center gap-1 rounded-lg border-2 border-[#8B5CF6]/45 bg-gradient-to-r from-[#6D28D9]/15 to-[#EC4899]/15 px-2.5 text-xs font-extrabold text-[#6D28D9] transition hover:from-[#6D28D9]/25 hover:to-[#EC4899]/25 dark:border-[#A855F7]/50 dark:text-[#E9D5FF]"
+          >
+            <Zap className="h-4 w-4" />
+            <span>Super</span>
+          </button>
         </div>
 
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="What's happening in this room?"
-          maxLength={60}
-          className="mb-4 w-full rounded-xl border-2 border-[#11131C]/20 bg-[#F8F9FF] px-3 py-2 text-xs font-semibold outline-none focus:border-[#4B55F6] dark:border-[#323958] dark:bg-[#111524] dark:text-white"
-        />
+        {/* Status Text Input with Icon Button + Inline Emoji/Super Emoji Picker */}
+        <div className="mb-3 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setPickerTarget({ mode: 'icon', tab: 'emoji' })}
+            title="Pick status icon"
+            className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border-2 border-[#11131C]/20 bg-[#F8F9FF] transition hover:border-[#4B55F6] dark:border-[#323958] dark:bg-[#111524]"
+          >
+            {emoji ? (
+              <TwemojiIcon emoji={emoji} className="h-6 w-6" />
+            ) : (
+              <Smile className="h-5 w-5 text-[#64748B]" />
+            )}
+          </button>
+
+          <div className="relative flex min-w-0 flex-1 items-center rounded-xl border-2 border-[#11131C]/20 bg-[#F8F9FF] pr-1.5 focus-within:border-[#4B55F6] dark:border-[#323958] dark:bg-[#111524]">
+            <input
+              ref={inputRef}
+              dir="auto"
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                captureSelection();
+              }}
+              onClick={captureSelection}
+              onKeyUp={captureSelection}
+              onSelect={captureSelection}
+              placeholder="What's happening in this room?"
+              maxLength={400}
+              className="min-w-0 flex-1 bg-transparent px-3 py-2 text-xs font-semibold outline-none dark:text-white"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                captureSelection();
+                setPickerTarget({ mode: 'text', tab: 'emoji' });
+              }}
+              title="Insert Emoji into status text"
+              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#64748B] transition hover:bg-black/5 hover:text-[#4B55F6] dark:hover:bg-white/10 dark:hover:text-[#A5B4FC]"
+            >
+              <Smile className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                captureSelection();
+                setPickerTarget({ mode: 'text', tab: 'super' });
+              }}
+              title="Insert Super Emoji into status text"
+              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#8B5CF6] transition hover:bg-[#8B5CF6]/15 dark:text-[#C4B5FD]"
+            >
+              <Zap className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Live Rendered Preview */}
+        {(emoji || text.trim()) && (
+          <div className="mb-4 flex items-center gap-2 rounded-xl border border-[#11131C]/15 bg-[#F4F6FF] px-3 py-2 dark:border-[#323958] dark:bg-[#111524]">
+            <span className="shrink-0 font-mono text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+              Preview
+            </span>
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-xs font-bold text-[#11131C] dark:text-white">
+              {emoji && <TwemojiIcon emoji={emoji} className="h-4 w-4 shrink-0" />}
+              <span className="truncate" dir="auto">
+                <TwemojiText
+                  text={text.trim()}
+                  linkify={false}
+                  emojiClassName="inline-block h-4 w-4 align-[-3px] mx-[1px]"
+                  customEmojiClassName="inline-block h-[18px] w-[18px] align-[-4px] mx-[1px]"
+                />
+              </span>
+            </span>
+          </div>
+        )}
 
         <div className="flex items-center justify-between gap-2">
           <button
@@ -654,6 +786,33 @@ export const VoiceStatusEditorModal: React.FC<{
           </div>
         </div>
       </div>
+
+      {pickerTarget && (
+        <div
+          className="fixed inset-0 z-[140] flex items-center justify-center bg-black/35 p-3"
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <EmojiGifPicker
+            reactionMode
+            initialTab={pickerTarget.tab}
+            onSelectEmoji={(picked) => {
+              if (pickerTarget.mode === 'icon') {
+                setEmoji(picked);
+                setPickerTarget(null);
+              } else {
+                insertTokenIntoText(picked);
+              }
+            }}
+            onClose={() => {
+              const wasText = pickerTarget.mode === 'text';
+              setPickerTarget(null);
+              if (wasText) {
+                window.requestAnimationFrame(() => inputRef.current?.focus());
+              }
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 };

@@ -96,8 +96,18 @@ export const TwemojiIcon: React.FC<{
 
 // Matches custom Super Emoji tokens (`[[ce:name|https://...]]`), regional indicator flag pairs,
 // keycaps, or extended pictographic ZWJ/skin-tone sequences.
-const EMOJI_SEGMENT_REGEX =
-  /(?:\[\[ce:[^|\]]+\|https:\/\/[^\]\s]+\]\]|\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*)/gu;
+export const EMOJI_SEGMENT_PATTERN =
+  '(?:\\[\\[ce:[^|\\]]+\\|https:\\/\\/[^\\]\\s]+\\]\\]|\\p{Regional_Indicator}{2}|[#*0-9]\\uFE0F?\\u20E3|\\p{Extended_Pictographic}(?:\\uFE0F|\\p{Emoji_Modifier})?(?:\\u200D\\p{Extended_Pictographic}(?:\\uFE0F|\\p{Emoji_Modifier})?)*)';
+
+const EMOJI_SEGMENT_REGEX = new RegExp(EMOJI_SEGMENT_PATTERN, 'gu');
+
+export const STANDARD_EMOJI_PATTERN =
+  '(?:\\p{Regional_Indicator}{2}|[#*0-9]\\uFE0F?\\u20E3|\\p{Extended_Pictographic}(?:\\uFE0F|\\p{Emoji_Modifier})?(?:\\u200D\\p{Extended_Pictographic}(?:\\uFE0F|\\p{Emoji_Modifier})?)*)';
+
+export function containsStandardEmoji(text: string): boolean {
+  if (!text) return false;
+  return new RegExp(STANDARD_EMOJI_PATTERN, 'u').test(text);
+}
 
 const INLINE_LINK_REGEX =
   /((?:https?:\/\/|www\.)[^\s<>"'`\]]+)/gi;

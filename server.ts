@@ -32,7 +32,7 @@ import {
   resolveYouTubeTrending,
 } from './api/youtube.ts';
 import { resolveDesktopInstaller } from './api/desktop/download.ts';
-import { resolveGameCover } from './api/game-cover.ts';
+import { fetchProxiedGameCover, resolveGameCover } from './api/game-cover.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -936,9 +936,13 @@ async function startServer() {
     const wantMeta =
       String(req.query.meta ?? '') === '1' ||
       String(req.query.check ?? '') === '1';
-    const info = await resolveDesktopInstaller();
+    const bypassCache = String(req.query.fresh ?? '') === '1';
+    const info = await resolveDesktopInstaller({ bypassCache });
     if (wantMeta) {
-      res.setHeader('Cache-Control', 'public, max-age=60');
+      res.setHeader(
+        'Cache-Control',
+        info.available ? 'public, max-age=60' : 'no-store, max-age=0'
+      );
       res.json(info);
       return;
     }
@@ -948,13 +952,35 @@ async function startServer() {
       return;
     }
     res.setHeader('Cache-Control', 'no-store');
-    res.status(404).json({
+    res.status(info.reason === 'rate_limited' ? 503 : 404).json({
       error: info.reason || 'no_release',
-      message: 'No Windows .exe installer release is published yet.',
+      message:
+        info.reason === 'rate_limited'
+          ? 'GitHub download lookup is temporarily rate-limited. Please try again in a moment.'
+          : 'No Windows .exe installer release is published yet.',
     });
   });
 
   app.get('/api/game-cover', async (req: Request, res: Response) => {
+    const wantsProxy = String(req.query.proxy ?? '') === '1';
+    if (wantsProxy) {
+      const targetUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+      if (!targetUrl) {
+        res.status(400).json({ error: 'Missing cover URL.' });
+        return;
+      }
+      const proxied = await fetchProxiedGameCover(targetUrl);
+      if (proxied.status !== 200 || !proxied.body) {
+        res.status(proxied.status).json({ error: proxied.error || 'Cover proxy failed.' });
+        return;
+      }
+      res.setHeader('Content-Type', proxied.contentType || 'image/jpeg');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(proxied.body);
+      return;
+    }
+
     const name = typeof req.query.name === 'string' ? req.query.name.trim() : '';
     if (!name) {
       res.status(400).json({ error: 'Missing game name.' });
@@ -963,7 +989,7 @@ async function startServer() {
     const result = await resolveGameCover(name);
     res.setHeader(
       'Cache-Control',
-      result.coverUrl ? 'public, max-age=86400' : 'public, max-age=1800'
+      result.coverUrl ? 'public, max-age=86400' : 'no-store, max-age=0'
     );
     res.json(result);
   });

@@ -2,6 +2,7 @@ export interface GameCoverResult {
   name: string;
   coverUrl: string | null;
   fallbackUrl: string | null;
+  proxyUrl?: string | null;
   matchedTitle?: string;
   source?: 'steam' | 'wikipedia';
 }
@@ -12,9 +13,73 @@ interface CacheEntry {
 }
 
 const HIT_TTL_MS = 24 * 60 * 60 * 1000;
-const MISS_TTL_MS = 60 * 60 * 1000;
+const MISS_TTL_MS = 2 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 500;
+const MAX_PROXY_IMAGE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_HOSTS = new Set([
+  'shared.akamai.steamstatic.com',
+  'cdn.akamai.steamstatic.com',
+  'cdn.cloudflare.steamstatic.com',
+  'steamcdn-a.akamaihd.net',
+  'shared.fastly.steamstatic.com',
+  'upload.wikimedia.org',
+]);
 const coverCache = new Map<string, CacheEntry>();
+
+function buildProxyUrl(rawUrl: string | null): string | null {
+  if (!rawUrl || !isAllowedGameCoverUrl(rawUrl)) return null;
+  return `/api/game-cover?proxy=1&url=${encodeURIComponent(rawUrl)}`;
+}
+
+export function isAllowedGameCoverUrl(value: unknown): value is string {
+  if (!isSafeHttpsUrl(value)) return false;
+  try {
+    const parsed = new URL(value.trim());
+    return ALLOWED_IMAGE_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchProxiedGameCover(
+  rawUrl: string
+): Promise<{ status: number; contentType?: string; body?: Buffer; error?: string }> {
+  if (!isAllowedGameCoverUrl(rawUrl)) {
+    return { status: 400, error: 'Unsupported cover image host.' };
+  }
+  try {
+    const res = await fetch(rawUrl.trim(), {
+      redirect: 'manual',
+      headers: {
+        Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        'User-Agent': 'Voskchat/1.0',
+      },
+      signal: AbortSignal.timeout(6500),
+    });
+    if (!res.ok) {
+      return { status: 502, error: 'Upstream cover image failed.' };
+    }
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.toLowerCase().startsWith('image/')) {
+      return { status: 502, error: 'Upstream response is not an image.' };
+    }
+    const contentLength = Number(res.headers.get('content-length') || '0');
+    if (contentLength > MAX_PROXY_IMAGE_BYTES) {
+      return { status: 413, error: 'Cover image too large.' };
+    }
+    const arr = await res.arrayBuffer();
+    if (arr.byteLength === 0 || arr.byteLength > MAX_PROXY_IMAGE_BYTES) {
+      return { status: 502, error: 'Invalid cover image size.' };
+    }
+    return {
+      status: 200,
+      contentType,
+      body: Buffer.from(arr),
+    };
+  } catch {
+    return { status: 502, error: 'Failed to fetch cover image.' };
+  }
+}
 
 function normalizeTitle(input: string): string {
   return input
@@ -163,13 +228,38 @@ async function lookupSteamCover(query: string, queryNorm: string): Promise<GameC
     // Fall back to tiny_image from storesearch
   }
 
-  const coverUrl = headerUrl || tinyUrl;
-  if (!coverUrl) return null;
+  const appIdEncoded = encodeURIComponent(String(bestItem.id));
+  const cdnHeaderUrl = `https://cdn.cloudflare.steamstatic.com/steam/apps/${appIdEncoded}/header.jpg`;
+  const cdnLibraryUrl = `https://cdn.cloudflare.steamstatic.com/steam/apps/${appIdEncoded}/library_600x900.jpg`;
+
+  let libraryAvailable = false;
+  try {
+    const libRes = await fetch(cdnLibraryUrl, {
+      method: 'HEAD',
+      headers: { 'User-Agent': 'Voskchat/1.0' },
+      signal: AbortSignal.timeout(2500),
+    });
+    libraryAvailable = libRes.ok;
+  } catch {
+    libraryAvailable = false;
+  }
+
+  const wideCoverUrl = headerUrl || tinyUrl || cdnHeaderUrl;
+  const coverUrl = libraryAvailable ? cdnLibraryUrl : wideCoverUrl;
+  const fallbackUrl =
+    coverUrl !== wideCoverUrl
+      ? wideCoverUrl
+      : coverUrl !== cdnHeaderUrl
+      ? cdnHeaderUrl
+      : tinyUrl && tinyUrl !== coverUrl
+      ? tinyUrl
+      : null;
 
   return {
     name: query,
     coverUrl,
-    fallbackUrl: tinyUrl && tinyUrl !== coverUrl ? tinyUrl : null,
+    fallbackUrl,
+    proxyUrl: buildProxyUrl(coverUrl),
     matchedTitle: bestItem.name,
     source: 'steam',
   };
@@ -215,6 +305,7 @@ async function lookupWikipediaCover(query: string, queryNorm: string): Promise<G
         name: query,
         coverUrl: page.thumbnail.source,
         fallbackUrl: null,
+        proxyUrl: buildProxyUrl(page.thumbnail.source),
         matchedTitle: page.title,
         source: 'wikipedia',
       };
@@ -236,10 +327,14 @@ function setCachedResult(key: string, result: GameCoverResult): void {
 }
 
 export async function resolveGameCover(rawName: string): Promise<GameCoverResult> {
-  const name = String(rawName || '').trim().slice(0, 80);
+  const name = String(rawName || '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/\.exe$/i, '')
+    .trim()
+    .slice(0, 80);
   const queryNorm = normalizeTitle(name);
   if (!name || !queryNorm) {
-    return { name, coverUrl: null, fallbackUrl: null };
+    return { name, coverUrl: null, fallbackUrl: null, proxyUrl: null };
   }
 
   const cached = coverCache.get(queryNorm);

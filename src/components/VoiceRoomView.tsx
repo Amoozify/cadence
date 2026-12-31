@@ -71,6 +71,7 @@ import {
   subscribeHangoutStore,
 } from '../lib/hangoutFeaturesStore';
 import { DjCueDeckModal } from './DjCueDeckModal';
+import { TwemojiIcon, TwemojiText } from './Twemoji';
 
 export interface RemoteScreenShareItem {
   uid: string;
@@ -869,9 +870,21 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
             onClick={() => setShowStatusModal(true)}
             className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-2 border-[#11131C] bg-[#EEF0FF] px-3.5 py-2 text-left shadow-[2px_2px_0_#11131C] transition hover:bg-white dark:border-[#353D5E] dark:bg-[#191E31] dark:hover:bg-[#232A48]"
           >
-            <span className="flex items-center gap-2 text-xs font-extrabold text-[#11131C] dark:text-white">
-              <span className="text-base">{activeRoomStatus.emoji}</span>
-              <span>{activeRoomStatus.text}</span>
+            <span className="flex min-w-0 items-center gap-2 text-xs font-extrabold text-[#11131C] dark:text-white">
+              {activeRoomStatus.emoji && (
+                <TwemojiIcon
+                  emoji={activeRoomStatus.emoji}
+                  className="h-5 w-5 shrink-0"
+                />
+              )}
+              <span className="truncate" dir="auto">
+                <TwemojiText
+                  text={activeRoomStatus.text}
+                  linkify={false}
+                  emojiClassName="inline-block h-[16px] w-[16px] align-[-3px] mx-[1px]"
+                  customEmojiClassName="inline-block h-[18px] w-[18px] align-[-4px] mx-[1px]"
+                />
+              </span>
             </span>
             <span className="text-[10px] font-bold text-[#64748B]">Edit</span>
           </button>

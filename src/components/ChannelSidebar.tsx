@@ -83,7 +83,7 @@ import {
 import { ThemeMode } from '../utils/theme';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, VoskPlusBadge, VoskPlusIcon } from './OwnerBadge';
-import { TwemojiText } from './Twemoji';
+import { TwemojiIcon, TwemojiText } from './Twemoji';
 import { UserProfilePopover } from './UserProfilePopover';
 import { VcoinLogoIcon } from './QuestsView';
 import {
@@ -1759,14 +1759,26 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             if (!st) return null;
                             return (
                               <span
-                                className={`block truncate text-[10.5px] font-medium leading-tight ${
+                                className={`flex min-w-0 items-center gap-1 text-[10.5px] font-medium leading-tight ${
                                   isActiveVoiceHighlight
                                     ? 'text-[#16A34A] dark:text-[#48E58B]'
                                     : 'text-[#4B55F6] dark:text-[#8B95FF]'
                                 }`}
                               >
-                                {st.emoji ? `${st.emoji} ` : ''}
-                                {st.text}
+                                {st.emoji && (
+                                  <TwemojiIcon
+                                    emoji={st.emoji}
+                                    className="h-[13px] w-[13px] shrink-0"
+                                  />
+                                )}
+                                <span className="min-w-0 truncate" dir="auto">
+                                  <TwemojiText
+                                    text={st.text}
+                                    linkify={false}
+                                    emojiClassName="inline-block h-[12px] w-[12px] align-[-2px] mx-[0.5px]"
+                                    customEmojiClassName="inline-block h-[14px] w-[14px] align-[-2.5px] mx-[0.5px]"
+                                  />
+                                </span>
                               </span>
                             );
                           })()}
