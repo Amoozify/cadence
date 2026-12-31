@@ -16,6 +16,10 @@ interface InstallerMeta {
   name: string | null;
   version: string | null;
   size: number | null;
+  patchUrl?: string | null;
+  patchName?: string | null;
+  patchSize?: number | null;
+  patchElectronMajor?: number | null;
   reason?: string;
 }
 
@@ -93,7 +97,7 @@ export const DownloadDesktopModal: React.FC<DownloadDesktopModalProps> = ({
 
     let cancelled = false;
     setStatus('checking');
-    fetch('/api/desktop/download?meta=1', { cache: 'no-store' })
+    fetch(`/api/desktop/download?meta=1&t=${Date.now()}`, { cache: 'no-store' })
       .then(async (res) => {
         if (!res.ok) throw new Error('lookup_failed');
         return (await res.json()) as InstallerMeta;
@@ -122,11 +126,14 @@ export const DownloadDesktopModal: React.FC<DownloadDesktopModalProps> = ({
           window as unknown as {
             voskDesktop?: {
               isDesktop?: boolean;
+              electronMajor?: number | null;
               installUpdate?: (candidate?: {
                 url?: string | null;
                 version?: string | null;
                 name?: string | null;
                 size?: number | null;
+                isPatch?: boolean;
+                electronMajor?: number | null;
               }) => Promise<{ ok: boolean; error?: string }>;
             };
           }
@@ -141,13 +148,22 @@ export const DownloadDesktopModal: React.FC<DownloadDesktopModalProps> = ({
 
     if (hasInAppUpdater && desktopBridge?.installUpdate) {
       setStatus('downloading');
+      const runningMajor =
+        typeof desktopBridge.electronMajor === 'number' && desktopBridge.electronMajor > 0
+          ? desktopBridge.electronMajor
+          : null;
+      const canUsePatch =
+        Boolean(meta?.patchUrl) &&
+        (!meta?.patchElectronMajor || !runningMajor || meta.patchElectronMajor === runningMajor);
       const res = await desktopBridge.installUpdate(
         meta?.available
           ? {
-              url: meta.url,
+              url: canUsePatch ? meta.patchUrl : meta.url,
               version: meta.version,
-              name: meta.name,
-              size: meta.size,
+              name: canUsePatch ? meta.patchName : meta.name,
+              size: canUsePatch ? meta.patchSize : meta.size,
+              isPatch: canUsePatch,
+              electronMajor: runningMajor ?? meta.patchElectronMajor ?? null,
             }
           : undefined
       );

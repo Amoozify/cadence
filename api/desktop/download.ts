@@ -1,5 +1,5 @@
 const GITHUB_REPO = 'Amoozify/cadence';
-const CACHE_TTL_MS = 60_000;
+const CACHE_TTL_MS = 15_000;
 
 export interface DesktopInstallerInfo {
   available: boolean;
@@ -31,6 +31,41 @@ interface GitHubRelease {
 
 let cachedInfo: DesktopInstallerInfo | null = null;
 let cachedAt = 0;
+
+interface ParsedSemver {
+  major: number;
+  minor: number;
+  patch: number;
+  isPrerelease: boolean;
+  prerelease: string;
+}
+
+function parseSemverTag(raw: string | null | undefined): ParsedSemver | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const clean = raw.trim().replace(/^v/i, '');
+  const match = clean.match(/^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?/);
+  if (!match) return null;
+  return {
+    major: Number.parseInt(match[1] || '0', 10) || 0,
+    minor: Number.parseInt(match[2] || '0', 10) || 0,
+    patch: Number.parseInt(match[3] || '0', 10) || 0,
+    isPrerelease: Boolean(match[4]),
+    prerelease: match[4] || '',
+  };
+}
+
+function compareSemverDesc(aRaw: string | null | undefined, bRaw: string | null | undefined): number {
+  const a = parseSemverTag(aRaw);
+  const b = parseSemverTag(bRaw);
+  if (!a && !b) return 0;
+  if (!a) return 1;
+  if (!b) return -1;
+  if (a.major !== b.major) return b.major - a.major;
+  if (a.minor !== b.minor) return b.minor - a.minor;
+  if (a.patch !== b.patch) return b.patch - a.patch;
+  if (a.isPrerelease !== b.isPrerelease) return a.isPrerelease ? 1 : -1;
+  return b.prerelease.localeCompare(a.prerelease);
+}
 
 function getDirectEnvUrl(): string | null {
   const raw =
@@ -87,7 +122,30 @@ function pickPatchAsset(
   return { asset: patch, electronMajor };
 }
 
-export async function resolveDesktopInstaller(): Promise<DesktopInstallerInfo> {
+function buildInfoFromRelease(release: GitHubRelease | null | undefined): DesktopInstallerInfo | null {
+  if (!release || release.draft) return null;
+  const asset = pickInstallerAsset(release);
+  const patch = pickPatchAsset(release);
+  if (!asset?.browser_download_url && !patch?.asset.browser_download_url) {
+    return null;
+  }
+  return {
+    available: true,
+    url: asset?.browser_download_url || patch?.asset.browser_download_url || null,
+    name: asset?.name || patch?.asset.name || 'Voskchat-Setup.exe',
+    version: release.tag_name || null,
+    size: typeof asset?.size === 'number' ? asset.size : typeof patch?.asset.size === 'number' ? patch.asset.size : null,
+    patchUrl: patch?.asset.browser_download_url || null,
+    patchName: patch?.asset.name || null,
+    patchSize: typeof patch?.asset.size === 'number' ? patch.asset.size : null,
+    patchElectronMajor: patch?.electronMajor ?? null,
+    publishedAt: release.published_at || null,
+  };
+}
+
+export async function resolveDesktopInstaller(
+  options: { bypassCache?: boolean } = {}
+): Promise<DesktopInstallerInfo> {
   const directUrl = getDirectEnvUrl();
   if (directUrl) {
     let fileName = 'Voskchat-Setup.exe';
@@ -110,74 +168,67 @@ export async function resolveDesktopInstaller(): Promise<DesktopInstallerInfo> {
   }
 
   const now = Date.now();
-  if (cachedInfo && now - cachedAt < CACHE_TTL_MS) {
+  if (!options.bypassCache && cachedInfo && now - cachedAt < CACHE_TTL_MS) {
     return cachedInfo;
   }
 
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
     'User-Agent': 'Voskchat-Desktop-Resolver',
+    'Cache-Control': 'no-cache',
   };
 
   try {
-    const latestRes = await fetch(
-      `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`,
-      { headers, signal: AbortSignal.timeout(8000) }
-    );
+    const [listRes, latestRes] = await Promise.allSettled([
+      fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=30`, {
+        headers,
+        cache: 'no-store',
+        signal: AbortSignal.timeout(8000),
+      }),
+      fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+        headers,
+        cache: 'no-store',
+        signal: AbortSignal.timeout(8000),
+      }),
+    ]);
 
-    if (latestRes.ok) {
-      const release = (await latestRes.json()) as GitHubRelease;
-      const asset = pickInstallerAsset(release);
-      if (asset?.browser_download_url) {
-        const patch = pickPatchAsset(release);
-        const info: DesktopInstallerInfo = {
-          available: true,
-          url: asset.browser_download_url,
-          name: asset.name || 'Voskchat-Setup.exe',
-          version: release.tag_name || null,
-          size: typeof asset.size === 'number' ? asset.size : null,
-          patchUrl: patch?.asset.browser_download_url || null,
-          patchName: patch?.asset.name || null,
-          patchSize: typeof patch?.asset.size === 'number' ? patch.asset.size : null,
-          patchElectronMajor: patch?.electronMajor ?? null,
-          publishedAt: release.published_at || null,
-        };
-        cachedInfo = info;
-        cachedAt = now;
-        return info;
+    const releasePool: GitHubRelease[] = [];
+    if (listRes.status === 'fulfilled' && listRes.value.ok) {
+      const list = (await listRes.value.json()) as GitHubRelease[];
+      if (Array.isArray(list)) {
+        releasePool.push(...list);
+      }
+    }
+    if (latestRes.status === 'fulfilled' && latestRes.value.ok) {
+      const single = (await latestRes.value.json()) as GitHubRelease;
+      if (single && typeof single === 'object') {
+        releasePool.push(single);
       }
     }
 
-    const listRes = await fetch(
-      `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=5`,
-      { headers, signal: AbortSignal.timeout(8000) }
-    );
+    const candidates: DesktopInstallerInfo[] = [];
+    const seenTags = new Set<string>();
+    for (const release of releasePool) {
+      const built = buildInfoFromRelease(release);
+      if (!built) continue;
+      const key = (built.version || built.url || '').toLowerCase();
+      if (key && seenTags.has(key)) continue;
+      if (key) seenTags.add(key);
+      candidates.push(built);
+    }
 
-    if (listRes.ok) {
-      const releases = (await listRes.json()) as GitHubRelease[];
-      if (Array.isArray(releases)) {
-        for (const release of releases) {
-          const asset = pickInstallerAsset(release);
-          if (asset?.browser_download_url) {
-            const patch = pickPatchAsset(release);
-            const info: DesktopInstallerInfo = {
-              available: true,
-              url: asset.browser_download_url,
-              name: asset.name || 'Voskchat-Setup.exe',
-              version: release.tag_name || null,
-              size: typeof asset.size === 'number' ? asset.size : null,
-              patchUrl: patch?.asset.browser_download_url || null,
-              patchName: patch?.asset.name || null,
-              patchSize: typeof patch?.asset.size === 'number' ? patch.asset.size : null,
-              patchElectronMajor: patch?.electronMajor ?? null,
-              publishedAt: release.published_at || null,
-            };
-            cachedInfo = info;
-            cachedAt = now;
-            return info;
-          }
-        }
-      }
+    if (candidates.length > 0) {
+      candidates.sort((a, b) => {
+        const cmp = compareSemverDesc(a.version, b.version);
+        if (cmp !== 0) return cmp;
+        const tA = a.publishedAt ? Date.parse(a.publishedAt) || 0 : 0;
+        const tB = b.publishedAt ? Date.parse(b.publishedAt) || 0 : 0;
+        return tB - tA;
+      });
+      const best = candidates[0];
+      cachedInfo = best;
+      cachedAt = now;
+      return best;
     }
 
     const missing: DesktopInstallerInfo = {
@@ -208,14 +259,16 @@ export async function GET(request: Request): Promise<Response> {
   const wantMeta =
     reqUrl.searchParams.get('meta') === '1' ||
     reqUrl.searchParams.get('check') === '1';
+  const bypassCache =
+    reqUrl.searchParams.has('t') || reqUrl.searchParams.get('fresh') === '1';
 
-  const info = await resolveDesktopInstaller();
+  const info = await resolveDesktopInstaller({ bypassCache });
 
   if (wantMeta) {
     return Response.json(info, {
       status: 200,
       headers: {
-        'Cache-Control': 'public, max-age=60',
+        'Cache-Control': 'no-store, max-age=0',
       },
     });
   }

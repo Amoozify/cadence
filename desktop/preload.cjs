@@ -65,6 +65,15 @@ contextBridge.exposeInMainWorld('voskDesktop', {
     ipcRenderer.on('vosk:notification-reply', handler);
     return () => ipcRenderer.removeListener('vosk:notification-reply', handler);
   },
+  getAutoLaunch: () => ipcRenderer.invoke('vosk:get-auto-launch'),
+  setAutoLaunch: (enabled) =>
+    ipcRenderer.invoke('vosk:set-auto-launch', Boolean(enabled)),
+  onAutoLaunchChange: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = (_event, enabled) => callback(Boolean(enabled));
+    ipcRenderer.on('vosk:auto-launch-changed', handler);
+    return () => ipcRenderer.removeListener('vosk:auto-launch-changed', handler);
+  },
   onNotificationMute: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const handler = (_event, payload) => callback(payload);

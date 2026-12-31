@@ -193,7 +193,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
 
     const syncFromServer = async () => {
       try {
-        const res = await fetch('/api/desktop/download?meta=1', {
+        const res = await fetch(`/api/desktop/download?meta=1&t=${Date.now()}`, {
           cache: 'no-store',
         });
         if (!res.ok) return;
@@ -225,6 +225,13 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               prev?.state === 'downloading' ||
               prev?.state === 'installing' ||
               prev?.state === 'error'
+            ) {
+              return prev;
+            }
+            if (
+              prev?.state === 'available' &&
+              prev.version &&
+              !isNewer(meta.version, prev.version)
             ) {
               return prev;
             }
@@ -268,7 +275,20 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       });
 
     const unsubscribe = bridge.onUpdateStatus?.((next) => {
-      if (mounted && next) setDesktopUpdateStatus(next);
+      if (!mounted || !next) return;
+      setDesktopUpdateStatus((prev) => {
+        if (
+          prev?.state === 'available' &&
+          prev.version &&
+          (next.state === 'up-to-date' ||
+            (next.state === 'available' &&
+              next.version &&
+              isNewer(prev.version, next.version)))
+        ) {
+          return prev;
+        }
+        return next;
+      });
     });
 
     const intervalId = window.setInterval(runCheck, 3 * 60 * 1000);

@@ -44,7 +44,7 @@ const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const GITHUB_LATEST_RELEASE_API =
   'https://api.github.com/repos/Amoozify/cadence/releases/latest';
 const GITHUB_RELEASES_LIST_API =
-  'https://api.github.com/repos/Amoozify/cadence/releases?per_page=5';
+  'https://api.github.com/repos/Amoozify/cadence/releases?per_page=30';
 
 let mainWindow = null;
 let splashWindow = null;
@@ -98,6 +98,98 @@ function readConfigFile() {
 
 function getUserOverridePath() {
   return path.join(app.getPath('userData'), 'server-url.json');
+}
+
+function getDesktopPrefsPath() {
+  return path.join(app.getPath('userData'), 'desktop-prefs.json');
+}
+
+function readDesktopPrefs() {
+  try {
+    const prefsPath = getDesktopPrefsPath();
+    if (!fs.existsSync(prefsPath)) return {};
+    const parsed = JSON.parse(fs.readFileSync(prefsPath, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeDesktopPrefs(nextPrefs) {
+  try {
+    fs.writeFileSync(
+      getDesktopPrefsPath(),
+      JSON.stringify(nextPrefs, null, 2),
+      'utf8'
+    );
+  } catch {
+    // Ignore prefs write errors
+  }
+}
+
+function isAutoLaunchPlatformSupported() {
+  return process.platform === 'win32' || process.platform === 'darwin';
+}
+
+function getAutoLaunchEnabled() {
+  const prefs = readDesktopPrefs();
+  if (typeof prefs.autoLaunch === 'boolean') {
+    return prefs.autoLaunch;
+  }
+  if (app.isPackaged && isAutoLaunchPlatformSupported()) {
+    try {
+      const settings = app.getLoginItemSettings({ path: app.getPath('exe') });
+      if (typeof settings?.openAtLogin === 'boolean') {
+        return settings.openAtLogin;
+      }
+    } catch {
+      // Ignore login item read errors
+    }
+  }
+  return true;
+}
+
+function applyAutoLaunchSetting(enabled, persist = true) {
+  const nextEnabled = Boolean(enabled);
+  if (persist) {
+    const prev = readDesktopPrefs();
+    writeDesktopPrefs({ ...prev, autoLaunch: nextEnabled });
+  }
+  if (app.isPackaged && isAutoLaunchPlatformSupported()) {
+    try {
+      app.setLoginItemSettings({
+        openAtLogin: nextEnabled,
+        path: app.getPath('exe'),
+      });
+    } catch {
+      // Ignore login item write errors
+    }
+  }
+  if (typeof refreshTrayMenu === 'function') {
+    refreshTrayMenu();
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('vosk:auto-launch-changed', nextEnabled);
+  }
+  return nextEnabled;
+}
+
+function syncInitialAutoLaunch() {
+  const prefs = readDesktopPrefs();
+  const desired = typeof prefs.autoLaunch === 'boolean' ? prefs.autoLaunch : true;
+  if (typeof prefs.autoLaunch !== 'boolean') {
+    writeDesktopPrefs({ ...prefs, autoLaunch: desired });
+  }
+  if (app.isPackaged && isAutoLaunchPlatformSupported()) {
+    try {
+      app.setLoginItemSettings({
+        openAtLogin: desired,
+        path: app.getPath('exe'),
+      });
+    } catch {
+      // Ignore login item sync errors
+    }
+  }
 }
 
 function sanitizeHttpUrl(candidate) {
@@ -463,11 +555,42 @@ function buildReleaseCandidate(version, exeAsset, patchInfo) {
   };
 }
 
+function pickHigherReleaseCandidate(currentBest, nextCandidate, appUrl) {
+  if (!nextCandidate || !nextCandidate.url || !nextCandidate.version) return currentBest;
+  if (!isAllowedUpdateUrl(nextCandidate.url, appUrl)) return currentBest;
+  if (!currentBest) return nextCandidate;
+  if (isNewerVersion(nextCandidate.version, currentBest.version)) return nextCandidate;
+  if (
+    !isNewerVersion(currentBest.version, nextCandidate.version) &&
+    nextCandidate.isPatch &&
+    !currentBest.isPatch
+  ) {
+    return nextCandidate;
+  }
+  return currentBest;
+}
+
 async function fetchLatestDesktopReleaseInfo() {
   const appUrl = resolveAppUrl();
-  try {
-    const meta = await fetchJsonWithRedirects(`${appUrl}/api/desktop/download?meta=1`);
-    if (meta && meta.available && meta.url && meta.version) {
+  let best = null;
+
+  const [metaRes, latestRes, listRes] = await Promise.allSettled([
+    fetchJsonWithRedirects(`${appUrl}/api/desktop/download?meta=1&t=${Date.now()}`, {
+      'Cache-Control': 'no-cache',
+    }),
+    fetchJsonWithRedirects(GITHUB_LATEST_RELEASE_API, {
+      Accept: 'application/vnd.github+json',
+      'Cache-Control': 'no-cache',
+    }),
+    fetchJsonWithRedirects(GITHUB_RELEASES_LIST_API, {
+      Accept: 'application/vnd.github+json',
+      'Cache-Control': 'no-cache',
+    }),
+  ]);
+
+  if (metaRes.status === 'fulfilled' && metaRes.value) {
+    const meta = metaRes.value;
+    if (meta.available && meta.url && meta.version) {
       const candidate = buildReleaseCandidate(
         meta.version,
         {
@@ -485,16 +608,19 @@ async function fetchLatestDesktopReleaseInfo() {
             }
           : null
       );
-      if (candidate) return candidate;
+      best = pickHigherReleaseCandidate(best, candidate, appUrl);
     }
-  } catch {
-    // Fall through to direct GitHub Releases check
   }
 
-  try {
-    const release = await fetchJsonWithRedirects(GITHUB_LATEST_RELEASE_API, {
-      Accept: 'application/vnd.github+json',
-    });
+  const ghReleases = [];
+  if (latestRes.status === 'fulfilled' && latestRes.value && typeof latestRes.value === 'object') {
+    ghReleases.push(latestRes.value);
+  }
+  if (listRes.status === 'fulfilled' && Array.isArray(listRes.value)) {
+    ghReleases.push(...listRes.value);
+  }
+
+  for (const release of ghReleases) {
     const asset = pickExeAssetFromRelease(release);
     const patch = pickPatchAssetFromRelease(release);
     if ((asset || patch) && release.tag_name) {
@@ -516,47 +642,11 @@ async function fetchLatestDesktopReleaseInfo() {
             }
           : null
       );
-      if (candidate) return candidate;
+      best = pickHigherReleaseCandidate(best, candidate, appUrl);
     }
-  } catch {
-    // Fall through to releases list check
   }
 
-  try {
-    const releases = await fetchJsonWithRedirects(GITHUB_RELEASES_LIST_API, {
-      Accept: 'application/vnd.github+json',
-    });
-    if (Array.isArray(releases)) {
-      for (const release of releases) {
-        const asset = pickExeAssetFromRelease(release);
-        const patch = pickPatchAssetFromRelease(release);
-        if ((asset || patch) && release.tag_name) {
-          const candidate = buildReleaseCandidate(
-            release.tag_name,
-            asset
-              ? {
-                  url: asset.browser_download_url,
-                  name: asset.name,
-                  size: typeof asset.size === 'number' ? asset.size : null,
-                }
-              : null,
-            patch
-              ? {
-                  url: patch.asset.browser_download_url,
-                  name: patch.asset.name,
-                  size: typeof patch.asset.size === 'number' ? patch.asset.size : null,
-                  electronMajor: patch.electronMajor,
-                }
-              : null
-          );
-          if (candidate) return candidate;
-        }
-      }
-    }
-  } catch {
-    // Offline or no releases yet
-  }
-  return null;
+  return best;
 }
 
 async function checkForDesktopUpdate() {
@@ -800,36 +890,51 @@ function downloadFileWithRedirects(
 function launchWindowsSilentUpdater(installerPath) {
   const tempDir = app.getPath('temp');
   const scriptPath = path.join(tempDir, `voskchat-apply-update-${process.pid}.ps1`);
+  const logPath = path.join(tempDir, 'voskchat-updater.log');
   const currentExe = app.isPackaged ? app.getPath('exe') : '';
   const psScript = [
     'param(',
     '  [int]$TargetPid,',
     '  [string]$InstallerPath,',
-    '  [string]$ExePath',
+    '  [string]$ExePath,',
+    '  [string]$LogPath',
     ')',
     "$ErrorActionPreference = 'SilentlyContinue'",
+    'function Write-Log([string]$Msg) {',
+    '  try { Add-Content -LiteralPath $LogPath -Value ("[" + (Get-Date -Format "HH:mm:ss") + "] " + $Msg) -Encoding UTF8 } catch {}',
+    '}',
+    'Write-Log ("Start EXE update. TargetPid=" + $TargetPid + " ExePath=" + $ExePath)',
     'for ($i = 0; $i -lt 60; $i++) {',
     '  $p = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue',
     '  if (-not $p) { break }',
     '  Start-Sleep -Milliseconds 250',
     '}',
-    'if ($ExePath) {',
-    '  Get-Process | Where-Object { $_.Path -eq $ExePath } | Stop-Process -Force -ErrorAction SilentlyContinue',
-    '  Start-Sleep -Milliseconds 400',
-    '}',
-    "$installArgs = @('/S')",
+    'Get-Process | Where-Object { ($ExePath -and $_.Path -ieq $ExePath) -or $_.ProcessName -eq "Voskchat" } | Stop-Process -Force -ErrorAction SilentlyContinue',
+    'Start-Sleep -Milliseconds 600',
+    '$installArgs = @("/S")',
+    '$exitCode = 1',
     'try {',
     '  $inst = Start-Process -FilePath $InstallerPath -ArgumentList $installArgs -PassThru -Wait',
+    '  if ($inst) { $exitCode = $inst.ExitCode } else { $exitCode = 0 }',
     '} catch {',
-    '  Start-Process -FilePath $InstallerPath -ArgumentList $installArgs -Wait',
+    '  Write-Log ("Standard /S start failed: " + $_.Exception.Message)',
     '}',
-    'Start-Sleep -Milliseconds 500',
+    'Write-Log ("Installer exit code=" + $exitCode)',
+    'if ($exitCode -ne 0) {',
+    '  try {',
+    '    $inst2 = Start-Process -FilePath $InstallerPath -ArgumentList $installArgs -Verb RunAs -PassThru -Wait',
+    '    if ($inst2) { Write-Log ("Elevated installer exit code=" + $inst2.ExitCode) }',
+    '  } catch {',
+    '    Write-Log ("Elevated /S start failed: " + $_.Exception.Message)',
+    '  }',
+    '}',
+    'Start-Sleep -Milliseconds 600',
     '$launchExe = $null',
     '$candidates = @(',
     '  $ExePath,',
-    "  (Join-Path $env:LOCALAPPDATA 'Programs\\Voskchat\\Voskchat.exe'),",
-    "  (Join-Path $env:ProgramFiles 'Voskchat\\Voskchat.exe'),",
-    "  (Join-Path ${env:ProgramFiles(x86)} 'Voskchat\\Voskchat.exe')",
+    '  (Join-Path $env:LOCALAPPDATA "Programs\\Voskchat\\Voskchat.exe"),',
+    '  (Join-Path $env:ProgramFiles "Voskchat\\Voskchat.exe"),',
+    '  (Join-Path ${env:ProgramFiles(x86)} "Voskchat\\Voskchat.exe")',
     ')',
     'foreach ($c in $candidates) {',
     '  if ($c -and (Test-Path -LiteralPath $c)) {',
@@ -837,8 +942,20 @@ function launchWindowsSilentUpdater(installerPath) {
     '    break',
     '  }',
     '}',
+    'Write-Log ("Resolved launchExe=" + $launchExe)',
     'if ($launchExe) {',
-    '  Start-Process -FilePath $launchExe',
+    '  $launchDir = Split-Path -Parent $launchExe',
+    '  try {',
+    '    Start-Process -FilePath $launchExe -WorkingDirectory $launchDir -WindowStyle Normal',
+    '  } catch {',
+    '    Write-Log ("Start-Process launch failed: " + $_.Exception.Message)',
+    '  }',
+    '  Start-Sleep -Milliseconds 1200',
+    '  $running = Get-Process | Where-Object { $_.ProcessName -eq "Voskchat" }',
+    '  if (-not $running) {',
+    '    Write-Log "Voskchat not detected after Start-Process, retrying via explorer.exe"',
+    '    try { Start-Process -FilePath "explorer.exe" -ArgumentList ("`"" + $launchExe + "`"") } catch {}',
+    '  }',
     '}',
     'Remove-Item -LiteralPath $InstallerPath -Force -ErrorAction SilentlyContinue',
     'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue',
@@ -870,6 +987,8 @@ function launchWindowsSilentUpdater(installerPath) {
     installerPath,
     '-ExePath',
     currentExe,
+    '-LogPath',
+    logPath,
   ];
 
   const child = spawn(command, args, {
@@ -883,26 +1002,30 @@ function launchWindowsSilentUpdater(installerPath) {
 function launchWindowsAsarPatchUpdater(newAsarPath, targetAsarPath) {
   const tempDir = app.getPath('temp');
   const scriptPath = path.join(tempDir, `voskchat-apply-patch-${process.pid}.ps1`);
+  const logPath = path.join(tempDir, 'voskchat-updater.log');
   const currentExe = app.isPackaged ? app.getPath('exe') : '';
   const psScript = [
     'param(',
     '  [int]$TargetPid,',
     '  [string]$NewAsarPath,',
     '  [string]$TargetAsarPath,',
-    '  [string]$ExePath',
+    '  [string]$ExePath,',
+    '  [string]$LogPath',
     ')',
     "$ErrorActionPreference = 'SilentlyContinue'",
+    'function Write-Log([string]$Msg) {',
+    '  try { Add-Content -LiteralPath $LogPath -Value ("[" + (Get-Date -Format "HH:mm:ss") + "] " + $Msg) -Encoding UTF8 } catch {}',
+    '}',
+    'Write-Log ("Start ASAR patch. TargetPid=" + $TargetPid + " TargetAsar=" + $TargetAsarPath)',
     'for ($i = 0; $i -lt 60; $i++) {',
     '  $p = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue',
     '  if (-not $p) { break }',
     '  Start-Sleep -Milliseconds 250',
     '}',
-    'if ($ExePath) {',
-    '  Get-Process | Where-Object { $_.Path -eq $ExePath } | Stop-Process -Force -ErrorAction SilentlyContinue',
-    '  Start-Sleep -Milliseconds 350',
-    '}',
+    'Get-Process | Where-Object { ($ExePath -and $_.Path -ieq $ExePath) -or $_.ProcessName -eq "Voskchat" } | Stop-Process -Force -ErrorAction SilentlyContinue',
+    'Start-Sleep -Milliseconds 500',
     '$copied = $false',
-    'for ($attempt = 0; $attempt -lt 8; $attempt++) {',
+    'for ($attempt = 0; $attempt -lt 12; $attempt++) {',
     '  try {',
     '    Copy-Item -LiteralPath $NewAsarPath -Destination $TargetAsarPath -Force -ErrorAction Stop',
     '    $copied = $true',
@@ -912,20 +1035,25 @@ function launchWindowsAsarPatchUpdater(newAsarPath, targetAsarPath) {
     '  }',
     '}',
     'if (-not $copied) {',
+    '  Write-Log "Direct copy blocked, trying elevated copy"',
     '  try {',
     '    $escapedSrc = $NewAsarPath.Replace("\'", "\'\'")',
     '    $escapedDst = $TargetAsarPath.Replace("\'", "\'\'")',
     '    $elevCmd = "Copy-Item -LiteralPath \'$escapedSrc\' -Destination \'$escapedDst\' -Force"',
     '    Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", $elevCmd) -Verb RunAs -Wait',
-    '  } catch {}',
+    '    $copied = $true',
+    '  } catch {',
+    '    Write-Log ("Elevated copy failed: " + $_.Exception.Message)',
+    '  }',
     '}',
-    'Start-Sleep -Milliseconds 250',
+    'Write-Log ("ASAR copied=" + $copied)',
+    'Start-Sleep -Milliseconds 350',
     '$launchExe = $null',
     '$candidates = @(',
     '  $ExePath,',
-    "  (Join-Path $env:LOCALAPPDATA 'Programs\\Voskchat\\Voskchat.exe'),",
-    "  (Join-Path $env:ProgramFiles 'Voskchat\\Voskchat.exe'),",
-    "  (Join-Path ${env:ProgramFiles(x86)} 'Voskchat\\Voskchat.exe')",
+    '  (Join-Path $env:LOCALAPPDATA "Programs\\Voskchat\\Voskchat.exe"),',
+    '  (Join-Path $env:ProgramFiles "Voskchat\\Voskchat.exe"),',
+    '  (Join-Path ${env:ProgramFiles(x86)} "Voskchat\\Voskchat.exe")',
     ')',
     'foreach ($c in $candidates) {',
     '  if ($c -and (Test-Path -LiteralPath $c)) {',
@@ -933,8 +1061,20 @@ function launchWindowsAsarPatchUpdater(newAsarPath, targetAsarPath) {
     '    break',
     '  }',
     '}',
+    'Write-Log ("Resolved launchExe=" + $launchExe)',
     'if ($launchExe) {',
-    '  Start-Process -FilePath $launchExe',
+    '  $launchDir = Split-Path -Parent $launchExe',
+    '  try {',
+    '    Start-Process -FilePath $launchExe -WorkingDirectory $launchDir -WindowStyle Normal',
+    '  } catch {',
+    '    Write-Log ("Start-Process launch failed: " + $_.Exception.Message)',
+    '  }',
+    '  Start-Sleep -Milliseconds 1200',
+    '  $running = Get-Process | Where-Object { $_.ProcessName -eq "Voskchat" }',
+    '  if (-not $running) {',
+    '    Write-Log "Voskchat not detected after Start-Process, retrying via explorer.exe"',
+    '    try { Start-Process -FilePath "explorer.exe" -ArgumentList ("`"" + $launchExe + "`"") } catch {}',
+    '  }',
     '}',
     'Remove-Item -LiteralPath $NewAsarPath -Force -ErrorAction SilentlyContinue',
     'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue',
@@ -967,6 +1107,8 @@ function launchWindowsAsarPatchUpdater(newAsarPath, targetAsarPath) {
     targetAsarPath,
     '-ExePath',
     currentExe,
+    '-LogPath',
+    logPath,
   ];
 
   const child = spawn(command, args, {
@@ -1012,7 +1154,11 @@ async function downloadAndInstallUpdate(candidate = null) {
       !targetUrl ||
       !targetVersion ||
       !isNewerVersion(targetVersion, currentVersion) ||
-      (candidateIsPatch && !targetIsPatch && canApplyAsarDeltaPatch(candidate.electronMajor ?? null));
+      isNewerVersion(candidate.version, targetVersion) ||
+      (!isNewerVersion(targetVersion, candidate.version) &&
+        candidateIsPatch &&
+        !targetIsPatch &&
+        canApplyAsarDeltaPatch(candidate.electronMajor ?? null));
 
     if (shouldUseCandidate) {
       targetUrl = candidate.url;
@@ -1135,11 +1281,16 @@ async function downloadAndInstallUpdate(candidate = null) {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.destroy();
       }
+      try {
+        app.releaseSingleInstanceLock();
+      } catch {
+        // Ignore lock release errors
+      }
       app.quit();
       setTimeout(() => {
         app.exit(0);
       }, 1500);
-    }, 350);
+    }, 500);
 
     return { ok: true };
   } catch (err) {
@@ -1364,19 +1515,8 @@ function createMainWindow() {
   loadLiveApp(mainWindow, appUrl);
 }
 
-function createTray() {
-  const iconPath = getIconPath();
-  if (!iconPath) return;
-
-  const rawIcon = nativeImage.createFromPath(iconPath);
-  const trayIcon =
-    process.platform === 'win32'
-      ? rawIcon
-      : rawIcon.resize({ width: 18, height: 18 });
-
-  tray = new Tray(trayIcon);
-  tray.setToolTip('Voskchat');
-
+function refreshTrayMenu() {
+  if (!tray) return;
   const menu = Menu.buildFromTemplate([
     {
       label: 'Open Voskchat',
@@ -1412,6 +1552,16 @@ function createTray() {
     },
     { type: 'separator' },
     {
+      label: 'Open on PC Startup',
+      type: 'checkbox',
+      checked: getAutoLaunchEnabled(),
+      enabled: isAutoLaunchPlatformSupported(),
+      click: (menuItem) => {
+        applyAutoLaunchSetting(Boolean(menuItem.checked), true);
+      },
+    },
+    { type: 'separator' },
+    {
       label: 'Quit Voskchat',
       click: () => {
         isQuitting = true;
@@ -1421,6 +1571,22 @@ function createTray() {
   ]);
 
   tray.setContextMenu(menu);
+}
+
+function createTray() {
+  const iconPath = getIconPath();
+  if (!iconPath) return;
+
+  const rawIcon = nativeImage.createFromPath(iconPath);
+  const trayIcon =
+    process.platform === 'win32'
+      ? rawIcon
+      : rawIcon.resize({ width: 18, height: 18 });
+
+  tray = new Tray(trayIcon);
+  tray.setToolTip('Voskchat');
+  refreshTrayMenu();
+
   tray.on('double-click', () => {
     if (!mainWindowRevealed && splashWindow && !splashWindow.isDestroyed()) {
       splashWindow.show();
@@ -1705,6 +1871,18 @@ function registerIpc() {
   });
   ipcMain.handle('vosk:get-app-url', () => resolveAppUrl());
   ipcMain.handle('vosk:get-version', () => app.getVersion());
+  ipcMain.handle('vosk:get-auto-launch', () => ({
+    supported: isAutoLaunchPlatformSupported(),
+    enabled: getAutoLaunchEnabled(),
+  }));
+  ipcMain.handle('vosk:set-auto-launch', (_event, enabled) => {
+    const next = applyAutoLaunchSetting(Boolean(enabled), true);
+    return {
+      ok: true,
+      supported: isAutoLaunchPlatformSupported(),
+      enabled: next,
+    };
+  });
   ipcMain.handle('vosk:get-update-status', () => getUpdateSnapshot());
   ipcMain.handle('vosk:check-for-update', () => checkForDesktopUpdate());
   ipcMain.handle('vosk:install-update', (_event, candidate) =>
@@ -1932,6 +2110,7 @@ if (!gotSingleInstanceLock) {
 
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
+    syncInitialAutoLaunch();
     gameDetector = createGameDetector({
       userDataDir: app.getPath('userData'),
       onChange: (activity) => {

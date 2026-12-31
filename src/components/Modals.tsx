@@ -1277,6 +1277,71 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
   const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
   const bannerFileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const desktopStartupBridge =
+    typeof window !== 'undefined'
+      ? (
+          window as unknown as {
+            voskDesktop?: {
+              isDesktop?: boolean;
+              getAutoLaunch?: () => Promise<{ supported?: boolean; enabled?: boolean }>;
+              setAutoLaunch?: (
+                enabled: boolean
+              ) => Promise<{ ok?: boolean; supported?: boolean; enabled?: boolean }>;
+              onAutoLaunchChange?: (cb: (enabled: boolean) => void) => () => void;
+            };
+          }
+        ).voskDesktop
+      : undefined;
+  const isDesktopAppShell = Boolean(desktopStartupBridge?.isDesktop);
+  const canToggleAutoLaunch =
+    isDesktopAppShell &&
+    typeof desktopStartupBridge?.getAutoLaunch === 'function' &&
+    typeof desktopStartupBridge?.setAutoLaunch === 'function';
+  const [autoLaunchEnabled, setAutoLaunchEnabled] = useState(true);
+  const [autoLaunchSupported, setAutoLaunchSupported] = useState(true);
+  const [autoLaunchSaving, setAutoLaunchSaving] = useState(false);
+
+  useEffect(() => {
+    if (!canToggleAutoLaunch || !desktopStartupBridge?.getAutoLaunch) return;
+    let active = true;
+    void desktopStartupBridge
+      .getAutoLaunch()
+      .then((res) => {
+        if (!active || !res) return;
+        if (typeof res.enabled === 'boolean') setAutoLaunchEnabled(res.enabled);
+        if (typeof res.supported === 'boolean') setAutoLaunchSupported(res.supported);
+      })
+      .catch(() => undefined);
+
+    const unsub = desktopStartupBridge.onAutoLaunchChange?.((nextEnabled) => {
+      if (active) setAutoLaunchEnabled(Boolean(nextEnabled));
+    });
+
+    return () => {
+      active = false;
+      unsub?.();
+    };
+  }, [canToggleAutoLaunch, desktopStartupBridge]);
+
+  const handleToggleAutoLaunch = async () => {
+    if (!canToggleAutoLaunch || !desktopStartupBridge?.setAutoLaunch || autoLaunchSaving) {
+      return;
+    }
+    const nextValue = !autoLaunchEnabled;
+    setAutoLaunchEnabled(nextValue);
+    setAutoLaunchSaving(true);
+    try {
+      const res = await desktopStartupBridge.setAutoLaunch(nextValue);
+      if (typeof res?.enabled === 'boolean') {
+        setAutoLaunchEnabled(res.enabled);
+      }
+    } catch {
+      setAutoLaunchEnabled(!nextValue);
+    } finally {
+      setAutoLaunchSaving(false);
+    }
+  };
+
   useEffect(() => {
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !recordingKeyFor && !cropAvatarSrc) {
@@ -1459,7 +1524,18 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
     .map((g) => ({
       ...g,
       items: normalizedSearch
-        ? g.items.filter((item) => item.label.toLowerCase().includes(normalizedSearch))
+        ? g.items.filter((item) => {
+            if (item.label.toLowerCase().includes(normalizedSearch)) return true;
+            if (
+              item.id === 'notifications' &&
+              ['startup', 'boot', 'launch', 'windows', 'desktop', 'sound'].some((kw) =>
+                kw.includes(normalizedSearch) || normalizedSearch.includes(kw)
+              )
+            ) {
+              return true;
+            }
+            return false;
+          })
         : g.items,
     }))
     .filter((g) => g.items.length > 0);
@@ -3110,6 +3186,42 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {isDesktopAppShell && (
+                  <div className="rounded-xl border border-white/[0.07] bg-[#141720] p-5">
+                    <h3 className="text-sm font-semibold text-white">
+                      Desktop Startup &amp; System Behavior
+                    </h3>
+                    <div className="mt-4 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <p className="text-xs font-medium text-white">
+                            Open Voskchat on PC Startup
+                          </p>
+                          <p className="mt-0.5 text-xs text-[#8C93A6]">
+                            {!canToggleAutoLaunch
+                              ? 'Update the desktop app to toggle startup launch directly from Settings.'
+                              : !autoLaunchSupported
+                                ? 'Automatic startup launch is supported on Windows and macOS desktop builds.'
+                                : 'Automatically launch Voskchat whenever your computer turns on.'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!canToggleAutoLaunch || !autoLaunchSupported || autoLaunchSaving}
+                          onClick={handleToggleAutoLaunch}
+                          className={`rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                            autoLaunchEnabled && canToggleAutoLaunch
+                              ? 'border-emerald-400/25 bg-[#48E58B] text-[#0E1310] hover:bg-[#5EF09D]'
+                              : 'border-white/[0.1] bg-white/[0.05] text-[#DDE2EE] hover:bg-white/[0.1]'
+                          }`}
+                        >
+                          {autoLaunchEnabled && canToggleAutoLaunch ? 'Enabled' : 'Disabled'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             ) : tab === 'privacy' ? (
               <div className="space-y-4">

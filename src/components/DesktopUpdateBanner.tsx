@@ -58,14 +58,6 @@ function isNewerSemver(candidate?: string | null, current?: string | null): bool
   return false;
 }
 
-function formatUpdateSize(bytes?: number | null): string | null {
-  if (!bytes || bytes <= 0) return null;
-  if (bytes < 1024 * 1024) {
-    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 function getRunningElectronMajor(bridge: DesktopUpdateBridge | null): number | null {
   if (typeof bridge?.electronMajor === 'number' && bridge.electronMajor > 0) {
     return bridge.electronMajor;
@@ -108,7 +100,7 @@ export const DesktopUpdateBanner: React.FC = () => {
           })
           .catch(() => undefined);
 
-        fetch('/api/desktop/download?meta=1', { cache: 'no-store' })
+        fetch(`/api/desktop/download?meta=1&t=${Date.now()}`, { cache: 'no-store' })
           .then((res) => (res.ok ? res.json() : null))
           .then(
             (
@@ -140,8 +132,14 @@ export const DesktopUpdateBanner: React.FC = () => {
                   if (
                     prev?.state === 'downloading' ||
                     prev?.state === 'installing' ||
-                    prev?.state === 'available' ||
                     prev?.state === 'error'
+                  ) {
+                    return prev;
+                  }
+                  if (
+                    prev?.state === 'available' &&
+                    prev.version &&
+                    !isNewerSemver(meta.version, prev.version)
                   ) {
                     return prev;
                   }
@@ -163,7 +161,19 @@ export const DesktopUpdateBanner: React.FC = () => {
 
     const unsubscribe = bridge.onUpdateStatus?.((next) => {
       if (!mounted || !next) return;
-      setStatus(next);
+      setStatus((prev) => {
+        if (
+          prev?.state === 'available' &&
+          prev.version &&
+          (next.state === 'up-to-date' ||
+            (next.state === 'available' &&
+              next.version &&
+              isNewerSemver(prev.version, next.version)))
+        ) {
+          return prev;
+        }
+        return next;
+      });
       if (next.state === 'downloading' || next.state === 'installing') {
         setLocalDismissed(false);
       } else if (next.state === 'available' && !next.dismissed) {
@@ -204,7 +214,6 @@ export const DesktopUpdateBanner: React.FC = () => {
   const isInstalling = status.state === 'installing';
   const isError = status.state === 'error';
   const progress = Math.max(0, Math.min(100, Math.round(status.progress ?? 0)));
-  const sizeLabel = formatUpdateSize(status.total || status.size);
   const versionLabel = status.version
     ? status.version.startsWith('v')
       ? status.version
@@ -255,7 +264,7 @@ export const DesktopUpdateBanner: React.FC = () => {
           {isInstalling
             ? 'Installing update & restarting...'
             : isDownloading
-              ? `Downloading update... ${progress}%${sizeLabel ? ` (${sizeLabel})` : ''}`
+              ? `Downloading update... ${progress}%`
               : isError
                 ? status.error || 'Update download failed. Please retry.'
                 : 'New update released! Please update'}
