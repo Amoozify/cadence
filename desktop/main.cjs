@@ -348,9 +348,15 @@ function revealMainWindow() {
 
   if (mainWindow && !mainWindow.isDestroyed()) {
     if (mainWindow.isMinimized()) mainWindow.restore();
+    if (process.platform === 'win32') {
+      mainWindow.setAlwaysOnTop(true);
+    }
     mainWindow.show();
     mainWindow.moveTop();
     mainWindow.focus();
+    if (process.platform === 'win32') {
+      mainWindow.setAlwaysOnTop(false);
+    }
     mainWindow.webContents.send('vosk:main-window-revealed');
   }
 
@@ -914,19 +920,25 @@ function getWindowsBatchHelpers() {
     'echo [%TIME%] Resolved LAUNCH_EXE="%LAUNCH_EXE%" >> "%LOG_FILE%"',
     'if not defined LAUNCH_EXE exit /b 1',
     'cd /d "%LAUNCH_DIR%" >nul 2>&1',
-    'explorer.exe "%LAUNCH_EXE%"',
+    'echo [%TIME%] Relaunching via Shell.Application >> "%LOG_FILE%"',
+    'powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "(New-Object -ComObject Shell.Application).ShellExecute($env:LAUNCH_EXE, \'--updated-relaunch\', $env:LAUNCH_DIR, \'open\', 1)" >nul 2>&1',
     'ping -n 4 127.0.0.1 >nul',
     'tasklist /FI "IMAGENAME eq Voskchat.exe" 2>nul | find /I "Voskchat.exe" >nul',
     'if errorlevel 1 (',
-    '  echo [%TIME%] Relaunch fallback via cmd start >> "%LOG_FILE%"',
-    '  start "" "%LAUNCH_EXE%"',
+    '  echo [%TIME%] Relaunch fallback via explorer.exe >> "%LOG_FILE%"',
+    '  explorer.exe "%LAUNCH_EXE%"',
     '  ping -n 4 127.0.0.1 >nul',
     ')',
     'tasklist /FI "IMAGENAME eq Voskchat.exe" 2>nul | find /I "Voskchat.exe" >nul',
     'if errorlevel 1 (',
-    '  echo [%TIME%] Relaunch fallback via PowerShell >> "%LOG_FILE%"',
-    '  powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "Start-Process -FilePath $env:LAUNCH_EXE -WorkingDirectory $env:LAUNCH_DIR -WindowStyle Normal" >nul 2>&1',
-    '  ping -n 3 127.0.0.1 >nul',
+    '  echo [%TIME%] Relaunch fallback via Start-Process >> "%LOG_FILE%"',
+    '  powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "Start-Process -FilePath $env:LAUNCH_EXE -ArgumentList \'--updated-relaunch\' -WorkingDirectory $env:LAUNCH_DIR -WindowStyle Normal" >nul 2>&1',
+    '  ping -n 4 127.0.0.1 >nul',
+    ')',
+    'tasklist /FI "IMAGENAME eq Voskchat.exe" 2>nul | find /I "Voskchat.exe" >nul',
+    'if errorlevel 1 (',
+    '  echo [%TIME%] Relaunch fallback via cmd start >> "%LOG_FILE%"',
+    '  start "" "%LAUNCH_EXE%" --updated-relaunch',
     ')',
     'exit /b 0',
   ];
@@ -986,13 +998,16 @@ function launchWindowsSilentUpdater(installerPath) {
     '  powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "Start-Process -FilePath $env:INSTALLER_PATH -ArgumentList \'/S\' -Verb RunAs -Wait" >nul 2>&1',
     ')',
     '',
-    'for /L %%w in (1,1,25) do (',
-    '  set "NSIS_BUSY=0"',
-    '  tasklist 2>nul | findstr /I "Voskchat-Setup Au_ Un_" >nul && set "NSIS_BUSY=1"',
-    '  call :resolve_exe',
-    '  if defined LAUNCH_EXE if "%NSIS_BUSY%"=="0" goto :exe_ready',
-    '  ping -n 2 127.0.0.1 >nul',
-    ')',
+    'set /a NSIS_WAIT=0',
+    ':wait_nsis',
+    'set /a NSIS_WAIT+=1',
+    'if %NSIS_WAIT% GTR 25 goto :exe_ready',
+    'set "NSIS_BUSY=0"',
+    'tasklist 2>nul | findstr /I "Voskchat-Setup Au_ Un_" >nul && set "NSIS_BUSY=1"',
+    'call :resolve_exe',
+    'if defined LAUNCH_EXE if "%NSIS_BUSY%"=="0" goto :exe_ready',
+    'ping -n 2 127.0.0.1 >nul',
+    'goto :wait_nsis',
     ':exe_ready',
     'call :relaunch_app',
     'del /F /Q "%INSTALLER_PATH%" >nul 2>&1',
@@ -2066,7 +2081,17 @@ function registerIpc() {
   });
 }
 
-const gotSingleInstanceLock = app.requestSingleInstanceLock();
+let gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock && process.argv.includes('--updated-relaunch')) {
+  for (let retry = 0; retry < 10 && !gotSingleInstanceLock; retry += 1) {
+    try {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
+    } catch {
+      break;
+    }
+    gotSingleInstanceLock = app.requestSingleInstanceLock();
+  }
+}
 if (!gotSingleInstanceLock) {
   app.quit();
 } else {
