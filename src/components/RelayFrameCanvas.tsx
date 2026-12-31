@@ -8,6 +8,7 @@ interface RelayFrameCanvasProps {
     cb: (dataUrl: string) => void
   ) => () => void;
   onHasFrameChange?: (hasFrame: boolean) => void;
+  onFrameSizeChange?: (width: number, height: number) => void;
   className?: string;
   ariaLabel?: string;
 }
@@ -26,6 +27,7 @@ export const RelayFrameCanvas: React.FC<RelayFrameCanvasProps> = React.memo(
     relayFrameUrl,
     subscribeRelayFrame,
     onHasFrameChange,
+    onFrameSizeChange,
     className = '',
     ariaLabel,
   }) => {
@@ -34,14 +36,18 @@ export const RelayFrameCanvas: React.FC<RelayFrameCanvasProps> = React.memo(
     const decodingRef = useRef(false);
     const pendingUrlRef = useRef<string | null>(null);
     const lastDrawnUrlRef = useRef<string | null>(null);
+    const lastSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
     const hasFrameRef = useRef(false);
     const mountedRef = useRef(true);
     const onHasFrameChangeRef = useRef(onHasFrameChange);
     onHasFrameChangeRef.current = onHasFrameChange;
+    const onFrameSizeChangeRef = useRef(onFrameSizeChange);
+    onFrameSizeChangeRef.current = onFrameSizeChange;
 
     const resetCanvas = () => {
       pendingUrlRef.current = null;
       lastDrawnUrlRef.current = null;
+      lastSizeRef.current = { w: 0, h: 0 };
       decodingRef.current = false;
       if (hasFrameRef.current) {
         hasFrameRef.current = false;
@@ -71,6 +77,10 @@ export const RelayFrameCanvas: React.FC<RelayFrameCanvasProps> = React.memo(
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
+      }
+      if (lastSizeRef.current.w !== w || lastSizeRef.current.h !== h) {
+        lastSizeRef.current = { w, h };
+        onFrameSizeChangeRef.current?.(w, h);
       }
       ctx.drawImage(img, 0, 0, w, h);
       lastDrawnUrlRef.current = url;

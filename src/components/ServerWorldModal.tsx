@@ -364,6 +364,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   const remoteFrameCtxRef = useRef<CanvasRenderingContext2D | null>(null);
   const remoteFrameImgRef = useRef<HTMLImageElement | null>(null);
   const remoteFrameBusyRef = useRef<boolean>(false);
+  const remoteFrameBusySinceRef = useRef<number>(0);
   const remoteStreamIdRef = useRef<string>('');
   const remoteAudioCtxRef = useRef<AudioContext | null>(null);
   const remoteAudioNextTimeRef = useRef<number>(0);
@@ -575,6 +576,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     remoteStreamIdRef.current = '';
     remoteAudioNextTimeRef.current = 0;
     remoteFrameBusyRef.current = false;
+    remoteFrameBusySinceRef.current = 0;
   }, []);
 
   const stopVideoPlayback = useCallback(() => {
@@ -719,24 +721,27 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     [stopRelay]
   );
 
-  const ensureRemoteFrameCanvas = useCallback((title?: string) => {
+  const ensureRemoteFrameCanvas = useCallback((title?: string, streamKey?: string) => {
+    const isNewCanvas = !remoteFrameCanvasRef.current;
+    const isNewStream = Boolean(streamKey && remoteStreamIdRef.current !== streamKey);
     if (!remoteFrameCanvasRef.current) {
       const c = document.createElement('canvas');
       c.width = 480;
       c.height = 270;
-      const ctx = c.getContext('2d');
-      if (ctx) {
-        ctx.fillStyle = '#0c0717';
-        ctx.fillRect(0, 0, c.width, c.height);
-        ctx.fillStyle = '#c4b5fd';
-        ctx.font = 'bold 20px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(title || 'Receiving Shared Video...', c.width / 2, c.height / 2);
-      }
       remoteFrameCanvasRef.current = c;
-      remoteFrameCtxRef.current = ctx;
+      remoteFrameCtxRef.current = c.getContext('2d');
     }
-    return remoteFrameCanvasRef.current;
+    const c = remoteFrameCanvasRef.current;
+    const ctx = remoteFrameCtxRef.current;
+    if (ctx && (isNewCanvas || isNewStream)) {
+      ctx.fillStyle = '#0c0717';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.fillStyle = '#c4b5fd';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(title || 'Receiving Shared Video...', c.width / 2, c.height / 2);
+    }
+    return c;
   }, []);
 
   const loadRemoteVideoOnWall = useCallback(
@@ -746,6 +751,23 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
 
       // Case B: Sender is live-streaming a local file via WebSocket frames + PCM audio
       if (!tv.url && tv.isBlobStream) {
+        // Never treat echoed updates for our own active local blob stream as a remote stream
+        const isOwnLocalStream =
+          Boolean(fileUrlRef.current) &&
+          (tv.streamOwnerUid === selfMember.uid ||
+            (!tv.streamOwnerUid && Boolean(relaySessionIdRef.current)));
+        if (isOwnLocalStream) {
+          return;
+        }
+        const incomingStreamId = tv.streamOwnerUid || 'stream';
+        if (
+          remoteStreamIdRef.current === incomingStreamId &&
+          remoteFrameCanvasRef.current &&
+          !relaySessionIdRef.current
+        ) {
+          setVideoPlaying(tv.isPlaying);
+          return;
+        }
         stopRelay();
         destroyHls();
         remoteVideoUrlRef.current = '';
@@ -755,8 +777,8 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
           URL.revokeObjectURL(fileUrlRef.current);
           fileUrlRef.current = null;
         }
-        const canvas = ensureRemoteFrameCanvas(tv.title);
-        remoteStreamIdRef.current = tv.streamOwnerUid || 'stream';
+        const canvas = ensureRemoteFrameCanvas(tv.title, incomingStreamId);
+        remoteStreamIdRef.current = incomingStreamId;
         setTheaterExpanded(false);
         setVideoError(null);
         setVideoPlaying(tv.isPlaying);
@@ -886,7 +908,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         }
       }
     },
-    [destroyHls, ensureRemoteFrameCanvas, showNotice, stopRelay, stopRemoteFrameReceiver]
+    [destroyHls, ensureRemoteFrameCanvas, selfMember.uid, showNotice, stopRelay, stopRemoteFrameReceiver]
   );
 
   // Real cross-browser & cross-device multiplayer room sync (WebSocket hub + BroadcastChannel mirror)
@@ -928,8 +950,13 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
           const curDesign = designRef.current;
           if (lastDesignStampRef.current > 0 || curDesign.tvState.mode !== 'idle') {
             const tv = curDesign.tvState;
+            const isLocalBlobViewer =
+              tv.mode === 'video' &&
+              !tv.url &&
+              Boolean(tv.isBlobStream) &&
+              tv.streamOwnerUid !== selfMember.uid;
             const liveTimeSec =
-              tv.mode === 'video' && videoRef.current
+              tv.mode === 'video' && !isLocalBlobViewer && videoRef.current
                 ? videoRef.current.currentTime || tv.playbackTimeSec || 0
                 : tv.playbackTimeSec;
             client.sendDesign(
@@ -966,23 +993,51 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
           ) {
             return;
           }
+          const currentTv = designRef.current.tvState;
+          const incomingTv = incomingDesign.tvState;
+          const isEchoOfOwnBlob =
+            Boolean(fileUrlRef.current) &&
+            incomingTv.mode === 'video' &&
+            !incomingTv.url &&
+            Boolean(incomingTv.isBlobStream) &&
+            (incomingTv.streamOwnerUid === selfMember.uid ||
+              (!incomingTv.streamOwnerUid && Boolean(relaySessionIdRef.current)));
+          const effectiveDesign: ServerWorldDesign = isEchoOfOwnBlob
+            ? {
+                ...incomingDesign,
+                tvState: {
+                  ...currentTv,
+                  playbackTimeSec:
+                    videoRef.current?.currentTime || currentTv.playbackTimeSec || 0,
+                },
+              }
+            : incomingDesign;
           lastDesignStampRef.current = adjustedStamp;
           designRevRef.current = Math.max(
             designRevRef.current,
-            incomingDesign.tvState?.rev ?? 0
+            effectiveDesign.tvState?.rev ?? 0
           );
-          setDesign(incomingDesign);
-          saveServerWorldDesign(server.id, incomingDesign);
-          controllerRef.current?.updateDesign(incomingDesign);
-          if (incomingDesign.tvState.mode === 'video') {
-            void loadRemoteVideoOnWall(incomingDesign.tvState, senderNowMs);
+          setDesign(effectiveDesign);
+          saveServerWorldDesign(server.id, effectiveDesign);
+          controllerRef.current?.updateDesign(effectiveDesign);
+          if (isEchoOfOwnBlob) {
+            return;
+          }
+          if (effectiveDesign.tvState.mode === 'video') {
+            void loadRemoteVideoOnWall(effectiveDesign.tvState, senderNowMs);
           } else {
             stopVideoPlayback();
           }
         },
         onTvFrame: (packet: ServerWorldTvFramePacket) => {
           const tv = designRef.current.tvState;
-          if (tv.mode !== 'video' || tv.url) return;
+          if (
+            tv.mode !== 'video' ||
+            tv.url ||
+            tv.streamOwnerUid === selfMember.uid
+          ) {
+            return;
+          }
 
           if (typeof packet.currentTimeSec === 'number') {
             setVideoCurrentTime(packet.currentTimeSec);
@@ -991,17 +1046,26 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
             setVideoDuration(packet.durationSec);
           }
 
+          const nowMs = Date.now();
+          if (remoteFrameBusyRef.current && nowMs - remoteFrameBusySinceRef.current > 2000) {
+            remoteFrameBusyRef.current = false;
+          }
+
           if (!remoteFrameBusyRef.current) {
             remoteFrameBusyRef.current = true;
-            const canvas = ensureRemoteFrameCanvas(tv.title);
-            const ctx = remoteFrameCtxRef.current;
-            if (!remoteFrameImgRef.current) {
-              remoteFrameImgRef.current = new Image();
+            remoteFrameBusySinceRef.current = nowMs;
+            const incomingKey = tv.streamOwnerUid || packet.uid;
+            const canvas = ensureRemoteFrameCanvas(tv.title, incomingKey);
+            if (remoteStreamIdRef.current !== incomingKey) {
+              remoteStreamIdRef.current = incomingKey;
+              controllerRef.current?.attachCanvasSource(canvas, tv.title);
             }
-            const img = remoteFrameImgRef.current;
+            const ctx = remoteFrameCtxRef.current;
+            const img = new Image();
             img.onload = () => {
               remoteFrameBusyRef.current = false;
-              if (ctx) {
+              remoteFrameImgRef.current = img;
+              if (ctx && img.naturalWidth > 0 && img.naturalHeight > 0) {
                 ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
                 controllerRef.current?.markCanvasSourceUpdated();
               }
@@ -1938,6 +2002,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
             .then((r2Url) => {
               if (!r2Url || relaySessionIdRef.current !== relayId) return;
               stopRelay();
+              remoteVideoUrlRef.current = r2Url;
               commitDesign((d) => ({
                 ...d,
                 tvState: {
@@ -2491,7 +2556,10 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         ref={videoRef}
         playsInline
         crossOrigin="anonymous"
-        className="hidden"
+        aria-hidden="true"
+        className="pointer-events-none fixed left-0 top-0 h-px w-px opacity-0"
+        onPlay={() => setVideoPlaying(true)}
+        onPause={() => setVideoPlaying(false)}
         onLoadedMetadata={(e) => {
           const v = e.currentTarget;
           if (needsStartResetRef.current) {

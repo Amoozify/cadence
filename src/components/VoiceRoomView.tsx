@@ -166,6 +166,7 @@ const ScreenShareVideoCard: React.FC<{
   viewers?: MemberPresence[];
   onInspectMember?: (member: MemberPresence) => void;
   onStopWatching?: () => void;
+  isSingleShare?: boolean;
 }> = React.memo(
   ({
     peerUid,
@@ -179,12 +180,20 @@ const ScreenShareVideoCard: React.FC<{
     viewers = [],
     onInspectMember,
     onStopWatching,
+    isSingleShare = true,
   }) => {
+    const slotRef = useRef<HTMLDivElement | null>(null);
+    const headerRef = useRef<HTMLDivElement | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [hasFrames, setHasFrames] = useState(false);
     const [hasRelayImg, setHasRelayImg] = useState(Boolean(relayFrameUrl));
+    const [videoRatio, setVideoRatio] = useState<number | null>(null);
+    const [relayRatio, setRelayRatio] = useState<number | null>(null);
+    const [fittedSize, setFittedSize] = useState<{ width: number; height: number } | null>(
+      null
+    );
     const qualityStats = useStreamQualityStats(
       videoRef,
       stream,
@@ -194,11 +203,78 @@ const ScreenShareVideoCard: React.FC<{
       getVideoStats
     );
 
+    const updateVideoRatio = (width: number, height: number) => {
+      if (width <= 0 || height <= 0) return;
+      const next = width / height;
+      setVideoRatio((prev) => (prev && Math.abs(prev - next) < 0.005 ? prev : next));
+    };
+
+    const handleRelayFrameSizeChange = React.useCallback(
+      (width: number, height: number) => {
+        if (width <= 0 || height <= 0) return;
+        const next = width / height;
+        setRelayRatio((prev) => (prev && Math.abs(prev - next) < 0.005 ? prev : next));
+      },
+      []
+    );
+
     useEffect(() => {
       if (!relayFrameUrl && !subscribeRelayFrame) {
         setHasRelayImg(false);
+        setRelayRatio(null);
       }
     }, [relayFrameUrl, subscribeRelayFrame]);
+
+    const activeAspectRatio = hasFrames
+      ? videoRatio ?? relayRatio ?? 16 / 9
+      : hasRelayImg || Boolean(relayFrameUrl)
+        ? relayRatio ?? videoRatio ?? 16 / 9
+        : 16 / 9;
+
+    useEffect(() => {
+      const slot = slotRef.current;
+      if (!slot || isFullscreen) return;
+
+      const computeFit = () => {
+        const availW = slot.clientWidth;
+        if (availW <= 0) return;
+        const headerH = headerRef.current?.offsetHeight ?? 44;
+        // Account for 2px border on each side plus the 4px solid ink drop shadow.
+        const chromeX = 8;
+        const chromeY = 8;
+        const maxVideoW = Math.max(160, availW - chromeX);
+        const maxStageH = isSingleShare
+          ? Math.max(220, slot.clientHeight - chromeY)
+          : Math.min(Math.round(window.innerHeight * 0.56), 540);
+        const maxVideoH = Math.max(140, maxStageH - headerH);
+
+        let videoW = maxVideoW;
+        let videoH = videoW / activeAspectRatio;
+        if (videoH > maxVideoH) {
+          videoH = maxVideoH;
+          videoW = videoH * activeAspectRatio;
+        }
+        const nextW = Math.floor(videoW);
+        const nextH = Math.floor(videoH);
+        setFittedSize((prev) =>
+          prev && prev.width === nextW && prev.height === nextH
+            ? prev
+            : { width: nextW, height: nextH }
+        );
+      };
+
+      computeFit();
+      const observer = new ResizeObserver(computeFit);
+      observer.observe(slot);
+      if (headerRef.current) {
+        observer.observe(headerRef.current);
+      }
+      window.addEventListener('resize', computeFit);
+      return () => {
+        observer.disconnect();
+        window.removeEventListener('resize', computeFit);
+      };
+    }, [activeAspectRatio, isFullscreen, isSingleShare]);
 
   const confirmedTrackIdRef = useRef<string | null>(null);
 
@@ -207,6 +283,7 @@ const ScreenShareVideoCard: React.FC<{
     if (!el || !stream) {
       confirmedTrackIdRef.current = null;
       setHasFrames(false);
+      setVideoRatio(null);
       if (el) el.srcObject = null;
       return;
     }
@@ -235,6 +312,7 @@ const ScreenShareVideoCard: React.FC<{
 
     const checkFrames = () => {
       if (el.videoWidth > 0 && el.videoHeight > 0) {
+        updateVideoRatio(el.videoWidth, el.videoHeight);
         setHasFrames(true);
         if (peerUid && nextTrackId && confirmedTrackIdRef.current !== nextTrackId) {
           confirmedTrackIdRef.current = nextTrackId;
@@ -302,108 +380,147 @@ const ScreenShareVideoCard: React.FC<{
 
   return (
     <div
-      ref={containerRef}
-      className={`relative flex flex-col overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#11131C] shadow-[4px_4px_0px_#11131C] transition-all dark:border-[#353D5E] dark:shadow-[4px_4px_0px_#06070C] ${
+      ref={slotRef}
+      className={
         isFullscreen
-          ? 'fixed inset-0 z-50 h-[100dvh] w-full rounded-none border-0'
-          : 'flex-1 min-h-[300px] w-full'
-      }`}
+          ? 'contents'
+          : `flex w-full items-center justify-center ${
+              isSingleShare ? 'min-h-0 flex-1' : ''
+            }`
+      }
     >
-      {/* Top Video Header Bar */}
-      <div className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-[#11131C] bg-[#4B55F6] px-4 py-2 text-xs font-extrabold text-white dark:border-[#323958]">
-        <div className="flex flex-wrap items-center gap-2">
-          <span>{title}</span>
-          <StreamQualityBadge stats={qualityStats} />
-          <StreamViewersBadge
-            viewers={viewers}
-            align="left"
-            onInspectMember={onInspectMember}
-          />
-        </div>
-        <div className="flex items-center gap-2">
-          {onStopWatching && (
+      <div
+        ref={containerRef}
+        style={
+          isFullscreen || !fittedSize
+            ? undefined
+            : { width: `${fittedSize.width + 4}px` }
+        }
+        className={`relative flex flex-col overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#11131C] shadow-[4px_4px_0px_#11131C] transition-[border-radius,box-shadow] dark:border-[#353D5E] dark:shadow-[4px_4px_0px_#06070C] ${
+          isFullscreen
+            ? 'fixed inset-0 z-50 h-[100dvh] w-full rounded-none border-0'
+            : 'max-w-full shrink-0'
+        }`}
+      >
+        {/* Top Video Header Bar */}
+        <div
+          ref={headerRef}
+          className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-[#11131C] bg-[#4B55F6] px-3.5 py-2 text-xs font-extrabold text-white dark:border-[#323958]"
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="truncate">{title}</span>
+            <StreamQualityBadge stats={qualityStats} />
+            <StreamViewersBadge
+              viewers={viewers}
+              align="left"
+              onInspectMember={onInspectMember}
+            />
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {onStopWatching && (
+              <button
+                type="button"
+                onClick={onStopWatching}
+                aria-label="Don't Watch Stream"
+                title="Don't Watch Stream"
+                className="flex h-7 items-center gap-1.5 rounded-lg border border-[#11131C] bg-[#F43F5E] px-2.5 text-[11px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] transition-colors hover:bg-[#E11D48]"
+              >
+                <EyeOff className="h-3.5 w-3.5" />
+                <span>Don&apos;t Watch Stream</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={onStopWatching}
-              aria-label="Don't Watch Stream"
-              title="Don't Watch Stream"
-              className="flex h-7 items-center gap-1.5 rounded-lg border border-[#11131C] bg-[#F43F5E] px-2.5 text-[11px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] transition-colors hover:bg-[#E11D48]"
+              onClick={() => void toggleFullscreen()}
+              aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+              title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+              className="flex h-7 items-center gap-1.5 rounded-lg border border-[#11131C] bg-white/20 px-2.5 text-[11px] font-bold text-white shadow-[1px_1px_0px_#11131C] transition-colors hover:bg-white hover:text-[#11131C]"
             >
-              <EyeOff className="h-3.5 w-3.5" />
-              <span>Don&apos;t Watch Stream</span>
+              {isFullscreen ? (
+                <>
+                  <Minimize2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Exit Fullscreen</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Fullscreen</span>
+                </>
+              )}
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => void toggleFullscreen()}
-            aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-            title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-            className="flex h-7 items-center gap-1.5 rounded-lg border border-[#11131C] bg-white/20 px-2.5 text-[11px] font-bold text-white shadow-[1px_1px_0px_#11131C] transition-colors hover:bg-white hover:text-[#11131C]"
-          >
-            {isFullscreen ? (
-              <>
-                <Minimize2 className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Exit Fullscreen</span>
-              </>
-            ) : (
-              <>
-                <Maximize2 className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Fullscreen</span>
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Screen Share Video Stream */}
-      <div className="relative min-h-0 flex-1 bg-black">
-        <video
-          ref={videoRef}
-          autoPlay
-          muted
-          playsInline
-          onLoadedData={() => {
-            if (
-              videoRef.current &&
-              videoRef.current.videoWidth > 0 &&
-              videoRef.current.videoHeight > 0
-            ) {
-              setHasFrames(true);
-            }
-          }}
-          onResize={() => {
-            if (
-              videoRef.current &&
-              videoRef.current.videoWidth > 0 &&
-              videoRef.current.videoHeight > 0
-            ) {
-              setHasFrames(true);
-            }
-          }}
-          className={`absolute inset-0 h-full w-full object-contain ${
-            !hasFrames && (hasRelayImg || Boolean(relayFrameUrl))
-              ? 'opacity-0'
-              : 'opacity-100'
-          }`}
-        />
-        <RelayFrameCanvas
-          peerUid={peerUid}
-          relayFrameUrl={relayFrameUrl}
-          subscribeRelayFrame={subscribeRelayFrame}
-          onHasFrameChange={setHasRelayImg}
-          ariaLabel={title}
-          className={`absolute inset-0 h-full w-full object-contain ${
-            !hasFrames && (hasRelayImg || Boolean(relayFrameUrl))
-              ? 'opacity-100'
-              : 'pointer-events-none opacity-0'
-          }`}
-        />
-        {!hasFrames && !hasRelayImg && !relayFrameUrl && (
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#0B0D14]/90 px-4 text-center text-xs font-bold text-[#B8C1E6]">
-            <MonitorUp className="h-7 w-7 animate-pulse text-[#8B95FF]" />
-            <span>Connecting to video stream...</span>
           </div>
-        )}
+        </div>
+
+        {/* Screen Share Video Stream */}
+        <div
+          style={
+            isFullscreen
+              ? undefined
+              : fittedSize
+                ? { height: `${fittedSize.height}px` }
+                : { aspectRatio: String(activeAspectRatio) }
+          }
+          className={`relative w-full bg-black ${
+            isFullscreen ? 'min-h-0 flex-1' : ''
+          }`}
+        >
+          <video
+            ref={videoRef}
+            autoPlay
+            muted
+            playsInline
+            onLoadedData={() => {
+              if (
+                videoRef.current &&
+                videoRef.current.videoWidth > 0 &&
+                videoRef.current.videoHeight > 0
+              ) {
+                updateVideoRatio(
+                  videoRef.current.videoWidth,
+                  videoRef.current.videoHeight
+                );
+                setHasFrames(true);
+              }
+            }}
+            onResize={() => {
+              if (
+                videoRef.current &&
+                videoRef.current.videoWidth > 0 &&
+                videoRef.current.videoHeight > 0
+              ) {
+                updateVideoRatio(
+                  videoRef.current.videoWidth,
+                  videoRef.current.videoHeight
+                );
+                setHasFrames(true);
+              }
+            }}
+            className={`absolute inset-0 h-full w-full object-contain ${
+              !hasFrames && (hasRelayImg || Boolean(relayFrameUrl))
+                ? 'opacity-0'
+                : 'opacity-100'
+            }`}
+          />
+          <RelayFrameCanvas
+            peerUid={peerUid}
+            relayFrameUrl={relayFrameUrl}
+            subscribeRelayFrame={subscribeRelayFrame}
+            onHasFrameChange={setHasRelayImg}
+            onFrameSizeChange={handleRelayFrameSizeChange}
+            ariaLabel={title}
+            className={`absolute inset-0 h-full w-full object-contain ${
+              !hasFrames && (hasRelayImg || Boolean(relayFrameUrl))
+                ? 'opacity-100'
+                : 'pointer-events-none opacity-0'
+            }`}
+          />
+          {!hasFrames && !hasRelayImg && !relayFrameUrl && (
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#0B0D14]/90 px-4 text-center text-xs font-bold text-[#B8C1E6]">
+              <MonitorUp className="h-7 w-7 animate-pulse text-[#8B95FF]" />
+              <span>Connecting to video stream...</span>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1042,44 +1159,59 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
         )}
 
         {/* Live Screen Shares + Multi-Camera Watch Grid (PiP Side-by-Side) + Reaction Bursts */}
-        {hasVisibleScreenShare && (
-          <div className="flex flex-col gap-2">
+        {hasVisibleScreenShare && (() => {
+          const totalVisibleShares =
+            (isSharingScreen && screenStream ? 1 : 0) + visibleRemoteShares.length;
+          const isSingleShare =
+            totalVisibleShares === 1 && !showMemberTilesWhileSharing;
+          return (
             <div
-              className={
-                watchGridMode
-                  ? 'grid grid-cols-1 gap-3 lg:grid-cols-[1fr_240px]'
-                  : 'flex flex-col gap-3'
-              }
+              className={`flex flex-col gap-2 ${
+                isSingleShare ? 'min-h-0 flex-1' : ''
+              }`}
             >
-              <div className="relative flex flex-col gap-3 overflow-hidden rounded-2xl">
-                {isSharingScreen && screenStream && (
-                  <ScreenShareVideoCard
-                    title="You are sharing your screen"
-                    stream={screenStream}
-                    viewers={selfStreamViewers}
-                    onInspectMember={onInspectMember}
-                  />
-                )}
+              <div
+                className={`${isSingleShare ? 'min-h-0 flex-1' : ''} ${
+                  watchGridMode
+                    ? 'grid grid-cols-1 gap-3 lg:grid-cols-[1fr_240px]'
+                    : 'flex flex-col gap-3'
+                }`}
+              >
+                <div
+                  className={`relative flex flex-col items-center justify-center gap-3 overflow-hidden rounded-2xl ${
+                    isSingleShare ? 'min-h-0 flex-1 w-full' : ''
+                  }`}
+                >
+                  {isSharingScreen && screenStream && (
+                    <ScreenShareVideoCard
+                      title="You are sharing your screen"
+                      stream={screenStream}
+                      viewers={selfStreamViewers}
+                      onInspectMember={onInspectMember}
+                      isSingleShare={isSingleShare}
+                    />
+                  )}
 
-                {visibleRemoteShares.map((share) => (
-                  <ScreenShareVideoCard
-                    key={share.uid}
-                    peerUid={share.uid}
-                    title={`${share.displayName}'s Screen`}
-                    stream={share.stream}
-                    relayFrameUrl={share.relayFrameUrl}
-                    subscribeRelayFrame={subscribeRelayFrame}
-                    subscribeRelayStats={subscribeRelayStats}
-                    getVideoStats={getVideoStats}
-                    onP2pVideoLive={onP2pVideoLive}
-                    viewers={share.viewers ?? []}
-                    onInspectMember={onInspectMember}
-                    onStopWatching={() => handleHideStream(share.uid)}
-                  />
-                ))}
+                  {visibleRemoteShares.map((share) => (
+                    <ScreenShareVideoCard
+                      key={share.uid}
+                      peerUid={share.uid}
+                      title={`${share.displayName}'s Screen`}
+                      stream={share.stream}
+                      relayFrameUrl={share.relayFrameUrl}
+                      subscribeRelayFrame={subscribeRelayFrame}
+                      subscribeRelayStats={subscribeRelayStats}
+                      getVideoStats={getVideoStats}
+                      onP2pVideoLive={onP2pVideoLive}
+                      viewers={share.viewers ?? []}
+                      onInspectMember={onInspectMember}
+                      onStopWatching={() => handleHideStream(share.uid)}
+                      isSingleShare={isSingleShare}
+                    />
+                  ))}
 
-                <VideoReactionBurstsLayer bursts={reactionBursts} />
-              </div>
+                  <VideoReactionBurstsLayer bursts={reactionBursts} />
+                </div>
 
               {watchGridMode && (
                 <aside className="flex flex-row gap-2 overflow-x-auto lg:flex-col lg:overflow-y-auto">
@@ -1111,9 +1243,10 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                   })}
                 </aside>
               )}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {!hasVisibleScreenShare && reactionBursts.length > 0 && (
           <div className="pointer-events-none fixed inset-0 z-40">

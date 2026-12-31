@@ -2062,8 +2062,67 @@ export function createServerWorldScene(
   const screenCanvasTex = new THREE.CanvasTexture(screenCanvas);
   screenCanvasTex.colorSpace = THREE.SRGBColorSpace;
   screenCanvasTex.anisotropy = maxAniso;
-  let activeVideoTex: THREE.VideoTexture | null = null;
+  let activeVideoTex: THREE.Texture | null = null;
+  let activeVideoEl: HTMLVideoElement | null = null;
+  let activeVideoMirrorCanvas: HTMLCanvasElement | null = null;
+  let activeVideoMirrorCtx: CanvasRenderingContext2D | null = null;
+  let activeVideoUsingMirror = false;
+  let hasBlittedVideoFrame = false;
+  let detachVideoListeners: (() => void) | null = null;
   let activeCanvasTex: THREE.CanvasTexture | null = null;
+
+  const blitVideoFrame = (force = false) => {
+    if (!activeVideoUsingMirror || !activeVideoEl || !activeVideoMirrorCanvas || !activeVideoMirrorCtx || !activeVideoTex) {
+      return;
+    }
+    const v = activeVideoEl;
+    if (v.readyState < 2 || v.videoWidth <= 0 || v.videoHeight <= 0) {
+      return;
+    }
+    // Keep the last decoded frame frozen while paused unless a seek/load explicitly requested a refresh
+    if (!force && v.paused && hasBlittedVideoFrame) {
+      return;
+    }
+    const maxW = 1280;
+    const maxH = 720;
+    const scale = Math.min(1, maxW / v.videoWidth, maxH / v.videoHeight);
+    const targetW = Math.max(2, Math.round(v.videoWidth * scale));
+    const targetH = Math.max(2, Math.round(v.videoHeight * scale));
+    if (activeVideoMirrorCanvas.width !== targetW || activeVideoMirrorCanvas.height !== targetH) {
+      activeVideoMirrorCanvas.width = targetW;
+      activeVideoMirrorCanvas.height = targetH;
+    }
+    try {
+      activeVideoMirrorCtx.drawImage(v, 0, 0, targetW, targetH);
+      hasBlittedVideoFrame = true;
+      activeVideoTex.needsUpdate = true;
+    } catch {
+      // Fallback to direct VideoTexture if cross-origin stream restricts canvas draw
+      activeVideoUsingMirror = false;
+      activeVideoTex.dispose();
+      const vt = new THREE.VideoTexture(v);
+      vt.colorSpace = THREE.SRGBColorSpace;
+      activeVideoTex = vt;
+      screenDisplayMat.map = vt;
+      screenDisplayMat.needsUpdate = true;
+    }
+  };
+
+  const cleanupVideoAttachment = () => {
+    if (detachVideoListeners) {
+      detachVideoListeners();
+      detachVideoListeners = null;
+    }
+    activeVideoEl = null;
+    activeVideoUsingMirror = false;
+    hasBlittedVideoFrame = false;
+    if (activeVideoTex) {
+      activeVideoTex.dispose();
+      activeVideoTex = null;
+    }
+    activeVideoMirrorCanvas = null;
+    activeVideoMirrorCtx = null;
+  };
 
   const screenFrame = new THREE.Mesh(
     new THREE.BoxGeometry(13.6, 7.7, 0.22),
@@ -4216,7 +4275,9 @@ export function createServerWorldScene(
     dustPoints.rotation.y = elapsed * 0.012;
 
     screenAccum += dt;
-    if (!activeVideoTex && !activeCanvasTex && screenAccum >= 0.05) {
+    if (activeVideoTex && activeVideoUsingMirror) {
+      blitVideoFrame(false);
+    } else if (!activeVideoTex && !activeCanvasTex && screenAccum >= 0.05) {
       screenAccum = 0;
       drawScreenCanvas(screenCtx, screenCanvas.width, screenCanvas.height, elapsed, serverName, design);
       screenCanvasTex.needsUpdate = true;
@@ -4546,15 +4607,51 @@ export function createServerWorldScene(
         activeCanvasTex.dispose();
         activeCanvasTex = null;
       }
-      if (activeVideoTex) {
-        activeVideoTex.dispose();
-        activeVideoTex = null;
+      // Keep the existing texture & frozen frame if this exact video element is already attached
+      if (video && activeVideoEl === video && activeVideoTex) {
+        screenDisplayMat.map = activeVideoTex;
+        blitVideoFrame(false);
+        if (movieTitle) {
+          design = { ...design, tvState: { ...design.tvState, title: movieTitle } };
+        }
+        screenDisplayMat.needsUpdate = true;
+        return;
       }
+      cleanupVideoAttachment();
       if (video) {
-        const vt = new THREE.VideoTexture(video);
-        vt.colorSpace = THREE.SRGBColorSpace;
-        activeVideoTex = vt;
-        screenDisplayMat.map = vt;
+        const c = document.createElement('canvas');
+        c.width = 1280;
+        c.height = 720;
+        const ctx = c.getContext('2d');
+        activeVideoEl = video;
+        if (ctx) {
+          activeVideoMirrorCanvas = c;
+          activeVideoMirrorCtx = ctx;
+          activeVideoUsingMirror = true;
+          hasBlittedVideoFrame = false;
+          const ct = new THREE.CanvasTexture(c);
+          ct.colorSpace = THREE.SRGBColorSpace;
+          ct.anisotropy = maxAniso;
+          activeVideoTex = ct;
+          screenDisplayMat.map = ct;
+          const handleRefresh = () => blitVideoFrame(true);
+          video.addEventListener('loadeddata', handleRefresh);
+          video.addEventListener('canplay', handleRefresh);
+          video.addEventListener('playing', handleRefresh);
+          video.addEventListener('seeked', handleRefresh);
+          detachVideoListeners = () => {
+            video.removeEventListener('loadeddata', handleRefresh);
+            video.removeEventListener('canplay', handleRefresh);
+            video.removeEventListener('playing', handleRefresh);
+            video.removeEventListener('seeked', handleRefresh);
+          };
+          blitVideoFrame(true);
+        } else {
+          const vt = new THREE.VideoTexture(video);
+          vt.colorSpace = THREE.SRGBColorSpace;
+          activeVideoTex = vt;
+          screenDisplayMat.map = vt;
+        }
       } else {
         screenDisplayMat.map = screenCanvasTex;
       }
@@ -4564,10 +4661,7 @@ export function createServerWorldScene(
       screenDisplayMat.needsUpdate = true;
     },
     attachCanvasSource: (canvas, movieTitle) => {
-      if (activeVideoTex) {
-        activeVideoTex.dispose();
-        activeVideoTex = null;
-      }
+      cleanupVideoAttachment();
       if (activeCanvasTex) {
         activeCanvasTex.dispose();
         activeCanvasTex = null;
@@ -4760,7 +4854,7 @@ export function createServerWorldScene(
       contactShadowTex.dispose();
       screenCanvasTex.dispose();
       screenCutoutMat.dispose();
-      activeVideoTex?.dispose();
+      cleanupVideoAttachment();
       activeCanvasTex?.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
