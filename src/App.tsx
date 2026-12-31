@@ -855,6 +855,7 @@ export default function App() {
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
 
   const [isVoiceChatOpen, setIsVoiceChatOpen] = useState(false);
+  const [isVoiceMembersOpen, setIsVoiceMembersOpen] = useState(false);
   const [isRightPanelOpen, setIsRightPanelOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
@@ -8861,6 +8862,7 @@ export default function App() {
 
     setNavMode('server');
     setActiveServerId(serverId);
+    setIsVoiceMembersOpen(false);
     setDestination({ kind: 'voice', serverId, channelId });
     setActiveVoice({ serverId, channelId });
     setIsMobileSidebarOpen(false);
@@ -11842,8 +11844,8 @@ export default function App() {
             onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
             isChatOpen={isVoiceChatOpen}
             onToggleChat={() => setIsVoiceChatOpen((v) => !v)}
-            isMembersOpen={isRightPanelOpen}
-            onToggleMembers={() => setIsRightPanelOpen((v) => !v)}
+            isMembersOpen={isVoiceMembersOpen}
+            onToggleMembers={() => setIsVoiceMembersOpen((v) => !v)}
             onInspectMember={(member) => openMemberProfile(member.uid)}
             inputMode={voiceSettings.inputMode}
             pttKeyLabel={voiceSettings.pttKeyLabel || DEFAULT_VOICE_KEYBIND_SETTINGS.pttKeyLabel}
@@ -12711,7 +12713,7 @@ export default function App() {
       </main>
 
       {/* Right Active Now (Friends only) / DM Profile / Server Members Sidebar */}
-      {isRightPanelOpen &&
+      {(destination.kind === 'voice' ? isVoiceMembersOpen : isRightPanelOpen) &&
         destination.kind !== 'admin' &&
         destination.kind !== 'voskplus' &&
         destination.kind !== 'music' &&
@@ -13192,6 +13194,7 @@ export default function App() {
             onReturnToVoice={() => {
               setNavMode('server');
               setActiveServerId(activeVoice.serverId);
+              setIsVoiceMembersOpen(false);
               setDestination({
                 kind: 'voice',
                 serverId: activeVoice.serverId,

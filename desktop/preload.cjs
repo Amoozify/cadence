@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('voskDesktop', {
   isDesktop: true,
   platform: process.platform,
+  electronMajor: Number.parseInt((process.versions.electron || '').split('.')[0] || '0', 10) || null,
   getAppUrl: () => ipcRenderer.invoke('vosk:get-app-url'),
   setAppUrl: (nextUrl) => ipcRenderer.invoke('vosk:set-app-url', nextUrl),
   retryConnect: () => ipcRenderer.invoke('vosk:retry-connect'),

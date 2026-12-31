@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AtSign,
   BarChart3,
@@ -799,6 +800,17 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [lightboxAtt, setLightboxAtt] = useState<ChatAttachment | null>(null);
+
+  useEffect(() => {
+    if (!lightboxAtt) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxAtt(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxAtt]);
 
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
@@ -4723,60 +4735,64 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       )}
 
       {/* Media Lightbox Modal */}
-      {lightboxAtt && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={lightboxAtt.name}
-          onClick={() => setLightboxAtt(null)}
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
-        >
+      {lightboxAtt &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[90vh] max-w-[92vw] flex-col overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#11131C] shadow-[6px_6px_0px_#4B55F6]"
+            role="dialog"
+            aria-modal="true"
+            aria-label={lightboxAtt.name}
+            onClick={() => setLightboxAtt(null)}
+            className="fixed inset-0 z-[160] flex flex-col items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
           >
-            <div className="flex items-center justify-between gap-4 border-b border-white/15 px-4 py-2.5 text-white">
-              <span className="truncate text-xs font-bold">
-                {lightboxAtt.name}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void downloadAttachmentFile(lightboxAtt)}
-                  className="flex items-center gap-1 rounded-lg bg-[#48E58B] px-2.5 py-1 text-xs font-extrabold text-[#11131C]"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Download</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLightboxAtt(null)}
-                  aria-label="Close preview"
-                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/15 text-white hover:bg-[#F43F5E]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[calc(100dvh-var(--vosk-titlebar-h,0px)-32px)] min-w-[280px] max-w-[92vw] flex-col overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#11131C] shadow-[6px_6px_0px_#4B55F6]"
+            >
+              <div className="flex shrink-0 items-center justify-between gap-4 border-b border-white/15 px-4 py-2.5 text-white">
+                <span className="min-w-0 truncate text-xs font-bold">
+                  {lightboxAtt.name}
+                </span>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void downloadAttachmentFile(lightboxAtt)}
+                    className="flex items-center gap-1 rounded-lg bg-[#48E58B] px-2.5 py-1 text-xs font-extrabold text-[#11131C]"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Download</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLightboxAtt(null)}
+                    aria-label="Close preview"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/15 text-white hover:bg-[#F43F5E]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="flex min-h-[120px] items-center justify-center overflow-auto bg-[#090B12]/70 p-2">
+                <img
+                  src={
+                    isProxiedGifCdnUrl(lightboxAtt.url)
+                      ? toProxiedMediaUrl(lightboxAtt.url)
+                      : lightboxAtt.url
+                  }
+                  alt={lightboxAtt.name}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (img.src !== lightboxAtt.url) {
+                      img.src = lightboxAtt.url;
+                    }
+                  }}
+                  className="max-h-[calc(100dvh-var(--vosk-titlebar-h,0px)-110px)] max-w-[88vw] rounded object-contain"
+                />
               </div>
             </div>
-            <img
-              src={
-                isProxiedGifCdnUrl(lightboxAtt.url)
-                  ? toProxiedMediaUrl(lightboxAtt.url)
-                  : lightboxAtt.url
-              }
-              alt={lightboxAtt.name}
-              referrerPolicy="no-referrer"
-              onError={(e) => {
-                const img = e.currentTarget;
-                if (img.src !== lightboxAtt.url) {
-                  img.src = lightboxAtt.url;
-                }
-              }}
-              className="max-h-[80vh] max-w-[88vw] object-contain"
-            />
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
       {showPollModal && (
         <CreatePollModal
           onClose={() => setShowPollModal(false)}

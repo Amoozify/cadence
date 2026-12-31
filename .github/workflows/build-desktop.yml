@@ -63,11 +63,32 @@ jobs:
         working-directory: desktop
         run: npm run dist:win
 
+      - name: Build Lightweight App Delta Patch (.asar.gz)
+        shell: bash
+        run: |
+          node -e "
+            const fs = require('fs');
+            const zlib = require('zlib');
+            const pkg = require('./desktop/package.json');
+            const electronPkg = require('./desktop/node_modules/electron/package.json');
+            const electronMajor = String(electronPkg.version || '').replace(/^v/i, '').split('.')[0];
+            const asarPath = 'desktop/release/win-unpacked/resources/app.asar';
+            if (!fs.existsSync(asarPath)) {
+              throw new Error('Expected app.asar not found at ' + asarPath);
+            }
+            const outPath = 'desktop/release/Voskchat-Patch-e' + electronMajor + '-' + pkg.version + '.asar.gz';
+            const gz = zlib.gzipSync(fs.readFileSync(asarPath), { level: 9 });
+            fs.writeFileSync(outPath, gz);
+            console.log('Created delta patch:', outPath, gz.length, 'bytes');
+          "
+
       - name: Upload Windows Installer Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Voskchat-Windows-Installer
-          path: desktop/release/*.exe
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.asar.gz
           if-no-files-found: error
 
       - name: Resolve release version tag
@@ -86,6 +107,8 @@ jobs:
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: Voskchat Desktop ${{ steps.meta.outputs.tag }}
-          files: desktop/release/*.exe
+          files: |
+            desktop/release/*.exe
+            desktop/release/*.asar.gz
           generate_release_notes: true
           make_latest: "true"

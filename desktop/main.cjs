@@ -15,6 +15,7 @@ const fs = require('fs');
 const http = require('http');
 const https = require('https');
 const path = require('path');
+const zlib = require('zlib');
 const { createGameDetector } = require('./gameDetector.cjs');
 
 const DEFAULT_APP_URL = 'https://cadence-pi-sage.vercel.app';
@@ -63,6 +64,7 @@ let updateState = {
   name: null,
   size: null,
   url: null,
+  isPatch: false,
   progress: 0,
   received: 0,
   total: 0,
@@ -396,6 +398,21 @@ function fetchJsonWithRedirects(urlStr, headers = {}, redirectsLeft = 5) {
   });
 }
 
+function getCurrentElectronMajor() {
+  return Number.parseInt((process.versions.electron || '').split('.')[0] || '0', 10) || null;
+}
+
+function canApplyAsarDeltaPatch(patchElectronMajor) {
+  if (!app.isPackaged) return false;
+  const targetAsarPath = path.join(process.resourcesPath, 'app.asar');
+  if (!fs.existsSync(targetAsarPath)) return false;
+  const currentMajor = getCurrentElectronMajor();
+  if (patchElectronMajor && currentMajor && Number(patchElectronMajor) !== currentMajor) {
+    return false;
+  }
+  return true;
+}
+
 function pickExeAssetFromRelease(release) {
   if (!release || release.draft || !Array.isArray(release.assets)) return null;
   const exes = release.assets.filter(
@@ -408,17 +425,67 @@ function pickExeAssetFromRelease(release) {
   return exes.find((a) => /setup/i.test(a.name)) || exes[0];
 }
 
+function pickPatchAssetFromRelease(release) {
+  if (!release || release.draft || !Array.isArray(release.assets)) return null;
+  const patch = release.assets.find(
+    (asset) =>
+      typeof asset?.name === 'string' &&
+      typeof asset?.browser_download_url === 'string' &&
+      /\.asar\.gz$/i.test(asset.name)
+  );
+  if (!patch) return null;
+  const match = patch.name.match(/-e(\d+)-/i);
+  const electronMajor = match ? Number.parseInt(match[1], 10) || null : null;
+  return { asset: patch, electronMajor };
+}
+
+function buildReleaseCandidate(version, exeAsset, patchInfo) {
+  const patchCompatible =
+    Boolean(patchInfo?.url) && canApplyAsarDeltaPatch(patchInfo?.electronMajor ?? null);
+  if (patchCompatible) {
+    return {
+      url: String(patchInfo.url),
+      version: String(version),
+      name: String(patchInfo.name || 'Voskchat-Patch.asar.gz'),
+      size: typeof patchInfo.size === 'number' ? patchInfo.size : null,
+      isPatch: true,
+      electronMajor: patchInfo.electronMajor ?? null,
+    };
+  }
+  if (!exeAsset?.url) return null;
+  return {
+    url: String(exeAsset.url),
+    version: String(version),
+    name: String(exeAsset.name || 'Voskchat-Setup.exe'),
+    size: typeof exeAsset.size === 'number' ? exeAsset.size : null,
+    isPatch: false,
+    electronMajor: null,
+  };
+}
+
 async function fetchLatestDesktopReleaseInfo() {
   const appUrl = resolveAppUrl();
   try {
     const meta = await fetchJsonWithRedirects(`${appUrl}/api/desktop/download?meta=1`);
     if (meta && meta.available && meta.url && meta.version) {
-      return {
-        url: String(meta.url),
-        version: String(meta.version),
-        name: String(meta.name || 'Voskchat-Setup.exe'),
-        size: typeof meta.size === 'number' ? meta.size : null,
-      };
+      const candidate = buildReleaseCandidate(
+        meta.version,
+        {
+          url: meta.url,
+          name: meta.name,
+          size: typeof meta.size === 'number' ? meta.size : null,
+        },
+        meta.patchUrl
+          ? {
+              url: meta.patchUrl,
+              name: meta.patchName,
+              size: typeof meta.patchSize === 'number' ? meta.patchSize : null,
+              electronMajor:
+                typeof meta.patchElectronMajor === 'number' ? meta.patchElectronMajor : null,
+            }
+          : null
+      );
+      if (candidate) return candidate;
     }
   } catch {
     // Fall through to direct GitHub Releases check
@@ -429,13 +496,27 @@ async function fetchLatestDesktopReleaseInfo() {
       Accept: 'application/vnd.github+json',
     });
     const asset = pickExeAssetFromRelease(release);
-    if (asset && release.tag_name) {
-      return {
-        url: String(asset.browser_download_url),
-        version: String(release.tag_name),
-        name: String(asset.name || 'Voskchat-Setup.exe'),
-        size: typeof asset.size === 'number' ? asset.size : null,
-      };
+    const patch = pickPatchAssetFromRelease(release);
+    if ((asset || patch) && release.tag_name) {
+      const candidate = buildReleaseCandidate(
+        release.tag_name,
+        asset
+          ? {
+              url: asset.browser_download_url,
+              name: asset.name,
+              size: typeof asset.size === 'number' ? asset.size : null,
+            }
+          : null,
+        patch
+          ? {
+              url: patch.asset.browser_download_url,
+              name: patch.asset.name,
+              size: typeof patch.asset.size === 'number' ? patch.asset.size : null,
+              electronMajor: patch.electronMajor,
+            }
+          : null
+      );
+      if (candidate) return candidate;
     }
   } catch {
     // Fall through to releases list check
@@ -448,13 +529,27 @@ async function fetchLatestDesktopReleaseInfo() {
     if (Array.isArray(releases)) {
       for (const release of releases) {
         const asset = pickExeAssetFromRelease(release);
-        if (asset && release.tag_name) {
-          return {
-            url: String(asset.browser_download_url),
-            version: String(release.tag_name),
-            name: String(asset.name || 'Voskchat-Setup.exe'),
-            size: typeof asset.size === 'number' ? asset.size : null,
-          };
+        const patch = pickPatchAssetFromRelease(release);
+        if ((asset || patch) && release.tag_name) {
+          const candidate = buildReleaseCandidate(
+            release.tag_name,
+            asset
+              ? {
+                  url: asset.browser_download_url,
+                  name: asset.name,
+                  size: typeof asset.size === 'number' ? asset.size : null,
+                }
+              : null,
+            patch
+              ? {
+                  url: patch.asset.browser_download_url,
+                  name: patch.asset.name,
+                  size: typeof patch.asset.size === 'number' ? patch.asset.size : null,
+                  electronMajor: patch.electronMajor,
+                }
+              : null
+          );
+          if (candidate) return candidate;
         }
       }
     }
@@ -483,6 +578,7 @@ async function checkForDesktopUpdate() {
       name: latest.name,
       size: latest.size,
       url: latest.url,
+      isPatch: Boolean(latest.isPatch),
       progress: 0,
       received: 0,
       total: latest.size || 0,
@@ -495,6 +591,7 @@ async function checkForDesktopUpdate() {
       name: null,
       size: null,
       url: null,
+      isPatch: false,
       progress: 0,
       received: 0,
       total: 0,
@@ -524,13 +621,28 @@ function isValidWindowsExecutable(filePath) {
   }
 }
 
+function isValidAsarBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 4096) return false;
+  try {
+    const headerSizeField = buf.readUInt32LE(0);
+    const jsonSize = buf.readUInt32LE(12);
+    return headerSizeField === 4 && jsonSize > 10 && jsonSize < buf.length && buf[16] === 0x7b;
+  } catch {
+    return false;
+  }
+}
+
 function downloadFileWithRedirects(
   urlStr,
   destPath,
   appUrl,
   onProgress,
+  options = {},
   redirectsLeft = 8
 ) {
+  const minBytes = typeof options.minBytes === 'number' ? options.minBytes : 512 * 1024;
+  const verifyType = options.verifyType === 'asar-gz' ? 'asar-gz' : 'exe';
+
   return new Promise((resolve, reject) => {
     if (!isAllowedUpdateUrl(urlStr, appUrl)) {
       reject(new Error('Blocked untrusted update URL.'));
@@ -584,6 +696,7 @@ function downloadFileWithRedirects(
             destPath,
             appUrl,
             onProgress,
+            options,
             redirectsLeft - 1
           )
             .then(resolve)
@@ -628,22 +741,41 @@ function downloadFileWithRedirects(
           if (settled || streamAborted) return;
           fileStream.close(() => {
             if (settled) return;
-            if (received < 512 * 1024 || (total > 0 && received !== total)) {
-              fail(new Error('Downloaded installer was incomplete. Please retry.'));
+            if (received < minBytes || (total > 0 && received !== total)) {
+              fail(new Error('Downloaded update was incomplete. Please retry.'));
               return;
             }
-            if (!isValidWindowsExecutable(partPath)) {
-              fail(new Error('Downloaded file is not a valid Windows installer.'));
-              return;
-            }
-            try {
-              if (fs.existsSync(destPath)) {
-                fs.unlinkSync(destPath);
+            if (verifyType === 'asar-gz') {
+              try {
+                const gzData = fs.readFileSync(partPath);
+                const asarData = zlib.gunzipSync(gzData);
+                if (!isValidAsarBuffer(asarData)) {
+                  fail(new Error('Downloaded update patch was corrupted.'));
+                  return;
+                }
+                if (fs.existsSync(destPath)) {
+                  fs.unlinkSync(destPath);
+                }
+                fs.writeFileSync(destPath, asarData);
+                cleanupPart();
+              } catch {
+                fail(new Error('Could not unpack update patch.'));
+                return;
               }
-              fs.renameSync(partPath, destPath);
-            } catch (renameErr) {
-              fail(renameErr);
-              return;
+            } else {
+              if (!isValidWindowsExecutable(partPath)) {
+                fail(new Error('Downloaded file is not a valid Windows installer.'));
+                return;
+              }
+              try {
+                if (fs.existsSync(destPath)) {
+                  fs.unlinkSync(destPath);
+                }
+                fs.renameSync(partPath, destPath);
+              } catch (renameErr) {
+                fail(renameErr);
+                return;
+              }
             }
             settled = true;
             resolve({ destPath, received });
@@ -748,6 +880,103 @@ function launchWindowsSilentUpdater(installerPath) {
   child.unref();
 }
 
+function launchWindowsAsarPatchUpdater(newAsarPath, targetAsarPath) {
+  const tempDir = app.getPath('temp');
+  const scriptPath = path.join(tempDir, `voskchat-apply-patch-${process.pid}.ps1`);
+  const currentExe = app.isPackaged ? app.getPath('exe') : '';
+  const psScript = [
+    'param(',
+    '  [int]$TargetPid,',
+    '  [string]$NewAsarPath,',
+    '  [string]$TargetAsarPath,',
+    '  [string]$ExePath',
+    ')',
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    'for ($i = 0; $i -lt 60; $i++) {',
+    '  $p = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue',
+    '  if (-not $p) { break }',
+    '  Start-Sleep -Milliseconds 250',
+    '}',
+    'if ($ExePath) {',
+    '  Get-Process | Where-Object { $_.Path -eq $ExePath } | Stop-Process -Force -ErrorAction SilentlyContinue',
+    '  Start-Sleep -Milliseconds 350',
+    '}',
+    '$copied = $false',
+    'for ($attempt = 0; $attempt -lt 8; $attempt++) {',
+    '  try {',
+    '    Copy-Item -LiteralPath $NewAsarPath -Destination $TargetAsarPath -Force -ErrorAction Stop',
+    '    $copied = $true',
+    '    break',
+    '  } catch {',
+    '    Start-Sleep -Milliseconds 300',
+    '  }',
+    '}',
+    'if (-not $copied) {',
+    '  try {',
+    '    $escapedSrc = $NewAsarPath.Replace("\'", "\'\'")',
+    '    $escapedDst = $TargetAsarPath.Replace("\'", "\'\'")',
+    '    $elevCmd = "Copy-Item -LiteralPath \'$escapedSrc\' -Destination \'$escapedDst\' -Force"',
+    '    Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", $elevCmd) -Verb RunAs -Wait',
+    '  } catch {}',
+    '}',
+    'Start-Sleep -Milliseconds 250',
+    '$launchExe = $null',
+    '$candidates = @(',
+    '  $ExePath,',
+    "  (Join-Path $env:LOCALAPPDATA 'Programs\\Voskchat\\Voskchat.exe'),",
+    "  (Join-Path $env:ProgramFiles 'Voskchat\\Voskchat.exe'),",
+    "  (Join-Path ${env:ProgramFiles(x86)} 'Voskchat\\Voskchat.exe')",
+    ')',
+    'foreach ($c in $candidates) {',
+    '  if ($c -and (Test-Path -LiteralPath $c)) {',
+    '    $launchExe = $c',
+    '    break',
+    '  }',
+    '}',
+    'if ($launchExe) {',
+    '  Start-Process -FilePath $launchExe',
+    '}',
+    'Remove-Item -LiteralPath $NewAsarPath -Force -ErrorAction SilentlyContinue',
+    'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue',
+  ].join('\r\n');
+
+  fs.writeFileSync(scriptPath, `\uFEFF${psScript}`, 'utf8');
+
+  const powershellExe = path.join(
+    process.env.SystemRoot || 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe'
+  );
+  const command = fs.existsSync(powershellExe) ? powershellExe : 'powershell.exe';
+  const args = [
+    '-NoProfile',
+    '-NonInteractive',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-WindowStyle',
+    'Hidden',
+    '-File',
+    scriptPath,
+    '-TargetPid',
+    String(process.pid),
+    '-NewAsarPath',
+    newAsarPath,
+    '-TargetAsarPath',
+    targetAsarPath,
+    '-ExePath',
+    currentExe,
+  ];
+
+  const child = spawn(command, args, {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  child.unref();
+}
+
 async function downloadAndInstallUpdate(candidate = null) {
   if (isDownloadingUpdate || updateState.state === 'installing') {
     return { ok: false, error: 'Update is already in progress.' };
@@ -764,9 +993,11 @@ async function downloadAndInstallUpdate(candidate = null) {
   let targetVersion = updateState.version;
   let targetName = updateState.name;
   let targetSize = updateState.size;
+  let targetIsPatch = Boolean(
+    updateState.isPatch || (targetUrl && /\.asar\.gz(\?|$)/i.test(targetUrl))
+  );
 
   if (
-    (!targetUrl || !targetVersion || !isNewerVersion(targetVersion, currentVersion)) &&
     candidate &&
     typeof candidate === 'object' &&
     typeof candidate.url === 'string' &&
@@ -774,21 +1005,35 @@ async function downloadAndInstallUpdate(candidate = null) {
     isAllowedUpdateUrl(candidate.url, appUrl) &&
     isNewerVersion(candidate.version, currentVersion)
   ) {
-    targetUrl = candidate.url;
-    targetVersion = candidate.version;
-    targetName = typeof candidate.name === 'string' ? candidate.name : null;
-    targetSize = typeof candidate.size === 'number' ? candidate.size : null;
-    broadcastUpdateState({
-      state: 'available',
-      version: targetVersion,
-      name: targetName,
-      size: targetSize,
-      url: targetUrl,
-      progress: 0,
-      received: 0,
-      total: targetSize || 0,
-      error: null,
-    });
+    const candidateIsPatch = Boolean(
+      candidate.isPatch || /\.asar\.gz(\?|$)/i.test(candidate.url)
+    );
+    const shouldUseCandidate =
+      !targetUrl ||
+      !targetVersion ||
+      !isNewerVersion(targetVersion, currentVersion) ||
+      (candidateIsPatch && !targetIsPatch && canApplyAsarDeltaPatch(candidate.electronMajor ?? null));
+
+    if (shouldUseCandidate) {
+      targetUrl = candidate.url;
+      targetVersion = candidate.version;
+      targetName = typeof candidate.name === 'string' ? candidate.name : null;
+      targetSize = typeof candidate.size === 'number' ? candidate.size : null;
+      targetIsPatch =
+        candidateIsPatch && canApplyAsarDeltaPatch(candidate.electronMajor ?? null);
+      broadcastUpdateState({
+        state: 'available',
+        version: targetVersion,
+        name: targetName,
+        size: targetSize,
+        url: targetUrl,
+        isPatch: targetIsPatch,
+        progress: 0,
+        received: 0,
+        total: targetSize || 0,
+        error: null,
+      });
+    }
   }
 
   if (!targetUrl || !targetVersion || !isAllowedUpdateUrl(targetUrl, appUrl)) {
@@ -807,19 +1052,31 @@ async function downloadAndInstallUpdate(candidate = null) {
 
   isDownloadingUpdate = true;
   dismissedUpdateVersion = null;
-  const rawName = path.basename(
-    targetName || `Voskchat-Setup-${normalizeVersionTag(targetVersion)}.exe`
-  );
-  const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_') || 'Voskchat-Setup.exe';
-  const installerName = safeName.toLowerCase().endsWith('.exe') ? safeName : `${safeName}.exe`;
-  const destPath = path.join(app.getPath('temp'), installerName);
+  const cleanVer = normalizeVersionTag(targetVersion) || 'latest';
+  let destPath;
+  let displayName;
+  let downloadOptions;
+
+  if (targetIsPatch && canApplyAsarDeltaPatch(null)) {
+    displayName = targetName || `Voskchat-Patch-${cleanVer}.asar.gz`;
+    destPath = path.join(app.getPath('temp'), `voskchat-update-${cleanVer}.asar`);
+    downloadOptions = { minBytes: 8 * 1024, verifyType: 'asar-gz' };
+  } else {
+    targetIsPatch = false;
+    const rawName = path.basename(targetName || `Voskchat-Setup-${cleanVer}.exe`);
+    const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_') || 'Voskchat-Setup.exe';
+    displayName = safeName.toLowerCase().endsWith('.exe') ? safeName : `${safeName}.exe`;
+    destPath = path.join(app.getPath('temp'), displayName);
+    downloadOptions = { minBytes: 512 * 1024, verifyType: 'exe' };
+  }
 
   broadcastUpdateState({
     state: 'downloading',
     version: targetVersion,
-    name: installerName,
+    name: displayName,
     size: targetSize || updateState.size || null,
     url: targetUrl,
+    isPatch: targetIsPatch,
     progress: 0,
     received: 0,
     total: targetSize || updateState.size || 0,
@@ -827,20 +1084,26 @@ async function downloadAndInstallUpdate(candidate = null) {
   });
 
   try {
-    await downloadFileWithRedirects(targetUrl, destPath, appUrl, (received, total) => {
-      const effectiveTotal = total || targetSize || updateState.size || 0;
-      const pct =
-        effectiveTotal > 0
-          ? Math.min(99, Math.round((received / effectiveTotal) * 100))
-          : 0;
-      broadcastUpdateState({
-        state: 'downloading',
-        progress: pct,
-        received,
-        total: effectiveTotal,
-        error: null,
-      });
-    });
+    await downloadFileWithRedirects(
+      targetUrl,
+      destPath,
+      appUrl,
+      (received, total) => {
+        const effectiveTotal = total || targetSize || updateState.size || 0;
+        const pct =
+          effectiveTotal > 0
+            ? Math.min(99, Math.round((received / effectiveTotal) * 100))
+            : 0;
+        broadcastUpdateState({
+          state: 'downloading',
+          progress: pct,
+          received,
+          total: effectiveTotal,
+          error: null,
+        });
+      },
+      downloadOptions
+    );
 
     broadcastUpdateState({
       state: 'installing',
@@ -848,7 +1111,12 @@ async function downloadAndInstallUpdate(candidate = null) {
       error: null,
     });
 
-    launchWindowsSilentUpdater(destPath);
+    if (targetIsPatch) {
+      const targetAsarPath = path.join(process.resourcesPath, 'app.asar');
+      launchWindowsAsarPatchUpdater(destPath, targetAsarPath);
+    } else {
+      launchWindowsSilentUpdater(destPath);
+    }
 
     setTimeout(() => {
       isQuitting = true;

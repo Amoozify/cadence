@@ -55,11 +55,29 @@ interface ServerRailProps {
 }
 
 const SERVER_COLORS = [
-  'bg-[#FDE047] text-[#11131C]',
-  'bg-[#FF9F68] text-[#11131C]',
-  'bg-[#9CA6FF] text-[#11131C]',
-  'bg-[#7CFFB2] text-[#11131C]',
+  'bg-gradient-to-br from-[#FDE047] to-[#F59E0B] text-[#11131C]',
+  'bg-gradient-to-br from-[#FF7AA8] to-[#E11D48] text-white',
+  'bg-gradient-to-br from-[#818CF8] to-[#4F46E5] text-white',
+  'bg-gradient-to-br from-[#48E58B] to-[#059669] text-[#11131C]',
+  'bg-gradient-to-br from-[#38BDF8] to-[#0284C7] text-white',
+  'bg-gradient-to-br from-[#FB923C] to-[#EA580C] text-white',
+  'bg-gradient-to-br from-[#C084FC] to-[#7C3AED] text-white',
+  'bg-gradient-to-br from-[#2DD4BF] to-[#0D9488] text-[#11131C]',
+  'bg-gradient-to-br from-[#A3E635] to-[#65A30D] text-[#11131C]',
+  'bg-gradient-to-br from-[#F472B6] to-[#BE185D] text-white',
+  'bg-gradient-to-br from-[#60A5FA] to-[#2563EB] text-white',
+  'bg-gradient-to-br from-[#FBBF24] to-[#D97706] text-[#11131C]',
 ];
+
+function getServerColorIndex(serverId: string, fallbackIndex: number): number {
+  let hash = 2166136261;
+  for (let i = 0; i < serverId.length; i += 1) {
+    hash ^= serverId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const mixed = ((hash >>> 0) + fallbackIndex * 3) % SERVER_COLORS.length;
+  return mixed;
+}
 
 export const ServerRail: React.FC<ServerRailProps> = ({
   servers,
@@ -128,6 +146,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       window as unknown as {
         voskDesktop?: {
           isDesktop?: boolean;
+          electronMajor?: number | null;
           getVersion?: () => Promise<string>;
           getUpdateStatus?: () => Promise<DesktopUpdateStatus>;
           checkForUpdate?: () => Promise<DesktopUpdateStatus>;
@@ -137,11 +156,21 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             version?: string | null;
             name?: string | null;
             size?: number | null;
+            isPatch?: boolean;
+            electronMajor?: number | null;
           }) => Promise<{ ok: boolean; error?: string }>;
         };
       }
     ).voskDesktop;
     if (!bridge) return;
+
+    const getRunningElectronMajor = (): number | null => {
+      if (typeof bridge.electronMajor === 'number' && bridge.electronMajor > 0) {
+        return bridge.electronMajor;
+      }
+      const match = navigator.userAgent.match(/Electron\/(\d+)/i);
+      return match ? Number.parseInt(match[1], 10) || null : null;
+    };
 
     const parseSemver = (raw?: string | null): number[] => {
       if (!raw) return [0, 0, 0];
@@ -174,9 +203,23 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           url?: string | null;
           name?: string | null;
           size?: number | null;
+          patchUrl?: string | null;
+          patchName?: string | null;
+          patchSize?: number | null;
+          patchElectronMajor?: number | null;
         };
         if (!mounted || !meta?.available || !meta.version) return;
         if (isNewer(meta.version, installedVersion)) {
+          const runningMajor = getRunningElectronMajor();
+          const canUsePatch =
+            Boolean(meta.patchUrl) &&
+            (!meta.patchElectronMajor ||
+              !runningMajor ||
+              meta.patchElectronMajor === runningMajor);
+          const chosenUrl = canUsePatch ? meta.patchUrl : meta.url;
+          const chosenName = canUsePatch ? meta.patchName : meta.name;
+          const chosenSize = canUsePatch ? meta.patchSize : meta.size;
+
           setDesktopUpdateStatus((prev) => {
             if (
               prev?.state === 'downloading' ||
@@ -189,9 +232,10 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               state: 'available',
               currentVersion: installedVersion,
               version: meta.version,
-              name: meta.name ?? null,
-              size: typeof meta.size === 'number' ? meta.size : null,
-              url: meta.url ?? null,
+              name: chosenName ?? null,
+              size: typeof chosenSize === 'number' ? chosenSize : null,
+              url: chosenUrl ?? null,
+              isPatch: canUsePatch,
             };
           });
         }
@@ -258,12 +302,15 @@ export const ServerRail: React.FC<ServerRailProps> = ({
     const bridge = (
       window as unknown as {
         voskDesktop?: {
+          electronMajor?: number | null;
           checkForUpdate?: () => Promise<DesktopUpdateStatus>;
           installUpdate?: (candidate?: {
             url?: string | null;
             version?: string | null;
             name?: string | null;
             size?: number | null;
+            isPatch?: boolean;
+            electronMajor?: number | null;
           }) => Promise<{ ok: boolean; error?: string }>;
         };
       }
@@ -272,11 +319,20 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       onOpenDownloadDesktop?.();
       return;
     }
+    const electronMajor =
+      typeof bridge.electronMajor === 'number' && bridge.electronMajor > 0
+        ? bridge.electronMajor
+        : (() => {
+            const m = navigator.userAgent.match(/Electron\/(\d+)/i);
+            return m ? Number.parseInt(m[1], 10) || null : null;
+          })();
     const candidate = {
       url: desktopUpdateStatus.url ?? null,
       version: desktopUpdateStatus.version ?? null,
       name: desktopUpdateStatus.name ?? null,
       size: desktopUpdateStatus.size ?? null,
+      isPatch: Boolean(desktopUpdateStatus.isPatch),
+      electronMajor,
     };
     try {
       const result = await bridge.installUpdate(candidate);
@@ -508,7 +564,8 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           ).length;
           const unreadCount = unreadByServer[srv.id] ?? 0;
           const mentionCount = mentionUnreadByServer[srv.id] ?? 0;
-          const colorClass = SERVER_COLORS[idx % SERVER_COLORS.length];
+          const colorIdx = getServerColorIndex(srv.id, idx);
+          const colorClass = SERVER_COLORS[colorIdx];
 
           const isHovered = tooltipVisible && hoveredServerState?.serverId === srv.id;
 
@@ -530,7 +587,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               />
               <button
                 type="button"
-                data-server-tone={srv.iconUrl ? undefined : idx % SERVER_COLORS.length}
+                data-server-tone={srv.iconUrl ? undefined : colorIdx}
                 data-active={isActive ? 'true' : undefined}
                 onPointerDown={() => dismissServerHoverImmediately()}
                 onClick={() => {

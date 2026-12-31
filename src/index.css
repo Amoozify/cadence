@@ -155,8 +155,7 @@ select {
 }
 
 .vosk-view-enter {
-  animation: vosk-view-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: vosk-view-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .vosk-smooth-switch {
@@ -2344,27 +2343,7 @@ html[data-vosk-theme]:not([data-vosk-theme="default"]) .vosk-server-rail .vosk-r
   --tw-ring-color: var(--vosk-rail-bg) !important;
 }
 
-html[data-vosk-theme]:not([data-vosk-theme="default"]) .vosk-server-rail .vosk-rail-server-btn[data-server-tone="0"] {
-  background: var(--vosk-rail-disc-0) !important;
-  color: var(--vosk-rail-disc-ink) !important;
-  border-color: var(--vosk-rail-disc-border) !important;
-}
-
-html[data-vosk-theme]:not([data-vosk-theme="default"]) .vosk-server-rail .vosk-rail-server-btn[data-server-tone="1"] {
-  background: var(--vosk-rail-disc-1) !important;
-  color: var(--vosk-rail-disc-ink) !important;
-  border-color: var(--vosk-rail-disc-border) !important;
-}
-
-html[data-vosk-theme]:not([data-vosk-theme="default"]) .vosk-server-rail .vosk-rail-server-btn[data-server-tone="2"] {
-  background: var(--vosk-rail-disc-2) !important;
-  color: var(--vosk-rail-disc-ink) !important;
-  border-color: var(--vosk-rail-disc-border) !important;
-}
-
-html[data-vosk-theme]:not([data-vosk-theme="default"]) .vosk-server-rail .vosk-rail-server-btn[data-server-tone="3"] {
-  background: var(--vosk-rail-disc-3) !important;
-  color: var(--vosk-rail-disc-ink) !important;
+html[data-vosk-theme]:not([data-vosk-theme="default"]) .vosk-server-rail .vosk-rail-server-btn[data-server-tone] {
   border-color: var(--vosk-rail-disc-border) !important;
 }
 

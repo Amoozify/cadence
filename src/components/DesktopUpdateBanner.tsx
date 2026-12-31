@@ -8,6 +8,7 @@ export interface DesktopUpdateStatus {
   name?: string | null;
   size?: number | null;
   url?: string | null;
+  isPatch?: boolean;
   progress?: number;
   received?: number;
   total?: number;
@@ -17,6 +18,7 @@ export interface DesktopUpdateStatus {
 
 interface DesktopUpdateBridge {
   isDesktop?: boolean;
+  electronMajor?: number | null;
   getVersion?: () => Promise<string>;
   getUpdateStatus?: () => Promise<DesktopUpdateStatus>;
   installUpdate?: (candidate?: {
@@ -24,6 +26,8 @@ interface DesktopUpdateBridge {
     version?: string | null;
     name?: string | null;
     size?: number | null;
+    isPatch?: boolean;
+    electronMajor?: number | null;
   }) => Promise<{ ok: boolean; error?: string }>;
   dismissUpdate?: () => Promise<boolean>;
   onUpdateStatus?: (cb: (status: DesktopUpdateStatus) => void) => () => void;
@@ -54,9 +58,23 @@ function isNewerSemver(candidate?: string | null, current?: string | null): bool
   return false;
 }
 
-function formatMb(bytes?: number | null): string | null {
+function formatUpdateSize(bytes?: number | null): string | null {
   if (!bytes || bytes <= 0) return null;
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function getRunningElectronMajor(bridge: DesktopUpdateBridge | null): number | null {
+  if (typeof bridge?.electronMajor === 'number' && bridge.electronMajor > 0) {
+    return bridge.electronMajor;
+  }
+  if (typeof navigator !== 'undefined') {
+    const match = navigator.userAgent.match(/Electron\/(\d+)/i);
+    if (match) return Number.parseInt(match[1], 10) || null;
+  }
+  return null;
 }
 
 export const DesktopUpdateBanner: React.FC = () => {
@@ -100,10 +118,24 @@ export const DesktopUpdateBanner: React.FC = () => {
                 url?: string | null;
                 name?: string | null;
                 size?: number | null;
+                patchUrl?: string | null;
+                patchName?: string | null;
+                patchSize?: number | null;
+                patchElectronMajor?: number | null;
               } | null
             ) => {
               if (!mounted || !meta?.available || !meta.version) return;
               if (isNewerSemver(meta.version, installedVersion)) {
+                const runningMajor = getRunningElectronMajor(bridge);
+                const canUsePatch =
+                  Boolean(meta.patchUrl) &&
+                  (!meta.patchElectronMajor ||
+                    !runningMajor ||
+                    meta.patchElectronMajor === runningMajor);
+                const chosenUrl = canUsePatch ? meta.patchUrl : meta.url;
+                const chosenName = canUsePatch ? meta.patchName : meta.name;
+                const chosenSize = canUsePatch ? meta.patchSize : meta.size;
+
                 setStatus((prev) => {
                   if (
                     prev?.state === 'downloading' ||
@@ -117,9 +149,10 @@ export const DesktopUpdateBanner: React.FC = () => {
                     state: 'available',
                     currentVersion: installedVersion,
                     version: meta.version,
-                    name: meta.name ?? null,
-                    size: typeof meta.size === 'number' ? meta.size : null,
-                    url: meta.url ?? null,
+                    name: chosenName ?? null,
+                    size: typeof chosenSize === 'number' ? chosenSize : null,
+                    url: chosenUrl ?? null,
+                    isPatch: canUsePatch,
                   };
                 });
               }
@@ -171,7 +204,7 @@ export const DesktopUpdateBanner: React.FC = () => {
   const isInstalling = status.state === 'installing';
   const isError = status.state === 'error';
   const progress = Math.max(0, Math.min(100, Math.round(status.progress ?? 0)));
-  const sizeLabel = formatMb(status.total || status.size);
+  const sizeLabel = formatUpdateSize(status.total || status.size);
   const versionLabel = status.version
     ? status.version.startsWith('v')
       ? status.version
@@ -184,6 +217,8 @@ export const DesktopUpdateBanner: React.FC = () => {
       version: status.version ?? null,
       name: status.name ?? null,
       size: status.size ?? null,
+      isPatch: Boolean(status.isPatch),
+      electronMajor: getRunningElectronMajor(bridge),
     });
   };
 

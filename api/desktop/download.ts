@@ -7,6 +7,10 @@ export interface DesktopInstallerInfo {
   name: string | null;
   version: string | null;
   size: number | null;
+  patchUrl?: string | null;
+  patchName?: string | null;
+  patchSize?: number | null;
+  patchElectronMajor?: number | null;
   publishedAt?: string | null;
   reason?: string;
 }
@@ -54,17 +58,33 @@ function getDirectEnvUrl(): string | null {
 
 function pickInstallerAsset(release: GitHubRelease | null | undefined): GitHubAsset | null {
   if (!release || release.draft || !Array.isArray(release.assets)) return null;
-  const exeAssets = release.assets.filter(
+  const exes = release.assets.filter(
     (asset) =>
       typeof asset?.name === 'string' &&
       typeof asset?.browser_download_url === 'string' &&
       asset.name.toLowerCase().endsWith('.exe')
   );
-  if (exeAssets.length === 0) return null;
+  if (exes.length === 0) return null;
   return (
-    exeAssets.find((asset) => /setup/i.test(asset.name || '')) ||
-    exeAssets[0]
+    exes.find((asset) => /setup/i.test(asset.name || '')) ||
+    exes[0]
   );
+}
+
+function pickPatchAsset(
+  release: GitHubRelease | null | undefined
+): { asset: GitHubAsset; electronMajor: number | null } | null {
+  if (!release || release.draft || !Array.isArray(release.assets)) return null;
+  const patch = release.assets.find(
+    (asset) =>
+      typeof asset?.name === 'string' &&
+      typeof asset?.browser_download_url === 'string' &&
+      /\.asar\.gz$/i.test(asset.name)
+  );
+  if (!patch) return null;
+  const match = patch.name?.match(/-e(\d+)-/i);
+  const electronMajor = match ? Number.parseInt(match[1], 10) || null : null;
+  return { asset: patch, electronMajor };
 }
 
 export async function resolveDesktopInstaller(): Promise<DesktopInstallerInfo> {
@@ -109,12 +129,17 @@ export async function resolveDesktopInstaller(): Promise<DesktopInstallerInfo> {
       const release = (await latestRes.json()) as GitHubRelease;
       const asset = pickInstallerAsset(release);
       if (asset?.browser_download_url) {
+        const patch = pickPatchAsset(release);
         const info: DesktopInstallerInfo = {
           available: true,
           url: asset.browser_download_url,
           name: asset.name || 'Voskchat-Setup.exe',
           version: release.tag_name || null,
           size: typeof asset.size === 'number' ? asset.size : null,
+          patchUrl: patch?.asset.browser_download_url || null,
+          patchName: patch?.asset.name || null,
+          patchSize: typeof patch?.asset.size === 'number' ? patch.asset.size : null,
+          patchElectronMajor: patch?.electronMajor ?? null,
           publishedAt: release.published_at || null,
         };
         cachedInfo = info;
@@ -134,12 +159,17 @@ export async function resolveDesktopInstaller(): Promise<DesktopInstallerInfo> {
         for (const release of releases) {
           const asset = pickInstallerAsset(release);
           if (asset?.browser_download_url) {
+            const patch = pickPatchAsset(release);
             const info: DesktopInstallerInfo = {
               available: true,
               url: asset.browser_download_url,
               name: asset.name || 'Voskchat-Setup.exe',
               version: release.tag_name || null,
               size: typeof asset.size === 'number' ? asset.size : null,
+              patchUrl: patch?.asset.browser_download_url || null,
+              patchName: patch?.asset.name || null,
+              patchSize: typeof patch?.asset.size === 'number' ? patch.asset.size : null,
+              patchElectronMajor: patch?.electronMajor ?? null,
               publishedAt: release.published_at || null,
             };
             cachedInfo = info;
