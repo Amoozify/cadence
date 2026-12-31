@@ -1,6 +1,6 @@
 {
   "name": "voskchat-desktop",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Voskchat PC Desktop App connected to the live Voskchat web application",
   "main": "main.cjs",
   "private": true,

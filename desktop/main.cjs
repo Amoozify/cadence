@@ -12,6 +12,12 @@ const {
 } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
+let rawFs = fs;
+try {
+  rawFs = require('original-fs');
+} catch {
+  rawFs = fs;
+}
 const http = require('http');
 const https = require('https');
 const path = require('path');
@@ -745,7 +751,7 @@ function downloadFileWithRedirects(
 
     const cleanupPart = () => {
       try {
-        if (fs.existsSync(partPath)) fs.unlinkSync(partPath);
+        if (rawFs.existsSync(partPath)) rawFs.unlinkSync(partPath);
       } catch {
         // Ignore cleanup errors
       }
@@ -804,7 +810,7 @@ function downloadFileWithRedirects(
         let lastEmit = 0;
         let streamAborted = false;
         cleanupPart();
-        const fileStream = fs.createWriteStream(partPath);
+        const fileStream = rawFs.createWriteStream(partPath);
 
         res.on('data', (chunk) => {
           received += chunk.length;
@@ -837,16 +843,16 @@ function downloadFileWithRedirects(
             }
             if (verifyType === 'asar-gz') {
               try {
-                const gzData = fs.readFileSync(partPath);
+                const gzData = rawFs.readFileSync(partPath);
                 const asarData = zlib.gunzipSync(gzData);
                 if (!isValidAsarBuffer(asarData)) {
                   fail(new Error('Downloaded update patch was corrupted.'));
                   return;
                 }
-                if (fs.existsSync(destPath)) {
-                  fs.unlinkSync(destPath);
+                if (rawFs.existsSync(destPath)) {
+                  rawFs.unlinkSync(destPath);
                 }
-                fs.writeFileSync(destPath, asarData);
+                rawFs.writeFileSync(destPath, asarData);
                 cleanupPart();
               } catch {
                 fail(new Error('Could not unpack update patch.'));
@@ -858,10 +864,10 @@ function downloadFileWithRedirects(
                 return;
               }
               try {
-                if (fs.existsSync(destPath)) {
-                  fs.unlinkSync(destPath);
+                if (rawFs.existsSync(destPath)) {
+                  rawFs.unlinkSync(destPath);
                 }
-                fs.renameSync(partPath, destPath);
+                rawFs.renameSync(partPath, destPath);
               } catch (renameErr) {
                 fail(renameErr);
                 return;
@@ -887,236 +893,189 @@ function downloadFileWithRedirects(
   });
 }
 
-function launchWindowsSilentUpdater(installerPath) {
-  const tempDir = app.getPath('temp');
-  const scriptPath = path.join(tempDir, `voskchat-apply-update-${process.pid}.ps1`);
-  const logPath = path.join(tempDir, 'voskchat-updater.log');
-  const currentExe = app.isPackaged ? app.getPath('exe') : '';
-  const psScript = [
-    'param(',
-    '  [int]$TargetPid,',
-    '  [string]$InstallerPath,',
-    '  [string]$ExePath,',
-    '  [string]$LogPath',
+function getWindowsBatchHelpers() {
+  return [
+    ':resolve_exe',
+    'set "LAUNCH_EXE="',
+    'set "LAUNCH_DIR="',
+    'if defined EXE_PATH if exist "%EXE_PATH%" set "LAUNCH_EXE=%EXE_PATH%"',
+    'if not defined LAUNCH_EXE if exist "%LOCALAPPDATA%\\Programs\\Voskchat\\Voskchat.exe" set "LAUNCH_EXE=%LOCALAPPDATA%\\Programs\\Voskchat\\Voskchat.exe"',
+    'if not defined LAUNCH_EXE if exist "%ProgramFiles%\\Voskchat\\Voskchat.exe" set "LAUNCH_EXE=%ProgramFiles%\\Voskchat\\Voskchat.exe"',
+    'set "PF86=%ProgramFiles(x86)%"',
+    'if not defined LAUNCH_EXE if defined PF86 if exist "%PF86%\\Voskchat\\Voskchat.exe" set "LAUNCH_EXE=%PF86%\\Voskchat\\Voskchat.exe"',
+    'if defined LAUNCH_EXE for %%D in ("%LAUNCH_EXE%") do set "LAUNCH_DIR=%%~dpD"',
+    'exit /b 0',
+    '',
+    ':relaunch_app',
+    'call :resolve_exe',
+    'echo [%TIME%] Resolved LAUNCH_EXE="%LAUNCH_EXE%" >> "%LOG_FILE%"',
+    'if not defined LAUNCH_EXE exit /b 1',
+    'cd /d "%LAUNCH_DIR%" >nul 2>&1',
+    'start "" "%LAUNCH_EXE%"',
+    'ping -n 3 127.0.0.1 >nul',
+    'tasklist /FI "IMAGENAME eq Voskchat.exe" 2>nul | find /I "Voskchat.exe" >nul',
+    'if errorlevel 1 (',
+    '  echo [%TIME%] Relaunch fallback via explorer.exe >> "%LOG_FILE%"',
+    '  start "" "explorer.exe" "%LAUNCH_EXE%"',
+    '  ping -n 3 127.0.0.1 >nul',
     ')',
-    "$ErrorActionPreference = 'SilentlyContinue'",
-    'function Write-Log([string]$Msg) {',
-    '  try { Add-Content -LiteralPath $LogPath -Value ("[" + (Get-Date -Format "HH:mm:ss") + "] " + $Msg) -Encoding UTF8 } catch {}',
-    '}',
-    'Write-Log ("Start EXE update. TargetPid=" + $TargetPid + " ExePath=" + $ExePath)',
-    'for ($i = 0; $i -lt 60; $i++) {',
-    '  $p = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue',
-    '  if (-not $p) { break }',
-    '  Start-Sleep -Milliseconds 250',
-    '}',
-    'Get-Process | Where-Object { ($ExePath -and $_.Path -ieq $ExePath) -or $_.ProcessName -eq "Voskchat" } | Stop-Process -Force -ErrorAction SilentlyContinue',
-    'Start-Sleep -Milliseconds 600',
-    '$installArgs = @("/S")',
-    '$exitCode = 1',
-    'try {',
-    '  $inst = Start-Process -FilePath $InstallerPath -ArgumentList $installArgs -PassThru -Wait',
-    '  if ($inst) { $exitCode = $inst.ExitCode } else { $exitCode = 0 }',
-    '} catch {',
-    '  Write-Log ("Standard /S start failed: " + $_.Exception.Message)',
-    '}',
-    'Write-Log ("Installer exit code=" + $exitCode)',
-    'if ($exitCode -ne 0) {',
-    '  try {',
-    '    $inst2 = Start-Process -FilePath $InstallerPath -ArgumentList $installArgs -Verb RunAs -PassThru -Wait',
-    '    if ($inst2) { Write-Log ("Elevated installer exit code=" + $inst2.ExitCode) }',
-    '  } catch {',
-    '    Write-Log ("Elevated /S start failed: " + $_.Exception.Message)',
-    '  }',
-    '}',
-    'Start-Sleep -Milliseconds 600',
-    '$launchExe = $null',
-    '$candidates = @(',
-    '  $ExePath,',
-    '  (Join-Path $env:LOCALAPPDATA "Programs\\Voskchat\\Voskchat.exe"),',
-    '  (Join-Path $env:ProgramFiles "Voskchat\\Voskchat.exe"),',
-    '  (Join-Path ${env:ProgramFiles(x86)} "Voskchat\\Voskchat.exe")',
+    'tasklist /FI "IMAGENAME eq Voskchat.exe" 2>nul | find /I "Voskchat.exe" >nul',
+    'if errorlevel 1 (',
+    '  echo [%TIME%] Relaunch fallback via PowerShell >> "%LOG_FILE%"',
+    '  powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "Start-Process -FilePath $env:LAUNCH_EXE -WorkingDirectory $env:LAUNCH_DIR -WindowStyle Normal" >nul 2>&1',
     ')',
-    'foreach ($c in $candidates) {',
-    '  if ($c -and (Test-Path -LiteralPath $c)) {',
-    '    $launchExe = $c',
-    '    break',
-    '  }',
-    '}',
-    'Write-Log ("Resolved launchExe=" + $launchExe)',
-    'if ($launchExe) {',
-    '  $launchDir = Split-Path -Parent $launchExe',
-    '  try {',
-    '    Start-Process -FilePath $launchExe -WorkingDirectory $launchDir -WindowStyle Normal',
-    '  } catch {',
-    '    Write-Log ("Start-Process launch failed: " + $_.Exception.Message)',
-    '  }',
-    '  Start-Sleep -Milliseconds 1200',
-    '  $running = Get-Process | Where-Object { $_.ProcessName -eq "Voskchat" }',
-    '  if (-not $running) {',
-    '    Write-Log "Voskchat not detected after Start-Process, retrying via explorer.exe"',
-    '    try { Start-Process -FilePath "explorer.exe" -ArgumentList ("`"" + $launchExe + "`"") } catch {}',
-    '  }',
-    '}',
-    'Remove-Item -LiteralPath $InstallerPath -Force -ErrorAction SilentlyContinue',
-    'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue',
-  ].join('\r\n');
-
-  // Write UTF-8 with BOM so Windows PowerShell 5.1 handles Unicode paths accurately.
-  fs.writeFileSync(scriptPath, `\uFEFF${psScript}`, 'utf8');
-
-  const powershellExe = path.join(
-    process.env.SystemRoot || 'C:\\Windows',
-    'System32',
-    'WindowsPowerShell',
-    'v1.0',
-    'powershell.exe'
-  );
-  const command = fs.existsSync(powershellExe) ? powershellExe : 'powershell.exe';
-  const args = [
-    '-NoProfile',
-    '-NonInteractive',
-    '-ExecutionPolicy',
-    'Bypass',
-    '-WindowStyle',
-    'Hidden',
-    '-File',
-    scriptPath,
-    '-TargetPid',
-    String(process.pid),
-    '-InstallerPath',
-    installerPath,
-    '-ExePath',
-    currentExe,
-    '-LogPath',
-    logPath,
+    'exit /b 0',
   ];
+}
 
-  const child = spawn(command, args, {
+function spawnDetachedCmdScript(scriptPath, args) {
+  const comspec = process.env.ComSpec && rawFs.existsSync(process.env.ComSpec)
+    ? process.env.ComSpec
+    : path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
+  const cleanEnv = { ...process.env };
+  delete cleanEnv.ELECTRON_RUN_AS_NODE;
+  delete cleanEnv.ELECTRON_NO_ASAR;
+  const child = spawn(comspec, ['/d', '/c', scriptPath, ...args], {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
+    env: cleanEnv,
   });
   child.unref();
 }
 
-function launchWindowsAsarPatchUpdater(newAsarPath, targetAsarPath) {
+function launchWindowsSilentUpdater(installerPath) {
   const tempDir = app.getPath('temp');
-  const scriptPath = path.join(tempDir, `voskchat-apply-patch-${process.pid}.ps1`);
+  const scriptPath = path.join(tempDir, `voskchat-apply-update-${process.pid}.cmd`);
   const logPath = path.join(tempDir, 'voskchat-updater.log');
+  const startedFlag = path.join(tempDir, `voskchat-updater-${process.pid}.started`);
   const currentExe = app.isPackaged ? app.getPath('exe') : '';
-  const psScript = [
-    'param(',
-    '  [int]$TargetPid,',
-    '  [string]$NewAsarPath,',
-    '  [string]$TargetAsarPath,',
-    '  [string]$ExePath,',
-    '  [string]$LogPath',
+
+  const cmdScript = [
+    '@echo off',
+    'chcp 65001 >nul',
+    'setlocal EnableExtensions',
+    'set "TARGET_PID=%~1"',
+    'set "INSTALLER_PATH=%~2"',
+    'set "EXE_PATH=%~3"',
+    'set "LOG_FILE=%~4"',
+    'set "STARTED_FLAG=%~5"',
+    '',
+    'echo started > "%STARTED_FLAG%"',
+    'echo [%TIME%] Start EXE update PID=%TARGET_PID% INSTALLER="%INSTALLER_PATH%" >> "%LOG_FILE%"',
+    '',
+    'for /L %%i in (1,1,15) do (',
+    '  tasklist /FI "PID eq %TARGET_PID%" 2>nul | find "%TARGET_PID%" >nul',
+    '  if errorlevel 1 goto :exe_after_wait',
+    '  ping -n 2 127.0.0.1 >nul',
     ')',
-    "$ErrorActionPreference = 'SilentlyContinue'",
-    'function Write-Log([string]$Msg) {',
-    '  try { Add-Content -LiteralPath $LogPath -Value ("[" + (Get-Date -Format "HH:mm:ss") + "] " + $Msg) -Encoding UTF8 } catch {}',
-    '}',
-    'Write-Log ("Start ASAR patch. TargetPid=" + $TargetPid + " TargetAsar=" + $TargetAsarPath)',
-    'for ($i = 0; $i -lt 60; $i++) {',
-    '  $p = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue',
-    '  if (-not $p) { break }',
-    '  Start-Sleep -Milliseconds 250',
-    '}',
-    'Get-Process | Where-Object { ($ExePath -and $_.Path -ieq $ExePath) -or $_.ProcessName -eq "Voskchat" } | Stop-Process -Force -ErrorAction SilentlyContinue',
-    'Start-Sleep -Milliseconds 500',
-    '$copied = $false',
-    'for ($attempt = 0; $attempt -lt 12; $attempt++) {',
-    '  try {',
-    '    Copy-Item -LiteralPath $NewAsarPath -Destination $TargetAsarPath -Force -ErrorAction Stop',
-    '    $copied = $true',
-    '    break',
-    '  } catch {',
-    '    Start-Sleep -Milliseconds 300',
-    '  }',
-    '}',
-    'if (-not $copied) {',
-    '  Write-Log "Direct copy blocked, trying elevated copy"',
-    '  try {',
-    '    $escapedSrc = $NewAsarPath.Replace("\'", "\'\'")',
-    '    $escapedDst = $TargetAsarPath.Replace("\'", "\'\'")',
-    '    $elevCmd = "Copy-Item -LiteralPath \'$escapedSrc\' -Destination \'$escapedDst\' -Force"',
-    '    Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", $elevCmd) -Verb RunAs -Wait',
-    '    $copied = $true',
-    '  } catch {',
-    '    Write-Log ("Elevated copy failed: " + $_.Exception.Message)',
-    '  }',
-    '}',
-    'Write-Log ("ASAR copied=" + $copied)',
-    'Start-Sleep -Milliseconds 350',
-    '$launchExe = $null',
-    '$candidates = @(',
-    '  $ExePath,',
-    '  (Join-Path $env:LOCALAPPDATA "Programs\\Voskchat\\Voskchat.exe"),',
-    '  (Join-Path $env:ProgramFiles "Voskchat\\Voskchat.exe"),',
-    '  (Join-Path ${env:ProgramFiles(x86)} "Voskchat\\Voskchat.exe")',
+    ':exe_after_wait',
+    'taskkill /F /IM "Voskchat.exe" /T >nul 2>&1',
+    'ping -n 2 127.0.0.1 >nul',
+    '',
+    'start /WAIT "" "%INSTALLER_PATH%" /S',
+    'set "INST_ERR=%ERRORLEVEL%"',
+    'echo [%TIME%] Installer exit code=%INST_ERR% >> "%LOG_FILE%"',
+    'if not "%INST_ERR%"=="0" (',
+    '  echo [%TIME%] Retrying elevated installer >> "%LOG_FILE%"',
+    '  powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "Start-Process -FilePath $env:INSTALLER_PATH -ArgumentList \'/S\' -Verb RunAs -Wait" >nul 2>&1',
     ')',
-    'foreach ($c in $candidates) {',
-    '  if ($c -and (Test-Path -LiteralPath $c)) {',
-    '    $launchExe = $c',
-    '    break',
-    '  }',
-    '}',
-    'Write-Log ("Resolved launchExe=" + $launchExe)',
-    'if ($launchExe) {',
-    '  $launchDir = Split-Path -Parent $launchExe',
-    '  try {',
-    '    Start-Process -FilePath $launchExe -WorkingDirectory $launchDir -WindowStyle Normal',
-    '  } catch {',
-    '    Write-Log ("Start-Process launch failed: " + $_.Exception.Message)',
-    '  }',
-    '  Start-Sleep -Milliseconds 1200',
-    '  $running = Get-Process | Where-Object { $_.ProcessName -eq "Voskchat" }',
-    '  if (-not $running) {',
-    '    Write-Log "Voskchat not detected after Start-Process, retrying via explorer.exe"',
-    '    try { Start-Process -FilePath "explorer.exe" -ArgumentList ("`"" + $launchExe + "`"") } catch {}',
-    '  }',
-    '}',
-    'Remove-Item -LiteralPath $NewAsarPath -Force -ErrorAction SilentlyContinue',
-    'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue',
+    '',
+    'for /L %%w in (1,1,25) do (',
+    '  set "NSIS_BUSY=0"',
+    '  tasklist 2>nul | findstr /I "Voskchat-Setup Au_ Un_" >nul && set "NSIS_BUSY=1"',
+    '  call :resolve_exe',
+    '  if defined LAUNCH_EXE if "%NSIS_BUSY%"=="0" goto :exe_ready',
+    '  ping -n 2 127.0.0.1 >nul',
+    ')',
+    ':exe_ready',
+    'call :relaunch_app',
+    'del /F /Q "%INSTALLER_PATH%" >nul 2>&1',
+    'del /F /Q "%STARTED_FLAG%" >nul 2>&1',
+    '(goto) 2>nul & del /F /Q "%~f0" >nul 2>&1',
+    'exit /b 0',
+    '',
+    ...getWindowsBatchHelpers(),
   ].join('\r\n');
 
-  fs.writeFileSync(scriptPath, `\uFEFF${psScript}`, 'utf8');
-
-  const powershellExe = path.join(
-    process.env.SystemRoot || 'C:\\Windows',
-    'System32',
-    'WindowsPowerShell',
-    'v1.0',
-    'powershell.exe'
-  );
-  const command = fs.existsSync(powershellExe) ? powershellExe : 'powershell.exe';
-  const args = [
-    '-NoProfile',
-    '-NonInteractive',
-    '-ExecutionPolicy',
-    'Bypass',
-    '-WindowStyle',
-    'Hidden',
-    '-File',
-    scriptPath,
-    '-TargetPid',
+  rawFs.writeFileSync(scriptPath, cmdScript, 'utf8');
+  spawnDetachedCmdScript(scriptPath, [
     String(process.pid),
-    '-NewAsarPath',
-    newAsarPath,
-    '-TargetAsarPath',
-    targetAsarPath,
-    '-ExePath',
+    installerPath,
     currentExe,
-    '-LogPath',
     logPath,
-  ];
+    startedFlag,
+  ]);
+  return startedFlag;
+}
 
-  const child = spawn(command, args, {
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: true,
-  });
-  child.unref();
+function launchWindowsAsarPatchUpdater(newAsarPath, targetAsarPath) {
+  const tempDir = app.getPath('temp');
+  const scriptPath = path.join(tempDir, `voskchat-apply-patch-${process.pid}.cmd`);
+  const logPath = path.join(tempDir, 'voskchat-updater.log');
+  const startedFlag = path.join(tempDir, `voskchat-updater-${process.pid}.started`);
+  const currentExe = app.isPackaged ? app.getPath('exe') : '';
+
+  const cmdScript = [
+    '@echo off',
+    'chcp 65001 >nul',
+    'setlocal EnableExtensions',
+    'set "TARGET_PID=%~1"',
+    'set "SRC_ASAR=%~2"',
+    'set "DST_ASAR=%~3"',
+    'set "EXE_PATH=%~4"',
+    'set "LOG_FILE=%~5"',
+    'set "STARTED_FLAG=%~6"',
+    '',
+    'echo started > "%STARTED_FLAG%"',
+    'echo [%TIME%] Start ASAR patch PID=%TARGET_PID% SRC="%SRC_ASAR%" DST="%DST_ASAR%" >> "%LOG_FILE%"',
+    '',
+    'for /L %%i in (1,1,15) do (',
+    '  tasklist /FI "PID eq %TARGET_PID%" 2>nul | find "%TARGET_PID%" >nul',
+    '  if errorlevel 1 goto :asar_after_wait',
+    '  ping -n 2 127.0.0.1 >nul',
+    ')',
+    ':asar_after_wait',
+    'taskkill /F /IM "Voskchat.exe" /T >nul 2>&1',
+    'ping -n 2 127.0.0.1 >nul',
+    '',
+    'set "COPIED=0"',
+    'for /L %%i in (1,1,12) do (',
+    '  copy /Y /B "%SRC_ASAR%" "%DST_ASAR%" >nul 2>&1',
+    '  if not errorlevel 1 (',
+    '    set "COPIED=1"',
+    '    goto :asar_after_copy',
+    '  )',
+    '  taskkill /F /IM "Voskchat.exe" /T >nul 2>&1',
+    '  ping -n 2 127.0.0.1 >nul',
+    ')',
+    ':asar_after_copy',
+    'if "%COPIED%"=="0" (',
+    '  echo [%TIME%] Direct ASAR copy blocked, trying elevated copy >> "%LOG_FILE%"',
+    '  powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "$cmd = (\'copy /Y /B \"\' + $env:SRC_ASAR + \'\" \"\' + $env:DST_ASAR + \'\"\'); Start-Process -FilePath \'cmd.exe\' -ArgumentList (\'/d /c \' + $cmd) -Verb RunAs -Wait" >nul 2>&1',
+    '  fc /B "%SRC_ASAR%" "%DST_ASAR%" >nul 2>&1 && set "COPIED=1"',
+    ')',
+    'echo [%TIME%] ASAR patch COPIED=%COPIED% >> "%LOG_FILE%"',
+    '',
+    'call :relaunch_app',
+    'del /F /Q "%SRC_ASAR%" >nul 2>&1',
+    'del /F /Q "%STARTED_FLAG%" >nul 2>&1',
+    '(goto) 2>nul & del /F /Q "%~f0" >nul 2>&1',
+    'exit /b 0',
+    '',
+    ...getWindowsBatchHelpers(),
+  ].join('\r\n');
+
+  rawFs.writeFileSync(scriptPath, cmdScript, 'utf8');
+  spawnDetachedCmdScript(scriptPath, [
+    String(process.pid),
+    newAsarPath,
+    targetAsarPath,
+    currentExe,
+    logPath,
+    startedFlag,
+  ]);
+  return startedFlag;
 }
 
 async function downloadAndInstallUpdate(candidate = null) {
@@ -1205,7 +1164,7 @@ async function downloadAndInstallUpdate(candidate = null) {
 
   if (targetIsPatch && canApplyAsarDeltaPatch(null)) {
     displayName = targetName || `Voskchat-Patch-${cleanVer}.asar.gz`;
-    destPath = path.join(app.getPath('temp'), `voskchat-update-${cleanVer}.asar`);
+    destPath = path.join(app.getPath('temp'), `voskchat-update-${cleanVer}.asar.staging`);
     downloadOptions = { minBytes: 8 * 1024, verifyType: 'asar-gz' };
   } else {
     targetIsPatch = false;
@@ -1257,14 +1216,15 @@ async function downloadAndInstallUpdate(candidate = null) {
       error: null,
     });
 
+    let startedFlagPath = null;
     if (targetIsPatch) {
       const targetAsarPath = path.join(process.resourcesPath, 'app.asar');
-      launchWindowsAsarPatchUpdater(destPath, targetAsarPath);
+      startedFlagPath = launchWindowsAsarPatchUpdater(destPath, targetAsarPath);
     } else {
-      launchWindowsSilentUpdater(destPath);
+      startedFlagPath = launchWindowsSilentUpdater(destPath);
     }
 
-    setTimeout(() => {
+    const triggerSelfExit = () => {
       isQuitting = true;
       clearSplashTimers();
       clearUpdateTimers();
@@ -1290,7 +1250,19 @@ async function downloadAndInstallUpdate(candidate = null) {
       setTimeout(() => {
         app.exit(0);
       }, 1500);
-    }, 500);
+    };
+
+    const waitStartedAt = Date.now();
+    const waitForHelper = () => {
+      const flagReady =
+        !startedFlagPath || rawFs.existsSync(startedFlagPath) || Date.now() - waitStartedAt >= 1800;
+      if (flagReady && Date.now() - waitStartedAt >= 500) {
+        triggerSelfExit();
+      } else {
+        setTimeout(waitForHelper, 120);
+      }
+    };
+    setTimeout(waitForHelper, 300);
 
     return { ok: true };
   } catch (err) {
