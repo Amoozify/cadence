@@ -39,7 +39,7 @@ const ALLOWED_PERMISSIONS = new Set([
 const SPLASH_MIN_VISIBLE_MS = 2200;
 const SPLASH_MAX_WAIT_MS = 12000;
 const UPDATE_CHECK_DELAY_MS = 4000;
-const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const GITHUB_LATEST_RELEASE_API =
   'https://api.github.com/repos/Amoozify/cadence/releases/latest';
 
@@ -71,15 +71,14 @@ let gameDetector = null;
 let isQuitting = false;
 let toastWindow = null;
 let toastWindowReady = false;
-let toastPendingPayload = null;
-let toastActivePayload = null;
-let toastHideTimer = null;
-let toastHovered = false;
-let toastRemainingMs = 5500;
-let toastTimerStartedAt = 0;
+let toastPendingPayloads = [];
+let toastItems = new Map();
 const TOAST_WIDTH = 340;
-const TOAST_HEIGHT = 92;
-const TOAST_DURATION_MS = 5500;
+const TOAST_CARD_HEIGHT = 74;
+const TOAST_GAP = 8;
+const TOAST_PADDING = 16;
+const TOAST_MAX_STACK = 4;
+const TOAST_DURATION_MS = 6000;
 
 function readConfigFile() {
   try {
@@ -948,60 +947,84 @@ function sanitizeToastAvatar(raw) {
   return '';
 }
 
-function clearToastTimer() {
-  if (toastHideTimer) {
-    clearTimeout(toastHideTimer);
-    toastHideTimer = null;
-  }
+function computeToastWindowHeight(count) {
+  const safeCount = Math.max(1, Math.min(TOAST_MAX_STACK, count));
+  return safeCount * TOAST_CARD_HEIGHT + (safeCount - 1) * TOAST_GAP + TOAST_PADDING;
 }
 
-function positionToastWindow() {
+function positionToastWindow(count) {
   if (!toastWindow || toastWindow.isDestroyed()) return;
   const display = screen.getPrimaryDisplay();
   const area = display?.workArea || { x: 0, y: 0, width: 1280, height: 720 };
+  const height = computeToastWindowHeight(count || toastItems.size || 1);
   const x = Math.round(area.x + area.width - TOAST_WIDTH - 12);
-  const y = Math.round(area.y + area.height - TOAST_HEIGHT - 12);
-  toastWindow.setBounds({ x, y, width: TOAST_WIDTH, height: TOAST_HEIGHT }, false);
+  const y = Math.round(area.y + area.height - height - 12);
+  toastWindow.setBounds({ x, y, width: TOAST_WIDTH, height }, false);
 }
 
-function hideDesktopToast(immediate = false) {
-  clearToastTimer();
-  toastHovered = false;
-  toastPendingPayload = null;
+function clearItemTimer(entry) {
+  if (entry && entry.timer) {
+    clearTimeout(entry.timer);
+    entry.timer = null;
+  }
+}
+
+function scheduleItemAutoHide(id, ms) {
+  const entry = toastItems.get(id);
+  if (!entry) return;
+  clearItemTimer(entry);
+  entry.remainingMs = Math.max(800, ms);
+  entry.timerStartedAt = Date.now();
+  entry.timer = setTimeout(() => {
+    entry.timer = null;
+    if (!entry.hovered) {
+      dismissDesktopToastItem(id, false);
+    }
+  }, entry.remainingMs);
+}
+
+function dismissDesktopToastItem(id, immediate = false) {
+  const entry = toastItems.get(id);
+  if (entry) {
+    clearItemTimer(entry);
+    toastItems.delete(id);
+  }
   if (!toastWindow || toastWindow.isDestroyed()) return;
   if (!immediate) {
-    toastWindow.webContents.send('vosk:toast-hide');
+    toastWindow.webContents.send('vosk:toast-remove', id);
+  }
+  if (toastItems.size === 0 && toastPendingPayloads.length === 0) {
+    const hideDelay = immediate ? 0 : 280;
     setTimeout(() => {
-      if (toastWindow && !toastWindow.isDestroyed() && !toastPendingPayload) {
+      if (
+        toastWindow &&
+        !toastWindow.isDestroyed() &&
+        toastItems.size === 0 &&
+        toastPendingPayloads.length === 0
+      ) {
         toastWindow.hide();
       }
-    }, 240);
-  } else {
-    toastWindow.hide();
+    }, hideDelay);
+  } else if (toastItems.size > 0) {
+    setTimeout(() => {
+      if (toastWindow && !toastWindow.isDestroyed() && toastItems.size > 0) {
+        positionToastWindow(toastItems.size);
+      }
+    }, immediate ? 0 : 270);
   }
 }
 
 function closeToastWindow() {
-  clearToastTimer();
+  for (const entry of toastItems.values()) {
+    clearItemTimer(entry);
+  }
+  toastItems.clear();
+  toastPendingPayloads = [];
   if (toastWindow && !toastWindow.isDestroyed()) {
     toastWindow.destroy();
   }
   toastWindow = null;
   toastWindowReady = false;
-  toastPendingPayload = null;
-  toastActivePayload = null;
-}
-
-function scheduleToastAutoHide(ms) {
-  clearToastTimer();
-  toastRemainingMs = Math.max(800, ms);
-  toastTimerStartedAt = Date.now();
-  toastHideTimer = setTimeout(() => {
-    toastHideTimer = null;
-    if (!toastHovered) {
-      hideDesktopToast(false);
-    }
-  }, toastRemainingMs);
 }
 
 function ensureToastWindow() {
@@ -1009,7 +1032,7 @@ function ensureToastWindow() {
   toastWindowReady = false;
   toastWindow = new BrowserWindow({
     width: TOAST_WIDTH,
-    height: TOAST_HEIGHT,
+    height: computeToastWindowHeight(1),
     frame: false,
     transparent: true,
     resizable: false,
@@ -1039,14 +1062,19 @@ function ensureToastWindow() {
 
   toastWindow.webContents.once('did-finish-load', () => {
     toastWindowReady = true;
-    if (toastPendingPayload && toastWindow && !toastWindow.isDestroyed()) {
-      const next = toastPendingPayload;
-      toastPendingPayload = null;
-      dispatchToastPayload(next);
+    if (toastPendingPayloads.length > 0 && toastWindow && !toastWindow.isDestroyed()) {
+      const batch = toastPendingPayloads.slice();
+      toastPendingPayloads = [];
+      batch.forEach((item) => dispatchToastPayload(item));
     }
   });
 
   toastWindow.on('closed', () => {
+    for (const entry of toastItems.values()) {
+      clearItemTimer(entry);
+    }
+    toastItems.clear();
+    toastPendingPayloads = [];
     toastWindow = null;
     toastWindowReady = false;
   });
@@ -1057,13 +1085,29 @@ function ensureToastWindow() {
 
 function dispatchToastPayload(payload) {
   if (!toastWindow || toastWindow.isDestroyed()) return;
-  positionToastWindow();
-  toastActivePayload = payload;
-  toastHovered = false;
+  if (toastItems.has(payload.id)) return;
+
+  while (toastItems.size >= TOAST_MAX_STACK) {
+    const oldestKey = toastItems.keys().next().value;
+    if (!oldestKey) break;
+    const oldestEntry = toastItems.get(oldestKey);
+    clearItemTimer(oldestEntry);
+    toastItems.delete(oldestKey);
+  }
+
+  toastItems.set(payload.id, {
+    payload,
+    timer: null,
+    hovered: false,
+    remainingMs: payload.durationMs || TOAST_DURATION_MS,
+    timerStartedAt: Date.now(),
+  });
+
+  positionToastWindow(toastItems.size);
   toastWindow.setAlwaysOnTop(true, 'screen-saver');
-  toastWindow.webContents.send('vosk:toast-payload', payload);
+  toastWindow.webContents.send('vosk:toast-add', payload);
   toastWindow.showInactive();
-  scheduleToastAutoHide(payload.durationMs || TOAST_DURATION_MS);
+  scheduleItemAutoHide(payload.id, payload.durationMs || TOAST_DURATION_MS);
 }
 
 function showDesktopToast(rawPayload) {
@@ -1090,7 +1134,12 @@ function showDesktopToast(rawPayload) {
   const win = ensureToastWindow();
   if (!win) return false;
   if (!toastWindowReady) {
-    toastPendingPayload = payload;
+    if (!toastPendingPayloads.some((item) => item.id === payload.id)) {
+      toastPendingPayloads.push(payload);
+      if (toastPendingPayloads.length > TOAST_MAX_STACK) {
+        toastPendingPayloads.shift();
+      }
+    }
     return true;
   }
   dispatchToastPayload(payload);
@@ -1169,9 +1218,12 @@ function registerIpc() {
   ipcMain.handle('vosk:show-notification', (_event, payload) =>
     showDesktopToast(payload)
   );
-  ipcMain.on('vosk:toast-click', () => {
-    const clicked = toastActivePayload;
-    hideDesktopToast(true);
+  ipcMain.on('vosk:toast-click', (_event, id) => {
+    const entry = id ? toastItems.get(String(id)) : null;
+    const clicked = entry ? entry.payload : null;
+    if (id) {
+      dismissDesktopToastItem(String(id), false);
+    }
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.show();
@@ -1186,19 +1238,33 @@ function registerIpc() {
       }
     }
   });
-  ipcMain.on('vosk:toast-dismiss', () => {
-    hideDesktopToast(false);
+  ipcMain.on('vosk:toast-dismiss', (_event, id) => {
+    if (id) {
+      dismissDesktopToastItem(String(id), false);
+    }
   });
-  ipcMain.on('vosk:toast-hover', (_event, hovered) => {
-    toastHovered = Boolean(hovered);
-    if (toastHovered) {
-      if (toastHideTimer) {
-        const elapsed = Date.now() - toastTimerStartedAt;
-        toastRemainingMs = Math.max(800, toastRemainingMs - elapsed);
-        clearToastTimer();
+  ipcMain.on('vosk:toast-hover', (_event, id, hovered) => {
+    if (!id) return;
+    const entry = toastItems.get(String(id));
+    if (!entry) return;
+    entry.hovered = Boolean(hovered);
+    if (entry.hovered) {
+      if (entry.timer) {
+        const elapsed = Date.now() - entry.timerStartedAt;
+        entry.remainingMs = Math.max(800, entry.remainingMs - elapsed);
+        clearItemTimer(entry);
       }
     } else if (toastWindow && !toastWindow.isDestroyed() && toastWindow.isVisible()) {
-      scheduleToastAutoHide(toastRemainingMs);
+      scheduleItemAutoHide(String(id), entry.remainingMs);
+    }
+  });
+  ipcMain.on('vosk:toast-count', (_event, count) => {
+    if (!toastWindow || toastWindow.isDestroyed()) return;
+    const n = Math.max(0, Number(count) || 0);
+    if (n === 0 && toastItems.size === 0 && toastPendingPayloads.length === 0) {
+      toastWindow.hide();
+    } else if (n > 0) {
+      positionToastWindow(n);
     }
   });
   ipcMain.handle('vosk:retry-connect', () => {

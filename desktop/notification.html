@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: http: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Voskchat Notification</title>
+    <title>Voskchat Notifications</title>
     <style>
       * {
         box-sizing: border-box;
@@ -23,12 +23,14 @@
         -webkit-font-smoothing: antialiased;
       }
 
-      .stage {
+      .stack {
         width: 100%;
         height: 100%;
         display: flex;
+        flex-direction: column;
         align-items: flex-end;
         justify-content: flex-end;
+        gap: 8px;
         padding: 8px;
       }
 
@@ -36,6 +38,7 @@
         position: relative;
         width: 324px;
         min-height: 66px;
+        max-height: 74px;
         display: flex;
         align-items: center;
         gap: 12px;
@@ -44,23 +47,40 @@
         border: 1px solid rgba(255, 255, 255, 0.14);
         background: rgba(20, 22, 32, 0.96);
         color: #ffffff;
-        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
         overflow: hidden;
         cursor: pointer;
+        flex-shrink: 0;
         opacity: 0;
-        transform: translateX(26px) scale(0.98);
-        transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
-          transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform: translate3d(34px, 10px, 0) scale(0.95);
+        transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1),
+          transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+          max-height 240ms cubic-bezier(0.4, 0, 1, 1),
+          padding 240ms cubic-bezier(0.4, 0, 1, 1),
+          margin 240ms cubic-bezier(0.4, 0, 1, 1),
           border-color 150ms ease;
+        will-change: transform, opacity;
       }
 
       .card.visible {
         opacity: 1;
-        transform: translateX(0) scale(1);
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+
+      .card.exiting {
+        opacity: 0;
+        transform: translate3d(32px, 0, 0) scale(0.94);
+        max-height: 0;
+        min-height: 0;
+        padding-top: 0;
+        padding-bottom: 0;
+        margin-top: -8px;
+        border-width: 0;
+        pointer-events: none;
       }
 
       .card:hover {
-        border-color: rgba(255, 255, 255, 0.24);
+        border-color: rgba(255, 255, 255, 0.25);
       }
 
       .avatar-wrap {
@@ -179,16 +199,13 @@
         bottom: 0;
         height: 2px;
         width: 100%;
-        background: rgba(72, 229, 139, 0.72);
+        background: rgba(72, 229, 139, 0.75);
         transform-origin: left center;
         transform: scaleX(1);
+        animation: shrink var(--duration, 6000ms) linear forwards;
       }
 
-      .progress.running {
-        animation: shrink var(--duration, 5500ms) linear forwards;
-      }
-
-      .progress.paused {
+      .card:hover .progress {
         animation-play-state: paused;
       }
 
@@ -203,24 +220,7 @@
     </style>
   </head>
   <body>
-    <div class="stage">
-      <div id="card" class="card" role="button" tabindex="0">
-        <div class="avatar-wrap">
-          <img id="avatar" class="avatar" alt="" referrerpolicy="no-referrer" />
-          <div id="avatarFallback" class="avatar-fallback">V</div>
-          <span id="statusDot" class="status-dot"></span>
-        </div>
-        <div class="content">
-          <div class="top-row">
-            <span id="author" class="author">Voskchat</span>
-            <span id="context" class="context">Direct Message</span>
-          </div>
-          <div id="preview" class="preview">Sent a message</div>
-        </div>
-        <button id="closeBtn" class="close-btn" type="button" aria-label="Dismiss">&times;</button>
-        <div id="progress" class="progress"></div>
-      </div>
-    </div>
+    <div id="stack" class="stack"></div>
 
     <script>
       const STATUS_COLORS = {
@@ -229,18 +229,10 @@
         dnd: '#EF4444',
         offline: '#94A3B8',
       };
+      const MAX_CARDS = 4;
 
-      const cardEl = document.getElementById('card');
-      const avatarEl = document.getElementById('avatar');
-      const avatarFallbackEl = document.getElementById('avatarFallback');
-      const statusDotEl = document.getElementById('statusDot');
-      const authorEl = document.getElementById('author');
-      const contextEl = document.getElementById('context');
-      const previewEl = document.getElementById('preview');
-      const closeBtnEl = document.getElementById('closeBtn');
-      const progressEl = document.getElementById('progress');
-
-      let currentId = null;
+      const stackEl = document.getElementById('stack');
+      const cardMap = new Map();
 
       function isSafeAvatarUrl(raw) {
         if (typeof raw !== 'string') return false;
@@ -253,74 +245,155 @@
         );
       }
 
-      function showFallback(name) {
-        avatarEl.style.display = 'none';
-        avatarFallbackEl.style.display = 'flex';
-        const ch = (name || 'V').trim().charAt(0).toUpperCase();
-        avatarFallbackEl.textContent = ch || 'V';
+      function syncCount() {
+        window.voskToast.notifyCount(cardMap.size);
       }
 
-      avatarEl.addEventListener('error', () => {
-        showFallback(authorEl.textContent);
-      });
-
-      function restartProgress(durationMs) {
-        progressEl.classList.remove('running', 'paused');
-        progressEl.style.setProperty('--duration', `${durationMs}ms`);
-        void progressEl.offsetWidth;
-        progressEl.classList.add('running');
+      function removeCard(id) {
+        const el = cardMap.get(id);
+        if (!el) return;
+        if (el.dataset.exiting === '1') return;
+        el.dataset.exiting = '1';
+        el.classList.remove('visible');
+        el.classList.add('exiting');
+        setTimeout(() => {
+          if (el.parentNode) el.parentNode.removeChild(el);
+          cardMap.delete(id);
+          syncCount();
+        }, 250);
       }
 
-      window.voskToast.onPayload((payload) => {
-        if (!payload) return;
-        currentId = payload.id || String(Date.now());
-        const name = String(payload.authorName || 'Voskchat');
-        authorEl.textContent = name;
-        contextEl.textContent = String(payload.contextLabel || 'Direct Message');
-        previewEl.textContent = String(payload.preview || 'Sent a message');
-        statusDotEl.style.background =
-          STATUS_COLORS[payload.authorStatus] || STATUS_COLORS.online;
+      function addCard(payload) {
+        if (!payload || !payload.id) return;
+        const id = String(payload.id);
+        if (cardMap.has(id)) return;
 
-        if (isSafeAvatarUrl(payload.authorAvatar)) {
-          avatarFallbackEl.style.display = 'none';
-          avatarEl.style.display = 'block';
-          avatarEl.src = payload.authorAvatar;
-        } else {
-          showFallback(name);
+        while (cardMap.size >= MAX_CARDS) {
+          const oldestKey = cardMap.keys().next().value;
+          if (!oldestKey) break;
+          const oldestEl = cardMap.get(oldestKey);
+          cardMap.delete(oldestKey);
+          if (oldestEl && oldestEl.parentNode) {
+            oldestEl.parentNode.removeChild(oldestEl);
+          }
         }
 
-        const durationMs = Number(payload.durationMs) || 5500;
-        restartProgress(durationMs);
-        requestAnimationFrame(() => {
-          cardEl.classList.add('visible');
+        const name = String(payload.authorName || 'Voskchat');
+        const durationMs = Number(payload.durationMs) || 6000;
+
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.setAttribute('role', 'button');
+        card.setAttribute('tabindex', '0');
+        card.style.setProperty('--duration', `${durationMs}ms`);
+
+        const avatarWrap = document.createElement('div');
+        avatarWrap.className = 'avatar-wrap';
+
+        const fallback = document.createElement('div');
+        fallback.className = 'avatar-fallback';
+        fallback.textContent = (name.trim().charAt(0) || 'V').toUpperCase();
+
+        const img = document.createElement('img');
+        img.className = 'avatar';
+        img.alt = '';
+        img.referrerPolicy = 'no-referrer';
+        img.addEventListener('error', () => {
+          img.style.display = 'none';
+          fallback.style.display = 'flex';
         });
-      });
 
-      window.voskToast.onHide(() => {
-        cardEl.classList.remove('visible');
-        progressEl.classList.remove('running', 'paused');
-      });
+        if (isSafeAvatarUrl(payload.authorAvatar)) {
+          img.src = payload.authorAvatar;
+        } else {
+          img.style.display = 'none';
+          fallback.style.display = 'flex';
+        }
 
-      cardEl.addEventListener('click', (e) => {
-        if (e.target === closeBtnEl || closeBtnEl.contains(e.target)) return;
-        cardEl.classList.remove('visible');
-        window.voskToast.click(currentId);
-      });
+        const statusDot = document.createElement('span');
+        statusDot.className = 'status-dot';
+        statusDot.style.background =
+          STATUS_COLORS[payload.authorStatus] || STATUS_COLORS.online;
 
-      closeBtnEl.addEventListener('click', (e) => {
-        e.stopPropagation();
-        cardEl.classList.remove('visible');
-        window.voskToast.dismiss(currentId);
-      });
+        avatarWrap.appendChild(img);
+        avatarWrap.appendChild(fallback);
+        avatarWrap.appendChild(statusDot);
 
-      cardEl.addEventListener('mouseenter', () => {
-        progressEl.classList.add('paused');
-        window.voskToast.setHover(true);
-      });
+        const content = document.createElement('div');
+        content.className = 'content';
 
-      cardEl.addEventListener('mouseleave', () => {
-        progressEl.classList.remove('paused');
-        window.voskToast.setHover(false);
+        const topRow = document.createElement('div');
+        topRow.className = 'top-row';
+
+        const author = document.createElement('span');
+        author.className = 'author';
+        author.textContent = name;
+
+        const context = document.createElement('span');
+        context.className = 'context';
+        context.textContent = String(payload.contextLabel || 'Direct Message');
+
+        topRow.appendChild(author);
+        topRow.appendChild(context);
+
+        const preview = document.createElement('div');
+        preview.className = 'preview';
+        preview.textContent = String(payload.preview || 'Sent a message');
+
+        content.appendChild(topRow);
+        content.appendChild(preview);
+
+        const closeBtn = document.createElement('button');
+        closeBtn.className = 'close-btn';
+        closeBtn.type = 'button';
+        closeBtn.setAttribute('aria-label', 'Dismiss');
+        closeBtn.textContent = '\u00D7';
+
+        const progress = document.createElement('div');
+        progress.className = 'progress';
+
+        card.appendChild(avatarWrap);
+        card.appendChild(content);
+        card.appendChild(closeBtn);
+        card.appendChild(progress);
+
+        card.addEventListener('click', (e) => {
+          if (e.target === closeBtn || closeBtn.contains(e.target)) return;
+          removeCard(id);
+          window.voskToast.click(id);
+        });
+
+        closeBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          removeCard(id);
+          window.voskToast.dismiss(id);
+        });
+
+        card.addEventListener('mouseenter', () => {
+          window.voskToast.setHover(id, true);
+        });
+
+        card.addEventListener('mouseleave', () => {
+          window.voskToast.setHover(id, false);
+        });
+
+        cardMap.set(id, card);
+        stackEl.appendChild(card);
+        syncCount();
+
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            if (card.dataset.exiting !== '1') {
+              card.classList.add('visible');
+            }
+          });
+        });
+      }
+
+      window.voskToast.onAdd(addCard);
+      window.voskToast.onRemove(removeCard);
+      window.voskToast.onHideAll(() => {
+        Array.from(cardMap.keys()).forEach((id) => removeCard(id));
       });
     </script>
   </body>

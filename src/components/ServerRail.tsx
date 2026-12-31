@@ -128,7 +128,9 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       window as unknown as {
         voskDesktop?: {
           isDesktop?: boolean;
+          getVersion?: () => Promise<string>;
           getUpdateStatus?: () => Promise<DesktopUpdateStatus>;
+          checkForUpdate?: () => Promise<DesktopUpdateStatus>;
           onUpdateStatus?: (cb: (status: DesktopUpdateStatus) => void) => () => void;
           installUpdate?: () => Promise<{ ok: boolean; error?: string }>;
         };
@@ -136,21 +138,95 @@ export const ServerRail: React.FC<ServerRailProps> = ({
     ).voskDesktop;
     if (!bridge) return;
 
+    const parseSemver = (raw?: string | null): number[] => {
+      if (!raw) return [0, 0, 0];
+      const cleaned = raw.trim().replace(/^v/i, '').split('-')[0];
+      const parts = cleaned.split('.').map((p) => Number.parseInt(p, 10));
+      return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
+    };
+
+    const isNewer = (candidate?: string | null, current?: string | null): boolean => {
+      const a = parseSemver(candidate);
+      const b = parseSemver(current);
+      for (let i = 0; i < 3; i += 1) {
+        if (a[i] !== b[i]) return a[i] > b[i];
+      }
+      return false;
+    };
+
     let mounted = true;
-    bridge
-      .getUpdateStatus?.()
-      .then((initial) => {
-        if (mounted && initial) setDesktopUpdateStatus(initial);
+    let installedVersion = '1.0.0';
+
+    const syncFromServer = async () => {
+      try {
+        const res = await fetch('/api/desktop/download?meta=1', {
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const meta = (await res.json()) as {
+          available?: boolean;
+          version?: string | null;
+          url?: string | null;
+          name?: string | null;
+          size?: number | null;
+        };
+        if (!mounted || !meta?.available || !meta.version) return;
+        if (isNewer(meta.version, installedVersion)) {
+          setDesktopUpdateStatus((prev) => {
+            if (prev?.state === 'downloading' || prev?.state === 'installing') {
+              return prev;
+            }
+            return {
+              state: 'available',
+              currentVersion: installedVersion,
+              version: meta.version,
+              name: meta.name ?? null,
+              size: typeof meta.size === 'number' ? meta.size : null,
+              url: meta.url ?? null,
+            };
+          });
+        }
+      } catch {
+        // Ignore transient offline errors
+      }
+    };
+
+    const runCheck = () => {
+      void bridge.checkForUpdate?.().catch(() => undefined);
+      void syncFromServer();
+    };
+
+    Promise.resolve(bridge.getVersion?.())
+      .then((ver) => {
+        if (mounted && typeof ver === 'string' && ver.trim()) {
+          installedVersion = ver.trim();
+        }
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (!mounted) return;
+        bridge
+          .getUpdateStatus?.()
+          .then((initial) => {
+            if (mounted && initial) setDesktopUpdateStatus(initial);
+          })
+          .catch(() => undefined);
+        runCheck();
+      });
 
     const unsubscribe = bridge.onUpdateStatus?.((next) => {
       if (mounted && next) setDesktopUpdateStatus(next);
     });
 
+    const intervalId = window.setInterval(runCheck, 3 * 60 * 1000);
+    const onFocus = () => runCheck();
+    window.addEventListener('focus', onFocus);
+
     return () => {
       mounted = false;
       unsubscribe?.();
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
     };
   }, [isDesktopApp]);
 
@@ -162,7 +238,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       desktopUpdateStatus?.state === 'installing' ||
       desktopUpdateStatus?.state === 'error');
 
-  const handleInstallDesktopUpdate = () => {
+  const handleInstallDesktopUpdate = async () => {
     if (!desktopUpdateStatus) return;
     if (
       desktopUpdateStatus.state === 'downloading' ||
@@ -173,11 +249,24 @@ export const ServerRail: React.FC<ServerRailProps> = ({
     const bridge = (
       window as unknown as {
         voskDesktop?: {
+          checkForUpdate?: () => Promise<DesktopUpdateStatus>;
           installUpdate?: () => Promise<{ ok: boolean; error?: string }>;
         };
       }
     ).voskDesktop;
-    void bridge?.installUpdate?.();
+    if (!bridge?.installUpdate) {
+      onOpenDownloadDesktop?.();
+      return;
+    }
+    try {
+      await bridge.checkForUpdate?.();
+      const result = await bridge.installUpdate();
+      if (result && !result.ok) {
+        onOpenDownloadDesktop?.();
+      }
+    } catch {
+      onOpenDownloadDesktop?.();
+    }
   };
 
   const toggleAppsCollapsed = () => {
@@ -302,14 +391,14 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   return (
     <aside
       aria-label="Servers"
-      className="flex h-full min-h-0 w-[72px] shrink-0 flex-col items-center overflow-hidden border-r-2 border-[#11131C] bg-[#C8CEFF] py-3.5 dark:border-[#323958] dark:bg-[#131622]"
+      className="vosk-server-rail flex h-full min-h-0 w-[72px] shrink-0 flex-col items-center overflow-hidden border-r-2 border-[#11131C] bg-[#C8CEFF] py-3.5 dark:border-[#323958] dark:bg-[#131622]"
     >
       {/* Home / Direct Messages */}
       <div className="relative flex shrink-0 items-center">
         {isHomeActive && (
           <span
             aria-hidden="true"
-            className="absolute -left-3 h-7 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#F1F4FF]"
+            className="vosk-rail-active-pill absolute -left-3 h-7 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#F1F4FF]"
           />
         )}
         <button
@@ -341,7 +430,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             <div key={peer.uid} className="relative flex shrink-0 items-center">
               <span
                 aria-hidden="true"
-                className="absolute -left-3 h-4 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#F1F4FF]"
+                className="vosk-rail-active-pill absolute -left-3 h-4 w-1.5 rounded-r border-y border-r border-[#11131C] bg-[#11131C] dark:border-[#353D5E] dark:bg-[#F1F4FF]"
               />
               <button
                 type="button"
@@ -365,7 +454,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       )}
 
       <div
-        className="my-3 h-[2px] w-7 shrink-0 rounded-full bg-[#11131C]/25 dark:bg-white/20"
+        className="vosk-rail-divider my-3 h-[2px] w-7 shrink-0 rounded-full bg-[#11131C]/25 dark:bg-white/20"
         aria-hidden="true"
       />
 
@@ -391,9 +480,9 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                 aria-hidden="true"
                 className={`absolute -left-3 w-1.5 rounded-r border-y border-r transition-all duration-200 ease-out ${
                   isActive
-                    ? 'h-7 border-[#11131C] bg-[#11131C] opacity-100 dark:border-[#353D5E] dark:bg-[#F1F4FF]'
+                    ? 'vosk-rail-active-pill h-7 border-[#11131C] bg-[#11131C] opacity-100 dark:border-[#353D5E] dark:bg-[#F1F4FF]'
                     : isHovered
-                    ? 'h-5 border-[#11131C] bg-[#11131C] opacity-100 dark:border-[#353D5E] dark:bg-[#F1F4FF]'
+                    ? 'vosk-rail-active-pill h-5 border-[#11131C] bg-[#11131C] opacity-100 dark:border-[#353D5E] dark:bg-[#F1F4FF]'
                     : unreadCount > 0
                     ? mentionCount > 0
                       ? 'h-3.5 border-[#11131C] bg-[#FDE047] opacity-100 dark:border-[#07090E]'
@@ -403,6 +492,8 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               />
               <button
                 type="button"
+                data-server-tone={srv.iconUrl ? undefined : idx % SERVER_COLORS.length}
+                data-active={isActive ? 'true' : undefined}
                 onPointerDown={() => dismissServerHoverImmediately()}
                 onClick={() => {
                   dismissServerHoverImmediately();
@@ -421,7 +512,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                     : colorClass
                 } ${
                   isActive
-                    ? 'rounded-xl ring-2 ring-[#4B55F6] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#8B95FF] dark:ring-offset-[#131622]'
+                    ? 'vosk-rail-server-active rounded-xl ring-2 ring-[#4B55F6] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#8B95FF] dark:ring-offset-[#131622]'
                     : 'rounded-full hover:rounded-xl'
                 }`}
               >
@@ -476,7 +567,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           onClick={onOpenCreateServer}
           aria-label="Add a Server"
           title="Add a Server"
-          className="vosk-press flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#E3E8FF] text-[#4B55F6] hover:rounded-[14px] hover:bg-[#D5DCFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:bg-[#22284A] dark:text-[#96A7FF] dark:hover:bg-[#2B335E] dark:focus-visible:ring-[#8B95FF]"
+          className="vosk-press vosk-rail-add-btn flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#E3E8FF] text-[#4B55F6] hover:rounded-[14px] hover:bg-[#D5DCFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:bg-[#22284A] dark:text-[#96A7FF] dark:hover:bg-[#2B335E] dark:focus-visible:ring-[#8B95FF]"
         >
           <Plus className="h-5 w-5 stroke-[2.25]" />
         </button>
@@ -484,7 +575,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
         {hasAnyShortcut && (
           <div className="mt-1 flex w-full shrink-0 flex-col items-center">
             <div
-              className="mb-2.5 h-[2px] w-7 shrink-0 rounded-full bg-[#11131C]/15 dark:bg-white/15"
+              className="vosk-rail-divider mb-2.5 h-[2px] w-7 shrink-0 rounded-full bg-[#11131C]/15 dark:bg-white/15"
               aria-hidden="true"
             />
 
@@ -553,7 +644,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                         {isMusicPlaying && (
                           <span
                             aria-label="Playing"
-                            className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center gap-[1.5px] rounded-full bg-[#11131C] px-1 ring-2 ring-[#C8CEFF] dark:ring-[#131622]"
+                            className="vosk-rail-ring-cutout absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center gap-[1.5px] rounded-full bg-[#11131C] px-1 ring-2 ring-[#C8CEFF] dark:ring-[#131622]"
                           >
                             <span
                               className="vosk-eq-bar h-2 w-[2px] rounded-sm bg-[#34D399]"
@@ -634,7 +725,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               aria-expanded={!areAppsCollapsed}
               aria-label={areAppsCollapsed ? 'Show shortcuts' : 'Hide shortcuts'}
               title={areAppsCollapsed ? 'Show shortcuts' : 'Hide shortcuts'}
-              className="relative flex h-7 w-11 shrink-0 items-center justify-center rounded-full border border-[#11131C]/15 bg-[#DCE1FF] text-[#4B55F6] transition-colors duration-150 hover:bg-[#CBD2FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:border-white/10 dark:bg-[#1E2233] dark:text-[#9AA3C2] dark:hover:bg-[#292F45] dark:hover:text-[#F1F4FF] dark:focus-visible:ring-[#8B95FF]"
+              className="vosk-rail-toggle-btn relative flex h-7 w-11 shrink-0 items-center justify-center rounded-full border border-[#11131C]/15 bg-[#DCE1FF] text-[#4B55F6] transition-colors duration-150 hover:bg-[#CBD2FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:border-white/10 dark:bg-[#1E2233] dark:text-[#9AA3C2] dark:hover:bg-[#292F45] dark:hover:text-[#F1F4FF] dark:focus-visible:ring-[#8B95FF]"
             >
               {areAppsCollapsed ? (
                 <ChevronUp className="h-4 w-4 stroke-[2.5]" />
@@ -644,7 +735,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
               {areAppsCollapsed && (hasActiveShortcut || isMusicPlaying) && (
                 <span
                   aria-hidden="true"
-                  className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[#4B55F6] dark:bg-[#8B95FF]"
+                  className="vosk-rail-accent-dot absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[#4B55F6] dark:bg-[#8B95FF]"
                 />
               )}
             </button>
@@ -656,7 +747,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       {!isDesktopApp && onOpenDownloadDesktop ? (
         <div className="mt-2 flex w-full shrink-0 flex-col items-center">
           <div
-            className="mb-2.5 h-[2px] w-7 shrink-0 rounded-full bg-[#11131C]/15 dark:bg-white/15"
+            className="vosk-rail-divider mb-2.5 h-[2px] w-7 shrink-0 rounded-full bg-[#11131C]/15 dark:bg-white/15"
             aria-hidden="true"
           />
           <button
@@ -664,7 +755,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             onClick={onOpenDownloadDesktop}
             aria-label="Download Desktop App"
             title="Download Desktop App"
-            className="vosk-press flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#E3E8FF] text-[#4B55F6] hover:rounded-[14px] hover:bg-[#48E58B] hover:text-[#11131C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:bg-[#1E2438] dark:text-[#48E58B] dark:hover:bg-[#48E58B] dark:hover:text-[#11131C] dark:focus-visible:ring-[#48E58B]"
+            className="vosk-press vosk-rail-download-btn flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#E3E8FF] text-[#4B55F6] hover:rounded-[14px] hover:bg-[#48E58B] hover:text-[#11131C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:bg-[#1E2438] dark:text-[#48E58B] dark:hover:bg-[#48E58B] dark:hover:text-[#11131C] dark:focus-visible:ring-[#48E58B]"
           >
             <Download className="h-5 w-5 stroke-[2.25]" />
           </button>
@@ -695,7 +786,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           return (
             <div className="mt-2 flex w-full shrink-0 flex-col items-center">
               <div
-                className="mb-2.5 h-[2px] w-7 shrink-0 rounded-full bg-[#11131C]/15 dark:bg-white/15"
+                className="vosk-rail-divider mb-2.5 h-[2px] w-7 shrink-0 rounded-full bg-[#11131C]/15 dark:bg-white/15"
                 aria-hidden="true"
               />
               <button
@@ -709,7 +800,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                     ? 'bg-[#3A1E28] text-[#FB7185] hover:rounded-[14px] hover:bg-[#F43F5E] hover:text-white focus-visible:ring-[#FB7185]'
                     : isBusy
                       ? 'cursor-wait bg-[#143329] text-[#48E58B] ring-2 ring-[#48E58B]/60'
-                      : 'bg-[#1E2438] text-[#48E58B] hover:rounded-[14px] hover:bg-[#48E58B] hover:text-[#11131C] focus-visible:ring-[#48E58B]'
+                      : 'vosk-rail-update-btn bg-[#1E2438] text-[#48E58B] hover:rounded-[14px] hover:bg-[#48E58B] hover:text-[#11131C] focus-visible:ring-[#48E58B]'
                 }`}
               >
                 {isBusy ? (
@@ -728,7 +819,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                 {!isBusy && (
                   <span
                     aria-hidden="true"
-                    className={`absolute -right-0.5 -top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full ring-2 ring-[#C8CEFF] dark:ring-[#131622] ${
+                    className={`vosk-rail-ring-cutout absolute -right-0.5 -top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full ring-2 ring-[#C8CEFF] dark:ring-[#131622] ${
                       isErr ? 'bg-[#F43F5E]' : 'bg-[#48E58B]'
                     }`}
                   >
@@ -761,7 +852,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           {/* Left pointer notch */}
           <span
             aria-hidden="true"
-            className="absolute -left-[7px] top-1/2 h-3 w-3 -translate-y-1/2 rotate-45 border-b-2 border-l-2 border-[#11131C] bg-[#181B28] dark:border-[#353D5E]"
+            className="vosk-rail-tooltip-notch absolute -left-[7px] top-1/2 h-3 w-3 -translate-y-1/2 rotate-45 border-b-2 border-l-2 border-[#11131C] bg-[#181B28] dark:border-[#353D5E]"
           />
 
           <div className="vosk-rail-tooltip-content">

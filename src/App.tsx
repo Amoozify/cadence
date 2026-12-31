@@ -168,6 +168,10 @@ import {
 import { VoiceRoomView } from './components/VoiceRoomView';
 import { ChatPanel, DisplayMessage } from './components/ChatPanel';
 import { DecoratedAvatar } from './components/AvatarDecorationFrame';
+import {
+  IncomingMessageToastItem,
+  IncomingMessageToastStack,
+} from './components/IncomingMessageToastStack';
 import { RightPanel } from './components/RightPanel';
 import { MemberProfileCard } from './components/MemberProfileCard';
 import {
@@ -1152,20 +1156,47 @@ export default function App() {
   const lastChannelMsgSentRef = useRef<Record<string, number>>({});
   const serverMutationEpochRef = useRef(0);
   const [mentionToast, setMentionToast] = useState<MentionToastItem | null>(null);
-  const [incomingMessageToast, setIncomingMessageToast] = useState<{
-    id: string;
-    kind: 'dm' | 'channel';
-    authorUid: string;
-    authorName: string;
-    authorAvatar: string;
-    authorDecoration?: string | null;
-    authorStatus?: PresenceStatus;
-    contextLabel: string;
-    preview: string;
-    serverId?: string;
-    channelId?: string;
-    createdAtMs: number;
-  } | null>(null);
+  const [incomingMessageToasts, setIncomingMessageToasts] = useState<
+    IncomingMessageToastItem[]
+  >([]);
+  const toastExitTimersRef = useRef<Record<string, number>>({});
+
+  const dismissIncomingMessageToast = useCallback((id: string) => {
+    setIncomingMessageToasts((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, exiting: true } : item))
+    );
+    if (toastExitTimersRef.current[id]) return;
+    toastExitTimersRef.current[id] = window.setTimeout(() => {
+      delete toastExitTimersRef.current[id];
+      setIncomingMessageToasts((prev) => prev.filter((item) => item.id !== id));
+    }, 250);
+  }, []);
+
+  const enqueueIncomingMessageToast = useCallback(
+    (payload: Omit<IncomingMessageToastItem, 'exiting'>) => {
+      setIncomingMessageToasts((prev) => {
+        if (prev.some((item) => item.id === payload.id && !item.exiting)) {
+          return prev;
+        }
+        const active = prev.filter((item) => item.id !== payload.id);
+        const next = [...active, { ...payload, exiting: false }];
+        if (next.length <= 5) return next;
+        const overflow = next.length - 5;
+        return next.slice(overflow);
+      });
+    },
+    []
+  );
+
+  useEffect(
+    () => () => {
+      Object.values(toastExitTimersRef.current).forEach((timerId) => {
+        window.clearTimeout(timerId);
+      });
+      toastExitTimersRef.current = {};
+    },
+    []
+  );
   const [appNoticeToast, setAppNoticeToast] = useState<{
     id: string;
     message: string;
@@ -7582,7 +7613,7 @@ export default function App() {
     const audioMuted = isDeafened || userProfile?.soundEnabled === false;
     const selfHandle = selfMember.username.trim().toLowerCase();
 
-    let newDmFound: DirectMessage | null = null;
+    const newDmItems: DirectMessage[] = [];
     dmMessages.forEach((dm) => {
       if (knownDmIdsRef.current.has(dm.id)) return;
       knownDmIdsRef.current.add(dm.id);
@@ -7591,7 +7622,7 @@ export default function App() {
         dm.toUid === selfUid &&
         !blockedUidSet.has(dm.fromUid)
       ) {
-        newDmFound = dm;
+        newDmItems.push(dm);
       }
     });
 
@@ -7627,38 +7658,39 @@ export default function App() {
       ) {
         void desktopBridge.showNotification(payload).catch(() => undefined);
       } else {
-        setIncomingMessageToast(payload);
+        enqueueIncomingMessageToast(payload);
       }
     };
 
-    if (newDmFound) {
-      const dm = newDmFound as DirectMessage;
+    if (newDmItems.length > 0) {
       playDirectMessageCue(audioMuted);
-      const isViewingSameDm =
-        isChatViewVisible &&
-        isWindowFocused &&
-        destination.kind === 'dm' &&
-        destination.peerUid === dm.fromUid;
-      if (!isViewingSameDm) {
-        const sender = allMembersWithSelf.find((m) => m.uid === dm.fromUid);
-        notifyIncoming({
-          id: dm.id,
-          kind: 'dm',
-          authorUid: dm.fromUid,
-          authorName: sender?.displayName || dm.authorName || 'Direct Message',
-          authorAvatar:
-            sender?.avatar || dm.authorAvatar || CARTOON_AVATAR_PRESETS[0].image,
-          authorDecoration: sender?.avatarDecoration ?? null,
-          authorStatus: sender?.status ?? 'online',
-          contextLabel: 'Direct Message',
-          preview: summarizeMessageForSearch(dm.content) || 'Sent a message',
-          createdAtMs: Date.now(),
-        });
-      }
+      newDmItems.forEach((dm) => {
+        const isViewingSameDm =
+          isChatViewVisible &&
+          isWindowFocused &&
+          destination.kind === 'dm' &&
+          destination.peerUid === dm.fromUid;
+        if (!isViewingSameDm) {
+          const sender = allMembersWithSelf.find((m) => m.uid === dm.fromUid);
+          notifyIncoming({
+            id: dm.id,
+            kind: 'dm',
+            authorUid: dm.fromUid,
+            authorName: sender?.displayName || dm.authorName || 'Direct Message',
+            authorAvatar:
+              sender?.avatar || dm.authorAvatar || CARTOON_AVATAR_PRESETS[0].image,
+            authorDecoration: sender?.avatarDecoration ?? null,
+            authorStatus: sender?.status ?? 'online',
+            contextLabel: 'Direct Message',
+            preview: summarizeMessageForSearch(dm.content) || 'Sent a message',
+            createdAtMs: Date.now(),
+          });
+        }
+      });
     }
 
-    let newMentionStub: ChannelMessageStub | null = null;
-    let newBackgroundStub: ChannelMessageStub | null = null;
+    const newMentionStubs: ChannelMessageStub[] = [];
+    const newBackgroundStubs: ChannelMessageStub[] = [];
     let newActiveChatStub: ChannelMessageStub | null = null;
 
     const activeTextKey =
@@ -7679,91 +7711,99 @@ export default function App() {
           Boolean(stub.mentionedHandles?.includes(selfHandle)));
 
       if (mentionedSelf) {
-        newMentionStub = stub;
+        newMentionStubs.push(stub);
       } else {
         const chKey = `${stub.serverId}::${stub.channelId}`;
         if (chKey !== activeTextKey || !isWindowFocused) {
-          newBackgroundStub = stub;
+          newBackgroundStubs.push(stub);
         } else {
           newActiveChatStub = stub;
         }
       }
     });
 
-    if (newMentionStub) {
-      const mStub = newMentionStub as ChannelMessageStub;
-      const srv = servers.find((s) => s.id === mStub.serverId);
-      const tc =
-        srv?.textChannels.find((t) => t.id === mStub.channelId) ??
-        srv?.voiceChannels.find((v) => v.id === mStub.channelId);
+    if (newMentionStubs.length > 0) {
+      const latestMention = newMentionStubs[newMentionStubs.length - 1];
+      const latestSrv = servers.find((s) => s.id === latestMention.serverId);
+      const latestTc =
+        latestSrv?.textChannels.find((t) => t.id === latestMention.channelId) ??
+        latestSrv?.voiceChannels.find((v) => v.id === latestMention.channelId);
 
       playEveryoneMentionCue(audioMuted);
       if (isWindowFocused) {
         setMentionToast({
-          id: mStub.id,
-          serverId: mStub.serverId,
-          channelId: mStub.channelId,
-          serverName: srv?.name ?? 'Server',
-          channelName: tc?.name ?? 'channel',
-          authorName: mStub.authorName ?? 'Someone',
-          preview: mStub.snippet ?? '@mention',
-          isEveryone: Boolean(mStub.hasEveryone),
-          createdAtMs: Date.now(),
-        });
-      }
-      const isViewingMentionCh =
-        isChatViewVisible &&
-        isWindowFocused &&
-        destination.kind === 'text' &&
-        destination.serverId === mStub.serverId &&
-        destination.channelId === mStub.channelId;
-      if (!isViewingMentionCh) {
-        const sender = allMembersWithSelf.find((m) => m.uid === mStub.authorId);
-        notifyIncoming({
-          id: mStub.id,
-          kind: 'channel',
-          authorUid: mStub.authorId,
-          authorName: sender?.displayName || mStub.authorName || 'Someone',
-          authorAvatar: sender?.avatar || CARTOON_AVATAR_PRESETS[0].image,
-          authorDecoration: sender?.avatarDecoration ?? null,
-          authorStatus: sender?.status ?? 'online',
-          contextLabel: `#${tc?.name ?? 'general'} · ${srv?.name ?? 'Server'}`,
-          preview: mStub.snippet || 'Sent a message',
-          serverId: mStub.serverId,
-          channelId: mStub.channelId,
+          id: latestMention.id,
+          serverId: latestMention.serverId,
+          channelId: latestMention.channelId,
+          serverName: latestSrv?.name ?? 'Server',
+          channelName: latestTc?.name ?? 'channel',
+          authorName: latestMention.authorName ?? 'Someone',
+          preview: latestMention.snippet ?? '@mention',
+          isEveryone: Boolean(latestMention.hasEveryone),
           createdAtMs: Date.now(),
         });
       }
 
+      newMentionStubs.forEach((mStub) => {
+        const srv = servers.find((s) => s.id === mStub.serverId);
+        const tc =
+          srv?.textChannels.find((t) => t.id === mStub.channelId) ??
+          srv?.voiceChannels.find((v) => v.id === mStub.channelId);
+        const isViewingMentionCh =
+          isChatViewVisible &&
+          isWindowFocused &&
+          destination.kind === 'text' &&
+          destination.serverId === mStub.serverId &&
+          destination.channelId === mStub.channelId;
+        if (!isViewingMentionCh) {
+          const sender = allMembersWithSelf.find((m) => m.uid === mStub.authorId);
+          notifyIncoming({
+            id: mStub.id,
+            kind: 'channel',
+            authorUid: mStub.authorId,
+            authorName: sender?.displayName || mStub.authorName || 'Someone',
+            authorAvatar: sender?.avatar || CARTOON_AVATAR_PRESETS[0].image,
+            authorDecoration: sender?.avatarDecoration ?? null,
+            authorStatus: sender?.status ?? 'online',
+            contextLabel: `#${tc?.name ?? 'general'} · ${srv?.name ?? 'Server'}`,
+            preview: mStub.snippet || 'Sent a message',
+            serverId: mStub.serverId,
+            channelId: mStub.channelId,
+            createdAtMs: Date.now(),
+          });
+        }
+      });
+
       if (document.hidden) {
-        document.title = mStub.hasEveryone
-          ? `(@everyone) ${srv?.name ?? 'Voskchat'}`
-          : `(@${selfMember.username}) ${srv?.name ?? 'Voskchat'}`;
+        document.title = latestMention.hasEveryone
+          ? `(@everyone) ${latestSrv?.name ?? 'Voskchat'}`
+          : `(@${selfMember.username}) ${latestSrv?.name ?? 'Voskchat'}`;
       }
-    } else if (newBackgroundStub) {
+    } else if (newBackgroundStubs.length > 0) {
       playChatMessageCue(audioMuted, false);
-      const bStub = newBackgroundStub as ChannelMessageStub;
-      const srv = servers.find((s) => s.id === bStub.serverId);
-      const tc =
-        srv?.textChannels.find((t) => t.id === bStub.channelId) ??
-        srv?.voiceChannels.find((v) => v.id === bStub.channelId);
-      const sender = allMembersWithSelf.find((m) => m.uid === bStub.authorId);
-      if (srv && !blockedUidSet.has(bStub.authorId)) {
-        notifyIncoming({
-          id: bStub.id,
-          kind: 'channel',
-          authorUid: bStub.authorId,
-          authorName: sender?.displayName || bStub.authorName || 'Member',
-          authorAvatar: sender?.avatar || CARTOON_AVATAR_PRESETS[0].image,
-          authorDecoration: sender?.avatarDecoration ?? null,
-          authorStatus: sender?.status ?? 'online',
-          contextLabel: `#${tc?.name ?? 'general'} · ${srv.name}`,
-          preview: bStub.snippet || 'Sent a message',
-          serverId: bStub.serverId,
-          channelId: bStub.channelId,
-          createdAtMs: Date.now(),
-        });
-      }
+      newBackgroundStubs.forEach((bStub) => {
+        const srv = servers.find((s) => s.id === bStub.serverId);
+        const tc =
+          srv?.textChannels.find((t) => t.id === bStub.channelId) ??
+          srv?.voiceChannels.find((v) => v.id === bStub.channelId);
+        const sender = allMembersWithSelf.find((m) => m.uid === bStub.authorId);
+        if (srv && !blockedUidSet.has(bStub.authorId)) {
+          notifyIncoming({
+            id: bStub.id,
+            kind: 'channel',
+            authorUid: bStub.authorId,
+            authorName: sender?.displayName || bStub.authorName || 'Member',
+            authorAvatar: sender?.avatar || CARTOON_AVATAR_PRESETS[0].image,
+            authorDecoration: sender?.avatarDecoration ?? null,
+            authorStatus: sender?.status ?? 'online',
+            contextLabel: `#${tc?.name ?? 'general'} · ${srv.name}`,
+            preview: bStub.snippet || 'Sent a message',
+            serverId: bStub.serverId,
+            channelId: bStub.channelId,
+            createdAtMs: Date.now(),
+          });
+        }
+      });
     } else if (newActiveChatStub) {
       playChatMessageCue(audioMuted, true);
     }
@@ -7783,6 +7823,7 @@ export default function App() {
     servers,
     allMembersWithSelf,
     blockedUidSet,
+    enqueueIncomingMessageToast,
   ]);
 
   useEffect(() => {
@@ -7792,16 +7833,6 @@ export default function App() {
     }, 6500);
     return () => window.clearTimeout(timer);
   }, [mentionToast]);
-
-  useEffect(() => {
-    if (!incomingMessageToast) return;
-    const timer = window.setTimeout(() => {
-      setIncomingMessageToast((cur) =>
-        cur?.id === incomingMessageToast.id ? null : cur
-      );
-    }, 6500);
-    return () => window.clearTimeout(timer);
-  }, [incomingMessageToast]);
 
   useEffect(() => {
     if (!appNoticeToast) return;
@@ -12317,70 +12348,20 @@ export default function App() {
           </div>
         )}
 
-        {incomingMessageToast && (() => {
-          const STATUS_DOT: Record<PresenceStatus, string> = {
-            online: 'bg-[#48E58B]',
-            idle: 'bg-[#F59E0B]',
-            dnd: 'bg-[#EF4444]',
-            offline: 'bg-[#94A3B8]',
-          };
-          return (
-          <div
-            role="status"
-            aria-live="polite"
-            className={`vosk-view-enter fixed right-4 z-[80] flex w-[320px] max-w-[calc(100vw-2rem)] items-center gap-3 rounded-xl border border-white/15 bg-[#141620]/95 px-3 py-2.5 text-white shadow-[0_16px_38px_rgba(0,0,0,0.55)] backdrop-blur-md ${
-              mentionToast ? 'bottom-[78px]' : 'bottom-4'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                const target = incomingMessageToast;
-                setIncomingMessageToast(null);
-                if (target.kind === 'dm') {
-                  setNavMode('home');
-                  setDestination({ kind: 'dm', peerUid: target.authorUid });
-                } else if (target.serverId && target.channelId) {
-                  triggerServerSwitch(target.serverId, target.channelId);
-                }
-              }}
-              className="flex min-w-0 flex-1 items-center gap-3 text-left"
-            >
-              <DecoratedAvatar
-                src={incomingMessageToast.authorAvatar}
-                alt={incomingMessageToast.authorName}
-                decorationId={incomingMessageToast.authorDecoration}
-                sizeClass="h-10 w-10"
-                imgClassName="border border-white/20 bg-[#1E2235]"
-                statusDotClass={
-                  STATUS_DOT[incomingMessageToast.authorStatus ?? 'online']
-                }
-              />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="truncate text-xs font-extrabold text-white">
-                    {incomingMessageToast.authorName}
-                  </p>
-                  <span className="shrink-0 truncate text-[10px] font-medium text-[#8E98C2]">
-                    {incomingMessageToast.contextLabel}
-                  </span>
-                </div>
-                <p className="mt-0.5 truncate text-xs text-[#CBD3F2]">
-                  {incomingMessageToast.preview}
-                </p>
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIncomingMessageToast(null)}
-              aria-label="Dismiss message notification"
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#8E98C2] transition-colors hover:bg-white/10 hover:text-white"
-            >
-              ×
-            </button>
-          </div>
-        );
-      })()}
+        <IncomingMessageToastStack
+          items={incomingMessageToasts}
+          hasMentionToast={Boolean(mentionToast)}
+          onOpen={(target) => {
+            dismissIncomingMessageToast(target.id);
+            if (target.kind === 'dm') {
+              setNavMode('home');
+              setDestination({ kind: 'dm', peerUid: target.authorUid });
+            } else if (target.serverId && target.channelId) {
+              triggerServerSwitch(target.serverId, target.channelId);
+            }
+          }}
+          onDismiss={dismissIncomingMessageToast}
+        />
 
         {appNoticeToast && (
           <div

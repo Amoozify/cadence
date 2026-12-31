@@ -1,6 +1,6 @@
 {
   "name": "voskchat-desktop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Voskchat PC Desktop App connected to the live Voskchat web application",
   "main": "main.cjs",
   "private": true,
@@ -30,6 +30,8 @@
       "main.cjs",
       "preload.cjs",
       "gameDetector.cjs",
+      "notification-preload.cjs",
+      "notification.html",
       "offline.html",
       "splash.html",
       "config.json",
