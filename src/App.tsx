@@ -223,6 +223,7 @@ import { musicDeckEngine } from './lib/musicDeckEngine';
 import { musicTasteEngine } from './lib/musicTasteEngine';
 import { AppWorldThemeOverlay } from './components/AppWorldThemeOverlay';
 import { MemberContextMenu } from './components/MemberContextMenu';
+import { ServerWorldModal } from './components/ServerWorldModal';
 import {
   AppWorldThemeId,
   VOSK_PLUS_PLANS,
@@ -1447,6 +1448,64 @@ export default function App() {
       Record<string, { uid: string; displayName: string; expiresAt: number }>
     >
   >({});
+  const typingUidsMap = useMemo<Record<string, boolean>>(() => {
+    const out: Record<string, boolean> = {};
+    const now = Date.now();
+    for (const bucket of Object.values(typingByKey)) {
+      for (const entry of Object.values(bucket)) {
+        if (entry && entry.expiresAt > now && entry.uid) {
+          out[entry.uid] = true;
+        }
+      }
+    }
+    return out;
+  }, [typingByKey]);
+  const [activeWorldServer, setActiveWorldServer] =
+    useState<DiscordServer | null>(null);
+  const [worldViewMode, setWorldViewMode] = useState<
+    'embedded' | 'fullscreen' | 'pip'
+  >('embedded');
+  const worldOpenNavKeyRef = useRef<string | null>(null);
+  const currentNavKey =
+    destination.kind === 'dm'
+      ? `${navMode}:dm:${destination.peerUid}`
+      : destination.kind === 'text' || destination.kind === 'voice'
+        ? `${navMode}:${destination.kind}:${destination.serverId}:${destination.channelId}`
+        : `${navMode}:${destination.kind}`;
+
+  useEffect(() => {
+    if (!activeWorldServer) {
+      worldOpenNavKeyRef.current = null;
+      return;
+    }
+    if (
+      (worldViewMode === 'embedded' || worldViewMode === 'fullscreen') &&
+      worldOpenNavKeyRef.current !== null &&
+      currentNavKey !== worldOpenNavKeyRef.current
+    ) {
+      setWorldViewMode('pip');
+    }
+  }, [activeWorldServer, worldViewMode, currentNavKey]);
+
+  const handleOpenServerWorld = useCallback(
+    (srv: DiscordServer) => {
+      worldOpenNavKeyRef.current = currentNavKey;
+      setActiveWorldServer((prev) => (prev?.id === srv.id ? prev : srv));
+      setWorldViewMode('embedded');
+      setIsMobileSidebarOpen(false);
+    },
+    [currentNavKey]
+  );
+
+  const handleWorldViewModeChange = useCallback(
+    (nextMode: 'embedded' | 'fullscreen' | 'pip') => {
+      if (nextMode === 'embedded' || nextMode === 'fullscreen') {
+        worldOpenNavKeyRef.current = currentNavKey;
+      }
+      setWorldViewMode(nextMode);
+    },
+    [currentNavKey]
+  );
   const lastTypingSentRef = useRef<
     Record<string, { typing: boolean; sentAt: number }>
   >({});
@@ -12381,6 +12440,9 @@ export default function App() {
           onToggleTheme={handleToggleTheme}
           onInspectMember={(member) => openMemberProfile(member.uid)}
           onContextMenuMember={handleOpenMemberContextMenu}
+          typingUids={typingUidsMap}
+          activeWorldServerId={activeWorldServer?.id ?? null}
+          onOpenServerWorld={handleOpenServerWorld}
           selfSpeaking={selfSpeaking}
           speakingUids={remoteSpeakingMap}
           soundboardActiveByUid={soundboardActiveByUid}
@@ -12611,6 +12673,9 @@ export default function App() {
                 setIsMobileSidebarOpen(false);
                 handleOpenMemberContextMenu(member, e);
               }}
+              typingUids={typingUidsMap}
+              activeWorldServerId={activeWorldServer?.id ?? null}
+              onOpenServerWorld={handleOpenServerWorld}
               selfSpeaking={selfSpeaking}
               speakingUids={remoteSpeakingMap}
               soundboardActiveByUid={soundboardActiveByUid}
@@ -12635,6 +12700,22 @@ export default function App() {
         >
           {renderCenter()}
         </div>
+
+        {activeWorldServer && (
+          <ServerWorldModal
+            key={activeWorldServer.id}
+            server={activeWorldServer}
+            selfMember={selfMember}
+            isMuted={selfMember.isMuted}
+            isDeafened={selfMember.isDeafened}
+            onToggleMute={handleToggleMute}
+            onToggleDeafen={handleToggleDeafen}
+            selfSpeaking={selfSpeaking}
+            viewMode={worldViewMode}
+            onChangeViewMode={handleWorldViewModeChange}
+            onClose={() => setActiveWorldServer(null)}
+          />
+        )}
 
         {incomingDmCall && (
           <div
@@ -12813,7 +12894,8 @@ export default function App() {
       </main>
 
       {/* Right Active Now (Friends only) / DM Profile / Server Members Sidebar */}
-      {(destination.kind === 'voice' ? isVoiceMembersOpen : isRightPanelOpen) &&
+      {!(activeWorldServer && worldViewMode === 'embedded') &&
+        (destination.kind === 'voice' ? isVoiceMembersOpen : isRightPanelOpen) &&
         destination.kind !== 'admin' &&
         destination.kind !== 'voskplus' &&
         destination.kind !== 'music' &&
@@ -12863,6 +12945,7 @@ export default function App() {
             onInspectMember={(member) => openMemberProfile(member.uid)}
             onContextMenuMember={handleOpenMemberContextMenu}
             onCloseMobile={() => setIsRightPanelOpen(false)}
+            typingUids={typingUidsMap}
           />
         </div>
       )}

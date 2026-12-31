@@ -235,6 +235,8 @@ interface ServerWorldModalProps {
   onToggleMute?: () => void;
   onToggleDeafen?: () => void;
   selfSpeaking?: boolean;
+  viewMode?: 'embedded' | 'fullscreen' | 'pip';
+  onChangeViewMode?: (mode: 'embedded' | 'fullscreen' | 'pip') => void;
   onClose: () => void;
 }
 
@@ -335,8 +337,12 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   onToggleMute,
   onToggleDeafen,
   selfSpeaking = false,
+  viewMode = 'fullscreen',
+  onChangeViewMode,
   onClose,
 }) => {
+  const isPip = viewMode === 'pip';
+  const isExpandedFullscreen = viewMode === 'fullscreen';
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<ServerWorldController | null>(null);
@@ -1739,17 +1745,35 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     }
   }, [activeDrawer, freeLookEnabled]);
 
+  useEffect(() => {
+    controllerRef.current?.setInputEnabled(!isPip);
+    if (isPip && freeLookEnabled) {
+      setFreeLookEnabled(false);
+      controllerRef.current?.setFreeLookEnabled(false);
+    }
+    const raf1 = window.requestAnimationFrame(() => controllerRef.current?.resize());
+    const t = window.setTimeout(() => controllerRef.current?.resize(), 180);
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.clearTimeout(t);
+    };
+  }, [isPip, viewMode, freeLookEnabled]);
+
   // Keyboard shortcuts using e.code so Persian keyboard layout works too
   useEffect(() => {
+    if (isPip) return;
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      const active = document.activeElement as HTMLElement | null;
+      const tag = active?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || active?.isContentEditable) return;
       if (e.key === 'Escape') {
         if (freeLookEnabled) {
           setFreeLookEnabled(false);
           controllerRef.current?.setFreeLookEnabled(false);
         } else if (activeDrawer !== 'none') {
           setActiveDrawer('none');
+        } else if (onChangeViewMode) {
+          onChangeViewMode(viewMode === 'fullscreen' ? 'embedded' : 'pip');
         } else {
           onClose();
         }
@@ -1768,9 +1792,21 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeDrawer, freeLookEnabled, onClose, toggleFreeLook, showNotice]);
+  }, [activeDrawer, freeLookEnabled, isPip, viewMode, onChangeViewMode, onClose, toggleFreeLook, showNotice]);
+
+  const handleBackAction = () => {
+    if (onChangeViewMode) {
+      onChangeViewMode(viewMode === 'fullscreen' ? 'embedded' : 'pip');
+    } else {
+      onClose();
+    }
+  };
 
   const handleToggleFullscreen = () => {
+    if (onChangeViewMode) {
+      onChangeViewMode(viewMode === 'fullscreen' ? 'embedded' : 'fullscreen');
+      return;
+    }
     const el = containerRef.current;
     if (!el) return;
     if (!document.fullscreenElement) {
@@ -2543,13 +2579,23 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     []
   );
 
+  const containerClass =
+    viewMode === 'embedded'
+      ? 'absolute inset-0 z-30 h-full w-full overflow-hidden bg-[#0b0614] text-white select-none'
+      : viewMode === 'pip'
+      ? 'fixed bottom-20 right-4 z-[85] h-[156px] w-[276px] max-w-[calc(100vw-2rem)] cursor-pointer overflow-hidden rounded-2xl border-2 border-[#11131C]/85 bg-[#0b0614] text-white shadow-[0_14px_38px_rgba(0,0,0,0.68)] ring-1 ring-white/15 select-none transition-shadow hover:shadow-[0_18px_46px_rgba(0,0,0,0.8)] dark:border-[#353D5E]'
+      : 'fixed inset-0 z-[9999] h-[100dvh] w-screen overflow-hidden bg-[#0b0614] text-white select-none';
+
+  const showFullscreenIcon = onChangeViewMode ? isExpandedFullscreen : isFullscreen;
+
   const modalContent = (
     <div
       ref={containerRef}
-      role="dialog"
-      aria-modal="true"
+      role={isPip ? 'region' : 'dialog'}
+      aria-modal={viewMode === 'fullscreen' ? 'true' : undefined}
       aria-label={`${server.name} 3D World`}
-      className="fixed inset-0 z-[9999] h-[100dvh] w-screen overflow-hidden bg-[#0b0614] text-white select-none"
+      onClick={isPip ? () => onChangeViewMode?.('embedded') : undefined}
+      className={containerClass}
     >
       {/* Hidden video element used as live Three.js VideoTexture for the 3D Cinema Screen */}
       <video
@@ -2656,6 +2702,46 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         />
       </div>
 
+      {/* Minimal PiP Mini-Player Overlay */}
+      {isPip && (
+        <div className="pointer-events-auto absolute inset-x-0 top-0 z-30 flex items-center justify-between gap-2 bg-gradient-to-b from-black/80 via-black/45 to-transparent px-2.5 py-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[#48E58B] shadow-[0_0_8px_#48E58B]" />
+            <span className="truncate text-xs font-extrabold text-white drop-shadow">
+              {server.name}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onChangeViewMode?.('embedded');
+              }}
+              title="Expand Room"
+              aria-label="Expand Room"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md bg-black/45 text-white transition hover:bg-white/25"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onClose();
+              }}
+              title="Leave Room"
+              aria-label="Leave Room"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md bg-black/45 text-white transition hover:bg-[#F43F5E]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Full HUD overlays hidden cleanly while docked in PiP mini-player */}
+      <div className={isPip ? 'hidden' : 'contents'}>
       {/* Projected 2D Avatar Name Tags & Speech Bubbles (no backdrop-filter over WebGL) */}
       <div className="pointer-events-none absolute inset-0 z-[4] overflow-hidden">
         {projections.map((p) =>
@@ -2705,8 +2791,14 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         <div className="pointer-events-auto flex shrink-0 items-center gap-2">
           <button
             type="button"
-            onClick={onClose}
-            title="Leave Room"
+            onClick={handleBackAction}
+            title={
+              onChangeViewMode
+                ? viewMode === 'fullscreen'
+                  ? 'Exit Fullscreen'
+                  : 'Minimize to Mini-Player'
+                : 'Leave Room'
+            }
             className="vosk-press flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-[#140d21]/92 text-white hover:bg-[#23163b]"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -2791,10 +2883,10 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
             <button
               type="button"
               onClick={handleToggleFullscreen}
-              title="Toggle Fullscreen"
+              title={showFullscreenIcon ? 'Exit Fullscreen' : 'Fullscreen'}
               className="vosk-press flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-[#140d21]/92 text-white hover:bg-[#23163b]"
             >
-              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              {showFullscreenIcon ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
             </button>
           </div>
 
@@ -5037,8 +5129,9 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
           </div>
         )}
       </div>
+      </div>
     </div>
   );
 
-  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
+  return modalContent;
 };

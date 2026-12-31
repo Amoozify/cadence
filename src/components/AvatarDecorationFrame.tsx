@@ -527,6 +527,7 @@ interface DecoratedAvatarProps {
   wrapperClassName?: string;
   imgClassName?: string;
   isSpeaking?: boolean;
+  isTyping?: boolean;
   statusDotClass?: string;
   statusDotSizeClass?: string;
   statusTitle?: string;
@@ -541,6 +542,7 @@ export const DecoratedAvatar: React.FC<DecoratedAvatarProps> = ({
   wrapperClassName = '',
   imgClassName = 'border-2 border-[#11131C] bg-white dark:border-[#07090E]',
   isSpeaking = false,
+  isTyping = false,
   statusDotClass,
   statusDotSizeClass = 'h-2.5 w-2.5 border-[1.5px]',
   statusTitle,
@@ -563,10 +565,22 @@ export const DecoratedAvatar: React.FC<DecoratedAvatarProps> = ({
         />
       )}
       {statusDotClass && (
-        <span
-          title={statusTitle}
-          className={`absolute -bottom-0.5 -right-0.5 z-20 rounded-full border-[#11131C] dark:border-[#07090E] ${statusDotSizeClass} ${statusDotClass}`}
-        />
+        isTyping ? (
+          <span
+            title={statusTitle ? `${statusTitle} · Typing...` : 'Typing...'}
+            aria-label="Typing"
+            className={`absolute -bottom-0.5 -right-1 z-20 flex h-[14px] items-center justify-center gap-[2px] rounded-full border-[1.5px] border-[#11131C] px-[4px] shadow-sm dark:border-[#07090E] ${statusDotClass}`}
+          >
+            <span className="vosk-typing-dot-1 h-[3.5px] w-[3.5px] rounded-full bg-white" />
+            <span className="vosk-typing-dot-2 h-[3.5px] w-[3.5px] rounded-full bg-white" />
+            <span className="vosk-typing-dot-3 h-[3.5px] w-[3.5px] rounded-full bg-white" />
+          </span>
+        ) : (
+          <span
+            title={statusTitle}
+            className={`absolute -bottom-0.5 -right-0.5 z-20 rounded-full border-[#11131C] dark:border-[#07090E] ${statusDotSizeClass} ${statusDotClass}`}
+          />
+        )
       )}
       {badgeOverlay && (
         <span className="absolute -bottom-0.5 -right-0.5 z-20">{badgeOverlay}</span>

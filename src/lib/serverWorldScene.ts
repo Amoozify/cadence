@@ -86,6 +86,7 @@ export interface ServerWorldController {
   syncRemotePeers: (peers: WorldRemotePeerState[]) => void;
   focusCameraPreset: (preset: 'follow' | 'cinema' | 'yard' | 'overview') => void;
   goToZone: (zone: WorldZoneId) => void;
+  setInputEnabled: (enabled: boolean) => void;
   resize: () => void;
   dispose: () => void;
 }
@@ -3592,10 +3593,13 @@ export function createServerWorldScene(
   let movedDist = 0;
 
   // Input state using e.code so WASD works on PERSIAN & ENGLISH keyboards alike!
+  let inputEnabled = true;
   const codes = new Set<string>();
   const onKeyDown = (e: KeyboardEvent) => {
-    const tag = (document.activeElement as HTMLElement | null)?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (!inputEnabled) return;
+    const active = document.activeElement as HTMLElement | null;
+    const tag = active?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || active?.isContentEditable) return;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
       e.preventDefault();
     }
@@ -4819,9 +4823,16 @@ export function createServerWorldScene(
       orbitDist = z.dist;
       camPreset = 'follow';
     },
+    setInputEnabled: (enabled) => {
+      inputEnabled = enabled;
+      if (!enabled) {
+        codes.clear();
+        hasFreeAnchor = false;
+      }
+    },
     resize: () => {
-      const nw = Math.max(container.clientWidth, 320);
-      const nh = Math.max(container.clientHeight, 240);
+      const nw = Math.max(container.clientWidth, 120);
+      const nh = Math.max(container.clientHeight, 80);
       camera.aspect = nw / nh;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh);

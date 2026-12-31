@@ -4,6 +4,7 @@ import {
   Check,
   Clock,
   Copy,
+  Gamepad2,
   Headphones,
   MoreHorizontal,
   UserCheck,
@@ -28,7 +29,7 @@ import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { HubRoleBadge, ProfileBadgeTray, VoskPlusBadge } from './OwnerBadge';
 import { resolveProfileThemeStyle } from '../utils/profileThemes';
 import { ListeningActivityCard } from './ListeningActivityCard';
-import { GameActivityCard } from './GameActivityCard';
+import { GameActivityCard, GameCoverThumb } from './GameActivityCard';
 import {
   getMemberHighestHoistedRole,
   getMemberHighestRole,
@@ -53,6 +54,7 @@ interface RightPanelProps {
   onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
   onCloseMobile: () => void;
   isLoading?: boolean;
+  typingUids?: Record<string, boolean>;
 }
 
 const STATUS_DOT: Record<MemberPresence['status'], string> = {
@@ -102,6 +104,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   onContextMenuMember,
   onCloseMobile,
   isLoading = false,
+  typingUids = {},
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
@@ -897,8 +900,9 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                           sizeClass="h-8 w-8"
                           imgClassName="border-[1.5px] border-[#11131C] dark:border-[#07090E]"
                           statusDotClass={STATUS_DOT[member.status]}
+                          isTyping={Boolean(typingUids[member.uid])}
                         />
-                        <span className="min-w-0">
+                        <span className="min-w-0 flex-1">
                           <span className="flex items-center gap-1">
                             <span
                               style={
@@ -929,8 +933,9 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                             )}
                           </span>
                           {member.gameActivity ? (
-                            <span className="block truncate text-[10px] font-bold text-[#15803D] dark:text-[#48E58B]">
-                              Playing {member.gameActivity.name}
+                            <span className="flex min-w-0 items-center gap-1 text-[10px] font-bold text-[#15803D] dark:text-[#48E58B]">
+                              <Gamepad2 className="h-3 w-3 shrink-0" />
+                              <span className="truncate">Playing {member.gameActivity.name}</span>
                             </span>
                           ) : (
                             member.customStatus && (
@@ -940,6 +945,13 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                             )
                           )}
                         </span>
+                        {member.gameActivity && (
+                          <GameCoverThumb
+                            activity={member.gameActivity}
+                            className="h-9 w-9 shrink-0 rounded-lg border-[1.5px] border-[#11131C] dark:border-[#353D5E]"
+                            iconClassName="h-4 w-4"
+                          />
+                        )}
                       </button>
                     </li>
                   );

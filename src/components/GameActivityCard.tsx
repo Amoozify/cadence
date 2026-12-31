@@ -108,15 +108,7 @@ function fetchGameCover(name: string): Promise<GameCoverCacheEntry> {
   return req;
 }
 
-export const GameActivityCard: React.FC<GameActivityCardProps> = ({
-  activity,
-  compact = false,
-  styleOverride,
-  textColor,
-  subTextColor,
-  className = '',
-}) => {
-  const [nowMs, setNowMs] = useState(() => Date.now());
+function useGameCover(activity?: LiveGameActivity | null) {
   const [resolvedCover, setResolvedCover] = useState<GameCoverCacheEntry>({
     coverUrl: activity?.coverUrl ?? null,
     fallbackUrl: null,
@@ -126,13 +118,6 @@ export const GameActivityCard: React.FC<GameActivityCardProps> = ({
   const [imgStage, setImgStage] = useState<'primary' | 'fallback' | 'proxy' | 'none'>(
     activity?.coverUrl ? 'primary' : 'none'
   );
-
-  useEffect(() => {
-    if (!activity?.startedAtMs) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [activity?.startedAtMs, activity?.name]);
 
   useEffect(() => {
     if (!activity?.name) {
@@ -173,11 +158,6 @@ export const GameActivityCard: React.FC<GameActivityCardProps> = ({
     };
   }, [activity?.name, activity?.coverUrl]);
 
-  if (!activity || !activity.name) return null;
-
-  const elapsedClock = formatElapsedPlaytime(activity.startedAtMs, nowMs);
-  const elapsedLabel = formatShortPlaytime(activity.startedAtMs, nowMs);
-
   const activeImgUrl =
     imgStage === 'primary'
       ? resolvedCover.coverUrl
@@ -186,6 +166,83 @@ export const GameActivityCard: React.FC<GameActivityCardProps> = ({
       : imgStage === 'proxy'
       ? resolvedCover.proxyUrl
       : null;
+
+  const handleImgError = () => {
+    if (imgStage === 'primary' && resolvedCover.fallbackUrl) {
+      setImgStage('fallback');
+    } else if (
+      (imgStage === 'primary' || imgStage === 'fallback') &&
+      resolvedCover.proxyUrl
+    ) {
+      setImgStage('proxy');
+    } else {
+      setImgStage('none');
+    }
+  };
+
+  return { activeImgUrl, handleImgError };
+}
+
+export const GameCoverThumb: React.FC<{
+  activity: LiveGameActivity;
+  className?: string;
+  iconClassName?: string;
+}> = ({
+  activity,
+  className = 'h-9 w-9 rounded-lg border-[1.5px] border-[#11131C] dark:border-[#353D5E]',
+  iconClassName = 'h-4 w-4',
+}) => {
+  const { activeImgUrl, handleImgError } = useGameCover(activity);
+
+  if (activeImgUrl) {
+    return (
+      <span
+        title={activity.name}
+        className={`relative block shrink-0 overflow-hidden bg-[#0F1220] ${className}`}
+      >
+        <img
+          src={activeImgUrl}
+          alt={activity.name}
+          referrerPolicy="no-referrer"
+          loading="lazy"
+          onError={handleImgError}
+          className="h-full w-full object-cover"
+        />
+      </span>
+    );
+  }
+
+  return (
+    <span
+      title={activity.name}
+      className={`flex shrink-0 items-center justify-center bg-gradient-to-br from-[#4B55F6] via-[#7C3AED] to-[#48E58B] text-white ${className}`}
+    >
+      <Gamepad2 className={iconClassName} />
+    </span>
+  );
+};
+
+export const GameActivityCard: React.FC<GameActivityCardProps> = ({
+  activity,
+  compact = false,
+  styleOverride,
+  textColor,
+  subTextColor,
+  className = '',
+}) => {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!activity?.startedAtMs) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [activity?.startedAtMs, activity?.name]);
+
+  if (!activity || !activity.name) return null;
+
+  const elapsedClock = formatElapsedPlaytime(activity.startedAtMs, nowMs);
+  const elapsedLabel = formatShortPlaytime(activity.startedAtMs, nowMs);
 
   return (
     <div
@@ -204,41 +261,13 @@ export const GameActivityCard: React.FC<GameActivityCardProps> = ({
       </div>
 
       <div className="flex items-center gap-2.5">
-        {activeImgUrl ? (
-          <div
-            className={`relative shrink-0 overflow-hidden rounded-xl border-2 border-[#11131C] bg-[#0F1220] shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[1.5px_1.5px_0px_#06070C] ${
-              compact ? 'h-12 w-12' : 'h-14 w-14'
-            }`}
-          >
-            <img
-              src={activeImgUrl}
-              alt={activity.name}
-              referrerPolicy="no-referrer"
-              loading="lazy"
-              onError={() => {
-                if (imgStage === 'primary' && resolvedCover.fallbackUrl) {
-                  setImgStage('fallback');
-                } else if (
-                  (imgStage === 'primary' || imgStage === 'fallback') &&
-                  resolvedCover.proxyUrl
-                ) {
-                  setImgStage('proxy');
-                } else {
-                  setImgStage('none');
-                }
-              }}
-              className="h-full w-full object-cover"
-            />
-          </div>
-        ) : (
-          <div
-            className={`flex shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-gradient-to-br from-[#4B55F6] via-[#7C3AED] to-[#48E58B] text-white shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[1.5px_1.5px_0px_#06070C] ${
-              compact ? 'h-11 w-11' : 'h-13 w-13'
-            }`}
-          >
-            <Gamepad2 className={compact ? 'h-5 w-5' : 'h-6 w-6'} />
-          </div>
-        )}
+        <GameCoverThumb
+          activity={activity}
+          className={`rounded-xl border-2 border-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[1.5px_1.5px_0px_#06070C] ${
+            compact ? 'h-12 w-12' : 'h-14 w-14'
+          }`}
+          iconClassName={compact ? 'h-5 w-5' : 'h-6 w-6'}
+        />
 
         <div className="min-w-0 flex-1">
           <p

@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Flag,
   FolderPlus,
+  Gamepad2,
   Gift,
   GripVertical,
   Hash,
@@ -88,9 +89,12 @@ import { UserProfilePopover } from './UserProfilePopover';
 import { VcoinLogoIcon } from './QuestsView';
 import {
   getVoiceChannelStatus,
+  setVoiceChannelStatus,
   subscribeCommunityStore,
 } from '../lib/communityFeaturesStore';
 import { ServerWorldModal } from './ServerWorldModal';
+import { VoiceStatusEditorModal } from './VoiceAndServerWidgets';
+import { GameCoverThumb } from './GameActivityCard';
 import {
   ServerWorldOccupant,
   subscribeServerWorldPresence,
@@ -158,6 +162,9 @@ interface ChannelSidebarProps {
   onToggleTheme?: () => void;
   onInspectMember?: (member: MemberPresence) => void;
   onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
+  typingUids?: Record<string, boolean>;
+  activeWorldServerId?: string | null;
+  onOpenServerWorld?: (server: DiscordServer) => void;
   selfSpeaking?: boolean;
   speakingUids?: Record<string, boolean>;
   soundboardActiveByUid?: Record<string, { padName: string; padEmoji: string }>;
@@ -435,6 +442,9 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   onToggleTheme,
   onInspectMember,
   onContextMenuMember,
+  typingUids = {},
+  activeWorldServerId = null,
+  onOpenServerWorld,
   selfSpeaking = false,
   speakingUids = {},
   soundboardActiveByUid = {},
@@ -446,10 +456,75 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   const [showWorldModal, setShowWorldModal] = useState(false);
   const [worldOccupants, setWorldOccupants] = useState<ServerWorldOccupant[]>([]);
   const [communityTick, setCommunityTick] = useState(0);
+  const [voiceStatusTarget, setVoiceStatusTarget] = useState<{
+    serverName: string;
+    channelName: string;
+  } | null>(null);
+  const [vcClockNow, setVcClockNow] = useState(() => Date.now());
+  const vcStartMapRef = useRef<Record<string, number> | null>(null);
   const [serverMenuOpen, setServerMenuOpen] = useState(false);
   const [copiedServerLink, setCopiedServerLink] = useState(false);
   const serverMenuRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => subscribeCommunityStore(() => setCommunityTick((n) => n + 1)), []);
+
+  if (vcStartMapRef.current === null) {
+    try {
+      const raw = localStorage.getItem('vosk_vc_timers_v1');
+      vcStartMapRef.current = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    } catch {
+      vcStartMapRef.current = {};
+    }
+  }
+
+  // Keep voice channel occupancy start times accurate and reset to 0 when everyone leaves
+  useEffect(() => {
+    if (!server) return;
+    const map = vcStartMapRef.current ?? {};
+    vcStartMapRef.current = map;
+    let changed = false;
+    let anyOccupied = false;
+    for (const vc of server.voiceChannels) {
+      const key = `${server.id}:${vc.id}`;
+      const occCount = members.filter(
+        (m) =>
+          m.activeVoiceServerId === server.id &&
+          m.activeVoiceChannelId === vc.id &&
+          !m.isBot
+      ).length;
+      if (occCount > 0) {
+        anyOccupied = true;
+        if (!map[key]) {
+          map[key] = Date.now();
+          changed = true;
+        }
+      } else if (map[key]) {
+        delete map[key];
+        changed = true;
+      }
+    }
+    if (changed) {
+      try {
+        localStorage.setItem('vosk_vc_timers_v1', JSON.stringify(map));
+      } catch {
+        // ignore
+      }
+    }
+    if (!anyOccupied) return;
+    setVcClockNow(Date.now());
+    const id = window.setInterval(() => setVcClockNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [server, members]);
+
+  const formatVcElapsed = (startMs: number): string => {
+    const totalSec = Math.max(0, Math.floor((vcClockNow - startMs) / 1000));
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    if (hrs > 0) {
+      return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+    return `${mins}:${String(secs).padStart(2, '0')}`;
+  };
 
   useEffect(() => {
     setServerMenuOpen(false);
@@ -853,7 +928,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   avatarUrl: matched?.avatar || undefined,
                 });
               }
-              if (showWorldModal && !mergedMap.has(selfMember.uid)) {
+              const isWorldActiveForServer = Boolean(server && activeWorldServerId === server.id);
+              if ((showWorldModal || isWorldActiveForServer) && !mergedMap.has(selfMember.uid)) {
                 mergedMap.set(selfMember.uid, {
                   uid: selfMember.uid,
                   displayName: selfMember.displayName,
@@ -867,8 +943,18 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               return (
                 <button
                   type="button"
-                  onClick={() => setShowWorldModal(true)}
-                  className="group flex w-full items-center justify-between gap-2 rounded-[6px] px-2 py-[5px] text-left text-[#4E5569] transition-colors hover:bg-[#BFC7FF]/45 hover:text-[#11131C] dark:text-[#949BA4] dark:hover:bg-white/[0.06] dark:hover:text-[#F2F3F5]"
+                  onClick={() => {
+                    if (onOpenServerWorld && server) {
+                      onOpenServerWorld(server);
+                    } else {
+                      setShowWorldModal(true);
+                    }
+                  }}
+                  className={`group flex w-full items-center justify-between gap-2 rounded-[6px] px-2 py-[5px] text-left transition-colors ${
+                    isWorldActiveForServer
+                      ? 'bg-[#BFC7FF]/65 text-[#11131C] dark:bg-white/[0.11] dark:text-[#F2F3F5]'
+                      : 'text-[#4E5569] hover:bg-[#BFC7FF]/45 hover:text-[#11131C] dark:text-[#949BA4] dark:hover:bg-white/[0.06] dark:hover:text-[#DBDEE1]'
+                  }`}
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <span className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center text-[#5A627A] group-hover:text-[#11131C] dark:text-[#80848E] dark:group-hover:text-[#DBDEE1]">
@@ -1174,6 +1260,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             sizeClass="h-6 w-6"
                             imgClassName="border border-[#11131C]/20 dark:border-black/40"
                             statusDotClass={STATUS_DOT[peer.status]}
+                            isTyping={Boolean(typingUids[peer.uid])}
                           />
                           <span className="min-w-0 flex-1">
                             <span className="flex items-center gap-1 [&_svg]:h-3.5 [&_svg]:w-3.5">
@@ -1184,8 +1271,9 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               <VoskPlusBadge tier={peer.voskPlusTier} size="xs" />
                             </span>
                             {peer.gameActivity ? (
-                              <span className="block truncate text-[10.5px] font-medium text-[#15803D] dark:text-[#48E58B]">
-                                Playing {peer.gameActivity.name}
+                              <span className="flex min-w-0 items-center gap-1 text-[10.5px] font-medium text-[#15803D] dark:text-[#48E58B]">
+                                <Gamepad2 className="h-3 w-3 shrink-0" />
+                                <span className="truncate">Playing {peer.gameActivity.name}</span>
                               </span>
                             ) : (
                               peer.customStatus && (
@@ -1195,6 +1283,13 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               )
                             )}
                           </span>
+                          {peer.gameActivity && (
+                            <GameCoverThumb
+                              activity={peer.gameActivity}
+                              className="h-7 w-7 shrink-0 rounded-md border border-[#11131C]/30 dark:border-[#353D5E]"
+                              iconClassName="h-3.5 w-3.5"
+                            />
+                          )}
                           {unreadCount > 0 && (
                             <span className="shrink-0 rounded-full bg-[#F43F5E] px-1.5 py-[1px] font-mono text-[10px] font-bold text-white tabular-nums">
                               {unreadCount > 99 ? '99+' : unreadCount}
@@ -1756,10 +1851,42 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             const st = server
                               ? getVoiceChannelStatus(server.name, vc.name)
                               : null;
-                            if (!st) return null;
+                            const humanCount = connectedMembers.filter((m) => !m.isBot).length;
+                            if (!st && humanCount === 0) return null;
+                            if (!st) {
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (server) {
+                                      setVoiceStatusTarget({
+                                        serverName: server.name,
+                                        channelName: vc.name,
+                                      });
+                                    }
+                                  }}
+                                  className="mt-[1px] flex max-w-full cursor-pointer items-center gap-1 text-[10.5px] font-medium leading-tight text-[#6B7280] transition hover:text-[#11131C] dark:text-[#949BA4] dark:hover:text-[#F2F3F5]"
+                                >
+                                  <span className="truncate">Set a channel status</span>
+                                  <Pencil className="h-[10px] w-[10px] shrink-0 opacity-80" />
+                                </button>
+                              );
+                            }
                             return (
-                              <span
-                                className={`flex min-w-0 items-center gap-1 text-[10.5px] font-medium leading-tight ${
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (server) {
+                                    setVoiceStatusTarget({
+                                      serverName: server.name,
+                                      channelName: vc.name,
+                                    });
+                                  }
+                                }}
+                                title="Edit channel status"
+                                className={`group/st mt-[1px] flex min-w-0 max-w-full cursor-pointer items-center gap-1 text-[10.5px] font-medium leading-tight ${
                                   isActiveVoiceHighlight
                                     ? 'text-[#16A34A] dark:text-[#48E58B]'
                                     : 'text-[#4B55F6] dark:text-[#8B95FF]'
@@ -1779,7 +1906,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                                     customEmojiClassName="inline-block h-[14px] w-[14px] align-[-2.5px] mx-[0.5px]"
                                   />
                                 </span>
-                              </span>
+                                <Pencil className="h-[9.5px] w-[9.5px] shrink-0 opacity-60 transition group-hover/st:opacity-100" />
+                              </button>
                             );
                           })()}
                         </span>
@@ -1789,19 +1917,37 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                           Move here
                         </span>
                       ) : (
-                        connectedMembers.length > 0 && (
-                          <span
-                            className={`shrink-0 font-mono text-[11px] font-medium tabular-nums ${
-                              isActiveVoiceHighlight
-                                ? isChill
-                                  ? 'text-[#16A34A] dark:text-[#48E58B]'
-                                  : 'text-[#4E5569] dark:text-[#B5BAC1]'
-                                : 'text-[#6B7280] dark:text-[#80848E]'
-                            }`}
-                          >
-                            {connectedMembers.length}
-                          </span>
-                        )
+                        (() => {
+                          const humanCount = connectedMembers.filter((m) => !m.isBot).length;
+                          if (humanCount > 0 && server) {
+                            const timerKey = `${server.id}:${vc.id}`;
+                            const startedAt = vcStartMapRef.current?.[timerKey] ?? vcClockNow;
+                            return (
+                              <span
+                                title={`${humanCount} in voice`}
+                                className="shrink-0 font-mono text-[11px] font-semibold text-[#16A34A] tabular-nums dark:text-[#48E58B]"
+                              >
+                                {formatVcElapsed(startedAt)}
+                              </span>
+                            );
+                          }
+                          if (connectedMembers.length > 0) {
+                            return (
+                              <span
+                                className={`shrink-0 font-mono text-[11px] font-medium tabular-nums ${
+                                  isActiveVoiceHighlight
+                                    ? isChill
+                                      ? 'text-[#16A34A] dark:text-[#48E58B]'
+                                      : 'text-[#4E5569] dark:text-[#B5BAC1]'
+                                    : 'text-[#6B7280] dark:text-[#80848E]'
+                                }`}
+                              >
+                                {connectedMembers.length}
+                              </span>
+                            );
+                          }
+                          return null;
+                        })()
                       )}
                     </div>
                     {canManageServer && onEditChannel && (
@@ -2510,6 +2656,44 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
           </div>
         </div>
       </div>
+
+      {voiceStatusTarget && (
+        <VoiceStatusEditorModal
+          channelName={voiceStatusTarget.channelName}
+          initialEmoji={
+            getVoiceChannelStatus(
+              voiceStatusTarget.serverName,
+              voiceStatusTarget.channelName
+            )?.emoji
+          }
+          initialText={
+            getVoiceChannelStatus(
+              voiceStatusTarget.serverName,
+              voiceStatusTarget.channelName
+            )?.text
+          }
+          onSave={(emoji, text) => {
+            setVoiceChannelStatus(
+              voiceStatusTarget.serverName,
+              voiceStatusTarget.channelName,
+              {
+                emoji,
+                text,
+                updatedBy: selfMember.displayName || 'Member',
+                updatedAtMs: Date.now(),
+              }
+            );
+          }}
+          onClear={() =>
+            setVoiceChannelStatus(
+              voiceStatusTarget.serverName,
+              voiceStatusTarget.channelName,
+              null
+            )
+          }
+          onClose={() => setVoiceStatusTarget(null)}
+        />
+      )}
 
       {showWorldModal && server && (
         <ServerWorldModal
