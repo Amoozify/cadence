@@ -57,6 +57,7 @@ interface ServerSettingsModalProps {
   onServerSynced?: (nextServer: DiscordServer) => void;
   onDeleteServer?: (serverId: string) => Promise<void> | void;
   onLeaveServer?: (serverId: string) => Promise<void> | void;
+  initialTab?: SettingsTab;
   onClose: () => void;
 }
 
@@ -113,9 +114,10 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
   isOwnerOrHubOwner,
   onDeleteServer,
   onLeaveServer,
+  initialTab = 'overview',
   onClose,
 }) => {
-  const [tab, setTab] = useState<SettingsTab>('overview');
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [editingCategoryPermsId, setEditingCategoryPermsId] = useState<string | null>(null);
   const [draft, setDraft] = useState<DiscordServer>(() => ({
     ...server,
@@ -144,6 +146,8 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
 
   const [cropSourceUrl, setCropSourceUrl] = useState<string | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const bannerInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingServerBanner, setUploadingServerBanner] = useState(false);
   const isDefaultCommunity = server.id === DEFAULT_COMMUNITY_SERVER.id;
 
   useEffect(() => {
@@ -268,6 +272,28 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
       setCropSourceUrl(rawDataUrl);
     } catch {
       setErrorMsg('Unable to read that image file.');
+    }
+  };
+
+  const handleUploadBanner = async (file: File) => {
+    const looksLikeImage =
+      file.type.startsWith('image/') ||
+      /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.name || '');
+    if (!looksLikeImage) {
+      setErrorMsg('Please select an image file for the server banner.');
+      return;
+    }
+    setUploadingServerBanner(true);
+    setErrorMsg(null);
+    try {
+      const uploadedUrl = await uploadProfileMedia(file, selfUid, 'banner');
+      setDraft((prev) => ({ ...prev, bannerUrl: uploadedUrl }));
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to upload server banner.'
+      );
+    } finally {
+      setUploadingServerBanner(false);
     }
   };
 
@@ -671,6 +697,66 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
                         </button>
                       </div>
                     )}
+                  </div>
+
+                  {/* Server Banner */}
+                  <div className="mt-4">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#11131C] dark:text-[#E5EAFF]">
+                        Server Header Banner (Optional)
+                      </span>
+                      {canManage && draft.bannerUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraft((prev) => ({ ...prev, bannerUrl: '' }))
+                          }
+                          className="text-[11px] font-bold text-[#E11D48] hover:underline dark:text-[#FDA4AF]"
+                        >
+                          Remove Banner
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      ref={bannerInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleUploadBanner(f);
+                        e.target.value = '';
+                      }}
+                    />
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div
+                        className="relative h-20 w-44 overflow-hidden rounded-xl border-2 border-[#11131C] bg-gradient-to-br from-[#4B55F6] via-[#7C3AED] to-[#EC4899] bg-cover bg-center shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E]"
+                        style={
+                          draft.bannerUrl
+                            ? { backgroundImage: `url(${draft.bannerUrl})` }
+                            : undefined
+                        }
+                      >
+                        <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-transparent to-black/25 px-2.5 py-2">
+                          <span className="block truncate text-xs font-extrabold text-white drop-shadow">
+                            {draft.name || 'Server Name'}
+                          </span>
+                        </div>
+                      </div>
+                      {canManage && (
+                        <button
+                          type="button"
+                          disabled={uploadingServerBanner}
+                          onClick={() => bannerInputRef.current?.click()}
+                          className="ink-btn flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-bold text-[#11131C] disabled:opacity-60 dark:bg-[#242A42] dark:text-[#F1F4FF]"
+                        >
+                          <ImagePlus className="h-3.5 w-3.5" />
+                          <span>
+                            {uploadingServerBanner ? 'Uploading...' : 'Upload Banner'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="mt-4 grid gap-3 sm:grid-cols-3">

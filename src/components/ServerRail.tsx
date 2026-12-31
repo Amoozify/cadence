@@ -244,16 +244,16 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           onClick={onSelectHome}
           aria-label="Direct Messages and Friends"
           title="Direct Messages"
-          className={`vosk-press flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 bg-[#080612] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${
+          className={`vosk-press flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden bg-[#090612] shadow-sm transition-[border-radius,transform,box-shadow] duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${
             isHomeActive
-              ? 'border-[#A855F7] ring-2 ring-[#A855F7] ring-offset-2 ring-offset-[#C8CEFF] shadow-[0_0_14px_rgba(168,85,247,0.45)] dark:border-[#C084FC] dark:ring-[#C084FC] dark:ring-offset-[#131622]'
-              : 'border-[#11131C]/80 hover:border-[#A855F7] dark:border-white/20 dark:hover:border-[#C084FC]'
+              ? 'rounded-[14px] shadow-[0_0_0_1px_rgba(168,85,247,0.38)]'
+              : 'rounded-full hover:rounded-[14px]'
           }`}
         >
           <img
-            src="/assets/aistudio/66bff260-2216-4f35-9a6b-de7d45a23847_7becdcb2.webp"
+            src="/voskchat-logo.png"
             alt="Voskchat"
-            className="h-full w-full scale-[1.18] rounded-full object-cover object-center transition-transform duration-200 hover:scale-[1.26]"
+            className="h-full w-full object-cover object-center"
           />
         </button>
       </div>
@@ -397,186 +397,193 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           );
         })}
 
+        {hasAnyShortcut && (
+          <div className="mt-1 flex w-full shrink-0 flex-col items-center">
+            <div
+              className="mb-2.5 h-[2px] w-7 shrink-0 rounded-full bg-[#11131C]/15 dark:bg-white/15"
+              aria-hidden="true"
+            />
+
+            <div
+              aria-hidden={areAppsCollapsed}
+              className={`grid w-full transition-[grid-template-rows,opacity,margin] duration-200 ease-out ${
+                areAppsCollapsed
+                  ? 'pointer-events-none mb-0 grid-rows-[0fr] opacity-0'
+                  : 'mb-2.5 grid-rows-[1fr] opacity-100'
+              }`}
+            >
+              <div className="overflow-hidden">
+                <div className="flex flex-col items-center gap-3 py-0.5">
+                  {onSelectExplore && (
+                    <div className="relative flex shrink-0 items-center">
+                      {isExploreActive && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -left-3 h-6 w-1 rounded-r-full bg-[#E11D48] dark:bg-[#FB7185]"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        tabIndex={areAppsCollapsed ? -1 : 0}
+                        onClick={onSelectExplore}
+                        aria-label="Explore Pulse"
+                        title="Explore Pulse"
+                        aria-current={isExploreActive ? 'page' : undefined}
+                        className={`vosk-press flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E11D48] dark:focus-visible:ring-[#FB7185] ${
+                          isExploreActive
+                            ? 'bg-[#E11D48] text-white shadow-sm'
+                            : 'bg-[#FFE4EC] text-[#E11D48] hover:bg-[#FFCEDC] dark:bg-[#381B2C] dark:text-[#FB7185] dark:hover:bg-[#4A2239]'
+                        }`}
+                      >
+                        <ReelsIcon className="h-[22px] w-[22px]" />
+                      </button>
+                    </div>
+                  )}
+
+                  {onSelectMusic && (
+                    <div className="relative flex shrink-0 items-center">
+                      {isMusicActive && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -left-3 h-6 w-1 rounded-r-full bg-[#059669] dark:bg-[#34D399]"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        tabIndex={areAppsCollapsed ? -1 : 0}
+                        onClick={onSelectMusic}
+                        aria-label="Music Player"
+                        title="Music Player"
+                        aria-current={isMusicActive ? 'page' : undefined}
+                        className={`vosk-press relative flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#059669] dark:focus-visible:ring-[#34D399] ${
+                          isMusicActive
+                            ? 'bg-[#059669] text-white shadow-sm'
+                            : 'bg-[#DCFCE7] text-[#059669] hover:bg-[#BBF7D0] dark:bg-[#143329] dark:text-[#34D399] dark:hover:bg-[#1B4537]'
+                        }`}
+                      >
+                        <Disc3
+                          className={`h-[22px] w-[22px] stroke-[2] ${
+                            isMusicPlaying ? 'vosk-spin-vinyl' : ''
+                          }`}
+                        />
+                        {isMusicPlaying && (
+                          <span
+                            aria-label="Playing"
+                            className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center gap-[1.5px] rounded-full bg-[#11131C] px-1 ring-2 ring-[#C8CEFF] dark:ring-[#131622]"
+                          >
+                            <span
+                              className="vosk-eq-bar h-2 w-[2px] rounded-sm bg-[#34D399]"
+                              style={{ animationDuration: '0.62s' }}
+                            />
+                            <span
+                              className="vosk-eq-bar h-2 w-[2px] rounded-sm bg-[#34D399]"
+                              style={{ animationDelay: '160ms', animationDuration: '0.52s' }}
+                            />
+                            <span
+                              className="vosk-eq-bar h-2 w-[2px] rounded-sm bg-[#34D399]"
+                              style={{ animationDelay: '280ms', animationDuration: '0.72s' }}
+                            />
+                          </span>
+                        )}
+                      </button>
+                    </div>
+                  )}
+
+                  {onSelectMovies && (
+                    <div className="relative flex shrink-0 items-center">
+                      {isMoviesActive && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -left-3 h-6 w-1 rounded-r-full bg-[#D97706] dark:bg-[#FBBF24]"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        tabIndex={areAppsCollapsed ? -1 : 0}
+                        onClick={onSelectMovies}
+                        aria-label="Movies & TV"
+                        title="Movies & TV"
+                        aria-current={isMoviesActive ? 'page' : undefined}
+                        className={`vosk-press relative flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706] dark:focus-visible:ring-[#FBBF24] ${
+                          isMoviesActive
+                            ? 'bg-[#D97706] text-white shadow-sm'
+                            : 'bg-[#FEF3C7] text-[#D97706] hover:bg-[#FDE68A] dark:bg-[#382714] dark:text-[#FBBF24] dark:hover:bg-[#493219]'
+                        }`}
+                      >
+                        <Tv className="h-[21px] w-[21px] stroke-[2]" />
+                      </button>
+                    </div>
+                  )}
+
+                  {onSelectGames && (
+                    <div className="relative flex shrink-0 items-center">
+                      {isGamesActive && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -left-3 h-6 w-1 rounded-r-full bg-[#9333EA] dark:bg-[#C084FC]"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        tabIndex={areAppsCollapsed ? -1 : 0}
+                        onClick={onSelectGames}
+                        aria-label="Games Arcade"
+                        title="Games Arcade"
+                        aria-current={isGamesActive ? 'page' : undefined}
+                        className={`vosk-press relative flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9333EA] dark:focus-visible:ring-[#C084FC] ${
+                          isGamesActive
+                            ? 'bg-[#9333EA] text-white shadow-sm'
+                            : 'bg-[#F3E8FF] text-[#9333EA] hover:bg-[#E9D5FF] dark:bg-[#2F1D44] dark:text-[#C084FC] dark:hover:bg-[#3E2759]'
+                        }`}
+                      >
+                        <GamesIcon className="h-[22px] w-[22px]" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleAppsCollapsed}
+              aria-expanded={!areAppsCollapsed}
+              aria-label={areAppsCollapsed ? 'Show shortcuts' : 'Hide shortcuts'}
+              title={areAppsCollapsed ? 'Show shortcuts' : 'Hide shortcuts'}
+              className="relative flex h-7 w-11 shrink-0 items-center justify-center rounded-full border border-[#11131C]/15 bg-[#DCE1FF] text-[#4B55F6] transition-colors duration-150 hover:bg-[#CBD2FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:border-white/10 dark:bg-[#1E2233] dark:text-[#9AA3C2] dark:hover:bg-[#292F45] dark:hover:text-[#F1F4FF] dark:focus-visible:ring-[#8B95FF]"
+            >
+              {areAppsCollapsed ? (
+                <ChevronUp className="h-4 w-4 stroke-[2.5]" />
+              ) : (
+                <ChevronDown className="h-4 w-4 stroke-[2.5]" />
+              )}
+              {areAppsCollapsed && (hasActiveShortcut || isMusicPlaying) && (
+                <span
+                  aria-hidden="true"
+                  className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[#4B55F6] dark:bg-[#8B95FF]"
+                />
+              )}
+            </button>
+          </div>
+        )}
+      </nav>
+
+      {/* Fixed Add a Server Button at Bottom */}
+      <div className="mt-2 flex w-full shrink-0 flex-col items-center">
+        <div
+          className="mb-2.5 h-[2px] w-7 shrink-0 rounded-full bg-[#11131C]/15 dark:bg-white/15"
+          aria-hidden="true"
+        />
         <button
           type="button"
           onClick={onOpenCreateServer}
           aria-label="Add a Server"
           title="Add a Server"
-          className="mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[#E3E8FF] text-[#4B55F6] transition-all duration-200 hover:bg-[#D5DCFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:bg-[#22284A] dark:text-[#96A7FF] dark:hover:bg-[#2B335E] dark:focus-visible:ring-[#8B95FF]"
+          className="vosk-press flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[#E3E8FF] text-[#4B55F6] hover:rounded-[14px] hover:bg-[#D5DCFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:bg-[#22284A] dark:text-[#96A7FF] dark:hover:bg-[#2B335E] dark:focus-visible:ring-[#8B95FF]"
         >
           <Plus className="h-5 w-5 stroke-[2.25]" />
         </button>
-      </nav>
-
-      {hasAnyShortcut && (
-        <div className="mt-2 flex w-full shrink-0 flex-col items-center">
-          <div
-            className="mb-2 h-[2px] w-7 shrink-0 rounded-full bg-[#11131C]/15 dark:bg-white/15"
-            aria-hidden="true"
-          />
-
-          <div
-            aria-hidden={areAppsCollapsed}
-            className={`grid w-full transition-[grid-template-rows,opacity,margin] duration-200 ease-out ${
-              areAppsCollapsed
-                ? 'pointer-events-none mb-0 grid-rows-[0fr] opacity-0'
-                : 'mb-2.5 grid-rows-[1fr] opacity-100'
-            }`}
-          >
-            <div className="overflow-hidden">
-              <div className="flex flex-col items-center gap-3 px-2 py-0.5">
-                {onSelectExplore && (
-                  <div className="relative flex shrink-0 items-center">
-                    {isExploreActive && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -left-3 h-6 w-1 rounded-r-full bg-[#E11D48] dark:bg-[#FB7185]"
-                      />
-                    )}
-                    <button
-                      type="button"
-                      tabIndex={areAppsCollapsed ? -1 : 0}
-                      onClick={onSelectExplore}
-                      aria-label="Explore Pulse"
-                      title="Explore Pulse"
-                      aria-current={isExploreActive ? 'page' : undefined}
-                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E11D48] dark:focus-visible:ring-[#FB7185] ${
-                        isExploreActive
-                          ? 'bg-[#E11D48] text-white shadow-sm'
-                          : 'bg-[#FFE4EC] text-[#E11D48] hover:bg-[#FFCEDC] dark:bg-[#381B2C] dark:text-[#FB7185] dark:hover:bg-[#4A2239]'
-                      }`}
-                    >
-                      <ReelsIcon className="h-[22px] w-[22px]" />
-                    </button>
-                  </div>
-                )}
-
-                {onSelectMusic && (
-                  <div className="relative flex shrink-0 items-center">
-                    {isMusicActive && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -left-3 h-6 w-1 rounded-r-full bg-[#059669] dark:bg-[#34D399]"
-                      />
-                    )}
-                    <button
-                      type="button"
-                      tabIndex={areAppsCollapsed ? -1 : 0}
-                      onClick={onSelectMusic}
-                      aria-label="Music Player"
-                      title="Music Player"
-                      aria-current={isMusicActive ? 'page' : undefined}
-                      className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#059669] dark:focus-visible:ring-[#34D399] ${
-                        isMusicActive
-                          ? 'bg-[#059669] text-white shadow-sm'
-                          : 'bg-[#DCFCE7] text-[#059669] hover:bg-[#BBF7D0] dark:bg-[#143329] dark:text-[#34D399] dark:hover:bg-[#1B4537]'
-                      }`}
-                    >
-                      <Disc3
-                        className={`h-[22px] w-[22px] stroke-[2] ${
-                          isMusicPlaying ? 'vosk-spin-vinyl' : ''
-                        }`}
-                      />
-                      {isMusicPlaying && (
-                        <span
-                          aria-label="Playing"
-                          className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center gap-[1.5px] rounded-full bg-[#11131C] px-1 ring-2 ring-[#C8CEFF] dark:ring-[#131622]"
-                        >
-                          <span
-                            className="vosk-eq-bar h-2 w-[2px] rounded-sm bg-[#34D399]"
-                            style={{ animationDuration: '0.62s' }}
-                          />
-                          <span
-                            className="vosk-eq-bar h-2 w-[2px] rounded-sm bg-[#34D399]"
-                            style={{ animationDelay: '160ms', animationDuration: '0.52s' }}
-                          />
-                          <span
-                            className="vosk-eq-bar h-2 w-[2px] rounded-sm bg-[#34D399]"
-                            style={{ animationDelay: '280ms', animationDuration: '0.72s' }}
-                          />
-                        </span>
-                      )}
-                    </button>
-                  </div>
-                )}
-
-                {onSelectMovies && (
-                  <div className="relative flex shrink-0 items-center">
-                    {isMoviesActive && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -left-3 h-6 w-1 rounded-r-full bg-[#D97706] dark:bg-[#FBBF24]"
-                      />
-                    )}
-                    <button
-                      type="button"
-                      tabIndex={areAppsCollapsed ? -1 : 0}
-                      onClick={onSelectMovies}
-                      aria-label="Movies & TV"
-                      title="Movies & TV"
-                      aria-current={isMoviesActive ? 'page' : undefined}
-                      className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706] dark:focus-visible:ring-[#FBBF24] ${
-                        isMoviesActive
-                          ? 'bg-[#D97706] text-white shadow-sm'
-                          : 'bg-[#FEF3C7] text-[#D97706] hover:bg-[#FDE68A] dark:bg-[#382714] dark:text-[#FBBF24] dark:hover:bg-[#493219]'
-                      }`}
-                    >
-                      <Tv className="h-[21px] w-[21px] stroke-[2]" />
-                    </button>
-                  </div>
-                )}
-
-                {onSelectGames && (
-                  <div className="relative flex shrink-0 items-center">
-                    {isGamesActive && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -left-3 h-6 w-1 rounded-r-full bg-[#9333EA] dark:bg-[#C084FC]"
-                      />
-                    )}
-                    <button
-                      type="button"
-                      tabIndex={areAppsCollapsed ? -1 : 0}
-                      onClick={onSelectGames}
-                      aria-label="Games Arcade"
-                      title="Games Arcade"
-                      aria-current={isGamesActive ? 'page' : undefined}
-                      className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9333EA] dark:focus-visible:ring-[#C084FC] ${
-                        isGamesActive
-                          ? 'bg-[#9333EA] text-white shadow-sm'
-                          : 'bg-[#F3E8FF] text-[#9333EA] hover:bg-[#E9D5FF] dark:bg-[#2F1D44] dark:text-[#C084FC] dark:hover:bg-[#3E2759]'
-                      }`}
-                    >
-                      <GamesIcon className="h-[22px] w-[22px]" />
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={toggleAppsCollapsed}
-            aria-expanded={!areAppsCollapsed}
-            aria-label={areAppsCollapsed ? 'Show shortcuts' : 'Hide shortcuts'}
-            title={areAppsCollapsed ? 'Show shortcuts' : 'Hide shortcuts'}
-            className="relative flex h-7 w-11 shrink-0 items-center justify-center rounded-full border border-[#11131C]/15 bg-[#DCE1FF] text-[#4B55F6] transition-colors duration-150 hover:bg-[#CBD2FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:border-white/10 dark:bg-[#1E2233] dark:text-[#9AA3C2] dark:hover:bg-[#292F45] dark:hover:text-[#F1F4FF] dark:focus-visible:ring-[#8B95FF]"
-          >
-            {areAppsCollapsed ? (
-              <ChevronUp className="h-4 w-4 stroke-[2.5]" />
-            ) : (
-              <ChevronDown className="h-4 w-4 stroke-[2.5]" />
-            )}
-            {areAppsCollapsed && (hasActiveShortcut || isMusicPlaying) && (
-              <span
-                aria-hidden="true"
-                className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[#4B55F6] dark:bg-[#8B95FF]"
-              />
-            )}
-          </button>
-        </div>
-      )}
+      </div>
 
       {/* Discord-style Floating Server Activity Hover Popover */}
       {hoveredServer && hoveredServerState && (

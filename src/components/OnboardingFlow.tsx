@@ -210,11 +210,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       <header className="border-b-2 border-[#11131C] bg-[#D0D6FF] dark:border-[#323958] dark:bg-[#171B2A]">
         <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border-2 border-[#11131C] bg-[#080612] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]">
+            <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border-2 border-[#11131C] bg-[#090612] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]">
               <img
-                src="/assets/aistudio/66bff260-2216-4f35-9a6b-de7d45a23847_7becdcb2.webp"
+                src="/voskchat-logo.png"
                 alt="Voskchat logo"
-                className="h-full w-full scale-[1.2] rounded-full object-cover"
+                className="h-full w-full rounded-full object-cover"
               />
             </span>
             <span className="font-display text-lg font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">

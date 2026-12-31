@@ -1,31 +1,42 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Bell,
   Bot,
+  Check,
+  CheckCheck,
   ChevronDown,
   ChevronRight,
+  Flag,
+  FolderPlus,
   Gift,
   GripVertical,
   Hash,
   Headphones,
   HeadphoneOff,
   Home,
+  Link2,
   Lock,
+  LogOut,
   Mic,
   MicOff,
   Moon,
   Music,
+  Pencil,
   PhoneOff,
   Plus,
   Search,
   Settings,
+  Shield,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
   Sun,
   Trophy,
   UserPlus,
   Users,
   Volume2,
   Wifi,
+  X,
 } from 'lucide-react';
 import {
   CenterDestination,
@@ -124,6 +135,14 @@ interface ChannelSidebarProps {
   onChangeCustomStatus: (customStatus: string) => void;
   onOpenInvite: () => void;
   onOpenServerSettings?: () => void;
+  onCreateCategory?: () => void;
+  onMarkServerAsRead?: (serverId: string) => void;
+  onOpenSettingsTab?: (
+    tab: 'profile' | 'notifications' | 'privacy' | 'voice' | 'keybinds' | 'invoices'
+  ) => void;
+  onCopyServerLink?: (server: DiscordServer) => void;
+  onLeaveServer?: (serverId: string) => Promise<void> | void;
+  onReportServer?: (server: DiscordServer) => void;
   onEditChannel?: (
     serverId: string,
     channelId: string,
@@ -398,6 +417,12 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   onChangeCustomStatus,
   onOpenInvite,
   onOpenServerSettings,
+  onCreateCategory,
+  onMarkServerAsRead,
+  onOpenSettingsTab,
+  onCopyServerLink,
+  onLeaveServer,
+  onReportServer,
   onEditChannel,
   onUpdateServerLayout,
   onSignOut,
@@ -418,7 +443,38 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   const [showWorldModal, setShowWorldModal] = useState(false);
   const [worldOccupants, setWorldOccupants] = useState<ServerWorldOccupant[]>([]);
   const [communityTick, setCommunityTick] = useState(0);
+  const [serverMenuOpen, setServerMenuOpen] = useState(false);
+  const [copiedServerLink, setCopiedServerLink] = useState(false);
+  const serverMenuRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => subscribeCommunityStore(() => setCommunityTick((n) => n + 1)), []);
+
+  useEffect(() => {
+    setServerMenuOpen(false);
+    setCopiedServerLink(false);
+  }, [mode, server?.id]);
+
+  useEffect(() => {
+    if (!serverMenuOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (
+        serverMenuRef.current &&
+        !serverMenuRef.current.contains(e.target as Node)
+      ) {
+        setServerMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setServerMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [serverMenuOpen]);
 
   useEffect(() => {
     if (mode !== 'server' || !server?.id) {
@@ -477,46 +533,288 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
       className="flex h-full w-56 shrink-0 flex-col border-r-2 border-[#11131C] bg-[#D0D6FF] dark:border-[#323958] dark:bg-[#171B2A] lg:w-64"
     >
       {/* Top Search / Server Header */}
-      <div className="border-b-2 border-[#11131C] p-3 dark:border-[#323958]">
+      <div
+        className={`relative border-b-2 border-[#11131C] dark:border-[#323958] ${
+          mode === 'server' && server?.bannerUrl ? 'p-0' : 'p-3'
+        }`}
+      >
         {mode === 'server' && server ? (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2 px-1 py-0.5">
-              <div className="flex min-w-0 items-center gap-2">
-                {server.iconUrl && (
-                  <img
-                    src={server.iconUrl}
-                    alt={server.name}
-                    className="h-6 w-6 shrink-0 rounded-md border-[1.5px] border-[#11131C] bg-white object-cover dark:border-[#353D5E] dark:bg-[#242A42]"
-                  />
-                )}
-                <h2 className="truncate font-display text-sm font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
-                  {server.name}
-                </h2>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
+          <div
+            ref={serverMenuRef}
+            className={server.bannerUrl ? 'relative' : 'relative space-y-2'}
+          >
+            {server.bannerUrl ? (
+              <button
+                type="button"
+                onClick={() => setServerMenuOpen((v) => !v)}
+                aria-expanded={serverMenuOpen}
+                aria-label={`${server.name} server menu`}
+                className="group relative block h-28 w-full overflow-hidden text-left focus:outline-none"
+              >
+                <img
+                  src={server.bannerUrl}
+                  alt={server.name}
+                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                />
+                <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/20 to-black/35" />
+                <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 px-3.5 py-2.5">
+                  <h2 className="truncate font-display text-sm font-extrabold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]">
+                    {server.name}
+                  </h2>
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-black/35 text-white/90 transition-colors group-hover:bg-black/55">
+                    {serverMenuOpen ? (
+                      <X className="h-4 w-4" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4" />
+                    )}
+                  </span>
+                </div>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setServerMenuOpen((v) => !v)}
+                aria-expanded={serverMenuOpen}
+                aria-label={`${server.name} server menu`}
+                className="vosk-press group flex w-full items-center justify-between gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-[#BFC7FF]/60 dark:hover:bg-[#22283F]"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  {server.iconUrl ? (
+                    <img
+                      src={server.iconUrl}
+                      alt={server.name}
+                      className="h-6 w-6 shrink-0 rounded-md border-[1.5px] border-[#11131C] bg-white object-cover dark:border-[#353D5E] dark:bg-[#242A42]"
+                    />
+                  ) : (
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#4B55F6] font-display text-[10px] font-extrabold text-white dark:border-[#353D5E]">
+                      {server.shortCode}
+                    </span>
+                  )}
+                  <h2 className="truncate font-display text-sm font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
+                    {server.name}
+                  </h2>
+                </span>
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#3B4260] transition-colors group-hover:text-[#11131C] dark:text-[#A5B0D6] dark:group-hover:text-white">
+                  {serverMenuOpen ? (
+                    <X className="h-4 w-4" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" />
+                  )}
+                </span>
+              </button>
+            )}
+
+            {/* Server Dropdown Menu (Discord / Voltex style) */}
+            {serverMenuOpen && (
+              <div
+                role="menu"
+                aria-label={`${server.name} actions`}
+                className="vosk-view-enter absolute left-2 right-2 top-[calc(100%-4px)] z-[65] overflow-hidden rounded-xl border border-[#11131C]/15 bg-[#121318] p-1.5 text-[13px] font-medium text-[#E4E7F2] shadow-[0_18px_42px_rgba(0,0,0,0.65)] dark:border-white/10"
+              >
                 <button
                   type="button"
-                  onClick={onOpenInvite}
-                  aria-label="Invite People"
-                  title="Invite People"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
+                  role="menuitem"
+                  onClick={() => {
+                    setServerMenuOpen(false);
+                    onOpenInvite();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-white/[0.08] hover:text-white"
                 >
-                  <UserPlus className="h-3.5 w-3.5" />
+                  <UserPlus className="h-4 w-4 shrink-0 text-[#9CA3BA]" />
+                  <span className="truncate">Invite People</span>
                 </button>
+
                 {(canManageServer || server.id !== DEFAULT_COMMUNITY_SERVER.id) &&
                   onOpenServerSettings && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setServerMenuOpen(false);
+                        onOpenServerSettings();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-white/[0.08] hover:text-white"
+                    >
+                      <Settings className="h-4 w-4 shrink-0 text-[#9CA3BA]" />
+                      <span className="truncate">Server Settings</span>
+                    </button>
+                  )}
+
+                {onSelectVoskPlus && (
                   <button
                     type="button"
-                    onClick={onOpenServerSettings}
-                    aria-label="Server Settings"
-                    title="Server Settings"
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#ECEEFF] text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-transform hover:-translate-y-0.5 hover:bg-white dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:shadow-[1.5px_1.5px_0px_#06070C] dark:hover:bg-[#2C3352]"
+                    role="menuitem"
+                    onClick={() => {
+                      setServerMenuOpen(false);
+                      onSelectVoskPlus();
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[#C4B5FD] transition-colors hover:bg-[#6D28D9]/25 hover:text-white"
                   >
-                    <Settings className="h-3.5 w-3.5" />
+                    <Sparkles className="h-4 w-4 shrink-0 text-[#A78BFA]" />
+                    <span className="truncate">Boost Server · Vosk+</span>
                   </button>
                 )}
+
+                <div className="my-1 border-t border-white/[0.08]" />
+
+                {canManageServer && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setServerMenuOpen(false);
+                      onCreateChannel('choose');
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-white/[0.08] hover:text-white"
+                  >
+                    <Plus className="h-4 w-4 shrink-0 text-[#9CA3BA]" />
+                    <span className="truncate">New Channel</span>
+                  </button>
+                )}
+
+                {canManageServer && onCreateCategory && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setServerMenuOpen(false);
+                      onCreateCategory();
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-white/[0.08] hover:text-white"
+                  >
+                    <FolderPlus className="h-4 w-4 shrink-0 text-[#9CA3BA]" />
+                    <span className="truncate">New Category</span>
+                  </button>
+                )}
+
+                {onMarkServerAsRead && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onMarkServerAsRead(server.id);
+                      setServerMenuOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-white/[0.08] hover:text-white"
+                  >
+                    <CheckCheck className="h-4 w-4 shrink-0 text-[#9CA3BA]" />
+                    <span className="truncate">Mark as Read</span>
+                  </button>
+                )}
+
+                <div className="my-1 border-t border-white/[0.08]" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setServerMenuOpen(false);
+                    if (onOpenSettingsTab) onOpenSettingsTab('notifications');
+                    else onOpenSettings();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-white/[0.08] hover:text-white"
+                >
+                  <Bell className="h-4 w-4 shrink-0 text-[#9CA3BA]" />
+                  <span className="truncate">Notification Settings</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setServerMenuOpen(false);
+                    if (onOpenSettingsTab) onOpenSettingsTab('privacy');
+                    else onOpenSettings();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-white/[0.08] hover:text-white"
+                >
+                  <Shield className="h-4 w-4 shrink-0 text-[#9CA3BA]" />
+                  <span className="truncate">Privacy Settings</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setServerMenuOpen(false);
+                    if (onOpenSettingsTab) onOpenSettingsTab('profile');
+                    else onOpenSettings();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-white/[0.08] hover:text-white"
+                >
+                  <Pencil className="h-4 w-4 shrink-0 text-[#9CA3BA]" />
+                  <span className="truncate">Edit Server Profile</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onCopyServerLink?.(server);
+                    setCopiedServerLink(true);
+                    window.setTimeout(() => {
+                      setCopiedServerLink(false);
+                      setServerMenuOpen(false);
+                    }, 700);
+                  }}
+                  className="flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-white/[0.08] hover:text-white"
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    {copiedServerLink ? (
+                      <Check className="h-4 w-4 shrink-0 text-[#48E58B]" />
+                    ) : (
+                      <Link2 className="h-4 w-4 shrink-0 text-[#9CA3BA]" />
+                    )}
+                    <span className="truncate">
+                      {copiedServerLink ? 'Link Copied!' : 'Copy server link'}
+                    </span>
+                  </span>
+                </button>
+
+                {((server.id !== DEFAULT_COMMUNITY_SERVER.id &&
+                  server.ownerId !== selfMember.uid &&
+                  onLeaveServer) ||
+                  onReportServer) && (
+                  <>
+                    <div className="my-1 border-t border-white/[0.08]" />
+
+                    {server.id !== DEFAULT_COMMUNITY_SERVER.id &&
+                      server.ownerId !== selfMember.uid &&
+                      onLeaveServer && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setServerMenuOpen(false);
+                            void onLeaveServer(server.id);
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[#F87171] transition-colors hover:bg-[#F43F5E]/15 hover:text-[#FCA5A5]"
+                        >
+                          <LogOut className="h-4 w-4 shrink-0" />
+                          <span className="truncate">Leave Server</span>
+                        </button>
+                      )}
+
+                    {onReportServer && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setServerMenuOpen(false);
+                          onReportServer(server);
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[#F87171] transition-colors hover:bg-[#F43F5E]/15 hover:text-[#FCA5A5]"
+                      >
+                        <Flag className="h-4 w-4 shrink-0" />
+                        <span className="truncate">Report Server</span>
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
-            </div>
+            )}
+
+            <div className={server.bannerUrl ? 'p-3 pb-2.5' : ''}>
 
             {(() => {
               const mergedMap = new Map<string, { uid: string; displayName: string; avatarUrl?: string }>();
@@ -598,6 +896,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 </button>
               );
             })()}
+            </div>
           </div>
         ) : (
           <>
@@ -663,7 +962,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 type="button"
                 onClick={onSelectFriends}
                 aria-current={destination.kind === 'friends' ? 'page' : undefined}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-bold transition-all ${
+                className={`vosk-press flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-bold transition-all ${
                   destination.kind === 'friends'
                     ? 'border-2 border-[#11131C] bg-[#4B55F6] text-white shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]'
                     : 'border-2 border-transparent text-[#1C2033] hover:bg-[#BFC7FF] dark:text-[#CBD3F2] dark:hover:bg-[#242A42]'

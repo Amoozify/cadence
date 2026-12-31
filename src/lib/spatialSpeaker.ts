@@ -61,6 +61,7 @@ export class VillaSpatialSpeaker {
     isOutdoors: false,
   };
   private fakePulsePhase = 0;
+  private playToken = 0;
 
   private onStateChange?: (state: { isPlaying: boolean; error: string | null }) => void;
 
@@ -82,8 +83,14 @@ export class VillaSpatialSpeaker {
     if (useCors) {
       el.crossOrigin = 'anonymous';
     }
-    el.addEventListener('play', () => this.onStateChange?.({ isPlaying: true, error: null }));
-    el.addEventListener('pause', () => this.onStateChange?.({ isPlaying: false, error: null }));
+    el.addEventListener('play', () => {
+      if (this.audioEl !== el || !this.currentTrack) return;
+      this.onStateChange?.({ isPlaying: true, error: null });
+    });
+    el.addEventListener('pause', () => {
+      if (this.audioEl !== el) return;
+      this.onStateChange?.({ isPlaying: false, error: null });
+    });
     this.audioEl = el;
     return el;
   }
@@ -222,17 +229,14 @@ export class VillaSpatialSpeaker {
   }
 
   public async playTrack(track: SpatialSpeakerTrack, startOffsetSec = 0): Promise<boolean> {
+    const token = ++this.playToken;
     this.currentTrack = track;
     this.corsFallbackMode = false;
 
     const isBlob = track.streamUrl.startsWith('blob:');
     try {
       const el = this.ensureAudioElement(!isBlob);
-      if (!isBlob) {
-        this.ensureAudioGraph(el);
-      } else {
-        this.ensureAudioGraph(el);
-      }
+      this.ensureAudioGraph(el);
       el.loop = !track.isLive;
       el.src = track.streamUrl;
       if (startOffsetSec > 2 && !track.isLive) {
@@ -243,10 +247,17 @@ export class VillaSpatialSpeaker {
         }
       }
       await el.play();
+      if (token !== this.playToken) {
+        el.pause();
+        return false;
+      }
       this.setVolume(this.masterVolume);
       this.onStateChange?.({ isPlaying: true, error: null });
       return true;
     } catch {
+      if (token !== this.playToken) {
+        return false;
+      }
       // Fallback without crossOrigin so third-party non-CORS radio streams still play smoothly
       try {
         this.corsFallbackMode = true;
@@ -254,14 +265,20 @@ export class VillaSpatialSpeaker {
         el.loop = !track.isLive;
         el.src = track.streamUrl;
         await el.play();
+        if (token !== this.playToken) {
+          el.pause();
+          return false;
+        }
         this.applyFallbackVolume();
         this.onStateChange?.({ isPlaying: true, error: null });
         return true;
       } catch {
-        this.onStateChange?.({
-          isPlaying: false,
-          error: 'Could not play this audio stream. Try another track or live station.',
-        });
+        if (token === this.playToken) {
+          this.onStateChange?.({
+            isPlaying: false,
+            error: 'Could not play this audio stream. Try another track or live station.',
+          });
+        }
         return false;
       }
     }
@@ -271,17 +288,32 @@ export class VillaSpatialSpeaker {
     const el = this.audioEl;
     if (!el || !this.currentTrack) return false;
     if (el.paused) {
+      const token = ++this.playToken;
       if (this.ctx?.state === 'suspended') {
         void this.ctx.resume().catch(() => undefined);
       }
-      void el.play().catch(() => undefined);
+      void el
+        .play()
+        .then(() => {
+          if (token !== this.playToken) el.pause();
+        })
+        .catch(() => undefined);
       return true;
     }
-    el.pause();
+    this.pause();
     return false;
   }
 
+  public pause(): void {
+    this.playToken++;
+    if (this.audioEl && !this.audioEl.paused) {
+      this.audioEl.pause();
+    }
+    this.onStateChange?.({ isPlaying: false, error: null });
+  }
+
   public stop(): void {
+    this.playToken++;
     this.currentTrack = null;
     if (this.audioEl) {
       this.audioEl.pause();

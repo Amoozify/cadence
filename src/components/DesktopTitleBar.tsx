@@ -93,11 +93,11 @@ export const DesktopTitleBar: React.FC = () => {
     >
       {/* Left: Brand Icon + Title */}
       <div className="flex min-w-0 items-center gap-2">
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#11131C]/30 bg-[#080612] dark:border-white/20">
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#090612]">
           <img
-            src="/assets/aistudio/66bff260-2216-4f35-9a6b-de7d45a23847_7becdcb2.webp"
+            src="/voskchat-logo.png"
             alt="Voskchat"
-            className="h-full w-full scale-[1.2] rounded-full object-cover"
+            className="h-full w-full rounded-full object-cover"
           />
         </span>
         <span className="truncate font-display text-xs font-extrabold tracking-tight">

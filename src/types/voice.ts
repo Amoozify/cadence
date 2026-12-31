@@ -270,6 +270,7 @@ export interface DiscordServer {
   name: string;
   shortCode: string;
   iconUrl?: string;
+  bannerUrl?: string;
   isPublic: boolean;
   inviteCode: string;
   memberIds: string[];

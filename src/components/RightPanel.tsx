@@ -52,6 +52,7 @@ interface RightPanelProps {
   onInspectMember: (member: MemberPresence) => void;
   onContextMenuMember?: (member: MemberPresence, event: React.MouseEvent) => void;
   onCloseMobile: () => void;
+  isLoading?: boolean;
 }
 
 const STATUS_DOT: Record<MemberPresence['status'], string> = {
@@ -100,6 +101,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   onInspectMember,
   onContextMenuMember,
   onCloseMobile,
+  isLoading = false,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
@@ -753,9 +755,16 @@ export const RightPanel: React.FC<RightPanelProps> = ({
       className="flex h-full w-64 shrink-0 flex-col border-l-2 border-[#11131C] bg-[#D5DAFF] p-4 dark:border-[#323958] dark:bg-[#171B2A]"
     >
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-          Members
-        </h2>
+        <div className="flex items-center gap-2">
+          <h2 className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+            {isLoading ? 'Members' : 'Members'}
+          </h2>
+          {isLoading && (
+            <span className="rounded-md bg-[#BFC7F5] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#3B4260] dark:bg-[#242A42] dark:text-[#8E98C2]">
+              0
+            </span>
+          )}
+        </div>
         <button
           type="button"
           onClick={onCloseMobile}
@@ -766,6 +775,20 @@ export const RightPanel: React.FC<RightPanelProps> = ({
         </button>
       </div>
 
+      {isLoading ? (
+        <div aria-busy="true" aria-label="Loading members" className="flex-1 space-y-3.5 overflow-hidden pt-2">
+          {['w-28', 'w-24', 'w-32', 'w-20', 'w-28', 'w-24', 'w-30'].map((wClass, idx) => (
+            <div key={idx} className="flex items-center gap-2.5">
+              <div className="vosk-skeleton-pulse h-9 w-9 shrink-0 rounded-full bg-[#BFC7F5] dark:bg-[#252B43]" />
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className={`vosk-skeleton-pulse h-3 ${wClass} rounded-full bg-[#BFC7F5] dark:bg-[#2A314C]`} />
+                <div className="vosk-skeleton-pulse h-2.5 w-16 rounded-full bg-[#C8CEFA]/80 dark:bg-[#21263B]" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+      <>
       {botMembers.length > 0 && (
         <div
           role="tablist"
@@ -1053,6 +1076,8 @@ export const RightPanel: React.FC<RightPanelProps> = ({
           </div>
         )}
       </div>
+      </>
+      )}
     </aside>
   );
 };

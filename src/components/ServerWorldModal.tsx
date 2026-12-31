@@ -352,6 +352,9 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   const lastDesignStampRef = useRef(0);
   const designRevRef = useRef(0);
   const speakerRevRef = useRef(0);
+  const lastSpeakerStampRef = useRef(0);
+  const lastSpeakerStopRef = useRef<WorldSpeakerState | null>(null);
+  const speakerOpSeqRef = useRef(0);
   const weatherRef = useRef<WorldWeather>('clear');
   const remoteVideoUrlRef = useRef<string>('');
   const seekSyncTimerRef = useRef<number | null>(null);
@@ -944,6 +947,11 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
           const curSpeaker = speakerStateRef.current;
           if (curSpeaker && !curSpeaker.streamUrl.startsWith('blob:')) {
             client.sendSpeaker(curSpeaker);
+          } else if (
+            lastSpeakerStopRef.current &&
+            Date.now() - lastSpeakerStampRef.current < 120000
+          ) {
+            client.sendSpeaker(lastSpeakerStopRef.current);
           }
           if (weatherRef.current !== 'clear') {
             client.sendWeather(weatherRef.current);
@@ -1049,36 +1057,78 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         onSpeakerUpdate: (incoming) => {
           const cur = speakerStateRef.current;
           const skewMs = incoming.senderNowMs ? Date.now() - incoming.senderNowMs : 0;
-          const incomingAdjUpdated = incoming.updatedAt + skewMs;
-          if (cur && incomingAdjUpdated + 800 < cur.updatedAt) return;
+          const incomingAdjUpdated = Math.min(Date.now() + 2000, incoming.updatedAt + skewMs);
+          const isStopPacket = Boolean(incoming.stopped || !incoming.streamUrl);
+          const minAllowedStamp =
+            !isStopPacket && incoming.isPlaying && lastSpeakerStopRef.current
+              ? lastSpeakerStampRef.current + 120
+              : lastSpeakerStampRef.current - 50;
+          if (lastSpeakerStampRef.current > 0 && incomingAdjUpdated < minAllowedStamp) {
+            return;
+          }
 
+          lastSpeakerStampRef.current = Math.max(lastSpeakerStampRef.current, incomingAdjUpdated);
           speakerRevRef.current = Math.max(speakerRevRef.current, incoming.rev ?? 0);
-          setSpeakerState(incoming);
           const eng = speakerEngineRef.current;
+
+          if (isStopPacket) {
+            speakerOpSeqRef.current++;
+            const stopCopy: WorldSpeakerState = {
+              ...incoming,
+              isPlaying: false,
+              stopped: true,
+              streamUrl: '',
+              updatedAt: incomingAdjUpdated,
+            };
+            lastSpeakerStopRef.current = stopCopy;
+            speakerStateRef.current = null;
+            setSpeakerState(null);
+            eng?.stop();
+            return;
+          }
+
+          lastSpeakerStopRef.current = null;
+          const normalized: WorldSpeakerState = {
+            ...incoming,
+            updatedAt: incomingAdjUpdated,
+          };
+          speakerStateRef.current = normalized;
+          setSpeakerState(normalized);
           if (!eng) return;
-          if (!incoming.isPlaying || !incoming.streamUrl) {
-            eng.stop();
+
+          if (!normalized.isPlaying) {
+            speakerOpSeqRef.current++;
+            eng.pause();
             return;
           }
-          if (cur && cur.streamUrl === incoming.streamUrl && eng.isPlaying()) {
+
+          if (cur && cur.streamUrl === normalized.streamUrl && eng.isPlaying()) {
             return;
           }
-          const startedLocalMs = incoming.startedAtMs + skewMs;
-          const elapsedSec = incoming.isLive
+          const opSeq = ++speakerOpSeqRef.current;
+          const startedLocalMs = normalized.startedAtMs + skewMs;
+          const elapsedSec = normalized.isLive
             ? 0
             : Math.max(0, (Date.now() - startedLocalMs) / 1000);
-          void eng.playTrack(
-            {
-              id: incoming.trackId,
-              title: incoming.title,
-              artist: incoming.artist,
-              streamUrl: incoming.streamUrl,
-              artworkUrl: incoming.artworkUrl,
-              isLive: incoming.isLive,
-            },
-            elapsedSec
-          );
-          showNotice(`Speaker: ${incoming.title}`, '🔊');
+          void eng
+            .playTrack(
+              {
+                id: normalized.trackId,
+                title: normalized.title,
+                artist: normalized.artist,
+                streamUrl: normalized.streamUrl,
+                artworkUrl: normalized.artworkUrl,
+                isLive: normalized.isLive,
+              },
+              elapsedSec
+            )
+            .then((ok) => {
+              if (!ok || opSeq !== speakerOpSeqRef.current) {
+                if (opSeq !== speakerOpSeqRef.current) eng.stop();
+                return;
+              }
+              showNotice(`Speaker: ${normalized.title}`, '🔊');
+            });
         },
         onPartyEvent: (ev: WorldPartyEvent) => {
           if (ev.kind === 'confetti') {
@@ -1437,11 +1487,18 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
       setSpeakerError(null);
       const engine = speakerEngineRef.current;
       if (!engine) return;
+      const opSeq = ++speakerOpSeqRef.current;
       const ok = await engine.playTrack(track, 0);
-      if (!ok) return;
-      const now = Date.now();
+      if (!ok || opSeq !== speakerOpSeqRef.current) {
+        if (opSeq !== speakerOpSeqRef.current) engine.stop();
+        return;
+      }
+      const now = Math.max(lastSpeakerStampRef.current + 1, Date.now());
+      lastSpeakerStampRef.current = now;
+      lastSpeakerStopRef.current = null;
       const next: WorldSpeakerState = {
         isPlaying: true,
+        stopped: false,
         trackId: track.id,
         title: track.title,
         artist: track.artist,
@@ -1452,6 +1509,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         updatedAt: now,
         rev: ++speakerRevRef.current,
       };
+      speakerStateRef.current = next;
       setSpeakerState(next);
       if (track.broadcast !== false) {
         netRef.current?.sendSpeaker(next);
@@ -1465,17 +1523,22 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
     const engine = speakerEngineRef.current;
     const cur = speakerStateRef.current;
     if (!engine || !cur) return;
+    speakerOpSeqRef.current++;
     const nowPlaying = engine.togglePlayPause();
-    const now = Date.now();
+    const now = Math.max(lastSpeakerStampRef.current + 1, Date.now());
+    lastSpeakerStampRef.current = now;
+    lastSpeakerStopRef.current = null;
     const next: WorldSpeakerState = {
       ...cur,
       isPlaying: nowPlaying,
+      stopped: false,
       startedAtMs: nowPlaying
         ? now - Math.round((engine.getCurrentTime() || 0) * 1000)
         : cur.startedAtMs,
       updatedAt: now,
       rev: ++speakerRevRef.current,
     };
+    speakerStateRef.current = next;
     setSpeakerState(next);
     if (!cur.streamUrl.startsWith('blob:')) {
       netRef.current?.sendSpeaker(next);
@@ -1483,17 +1546,26 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
   }, []);
 
   const handleStopSpeaker = useCallback(() => {
+    speakerOpSeqRef.current++;
     speakerEngineRef.current?.stop();
     const cur = speakerStateRef.current;
-    if (cur && !cur.streamUrl.startsWith('blob:')) {
-      netRef.current?.sendSpeaker({
-        ...cur,
-        isPlaying: false,
-        updatedAt: Date.now(),
-        rev: ++speakerRevRef.current,
-      });
-    }
+    const now = Math.max(lastSpeakerStampRef.current + 1, Date.now());
+    lastSpeakerStampRef.current = now;
+    const stopPacket: WorldSpeakerState = {
+      isPlaying: false,
+      stopped: true,
+      trackId: cur?.trackId ?? '',
+      title: cur?.title ?? '',
+      artist: cur?.artist ?? '',
+      streamUrl: '',
+      startedAtMs: 0,
+      updatedAt: now,
+      rev: ++speakerRevRef.current,
+    };
+    lastSpeakerStopRef.current = stopPacket;
+    speakerStateRef.current = null;
     setSpeakerState(null);
+    netRef.current?.sendSpeaker(stopPacket);
     showNotice('Speaker stopped', '🔇');
   }, [showNotice]);
 
@@ -1528,7 +1600,9 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
         }
       }
       if (!sharedUrl || speakerStateRef.current?.trackId !== trackId) return;
-      const now = Date.now();
+      const now = Math.max(lastSpeakerStampRef.current + 1, Date.now());
+      lastSpeakerStampRef.current = now;
+      lastSpeakerStopRef.current = null;
       const elapsedMs = Math.round((speakerEngineRef.current?.getCurrentTime() || 0) * 1000);
       const synced: WorldSpeakerState = {
         ...(speakerStateRef.current ?? {
@@ -1538,11 +1612,13 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
           artist: `${selfMember.displayName}'s Audio`,
           isLive: false,
         }),
+        stopped: false,
         streamUrl: sharedUrl,
         startedAtMs: now - elapsedMs,
         updatedAt: now,
         rev: ++speakerRevRef.current,
       };
+      speakerStateRef.current = synced;
       setSpeakerState(synced);
       netRef.current?.sendSpeaker(synced);
       showNotice(`Synced audio to everyone: ${trackTitle}`, '🔊');
@@ -2650,6 +2726,14 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
                 ) : (
                   <Play className="h-3 w-3" />
                 )}
+              </button>
+              <button
+                type="button"
+                onClick={handleStopSpeaker}
+                title="Stop music"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#F43F5E]/20 text-[#fda4af] hover:bg-[#F43F5E]/35"
+              >
+                <X className="h-3 w-3" />
               </button>
             </div>
           )}

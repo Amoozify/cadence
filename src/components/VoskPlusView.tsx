@@ -51,6 +51,7 @@ import { SuperEmojiItem } from './EmojiGifPicker';
 import { HubRoleBadge, VoskPlusBadge, VoskPlusIcon } from './OwnerBadge';
 import { VcoinLogoIcon } from './QuestsView';
 import { VcoinBalanceButton } from './VcoinBalancePopover';
+import { VoskPlusOnboardingModal } from './VoskPlusOnboardingModal';
 
 interface VoskPlusViewProps {
   selfMember: MemberPresence;
@@ -2048,91 +2049,19 @@ export const VoskPlusView: React.FC<VoskPlusViewProps> = ({
         );
       })()}
 
-      {/* RECEIPT MODAL (Matched to Sent Vcoin Celebration) */}
+      {/* GORGEOUS VOSK+ ONBOARDING CELEBRATION MODAL */}
       {successReceipt && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Vosk+ Purchase Receipt"
-          onClick={() => setSuccessReceipt(null)}
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-md overflow-hidden rounded-3xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 text-center text-[#11131C] shadow-[8px_8px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#1B2032] dark:text-[#F1F4FF] dark:shadow-[8px_8px_0px_#06070C]"
-          >
-            <button
-              type="button"
-              onClick={() => setSuccessReceipt(null)}
-              aria-label="Close receipt"
-              className="absolute right-3.5 top-3.5 flex h-8 w-8 items-center justify-center rounded-xl border-2 border-[#11131C] bg-white text-[#11131C] hover:bg-[#FFE4E8] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]"
-            >
-              <X className="h-4 w-4" />
-            </button>
-
-            <div className="mx-auto mb-3 flex h-20 w-20 items-center justify-center rounded-3xl border-2 border-[#11131C] bg-gradient-to-br from-[#48E58B] to-[#10B981] text-[#11131C] shadow-[4px_4px_0px_#11131C] dark:border-[#07090E]">
-              <Check className="h-10 w-10 stroke-[3]" />
-            </div>
-
-            <h3 className="mt-2 font-display text-2xl font-extrabold">
-              {successReceipt.mode === 'gift'
-                ? `Sent ${VOSK_PLUS_PLANS[successReceipt.tier].name}!`
-                : `${VOSK_PLUS_PLANS[successReceipt.tier].name} Activated!`}
-            </h3>
-            <p className="mt-1.5 text-xs font-semibold text-[#3B4260] dark:text-[#B8C1E6]">
-              {successReceipt.mode === 'gift' ? (
-                <>
-                  <span className="font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                    {successReceipt.recipientName}
-                  </span>{' '}
-                  received a {successReceipt.invoice.itemName} Gift Box to open right now.
-                </>
-              ) : (
-                successReceipt.invoice.itemName
-              )}
-            </p>
-
-            <div className="mt-4 inline-flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-[#FFFBEB] px-3.5 py-1.5 dark:border-[#FACC15]/60 dark:bg-[#2B2410]">
-              <VcoinLogoIcon className="h-5 w-5" />
-              <span className="font-mono text-xs font-extrabold text-[#11131C] tabular-nums dark:text-[#FDE047]">
-                Your Balance: {questState.vcoinBalance.toLocaleString()} Vcoin
-              </span>
-            </div>
-
-            <div className="mt-3 flex items-center justify-between rounded-xl border border-[#11131C]/15 bg-[#D8DCFF]/80 px-3 py-2 text-xs dark:border-[#323958] dark:bg-[#141826]">
-              <span className="font-mono text-[11px] font-bold text-[#3B4260] dark:text-[#9CA5CE]">
-                {successReceipt.invoice.invoiceId}
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  void handleCopyInvoice(successReceipt.invoice.invoiceId)
-                }
-                className="inline-flex items-center gap-1 font-bold text-[#4B55F6] dark:text-[#A5AEFF]"
-              >
-                {copiedInvoice ? (
-                  <>
-                    <Check className="h-3.5 w-3.5" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" />
-                    <span>Copy ID</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setSuccessReceipt(null)}
-              className="ink-btn mt-5 w-full rounded-2xl bg-[#4B55F6] py-3 text-sm font-extrabold text-white"
-            >
-              Done
-            </button>
-          </div>
-        </div>
+        <VoskPlusOnboardingModal
+          invoice={successReceipt.invoice}
+          tier={successReceipt.tier}
+          mode={successReceipt.mode}
+          recipientName={successReceipt.recipientName}
+          onClose={() => setSuccessReceipt(null)}
+          onOpenThemes={() => {
+            setSuccessReceipt(null);
+            scrollToSection('themes');
+          }}
+        />
       )}
     </div>
   );

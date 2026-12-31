@@ -152,6 +152,7 @@ interface ChatPanelProps {
   conversationKey?: string;
   peer?: MemberPresence | null;
   messages: DisplayMessage[];
+  isLoadingMessages?: boolean;
   selfUid: string;
   selfUsername?: string;
   mentionCandidates?: MemberPresence[];
@@ -718,6 +719,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   conversationKey,
   peer,
   messages,
+  isLoadingMessages = false,
   selfUid,
   selfUsername,
   mentionCandidates = [],
@@ -2375,13 +2377,22 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 ) : (
                   <AtSign className="h-4 w-4 shrink-0 text-[#4B55F6] dark:text-[#8B95FF]" />
                 )}
-                <h1 className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                  {mode === 'dm' ? dmDisplayLabel : title}
-                </h1>
-                {subtitle && mode === 'channel' && (
-                  <span className="hidden truncate text-xs font-medium text-[#3B4260] dark:text-[#8E98C2] sm:inline">
-                    · {subtitle}
-                  </span>
+                {mode === 'channel' && isLoadingMessages && visibleMessages.length === 0 ? (
+                  <span
+                    aria-label="Loading channel"
+                    className="vosk-skeleton-pulse h-4 w-32 rounded-full bg-[#BFC7F5] dark:bg-[#2A314C]"
+                  />
+                ) : (
+                  <>
+                    <h1 className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                      {mode === 'dm' ? dmDisplayLabel : title}
+                    </h1>
+                    {subtitle && mode === 'channel' && (
+                      <span className="hidden truncate text-xs font-medium text-[#3B4260] dark:text-[#8E98C2] sm:inline">
+                        · {subtitle}
+                      </span>
+                    )}
+                  </>
                 )}
               </>
             )}
@@ -2638,7 +2649,46 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           ref={messagesContentRef}
           className={visibleMessages.length === 0 ? 'h-full' : undefined}
         >
-        {visibleMessages.length === 0 ? (
+        {visibleMessages.length === 0 && isLoadingMessages ? (
+          <div
+            aria-busy="true"
+            aria-label="Loading messages"
+            className="flex h-full flex-col justify-end gap-5 px-2 py-4"
+          >
+            {[
+              { nameW: 'w-24', line1W: 'w-64', line2W: 'w-44', delay: '0ms' },
+              { nameW: 'w-28', line1W: 'w-72', line2W: '', delay: '70ms' },
+              { nameW: 'w-20', line1W: 'w-56', line2W: 'w-80', delay: '140ms' },
+              { nameW: 'w-32', line1W: 'w-48', line2W: '', delay: '210ms' },
+              { nameW: 'w-24', line1W: 'w-72', line2W: 'w-52', delay: '280ms' },
+              { nameW: 'w-28', line1W: 'w-60', line2W: '', delay: '350ms' },
+            ].map((row, idx) => (
+              <div
+                key={idx}
+                className="flex items-start gap-3.5"
+                style={{ animationDelay: row.delay }}
+              >
+                <div className="vosk-skeleton-pulse h-10 w-10 shrink-0 rounded-full bg-[#C8CEFA] dark:bg-[#272D45]" />
+                <div className="min-w-0 flex-1 space-y-2 pt-0.5">
+                  <div className="flex items-center gap-2">
+                    <div
+                      className={`vosk-skeleton-pulse h-3.5 ${row.nameW} rounded-full bg-[#BFC7F5] dark:bg-[#2E3552]`}
+                    />
+                    <div className="vosk-skeleton-pulse h-2.5 w-12 rounded-full bg-[#C8CEFA]/75 dark:bg-[#232940]" />
+                  </div>
+                  <div
+                    className={`vosk-skeleton-pulse h-3 ${row.line1W} max-w-[85%] rounded-full bg-[#C8CEFA]/85 dark:bg-[#252B43]`}
+                  />
+                  {row.line2W && (
+                    <div
+                      className={`vosk-skeleton-pulse h-3 ${row.line2W} max-w-[75%] rounded-full bg-[#C8CEFA]/65 dark:bg-[#21263B]`}
+                    />
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : visibleMessages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center py-12 text-center">
             {mode === 'dm' && peer && !searchQuery && !showPinnedOnly ? (
               <>
@@ -2672,7 +2722,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   .
                 </p>
               </>
-            ) : mode === 'channel' && !showPinnedOnly && !searchQuery && activeServer ? (
+            ) : mode === 'channel' && !showPinnedOnly && !searchQuery && activeServer && !isLoadingMessages && messages.length === 0 ? (
               <div
                 key={activeServer.id}
                 className="vosk-smooth-switch mx-auto w-full max-w-md px-2 py-4"

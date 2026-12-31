@@ -98,28 +98,43 @@ select {
 
 @keyframes vosk-view-enter {
   0% {
-    opacity: 0.9;
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.996);
   }
   100% {
     opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes vosk-smooth-switch {
   0% {
-    opacity: 0.55;
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
   }
   100% {
     opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes vosk-sidebar-swap {
   0% {
-    opacity: 0.95;
+    opacity: 0.45;
+    transform: translate3d(-4px, 0, 0);
   }
   100% {
     opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes vosk-skeleton-pulse {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.92;
   }
 }
 
@@ -131,34 +146,39 @@ select {
 
 .vosk-card-pop {
   transform-origin: center center;
-  animation: vosk-card-pop 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: vosk-card-pop 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
 .vosk-backdrop-fade {
-  animation: vosk-backdrop-fade 150ms ease-out both;
+  animation: vosk-backdrop-fade 160ms ease-out both;
 }
 
 .vosk-view-enter {
-  animation: vosk-view-enter 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: vosk-view-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
 }
 
 .vosk-smooth-switch {
-  animation: vosk-smooth-switch 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: vosk-smooth-switch 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .vosk-sidebar-swap {
-  animation: vosk-sidebar-swap 140ms ease-out both;
+  animation: vosk-sidebar-swap 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.vosk-skeleton-pulse {
+  animation: vosk-skeleton-pulse 1.5s ease-in-out infinite;
 }
 
 .vosk-press {
-  transition: transform 140ms cubic-bezier(0.4, 0, 0.2, 1),
-    background-color 140ms cubic-bezier(0.4, 0, 0.2, 1),
-    border-color 140ms cubic-bezier(0.4, 0, 0.2, 1),
-    color 140ms cubic-bezier(0.4, 0, 0.2, 1),
-    box-shadow 140ms cubic-bezier(0.4, 0, 0.2, 1),
-    filter 140ms cubic-bezier(0.4, 0, 0.2, 1),
-    opacity 140ms ease;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease;
 }
 
 .vosk-press:active:not(:disabled) {
@@ -2250,6 +2270,18 @@ html.dark .landing-cartoon h2 {
 
 :root.vosk-frameless body {
   padding-top: var(--vosk-titlebar-h);
+}
+
+:root.vosk-frameless .fixed.inset-0,
+:root.vosk-frameless .fixed.inset-y-0 {
+  top: var(--vosk-titlebar-h, 32px) !important;
+}
+
+:root.vosk-frameless .fixed.inset-0.h-\[100dvh\],
+:root.vosk-frameless .fixed.inset-0.h-screen,
+:root.vosk-frameless .fixed.inset-y-0.h-\[100dvh\],
+:root.vosk-frameless .fixed.inset-y-0.h-screen {
+  height: calc(100dvh - var(--vosk-titlebar-h, 32px)) !important;
 }
 
 .vosk-titlebar-drag {

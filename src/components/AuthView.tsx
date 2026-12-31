@@ -118,11 +118,11 @@ export const AuthView: React.FC<AuthViewProps> = ({
               </button>
             )}
             <div className="flex items-center gap-2">
-              <span className="relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border-2 border-[#11131C] bg-[#080612] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]">
+              <span className="relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border-2 border-[#11131C] bg-[#090612] shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:shadow-[2px_2px_0px_#06070C]">
                 <img
-                  src="/assets/aistudio/66bff260-2216-4f35-9a6b-de7d45a23847_7becdcb2.webp"
+                  src="/voskchat-logo.png"
                   alt="Voskchat"
-                  className="h-full w-full scale-[1.2] rounded-full object-cover"
+                  className="h-full w-full rounded-full object-cover"
                 />
               </span>
               <span className="font-display text-base font-extrabold text-[#11131C] dark:text-[#F1F4FF]">

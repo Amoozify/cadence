@@ -552,6 +552,7 @@ export interface WorldScreenQuad {
 
 export interface WorldSpeakerState {
   isPlaying: boolean;
+  stopped?: boolean;
   trackId: string;
   title: string;
   artist: string;

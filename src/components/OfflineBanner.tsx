@@ -117,7 +117,7 @@ export const OfflineBanner: React.FC = () => {
     <div
       role="alert"
       aria-live="assertive"
-      className={`fixed inset-x-0 top-0 z-[120] flex items-center justify-center gap-3 border-b-2 border-[#11131C] px-4 py-2 text-xs font-extrabold shadow-[0_3px_0_#11131C] transition-all duration-200 sm:text-sm ${
+      className={`fixed inset-x-0 top-[var(--vosk-titlebar-h,0px)] z-[120] flex items-center justify-center gap-3 border-b-2 border-[#11131C] px-4 py-2 text-xs font-extrabold shadow-[0_3px_0_#11131C] transition-all duration-200 sm:text-sm ${
         isOffline
           ? 'bg-[#DC2626] text-white'
           : 'bg-[#16A34A] text-white'

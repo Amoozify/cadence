@@ -31,6 +31,7 @@
       "preload.cjs",
       "gameDetector.cjs",
       "offline.html",
+      "splash.html",
       "config.json",
       "build/icon.png",
       "build/icon.ico",

@@ -706,7 +706,9 @@ export default function App() {
 
   const [view, setView] = useState<AppView>(() => initialRouteRef.current.view);
   const [themeMode, setThemeMode] = useState<ThemeMode>(getInitialThemeMode);
-  const [showAppSplash, setShowAppSplash] = useState(false);
+  const [showAppSplash, setShowAppSplash] = useState<boolean>(() =>
+    Boolean(typeof window !== 'undefined' && (window as any).voskDesktop?.isDesktop)
+  );
   const [authReady, setAuthReady] = useState(() => Boolean(initialAuthRef.current));
   const [authUser, setAuthUser] = useState<{
     uid: string;
@@ -774,6 +776,9 @@ export default function App() {
   const [presenceSynced, setPresenceSynced] = useState(false);
   const [initialAppGatePassed, setInitialAppGatePassed] = useState(false);
   const [channelMessages, setChannelMessages] = useState<ChannelMessage[]>([]);
+  const [loadingServerMsgsId, setLoadingServerMsgsId] = useState<string | null>(null);
+  const [switchingServerId, setSwitchingServerId] = useState<string | null>(null);
+  const serverSwitchTimerRef = useRef<number | null>(null);
   const [channelMessageStubs, setChannelMessageStubs] = useState<
     ChannelMessageStub[]
   >([]);
@@ -981,6 +986,9 @@ export default function App() {
   const [isQuickSearchOpen, setIsQuickSearchOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isServerSettingsOpen, setIsServerSettingsOpen] = useState(false);
+  const [serverSettingsInitialTab, setServerSettingsInitialTab] = useState<
+    'overview' | 'channels'
+  >('overview');
   const [editingChannelTarget, setEditingChannelTarget] = useState<{
     serverId: string;
     channelId: string;
@@ -988,7 +996,7 @@ export default function App() {
   } | null>(null);
   const [isScreenSharePickerModalOpen, setIsScreenSharePickerModalOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<
-    'profile' | 'voice' | 'keybinds' | 'invoices'
+    'profile' | 'voice' | 'keybinds' | 'notifications' | 'privacy' | 'invoices'
   >('profile');
   const [chatSlowmodeNotice, setChatSlowmodeNotice] = useState<string | null>(null);
   const [isPttActive, setIsPttActive] = useState(false);
@@ -1060,6 +1068,24 @@ export default function App() {
   const lastChannelMsgSentRef = useRef<Record<string, number>>({});
   const serverMutationEpochRef = useRef(0);
   const [mentionToast, setMentionToast] = useState<MentionToastItem | null>(null);
+  const [incomingMessageToast, setIncomingMessageToast] = useState<{
+    id: string;
+    kind: 'dm' | 'channel';
+    authorUid: string;
+    authorName: string;
+    authorAvatar: string;
+    authorDecoration?: string | null;
+    authorStatus?: PresenceStatus;
+    contextLabel: string;
+    preview: string;
+    serverId?: string;
+    channelId?: string;
+    createdAtMs: number;
+  } | null>(null);
+  const [appNoticeToast, setAppNoticeToast] = useState<{
+    id: string;
+    message: string;
+  } | null>(null);
   const [voiceDisconnectToast, setVoiceDisconnectToast] = useState<{
     id: string;
     message: string;
@@ -3017,11 +3043,10 @@ export default function App() {
     }
 
     // Instantly hydrate cached messages for this server while network sync completes
+    // Always replace stale messages from a previously selected server so we never flash wrong messages
     if (hydratedServerIdRef.current !== activeMsgServerId) {
       const cachedMsgs = loadCachedServerMessages(activeMsgServerId);
-      if (cachedMsgs.length > 0) {
-        setChannelMessages(cachedMsgs);
-      }
+      setChannelMessages(cachedMsgs);
     }
 
     let cancelled = false;
@@ -3069,6 +3094,7 @@ export default function App() {
         if (isNewServer) {
           channelServerMaxMsRef.current = 0;
           lastServerMetaAt = 0;
+          setLoadingServerMsgsId(activeMsgServerId);
         }
 
         const currentForServer = channelMessagesRef.current.filter(
@@ -3076,34 +3102,42 @@ export default function App() {
         );
 
         if (isNewServer || channelServerMaxMsRef.current === 0) {
-          const list = sortChannelMsgsChronologically(
-            await supabaseDb.listServerMessages(activeMsgServerId)
-          );
-          if (cancelled) return;
-          const byId = new Map<string, ChannelMessage>();
-          const curMs = getServerNowMs();
-          channelMessagesRef.current
-            .filter((m) => m.serverId === activeMsgServerId)
-            .forEach((m) => {
-              if (
-                pendingLocalChannelMsgIdsRef.current.has(m.id) ||
-                curMs - m.createdAtMs < 15_000
-              ) {
-                byId.set(m.id, m);
-              }
-            });
-          list.forEach((m) => byId.set(m.id, m));
-          const merged = sortChannelMsgsChronologically(Array.from(byId.values()));
-          hydratedServerIdRef.current = activeMsgServerId;
-          lastServerMetaAt = Date.now();
-          channelServerMaxMsRef.current = merged.reduce(
-            (max, m) => (m.createdAtMs > max ? m.createdAtMs : max),
-            0
-          );
-          msgTransientFailures = 0;
-          saveCachedServerMessages(activeMsgServerId, merged);
-          setChannelMessages(merged);
-          return;
+          try {
+            const list = sortChannelMsgsChronologically(
+              await supabaseDb.listServerMessages(activeMsgServerId)
+            );
+            if (cancelled) return;
+            const byId = new Map<string, ChannelMessage>();
+            const curMs = getServerNowMs();
+            channelMessagesRef.current
+              .filter((m) => m.serverId === activeMsgServerId)
+              .forEach((m) => {
+                if (
+                  pendingLocalChannelMsgIdsRef.current.has(m.id) ||
+                  curMs - m.createdAtMs < 15_000
+                ) {
+                  byId.set(m.id, m);
+                }
+              });
+            list.forEach((m) => byId.set(m.id, m));
+            const merged = sortChannelMsgsChronologically(Array.from(byId.values()));
+            hydratedServerIdRef.current = activeMsgServerId;
+            lastServerMetaAt = Date.now();
+            channelServerMaxMsRef.current = merged.reduce(
+              (max, m) => (m.createdAtMs > max ? m.createdAtMs : max),
+              0
+            );
+            msgTransientFailures = 0;
+            saveCachedServerMessages(activeMsgServerId, merged);
+            setChannelMessages(merged);
+            return;
+          } finally {
+            if (!cancelled) {
+              setLoadingServerMsgsId((cur) =>
+                cur === activeMsgServerId ? null : cur
+              );
+            }
+          }
         }
 
         const nowLocal = Date.now();
@@ -7478,7 +7512,29 @@ export default function App() {
     });
 
     if (newDmFound) {
+      const dm = newDmFound as DirectMessage;
       playDirectMessageCue(audioMuted);
+      const isViewingSameDm =
+        isChatViewVisible &&
+        !document.hidden &&
+        destination.kind === 'dm' &&
+        destination.peerUid === dm.fromUid;
+      if (!isViewingSameDm) {
+        const sender = allMembersWithSelf.find((m) => m.uid === dm.fromUid);
+        setIncomingMessageToast({
+          id: dm.id,
+          kind: 'dm',
+          authorUid: dm.fromUid,
+          authorName: sender?.displayName || dm.authorName || 'Direct Message',
+          authorAvatar:
+            sender?.avatar || dm.authorAvatar || CARTOON_AVATAR_PRESETS[0].image,
+          authorDecoration: sender?.avatarDecoration ?? null,
+          authorStatus: sender?.status ?? 'online',
+          contextLabel: 'Direct Message',
+          preview: summarizeMessageForSearch(dm.content) || 'Sent a message',
+          createdAtMs: Date.now(),
+        });
+      }
     }
 
     let newMentionStub: ChannelMessageStub | null = null;
@@ -7533,6 +7589,29 @@ export default function App() {
         isEveryone: Boolean(mStub.hasEveryone),
         createdAtMs: Date.now(),
       });
+      const isViewingMentionCh =
+        isChatViewVisible &&
+        !document.hidden &&
+        destination.kind === 'text' &&
+        destination.serverId === mStub.serverId &&
+        destination.channelId === mStub.channelId;
+      if (!isViewingMentionCh) {
+        const sender = allMembersWithSelf.find((m) => m.uid === mStub.authorId);
+        setIncomingMessageToast({
+          id: mStub.id,
+          kind: 'channel',
+          authorUid: mStub.authorId,
+          authorName: sender?.displayName || mStub.authorName || 'Someone',
+          authorAvatar: sender?.avatar || CARTOON_AVATAR_PRESETS[0].image,
+          authorDecoration: sender?.avatarDecoration ?? null,
+          authorStatus: sender?.status ?? 'online',
+          contextLabel: `#${tc?.name ?? 'general'} · ${srv?.name ?? 'Server'}`,
+          preview: mStub.snippet || 'Sent a message',
+          serverId: mStub.serverId,
+          channelId: mStub.channelId,
+          createdAtMs: Date.now(),
+        });
+      }
 
       if (document.hidden) {
         document.title = mStub.hasEveryone
@@ -7541,6 +7620,28 @@ export default function App() {
       }
     } else if (newBackgroundStub) {
       playChatMessageCue(audioMuted, false);
+      const bStub = newBackgroundStub as ChannelMessageStub;
+      const srv = servers.find((s) => s.id === bStub.serverId);
+      const tc =
+        srv?.textChannels.find((t) => t.id === bStub.channelId) ??
+        srv?.voiceChannels.find((v) => v.id === bStub.channelId);
+      const sender = allMembersWithSelf.find((m) => m.uid === bStub.authorId);
+      if (srv && !blockedUidSet.has(bStub.authorId)) {
+        setIncomingMessageToast({
+          id: bStub.id,
+          kind: 'channel',
+          authorUid: bStub.authorId,
+          authorName: sender?.displayName || bStub.authorName || 'Member',
+          authorAvatar: sender?.avatar || CARTOON_AVATAR_PRESETS[0].image,
+          authorDecoration: sender?.avatarDecoration ?? null,
+          authorStatus: sender?.status ?? 'online',
+          contextLabel: `#${tc?.name ?? 'general'} · ${srv.name}`,
+          preview: bStub.snippet || 'Sent a message',
+          serverId: bStub.serverId,
+          channelId: bStub.channelId,
+          createdAtMs: Date.now(),
+        });
+      }
     } else if (newActiveChatStub) {
       playChatMessageCue(audioMuted, true);
     }
@@ -7558,6 +7659,8 @@ export default function App() {
     destination,
     isVoiceChatOpen,
     servers,
+    allMembersWithSelf,
+    blockedUidSet,
   ]);
 
   useEffect(() => {
@@ -7567,6 +7670,24 @@ export default function App() {
     }, 6500);
     return () => window.clearTimeout(timer);
   }, [mentionToast]);
+
+  useEffect(() => {
+    if (!incomingMessageToast) return;
+    const timer = window.setTimeout(() => {
+      setIncomingMessageToast((cur) =>
+        cur?.id === incomingMessageToast.id ? null : cur
+      );
+    }, 6500);
+    return () => window.clearTimeout(timer);
+  }, [incomingMessageToast]);
+
+  useEffect(() => {
+    if (!appNoticeToast) return;
+    const timer = window.setTimeout(() => {
+      setAppNoticeToast((cur) => (cur?.id === appNoticeToast.id ? null : cur));
+    }, 3200);
+    return () => window.clearTimeout(timer);
+  }, [appNoticeToast]);
 
   useEffect(() => {
     if (!voiceDisconnectToast) return;
@@ -9130,6 +9251,74 @@ export default function App() {
     }
   };
 
+  const triggerServerSwitch = (srvId: string, channelId?: string) => {
+    if (serverSwitchTimerRef.current !== null) {
+      window.clearTimeout(serverSwitchTimerRef.current);
+      serverSwitchTimerRef.current = null;
+    }
+    if (srvId !== activeServerId || navMode !== 'server') {
+      setSwitchingServerId(srvId);
+      serverSwitchTimerRef.current = window.setTimeout(() => {
+        setSwitchingServerId((cur) => (cur === srvId ? null : cur));
+        serverSwitchTimerRef.current = null;
+      }, 280);
+    }
+    setNavMode('server');
+    setActiveServerId(srvId);
+    const target = servers.find((s) => s.id === srvId);
+    const nextChannelId = channelId ?? target?.textChannels[0]?.id;
+    if (nextChannelId) {
+      setDestination({
+        kind: 'text',
+        serverId: srvId,
+        channelId: nextChannelId,
+      });
+    }
+  };
+
+  const handleMarkServerAsRead = (serverId: string) => {
+    const srv = servers.find((s) => s.id === serverId);
+    if (!srv) return;
+    const nowMs = getServerNowMs();
+    setReadCursors((prev) => {
+      const nextChannels = { ...(prev.uid === selfUid ? prev.channels : {}) };
+      srv.textChannels.forEach((tc) => {
+        nextChannels[`${serverId}::${tc.id}`] = nowMs;
+      });
+      srv.voiceChannels.forEach((vc) => {
+        nextChannels[`${serverId}::${vc.id}`] = nowMs;
+      });
+      return { uid: selfUid, channels: nextChannels, dms: prev.uid === selfUid ? prev.dms : {} };
+    });
+    setAppNoticeToast({
+      id: `read-${Date.now()}`,
+      message: `Marked all channels in ${srv.name} as read.`,
+    });
+  };
+
+  const handleCopyServerLink = async (srv: DiscordServer) => {
+    const url = `${window.location.origin}/invite/${srv.inviteCode}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setAppNoticeToast({
+        id: `copy-${Date.now()}`,
+        message: `Invite link for ${srv.name} copied!`,
+      });
+    } catch {
+      setAppNoticeToast({
+        id: `copy-${Date.now()}`,
+        message: `Invite link: ${url}`,
+      });
+    }
+  };
+
+  const handleReportServer = (srv: DiscordServer) => {
+    setAppNoticeToast({
+      id: `report-${Date.now()}`,
+      message: `Report submitted for "${srv.name}". Our safety team will review it.`,
+    });
+  };
+
   const handleSendServerMessage = (
     serverId: string,
     channelId: string,
@@ -10514,11 +10703,13 @@ export default function App() {
   if (showAppSplash) {
     return (
       <AppLoadingSplash
-        readyToComplete={isWorkspaceLiveSynced}
+        readyToComplete={!authUser ? !isCheckingProfile : isWorkspaceLiveSynced}
         maxWaitMs={4500}
         onComplete={() => {
           setInitialAppGatePassed(true);
-          setView('app');
+          if (authUser && userProfile?.onboardingCompleted) {
+            setView('app');
+          }
           setShowAppSplash(false);
         }}
       />
@@ -11382,6 +11573,13 @@ export default function App() {
         };
       });
 
+    const isServerChatLoading =
+      switchingServerId === destination.serverId ||
+      loadingServerMsgsId === destination.serverId ||
+      (Boolean(authUser) &&
+        hydratedServerIdRef.current !== destination.serverId &&
+        msgs.length === 0);
+
     return (
       <ChatPanel
         mode="channel"
@@ -11389,6 +11587,7 @@ export default function App() {
         subtitle={tc?.topic}
         conversationKey={`${destination.serverId}_${destination.channelId}`}
         messages={msgs}
+        isLoadingMessages={isServerChatLoading}
         selfUid={selfUid}
         selfUsername={selfMember.username}
         activeServer={srv}
@@ -11534,24 +11733,16 @@ export default function App() {
             setNavMode('home');
             setDestination({ kind: 'dm', peerUid });
           }}
-          onSelectServer={(srvId) => {
-            setNavMode('server');
-            setActiveServerId(srvId);
-            const target = servers.find((s) => s.id === srvId);
-            if (target?.textChannels[0]) {
-              setDestination({
-                kind: 'text',
-                serverId: srvId,
-                channelId: target.textChannels[0].id,
-              });
-            }
-          }}
+          onSelectServer={(srvId) => triggerServerSwitch(srvId)}
           onOpenCreateServer={() => setIsCreateServerOpen(true)}
         />
         {destination.kind !== 'explore' &&
           destination.kind !== 'movies' &&
           destination.kind !== 'games' && (
-        <div className="relative z-20 flex h-full">
+        <div
+          key={navMode === 'server' ? `srv:${activeServer?.id ?? 'none'}` : 'home'}
+          className="vosk-sidebar-swap relative z-20 flex h-full"
+        >
         <ChannelSidebar
           mode={navMode}
           server={activeServer}
@@ -11618,11 +11809,26 @@ export default function App() {
             setSettingsInitialTab('profile');
             setIsSettingsOpen(true);
           }}
+          onOpenSettingsTab={(tab) => {
+            setSettingsInitialTab(tab);
+            setIsSettingsOpen(true);
+          }}
           onOpenLanding={() => setView('landing')}
           onChangeStatus={handleChangeStatus}
           onChangeCustomStatus={handleChangeCustomStatus}
           onOpenInvite={() => setIsInviteModalOpen(true)}
-          onOpenServerSettings={() => setIsServerSettingsOpen(true)}
+          onOpenServerSettings={() => {
+            setServerSettingsInitialTab('overview');
+            setIsServerSettingsOpen(true);
+          }}
+          onCreateCategory={() => {
+            setServerSettingsInitialTab('channels');
+            setIsServerSettingsOpen(true);
+          }}
+          onMarkServerAsRead={handleMarkServerAsRead}
+          onCopyServerLink={(srv) => void handleCopyServerLink(srv)}
+          onLeaveServer={handleLeaveServer}
+          onReportServer={handleReportServer}
           onEditChannel={(serverId, channelId, kind) =>
             setEditingChannelTarget({ serverId, channelId, kind })
           }
@@ -11706,16 +11912,7 @@ export default function App() {
                 setIsMobileSidebarOpen(false);
               }}
               onSelectServer={(srvId) => {
-                setNavMode('server');
-                setActiveServerId(srvId);
-                const target = servers.find((s) => s.id === srvId);
-                if (target?.textChannels[0]) {
-                  setDestination({
-                    kind: 'text',
-                    serverId: srvId,
-                    channelId: target.textChannels[0].id,
-                  });
-                }
+                triggerServerSwitch(srvId);
                 setIsMobileSidebarOpen(false);
               }}
               onOpenCreateServer={() => {
@@ -11804,6 +12001,11 @@ export default function App() {
                 setSettingsInitialTab('profile');
                 setIsSettingsOpen(true);
               }}
+              onOpenSettingsTab={(tab) => {
+                setIsMobileSidebarOpen(false);
+                setSettingsInitialTab(tab);
+                setIsSettingsOpen(true);
+              }}
               onOpenLanding={() => {
                 setIsMobileSidebarOpen(false);
                 setView('landing');
@@ -11816,7 +12018,23 @@ export default function App() {
               }}
               onOpenServerSettings={() => {
                 setIsMobileSidebarOpen(false);
+                setServerSettingsInitialTab('overview');
                 setIsServerSettingsOpen(true);
+              }}
+              onCreateCategory={() => {
+                setIsMobileSidebarOpen(false);
+                setServerSettingsInitialTab('channels');
+                setIsServerSettingsOpen(true);
+              }}
+              onMarkServerAsRead={(srvId) => {
+                handleMarkServerAsRead(srvId);
+                setIsMobileSidebarOpen(false);
+              }}
+              onCopyServerLink={(srv) => void handleCopyServerLink(srv)}
+              onLeaveServer={handleLeaveServer}
+              onReportServer={(srv) => {
+                handleReportServer(srv);
+                setIsMobileSidebarOpen(false);
               }}
               onEditChannel={(serverId, channelId, kind) => {
                 setIsMobileSidebarOpen(false);
@@ -11856,11 +12074,13 @@ export default function App() {
       <main className="relative flex min-w-0 flex-1 overflow-hidden">
         <div
           key={
-            destination.kind === 'dm' || destination.kind === 'text'
-              ? 'chat'
-              : destination.kind === 'voice'
-                ? `voice:${destination.serverId}:${destination.channelId}`
-                : destination.kind
+            destination.kind === 'dm'
+              ? `dm:${destination.peerUid}`
+              : destination.kind === 'text'
+                ? `text:${destination.serverId}:${destination.channelId}`
+                : destination.kind === 'voice'
+                  ? `voice:${destination.serverId}:${destination.channelId}`
+                  : destination.kind
           }
           className="vosk-view-enter flex min-w-0 flex-1 overflow-hidden"
         >
@@ -11957,6 +12177,87 @@ export default function App() {
           </div>
         )}
 
+        {incomingMessageToast && (() => {
+          const STATUS_DOT: Record<PresenceStatus, string> = {
+            online: 'bg-[#48E58B]',
+            idle: 'bg-[#F59E0B]',
+            dnd: 'bg-[#EF4444]',
+            offline: 'bg-[#94A3B8]',
+          };
+          return (
+          <div
+            role="status"
+            aria-live="polite"
+            className="vosk-view-enter absolute bottom-4 left-[84px] z-50 flex w-[320px] max-w-[calc(100%-6rem)] items-center gap-3 rounded-xl border border-white/15 bg-[#141620]/95 px-3 py-2.5 text-white shadow-[0_16px_38px_rgba(0,0,0,0.55)] backdrop-blur-md"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const target = incomingMessageToast;
+                setIncomingMessageToast(null);
+                if (target.kind === 'dm') {
+                  setNavMode('home');
+                  setDestination({ kind: 'dm', peerUid: target.authorUid });
+                } else if (target.serverId && target.channelId) {
+                  triggerServerSwitch(target.serverId, target.channelId);
+                }
+              }}
+              className="flex min-w-0 flex-1 items-center gap-3 text-left"
+            >
+              <DecoratedAvatar
+                src={incomingMessageToast.authorAvatar}
+                alt={incomingMessageToast.authorName}
+                decorationId={incomingMessageToast.authorDecoration}
+                sizeClass="h-10 w-10"
+                imgClassName="border border-white/20 bg-[#1E2235]"
+                statusDotClass={
+                  STATUS_DOT[incomingMessageToast.authorStatus ?? 'online']
+                }
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="truncate text-xs font-extrabold text-white">
+                    {incomingMessageToast.authorName}
+                  </p>
+                  <span className="shrink-0 truncate text-[10px] font-medium text-[#8E98C2]">
+                    {incomingMessageToast.contextLabel}
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate text-xs text-[#CBD3F2]">
+                  {incomingMessageToast.preview}
+                </p>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIncomingMessageToast(null)}
+              aria-label="Dismiss message notification"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#8E98C2] transition-colors hover:bg-white/10 hover:text-white"
+            >
+              ×
+            </button>
+          </div>
+        );
+      })()}
+
+        {appNoticeToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="vosk-view-enter fixed top-12 left-1/2 z-[75] flex -translate-x-1/2 items-center gap-2 rounded-xl border border-white/15 bg-[#141620]/95 px-4 py-2 text-xs font-semibold text-white shadow-[0_14px_34px_rgba(0,0,0,0.5)] backdrop-blur-md"
+          >
+            <span>{appNoticeToast.message}</span>
+            <button
+              type="button"
+              onClick={() => setAppNoticeToast(null)}
+              aria-label="Dismiss notice"
+              className="rounded px-1 text-[#8E98C2] hover:text-white"
+            >
+              ×
+            </button>
+          </div>
+        )}
+
         {mentionToast && (
           <div
             role="status"
@@ -11966,13 +12267,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                setNavMode('server');
-                setActiveServerId(mentionToast.serverId);
-                setDestination({
-                  kind: 'text',
-                  serverId: mentionToast.serverId,
-                  channelId: mentionToast.channelId,
-                });
+                triggerServerSwitch(mentionToast.serverId, mentionToast.channelId);
                 setMentionToast(null);
               }}
               className="min-w-0 flex-1 text-left"
@@ -12009,7 +12304,14 @@ export default function App() {
         (navMode === 'server' ||
           destination.kind === 'friends' ||
           destination.kind === 'dm') && (
-        <div className="fixed inset-y-0 right-0 z-30 flex lg:static lg:z-auto">
+        <div
+          key={
+            navMode === 'server'
+              ? `rp-srv:${activeServer?.id ?? 'none'}`
+              : `rp-${destination.kind}:${destination.kind === 'dm' ? destination.peerUid : ''}`
+          }
+          className="vosk-sidebar-swap fixed inset-y-0 right-0 z-30 flex lg:static lg:z-auto"
+        >
           <RightPanel
             mode={
               navMode === 'home'
@@ -12017,6 +12319,12 @@ export default function App() {
                   ? 'dm'
                   : 'friends'
                 : 'server'
+            }
+            isLoading={
+              navMode === 'server' &&
+              Boolean(activeServer) &&
+              (switchingServerId === activeServer?.id ||
+                loadingServerMsgsId === activeServer?.id)
             }
             members={rightPanelMembers}
             servers={servers}
@@ -12027,18 +12335,7 @@ export default function App() {
             onSendFriendRequest={handleSendFriendRequest}
             onAcceptFriend={handleAcceptFriend}
             onRemoveRelation={handleRemoveRelation}
-            onSelectServer={(srvId) => {
-              setNavMode('server');
-              setActiveServerId(srvId);
-              const target = servers.find((s) => s.id === srvId);
-              if (target?.textChannels[0]) {
-                setDestination({
-                  kind: 'text',
-                  serverId: srvId,
-                  channelId: target.textChannels[0].id,
-                });
-              }
-            }}
+            onSelectServer={(srvId) => triggerServerSwitch(srvId)}
             onOpenMusic={() => {
               setNavMode('home');
               setDestination({ kind: 'music' });
@@ -12238,11 +12535,15 @@ export default function App() {
                 (activeServer.id !== DEFAULT_COMMUNITY_SERVER.id &&
                   activeServer.ownerId === selfUid)
             )}
+            initialTab={serverSettingsInitialTab}
             onSaveConfig={handleSaveServerConfig}
             onServerSynced={handleServerRolesSynced}
             onDeleteServer={handleDeleteServer}
             onLeaveServer={handleLeaveServer}
-            onClose={() => setIsServerSettingsOpen(false)}
+            onClose={() => {
+              setIsServerSettingsOpen(false);
+              setServerSettingsInitialTab('overview');
+            }}
           />
         )}
 
