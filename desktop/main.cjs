@@ -347,7 +347,9 @@ function revealMainWindow() {
   clearSplashTimers();
 
   if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
+    mainWindow.moveTop();
     mainWindow.focus();
     mainWindow.webContents.send('vosk:main-window-revealed');
   }
@@ -907,38 +909,41 @@ function getWindowsBatchHelpers() {
     'exit /b 0',
     '',
     ':relaunch_app',
+    'ping -n 3 127.0.0.1 >nul',
     'call :resolve_exe',
     'echo [%TIME%] Resolved LAUNCH_EXE="%LAUNCH_EXE%" >> "%LOG_FILE%"',
     'if not defined LAUNCH_EXE exit /b 1',
     'cd /d "%LAUNCH_DIR%" >nul 2>&1',
-    'start "" "%LAUNCH_EXE%"',
-    'ping -n 3 127.0.0.1 >nul',
+    'explorer.exe "%LAUNCH_EXE%"',
+    'ping -n 4 127.0.0.1 >nul',
     'tasklist /FI "IMAGENAME eq Voskchat.exe" 2>nul | find /I "Voskchat.exe" >nul',
     'if errorlevel 1 (',
-    '  echo [%TIME%] Relaunch fallback via explorer.exe >> "%LOG_FILE%"',
-    '  start "" "explorer.exe" "%LAUNCH_EXE%"',
-    '  ping -n 3 127.0.0.1 >nul',
+    '  echo [%TIME%] Relaunch fallback via cmd start >> "%LOG_FILE%"',
+    '  start "" "%LAUNCH_EXE%"',
+    '  ping -n 4 127.0.0.1 >nul',
     ')',
     'tasklist /FI "IMAGENAME eq Voskchat.exe" 2>nul | find /I "Voskchat.exe" >nul',
     'if errorlevel 1 (',
     '  echo [%TIME%] Relaunch fallback via PowerShell >> "%LOG_FILE%"',
     '  powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "Start-Process -FilePath $env:LAUNCH_EXE -WorkingDirectory $env:LAUNCH_DIR -WindowStyle Normal" >nul 2>&1',
+    '  ping -n 3 127.0.0.1 >nul',
     ')',
     'exit /b 0',
   ];
 }
 
-function spawnDetachedCmdScript(scriptPath, args) {
+function spawnDetachedCmdScript(scriptPath, extraEnv = {}) {
   const comspec = process.env.ComSpec && rawFs.existsSync(process.env.ComSpec)
     ? process.env.ComSpec
     : path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
-  const cleanEnv = { ...process.env };
+  const cleanEnv = { ...process.env, ...extraEnv };
   delete cleanEnv.ELECTRON_RUN_AS_NODE;
   delete cleanEnv.ELECTRON_NO_ASAR;
-  const child = spawn(comspec, ['/d', '/c', scriptPath, ...args], {
+  const child = spawn(comspec, ['/d', '/s', '/c', `""${scriptPath}""`], {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
+    windowsVerbatimArguments: true,
     env: cleanEnv,
   });
   child.unref();
@@ -955,11 +960,11 @@ function launchWindowsSilentUpdater(installerPath) {
     '@echo off',
     'chcp 65001 >nul',
     'setlocal EnableExtensions',
-    'set "TARGET_PID=%~1"',
-    'set "INSTALLER_PATH=%~2"',
-    'set "EXE_PATH=%~3"',
-    'set "LOG_FILE=%~4"',
-    'set "STARTED_FLAG=%~5"',
+    'set "TARGET_PID=%VOSK_TARGET_PID%"',
+    'set "INSTALLER_PATH=%VOSK_INSTALLER_PATH%"',
+    'set "EXE_PATH=%VOSK_EXE_PATH%"',
+    'set "LOG_FILE=%VOSK_LOG_FILE%"',
+    'set "STARTED_FLAG=%VOSK_STARTED_FLAG%"',
     '',
     'echo started > "%STARTED_FLAG%"',
     'echo [%TIME%] Start EXE update PID=%TARGET_PID% INSTALLER="%INSTALLER_PATH%" >> "%LOG_FILE%"',
@@ -970,7 +975,7 @@ function launchWindowsSilentUpdater(installerPath) {
     '  ping -n 2 127.0.0.1 >nul',
     ')',
     ':exe_after_wait',
-    'taskkill /F /IM "Voskchat.exe" /T >nul 2>&1',
+    'taskkill /F /IM "Voskchat.exe" >nul 2>&1',
     'ping -n 2 127.0.0.1 >nul',
     '',
     'start /WAIT "" "%INSTALLER_PATH%" /S',
@@ -999,13 +1004,13 @@ function launchWindowsSilentUpdater(installerPath) {
   ].join('\r\n');
 
   rawFs.writeFileSync(scriptPath, cmdScript, 'utf8');
-  spawnDetachedCmdScript(scriptPath, [
-    String(process.pid),
-    installerPath,
-    currentExe,
-    logPath,
-    startedFlag,
-  ]);
+  spawnDetachedCmdScript(scriptPath, {
+    VOSK_TARGET_PID: String(process.pid),
+    VOSK_INSTALLER_PATH: installerPath,
+    VOSK_EXE_PATH: currentExe,
+    VOSK_LOG_FILE: logPath,
+    VOSK_STARTED_FLAG: startedFlag,
+  });
   return startedFlag;
 }
 
@@ -1020,12 +1025,12 @@ function launchWindowsAsarPatchUpdater(newAsarPath, targetAsarPath) {
     '@echo off',
     'chcp 65001 >nul',
     'setlocal EnableExtensions',
-    'set "TARGET_PID=%~1"',
-    'set "SRC_ASAR=%~2"',
-    'set "DST_ASAR=%~3"',
-    'set "EXE_PATH=%~4"',
-    'set "LOG_FILE=%~5"',
-    'set "STARTED_FLAG=%~6"',
+    'set "TARGET_PID=%VOSK_TARGET_PID%"',
+    'set "SRC_ASAR=%VOSK_SRC_ASAR%"',
+    'set "DST_ASAR=%VOSK_DST_ASAR%"',
+    'set "EXE_PATH=%VOSK_EXE_PATH%"',
+    'set "LOG_FILE=%VOSK_LOG_FILE%"',
+    'set "STARTED_FLAG=%VOSK_STARTED_FLAG%"',
     '',
     'echo started > "%STARTED_FLAG%"',
     'echo [%TIME%] Start ASAR patch PID=%TARGET_PID% SRC="%SRC_ASAR%" DST="%DST_ASAR%" >> "%LOG_FILE%"',
@@ -1036,7 +1041,7 @@ function launchWindowsAsarPatchUpdater(newAsarPath, targetAsarPath) {
     '  ping -n 2 127.0.0.1 >nul',
     ')',
     ':asar_after_wait',
-    'taskkill /F /IM "Voskchat.exe" /T >nul 2>&1',
+    'taskkill /F /IM "Voskchat.exe" >nul 2>&1',
     'ping -n 2 127.0.0.1 >nul',
     '',
     'set "COPIED=0"',
@@ -1046,7 +1051,7 @@ function launchWindowsAsarPatchUpdater(newAsarPath, targetAsarPath) {
     '    set "COPIED=1"',
     '    goto :asar_after_copy',
     '  )',
-    '  taskkill /F /IM "Voskchat.exe" /T >nul 2>&1',
+    '  taskkill /F /IM "Voskchat.exe" >nul 2>&1',
     '  ping -n 2 127.0.0.1 >nul',
     ')',
     ':asar_after_copy',
@@ -1067,14 +1072,14 @@ function launchWindowsAsarPatchUpdater(newAsarPath, targetAsarPath) {
   ].join('\r\n');
 
   rawFs.writeFileSync(scriptPath, cmdScript, 'utf8');
-  spawnDetachedCmdScript(scriptPath, [
-    String(process.pid),
-    newAsarPath,
-    targetAsarPath,
-    currentExe,
-    logPath,
-    startedFlag,
-  ]);
+  spawnDetachedCmdScript(scriptPath, {
+    VOSK_TARGET_PID: String(process.pid),
+    VOSK_SRC_ASAR: newAsarPath,
+    VOSK_DST_ASAR: targetAsarPath,
+    VOSK_EXE_PATH: currentExe,
+    VOSK_LOG_FILE: logPath,
+    VOSK_STARTED_FLAG: startedFlag,
+  });
   return startedFlag;
 }
 
