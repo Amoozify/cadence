@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { PixelMascotLogo } from './PixelMascotLogo';
 
-export const CADENCE_LOGO_SRC =
-  '/assets/aistudio/Gemini_Generated_Image_42b3883742c37a97_00a1bc96.png';
+export const CADENCE_LOGO_SRC = '/voskchat-logo.png';
 
 const LAST_TIP_STORAGE_KEY = 'cadence_last_splash_tip_idx';
 
@@ -60,6 +59,7 @@ interface AppLoadingSplashProps {
   durationMs?: number;
   maxWaitMs?: number;
   readyToComplete?: boolean;
+  active?: boolean;
 }
 
 export const AppLoadingSplash: React.FC<AppLoadingSplashProps> = ({
@@ -67,6 +67,7 @@ export const AppLoadingSplash: React.FC<AppLoadingSplashProps> = ({
   durationMs = 2600,
   maxWaitMs = 4500,
   readyToComplete = true,
+  active = true,
 }) => {
   const [tipIndex, setTipIndex] = useState<number>(() => pickDifferentTipIndex());
   const [minElapsed, setMinElapsed] = useState(durationMs <= 0);
@@ -77,6 +78,8 @@ export const AppLoadingSplash: React.FC<AppLoadingSplashProps> = ({
   onCompleteRef.current = onComplete;
 
   useEffect(() => {
+    if (!active) return;
+
     const tipTimer = window.setInterval(() => {
       setTipIndex((prev) => pickDifferentTipIndex(prev));
     }, 1500);
@@ -97,9 +100,10 @@ export const AppLoadingSplash: React.FC<AppLoadingSplashProps> = ({
       if (minTimer !== null) window.clearTimeout(minTimer);
       window.clearTimeout(maxTimer);
     };
-  }, [durationMs, maxWaitMs]);
+  }, [active, durationMs, maxWaitMs]);
 
   useEffect(() => {
+    if (!active) return;
     if (completedRef.current) return;
     if (!((minElapsed && readyToComplete) || maxElapsed)) return;
     completedRef.current = true;
@@ -110,7 +114,7 @@ export const AppLoadingSplash: React.FC<AppLoadingSplashProps> = ({
     return () => {
       window.clearTimeout(doneTimer);
     };
-  }, [minElapsed, readyToComplete, maxElapsed]);
+  }, [active, minElapsed, readyToComplete, maxElapsed]);
 
   return (
     <div

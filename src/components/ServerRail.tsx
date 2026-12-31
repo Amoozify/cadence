@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronUp,
   Disc3,
+  Download,
   Globe,
   MonitorUp,
   Plus,
@@ -47,6 +48,7 @@ interface ServerRailProps {
   onSelectDm?: (peerUid: string) => void;
   onSelectServer: (serverId: string) => void;
   onOpenCreateServer: () => void;
+  onOpenDownloadDesktop?: () => void;
 }
 
 const SERVER_COLORS = [
@@ -78,7 +80,14 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   onSelectDm,
   onSelectServer,
   onOpenCreateServer,
+  onOpenDownloadDesktop,
 }) => {
+  const isDesktopApp =
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as { voskDesktop?: { isDesktop?: boolean } })
+        .voskDesktop?.isDesktop
+    );
   const [hoveredServerState, setHoveredServerState] = useState<{
     serverId: string;
     left: number;
@@ -397,6 +406,17 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           );
         })}
 
+        {/* Add a Server (+) right below the servers list */}
+        <button
+          type="button"
+          onClick={onOpenCreateServer}
+          aria-label="Add a Server"
+          title="Add a Server"
+          className="vosk-press flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#E3E8FF] text-[#4B55F6] hover:rounded-[14px] hover:bg-[#D5DCFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:bg-[#22284A] dark:text-[#96A7FF] dark:hover:bg-[#2B335E] dark:focus-visible:ring-[#8B95FF]"
+        >
+          <Plus className="h-5 w-5 stroke-[2.25]" />
+        </button>
+
         {hasAnyShortcut && (
           <div className="mt-1 flex w-full shrink-0 flex-col items-center">
             <div
@@ -568,22 +588,24 @@ export const ServerRail: React.FC<ServerRailProps> = ({
         )}
       </nav>
 
-      {/* Fixed Add a Server Button at Bottom */}
-      <div className="mt-2 flex w-full shrink-0 flex-col items-center">
-        <div
-          className="mb-2.5 h-[2px] w-7 shrink-0 rounded-full bg-[#11131C]/15 dark:bg-white/15"
-          aria-hidden="true"
-        />
-        <button
-          type="button"
-          onClick={onOpenCreateServer}
-          aria-label="Add a Server"
-          title="Add a Server"
-          className="vosk-press flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[#E3E8FF] text-[#4B55F6] hover:rounded-[14px] hover:bg-[#D5DCFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:bg-[#22284A] dark:text-[#96A7FF] dark:hover:bg-[#2B335E] dark:focus-visible:ring-[#8B95FF]"
-        >
-          <Plus className="h-5 w-5 stroke-[2.25]" />
-        </button>
-      </div>
+      {/* Web-only Download Desktop App Button at Bottom */}
+      {!isDesktopApp && onOpenDownloadDesktop && (
+        <div className="mt-2 flex w-full shrink-0 flex-col items-center">
+          <div
+            className="mb-2.5 h-[2px] w-7 shrink-0 rounded-full bg-[#11131C]/15 dark:bg-white/15"
+            aria-hidden="true"
+          />
+          <button
+            type="button"
+            onClick={onOpenDownloadDesktop}
+            aria-label="Download Desktop App"
+            title="Download Desktop App"
+            className="vosk-press flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#E3E8FF] text-[#4B55F6] hover:rounded-[14px] hover:bg-[#48E58B] hover:text-[#11131C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:bg-[#1E2438] dark:text-[#48E58B] dark:hover:bg-[#48E58B] dark:hover:text-[#11131C] dark:focus-visible:ring-[#48E58B]"
+          >
+            <Download className="h-5 w-5 stroke-[2.25]" />
+          </button>
+        </div>
+      )}
 
       {/* Discord-style Floating Server Activity Hover Popover */}
       {hoveredServer && hoveredServerState && (

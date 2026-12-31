@@ -7,6 +7,7 @@ export interface DesktopInstallerInfo {
   name: string | null;
   version: string | null;
   size: number | null;
+  publishedAt?: string | null;
   reason?: string;
 }
 
@@ -20,6 +21,7 @@ interface GitHubRelease {
   tag_name?: string;
   draft?: boolean;
   prerelease?: boolean;
+  published_at?: string;
   assets?: GitHubAsset[];
 }
 
@@ -113,6 +115,7 @@ export async function resolveDesktopInstaller(): Promise<DesktopInstallerInfo> {
           name: asset.name || 'Voskchat-Setup.exe',
           version: release.tag_name || null,
           size: typeof asset.size === 'number' ? asset.size : null,
+          publishedAt: release.published_at || null,
         };
         cachedInfo = info;
         cachedAt = now;
@@ -137,6 +140,7 @@ export async function resolveDesktopInstaller(): Promise<DesktopInstallerInfo> {
               name: asset.name || 'Voskchat-Setup.exe',
               version: release.tag_name || null,
               size: typeof asset.size === 'number' ? asset.size : null,
+              publishedAt: release.published_at || null,
             };
             cachedInfo = info;
             cachedAt = now;

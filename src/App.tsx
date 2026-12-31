@@ -185,6 +185,7 @@ import {
 } from './components/Modals';
 import { ServerSettingsModal } from './components/ServerSettingsModal';
 import { EditChannelModal } from './components/EditChannelModal';
+import { DownloadDesktopModal } from './components/DownloadDesktopModal';
 import { VcoinGiftModal } from './components/VcoinGiftModal';
 import { SendVcoinGiftModal } from './components/SendVcoinGiftModal';
 import { ShopView } from './components/ShopView';
@@ -709,6 +710,16 @@ export default function App() {
   const [showAppSplash, setShowAppSplash] = useState<boolean>(() =>
     Boolean(typeof window !== 'undefined' && (window as any).voskDesktop?.isDesktop)
   );
+  const [desktopMainWindowRevealed, setDesktopMainWindowRevealed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    const bridge = (window as {
+      voskDesktop?: { isDesktop?: boolean; isSplashRevealed?: () => Promise<boolean> };
+    }).voskDesktop;
+    if (!bridge?.isDesktop || typeof bridge.isSplashRevealed !== 'function') {
+      return true;
+    }
+    return false;
+  });
   const [authReady, setAuthReady] = useState(() => Boolean(initialAuthRef.current));
   const [authUser, setAuthUser] = useState<{
     uid: string;
@@ -866,6 +877,50 @@ export default function App() {
     useState<LiveGameActivity | null>(null);
 
   useEffect(() => {
+    if (desktopMainWindowRevealed) return;
+    const bridge = (
+      window as unknown as {
+        voskDesktop?: {
+          isDesktop?: boolean;
+          isSplashRevealed?: () => Promise<boolean>;
+          onMainWindowRevealed?: (cb: () => void) => () => void;
+        };
+      }
+    ).voskDesktop;
+    if (!bridge?.isDesktop || typeof bridge.isSplashRevealed !== 'function') {
+      setDesktopMainWindowRevealed(true);
+      return;
+    }
+
+    let cancelled = false;
+    const reveal = () => {
+      if (!cancelled) setDesktopMainWindowRevealed(true);
+    };
+
+    void bridge
+      .isSplashRevealed()
+      .then((alreadyRevealed) => {
+        if (alreadyRevealed) reveal();
+      })
+      .catch(() => {
+        reveal();
+      });
+
+    const unsubscribe =
+      typeof bridge.onMainWindowRevealed === 'function'
+        ? bridge.onMainWindowRevealed(reveal)
+        : undefined;
+
+    const fallbackTimer = window.setTimeout(reveal, 14000);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(fallbackTimer);
+      unsubscribe?.();
+    };
+  }, [desktopMainWindowRevealed]);
+
+  useEffect(() => {
     const bridge = (
       window as unknown as {
         voskDesktop?: {
@@ -981,6 +1036,7 @@ export default function App() {
     categoryId?: string;
   } | null>(null);
   const [isCreateServerOpen, setIsCreateServerOpen] = useState(false);
+  const [isDownloadDesktopOpen, setIsDownloadDesktopOpen] = useState(false);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [isAddFriendOpen, setIsAddFriendOpen] = useState(false);
   const [isQuickSearchOpen, setIsQuickSearchOpen] = useState(false);
@@ -10703,6 +10759,7 @@ export default function App() {
   if (showAppSplash) {
     return (
       <AppLoadingSplash
+        active={desktopMainWindowRevealed}
         readyToComplete={!authUser ? !isCheckingProfile : isWorkspaceLiveSynced}
         maxWaitMs={4500}
         onComplete={() => {
@@ -11684,7 +11741,7 @@ export default function App() {
 
   return (
     <NotificationsProvider value={notificationsContextValue}>
-    <div className="fixed inset-x-0 bottom-0 top-[var(--vosk-titlebar-h,0px)] flex h-[calc(100dvh-var(--vosk-titlebar-h,0px))] w-full overflow-hidden overscroll-none bg-[#DCE0FF] text-[#11131C] dark:bg-[#0F111A] dark:text-[#F1F4FF]">
+    <div className="fixed inset-x-0 bottom-0 top-[calc(var(--vosk-titlebar-h,0px)+var(--vosk-update-h,0px))] flex h-[calc(100dvh-var(--vosk-titlebar-h,0px)-var(--vosk-update-h,0px))] w-full overflow-hidden overscroll-none bg-[#DCE0FF] text-[#11131C] dark:bg-[#0F111A] dark:text-[#F1F4FF]">
       <AppWorldThemeOverlay themeId={activeWorldThemeId} />
       {/* Desktop Left Rail + Sidebar (stays visible on medium/narrow desktop like Discord) */}
       <div className="hidden h-full md:flex">
@@ -11735,6 +11792,7 @@ export default function App() {
           }}
           onSelectServer={(srvId) => triggerServerSwitch(srvId)}
           onOpenCreateServer={() => setIsCreateServerOpen(true)}
+          onOpenDownloadDesktop={() => setIsDownloadDesktopOpen(true)}
         />
         {destination.kind !== 'explore' &&
           destination.kind !== 'movies' &&
@@ -11746,6 +11804,12 @@ export default function App() {
         <ChannelSidebar
           mode={navMode}
           server={activeServer}
+          isLoading={
+            navMode === 'server' &&
+            Boolean(activeServer) &&
+            (switchingServerId === activeServer?.id ||
+              loadingServerMsgsId === activeServer?.id)
+          }
           destination={destination}
           members={allMembersWithSelf}
           dmPeers={dmPeers}
@@ -11919,10 +11983,20 @@ export default function App() {
                 setIsMobileSidebarOpen(false);
                 setIsCreateServerOpen(true);
               }}
+              onOpenDownloadDesktop={() => {
+                setIsMobileSidebarOpen(false);
+                setIsDownloadDesktopOpen(true);
+              }}
             />
             <ChannelSidebar
               mode={navMode}
               server={activeServer}
+              isLoading={
+                navMode === 'server' &&
+                Boolean(activeServer) &&
+                (switchingServerId === activeServer?.id ||
+                  loadingServerMsgsId === activeServer?.id)
+              }
               destination={destination}
               members={allMembersWithSelf}
               dmPeers={dmPeers}
@@ -12789,6 +12863,10 @@ export default function App() {
       <ScreenBuddiesOverlay
         activeBuddyIds={questState.activePetIds ?? []}
         onDeactivateBuddy={(id) => void handleToggleScreenBuddy(id)}
+      />
+      <DownloadDesktopModal
+        open={isDownloadDesktopOpen}
+        onClose={() => setIsDownloadDesktopOpen(false)}
       />
       <NotificationDrawer />
     </div>

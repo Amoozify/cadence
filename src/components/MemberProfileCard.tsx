@@ -21,7 +21,7 @@ import {
 } from '../types/voice';
 import { computeMutualServers } from '../utils/onboardingValidation';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
-import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
+import { ProfileBadgeTray } from './OwnerBadge';
 import { resolveProfileThemeStyle } from '../utils/profileThemes';
 import { ListeningActivityCard } from './ListeningActivityCard';
 import { GameActivityCard } from './GameActivityCard';
@@ -406,8 +406,12 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
                 >
                   {member.displayName}
                 </h2>
-                <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="sm" />
-                <VoskPlusBadge tier={member.voskPlusTier} size="sm" />
+                <ProfileBadgeTray
+                  role={member.hubRole}
+                  isOwner={member.isOwner}
+                  voskPlusTier={member.voskPlusTier}
+                  size="sm"
+                />
               </div>
               {isBot && (
                 <span className="inline-flex shrink-0 items-center gap-1 rounded border border-[#11131C] bg-[#4B55F6] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white dark:border-[#07090E]">

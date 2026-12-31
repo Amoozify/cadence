@@ -48,8 +48,7 @@ export const CARTOON_AVATAR_PRESETS: AvatarPreset[] = [
   },
 ];
 
-export const VOSKCHAT_SERVER_LOGO =
-  '/assets/aistudio/Gemini_Generated_Image_42b3883742c37a97_00a1bc96.png';
+export const VOSKCHAT_SERVER_LOGO = '/voskchat-logo.png';
 
 export const LOFI_CHILL_BOT_UID = 'bot-lofi-247';
 export const HIPHOP_BOT_UID = 'bot-hiphop-247';

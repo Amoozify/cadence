@@ -46,7 +46,7 @@ import {
 } from '../lib/pulseEngine';
 import { resolveProfileThemeStyle } from '../utils/profileThemes';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
-import { HubRoleBadge, VerifiedBadge, VoskPlusBadge } from './OwnerBadge';
+import { ProfileBadgeTray } from './OwnerBadge';
 import { PulseCommentsBody } from './PulseCommentsPanel';
 
 export interface PulseProfileTarget {
@@ -693,32 +693,22 @@ export const PulseProfileView: React.FC<PulseProfileViewProps> = ({
                     <h1 className="font-display text-xl font-extrabold tracking-tight text-white sm:text-2xl">
                       {effectiveDisplayName}
                     </h1>
-                    {isTargetVerified && (
-                      <VerifiedBadge
-                        size="sm"
-                        label={
-                          isTargetRootOwner
-                            ? 'Root Owner · Verified'
-                            : 'Verified on Pulse'
-                        }
-                      />
-                    )}
-                    {(effectiveIsOwner ||
-                      effectiveHubRole === 'owner' ||
-                      effectiveHubRole === 'manager' ||
-                      isTargetRootOwner) && (
-                      <HubRoleBadge
-                        role={
-                          effectiveIsOwner || isTargetRootOwner
-                            ? 'owner'
-                            : effectiveHubRole
-                        }
-                        size="sm"
-                      />
-                    )}
-                    {effectiveVoskPlusTier && (
-                      <VoskPlusBadge size="sm" tier={effectiveVoskPlusTier} />
-                    )}
+                    <ProfileBadgeTray
+                      verified={isTargetVerified}
+                      verifiedLabel={
+                        isTargetRootOwner
+                          ? 'Root Owner · Verified'
+                          : 'Verified on Pulse'
+                      }
+                      role={
+                        effectiveIsOwner || isTargetRootOwner
+                          ? 'owner'
+                          : effectiveHubRole
+                      }
+                      isOwner={effectiveIsOwner || isTargetRootOwner}
+                      voskPlusTier={effectiveVoskPlusTier}
+                      size="sm"
+                    />
                     {effectiveIsBot && (
                       <span className="inline-flex h-6 items-center gap-1 rounded-lg border-2 border-[#11131C] bg-[#5865F2] px-1.5 font-mono text-[10px] font-extrabold text-white shadow-[1.5px_1.5px_0px_#06070C]">
                         <Bot className="h-3 w-3" />

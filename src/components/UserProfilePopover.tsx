@@ -13,7 +13,7 @@ import {
 import { MemberPresence, PresenceStatus } from '../types/voice';
 import { ACCOUNT_LIMITS } from '../utils/onboardingValidation';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
-import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
+import { ProfileBadgeTray } from './OwnerBadge';
 import { resolveProfileThemeStyle } from '../utils/profileThemes';
 import { ListeningActivityCard } from './ListeningActivityCard';
 import { GameActivityCard } from './GameActivityCard';
@@ -295,8 +295,12 @@ export const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
             >
               {selfMember.displayName}
             </h3>
-            <HubRoleBadge role={selfMember.hubRole} isOwner={selfMember.isOwner} size="sm" />
-            <VoskPlusBadge tier={selfMember.voskPlusTier} size="sm" />
+            <ProfileBadgeTray
+              role={selfMember.hubRole}
+              isOwner={selfMember.isOwner}
+              voskPlusTier={selfMember.voskPlusTier}
+              size="sm"
+            />
           </div>
           <p
             style={profileThemeStyle ? { color: profileThemeStyle.subTextColor } : undefined}

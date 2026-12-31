@@ -25,7 +25,7 @@ import {
   computeMutualServers,
 } from '../utils/onboardingValidation';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
-import { HubRoleBadge, VoskPlusBadge } from './OwnerBadge';
+import { HubRoleBadge, ProfileBadgeTray, VoskPlusBadge } from './OwnerBadge';
 import { resolveProfileThemeStyle } from '../utils/profileThemes';
 import { ListeningActivityCard } from './ListeningActivityCard';
 import { GameActivityCard } from './GameActivityCard';
@@ -360,8 +360,12 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   >
                     {dmPeer.displayName}
                   </h2>
-                  <HubRoleBadge role={dmPeer.hubRole} isOwner={dmPeer.isOwner} size="sm" />
-                  <VoskPlusBadge tier={dmPeer.voskPlusTier} size="sm" />
+                  <ProfileBadgeTray
+                    role={dmPeer.hubRole}
+                    isOwner={dmPeer.isOwner}
+                    voskPlusTier={dmPeer.voskPlusTier}
+                    size="sm"
+                  />
                 </div>
                 {isBot && (
                   <span className="inline-flex shrink-0 items-center gap-1 rounded border border-[#11131C] bg-[#4B55F6] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white dark:border-[#07090E]">

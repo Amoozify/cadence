@@ -17,6 +17,23 @@ contextBridge.exposeInMainWorld('voskDesktop', {
     ipcRenderer.on('vosk:window-maximized-changed', handler);
     return () => ipcRenderer.removeListener('vosk:window-maximized-changed', handler);
   },
+  isSplashRevealed: () => ipcRenderer.invoke('vosk:is-main-window-revealed'),
+  onMainWindowRevealed: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = () => callback();
+    ipcRenderer.on('vosk:main-window-revealed', handler);
+    return () => ipcRenderer.removeListener('vosk:main-window-revealed', handler);
+  },
+  getUpdateStatus: () => ipcRenderer.invoke('vosk:get-update-status'),
+  checkForUpdate: () => ipcRenderer.invoke('vosk:check-for-update'),
+  installUpdate: () => ipcRenderer.invoke('vosk:install-update'),
+  dismissUpdate: () => ipcRenderer.invoke('vosk:dismiss-update'),
+  onUpdateStatus: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = (_event, status) => callback(status);
+    ipcRenderer.on('vosk:update-status', handler);
+    return () => ipcRenderer.removeListener('vosk:update-status', handler);
+  },
   getGameActivity: () => ipcRenderer.invoke('vosk:get-game-activity'),
   onGameActivity: (callback) => {
     if (typeof callback !== 'function') return () => {};

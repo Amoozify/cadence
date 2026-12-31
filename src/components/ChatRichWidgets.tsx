@@ -551,8 +551,22 @@ export const VoiceNotePlayer: React.FC<{ voiceNote: VoiceNotePayload }> = ({
     setSpeed((prev) => (prev === 1 ? 1.5 : prev === 1.5 ? 2 : 1));
   };
 
+  const waveformBars = React.useMemo(() => {
+    const raw = Array.isArray(voiceNote.waveform) && voiceNote.waveform.length > 0
+      ? voiceNote.waveform
+      : [0.3, 0.5, 0.8, 0.4, 0.6, 0.9, 0.5, 0.35, 0.7, 0.45, 0.65, 0.4, 0.55, 0.75, 0.45, 0.3];
+    const maxBars = 32;
+    if (raw.length <= maxBars) return raw;
+    const out: number[] = [];
+    for (let i = 0; i < maxBars; i += 1) {
+      const idx = Math.floor((i * raw.length) / maxBars);
+      out.push(raw[idx]);
+    }
+    return out;
+  }, [voiceNote.waveform]);
+
   return (
-    <div className="my-1 flex w-full max-w-[330px] items-center gap-2.5 rounded-2xl border-2 border-[#11131C] bg-[#EEF0FF] p-2.5 shadow-[2px_2px_0_#11131C] dark:border-[#323958] dark:bg-[#191E31]">
+    <div className="my-1 flex w-full max-w-[360px] items-center gap-2.5 overflow-hidden rounded-2xl border-2 border-[#11131C] bg-[#EEF0FF] p-2.5 shadow-[2px_2px_0_#11131C] dark:border-[#323958] dark:bg-[#191E31]">
       <audio
         ref={audioRef}
         src={voiceNote.url}
@@ -576,17 +590,17 @@ export const VoiceNotePlayer: React.FC<{ voiceNote: VoiceNotePayload }> = ({
       >
         {playing ? <Pause className="h-4 w-4" /> : <Play className="ml-0.5 h-4 w-4" />}
       </button>
-      <div className="flex flex-1 flex-col gap-1">
-        <div className="flex h-7 items-center gap-[2px]">
-          {voiceNote.waveform.map((amp, i) => {
-            const barRatio = i / Math.max(1, voiceNote.waveform.length - 1);
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex h-7 w-full min-w-0 items-center gap-[2px] overflow-hidden">
+          {waveformBars.map((amp, i) => {
+            const barRatio = i / Math.max(1, waveformBars.length - 1);
             const active = barRatio <= progress;
             return (
               <button
                 key={i}
                 type="button"
                 onClick={() => handleSeek(barRatio)}
-                className={`w-1.5 flex-1 cursor-pointer rounded-full transition ${
+                className={`min-w-[2px] max-w-[5px] flex-1 cursor-pointer rounded-full transition ${
                   active ? 'bg-[#4B55F6]' : 'bg-[#11131C]/20 dark:bg-white/20'
                 }`}
                 style={{ height: `${Math.max(18, Math.round(amp * 100))}%` }}
@@ -595,16 +609,18 @@ export const VoiceNotePlayer: React.FC<{ voiceNote: VoiceNotePayload }> = ({
             );
           })}
         </div>
-        <div className="flex items-center justify-between font-mono text-[10px] font-bold text-[#64748B] dark:text-[#9AA5CE]">
-          <span>{formatDurationSec(playing ? currentTime : duration)}</span>
-          <span className="uppercase tracking-wider">Voice Note</span>
+        <div className="flex items-center justify-between gap-2 font-mono text-[10px] font-bold text-[#64748B] dark:text-[#9AA5CE]">
+          <span className="shrink-0 tabular-nums">
+            {formatDurationSec(playing ? currentTime : duration)}
+          </span>
+          <span className="truncate uppercase tracking-wider">Voice Note</span>
         </div>
       </div>
       <button
         type="button"
         onClick={cycleSpeed}
         title="Playback speed"
-        className="cursor-pointer rounded-lg border-2 border-[#11131C] bg-white px-2 py-1 font-mono text-[10px] font-extrabold text-[#11131C] hover:bg-[#FDE047] dark:border-[#353D5E] dark:bg-[#232942] dark:text-white dark:hover:bg-[#4B55F6]"
+        className="shrink-0 cursor-pointer rounded-lg border-2 border-[#11131C] bg-white px-2 py-1 font-mono text-[10px] font-extrabold text-[#11131C] hover:bg-[#FDE047] dark:border-[#353D5E] dark:bg-[#232942] dark:text-white dark:hover:bg-[#4B55F6]"
       >
         {speed}x
       </button>

@@ -1,0 +1,191 @@
+import React, { useEffect, useState } from 'react';
+import { Download, Loader2, RefreshCw, Sparkles, X } from 'lucide-react';
+
+export interface DesktopUpdateStatus {
+  state: 'idle' | 'up-to-date' | 'available' | 'downloading' | 'installing' | 'error';
+  currentVersion?: string | null;
+  version?: string | null;
+  name?: string | null;
+  size?: number | null;
+  url?: string | null;
+  progress?: number;
+  received?: number;
+  total?: number;
+  error?: string | null;
+  dismissed?: boolean;
+}
+
+interface DesktopUpdateBridge {
+  isDesktop?: boolean;
+  getUpdateStatus?: () => Promise<DesktopUpdateStatus>;
+  installUpdate?: () => Promise<{ ok: boolean; error?: string }>;
+  dismissUpdate?: () => Promise<boolean>;
+  onUpdateStatus?: (cb: (status: DesktopUpdateStatus) => void) => () => void;
+}
+
+function getUpdateBridge(): DesktopUpdateBridge | null {
+  if (typeof window === 'undefined') return null;
+  const bridge = (window as unknown as { voskDesktop?: DesktopUpdateBridge })
+    .voskDesktop;
+  if (!bridge?.isDesktop) return null;
+  if (typeof bridge.onUpdateStatus !== 'function') return null;
+  return bridge;
+}
+
+function formatMb(bytes?: number | null): string | null {
+  if (!bytes || bytes <= 0) return null;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export const DesktopUpdateBanner: React.FC = () => {
+  const [bridge] = useState<DesktopUpdateBridge | null>(() => getUpdateBridge());
+  const [status, setStatus] = useState<DesktopUpdateStatus | null>(null);
+  const [localDismissed, setLocalDismissed] = useState(false);
+
+  useEffect(() => {
+    if (!bridge) return;
+    let mounted = true;
+
+    bridge
+      .getUpdateStatus?.()
+      .then((initial) => {
+        if (mounted && initial) {
+          setStatus(initial);
+          if (initial.state === 'available' && !initial.dismissed) {
+            setLocalDismissed(false);
+          }
+        }
+      })
+      .catch(() => undefined);
+
+    const unsubscribe = bridge.onUpdateStatus?.((next) => {
+      if (!mounted || !next) return;
+      setStatus(next);
+      if (next.state === 'downloading' || next.state === 'installing') {
+        setLocalDismissed(false);
+      } else if (next.state === 'available' && !next.dismissed) {
+        setLocalDismissed(false);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      unsubscribe?.();
+    };
+  }, [bridge]);
+
+  const isVisible =
+    Boolean(bridge) &&
+    Boolean(status) &&
+    !localDismissed &&
+    !status?.dismissed &&
+    (status?.state === 'available' ||
+      status?.state === 'downloading' ||
+      status?.state === 'installing' ||
+      status?.state === 'error');
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.style.setProperty(
+      '--vosk-update-h',
+      isVisible ? '44px' : '0px'
+    );
+    return () => {
+      document.documentElement.style.setProperty('--vosk-update-h', '0px');
+    };
+  }, [isVisible]);
+
+  if (!isVisible || !status) return null;
+
+  const isDownloading = status.state === 'downloading';
+  const isInstalling = status.state === 'installing';
+  const isError = status.state === 'error';
+  const progress = Math.max(0, Math.min(100, Math.round(status.progress ?? 0)));
+  const sizeLabel = formatMb(status.total || status.size);
+  const versionLabel = status.version
+    ? status.version.startsWith('v')
+      ? status.version
+      : `v${status.version}`
+    : null;
+
+  const handleUpdate = () => {
+    void bridge?.installUpdate?.();
+  };
+
+  const handleDismiss = () => {
+    setLocalDismissed(true);
+    void bridge?.dismissUpdate?.();
+  };
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed inset-x-0 top-[var(--vosk-titlebar-h,0px)] z-[115] flex h-[44px] items-center justify-center gap-2.5 overflow-hidden border-b-2 border-[#11131C] bg-[#48E58B] px-3 text-[#11131C] shadow-[0_3px_0_#11131C] select-none sm:gap-3 sm:px-4"
+    >
+      {/* Subtle animated download fill bar */}
+      {(isDownloading || isInstalling) && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 bg-[#22C55E]/60 transition-[width] duration-200 ease-out"
+          style={{ width: `${isInstalling ? 100 : progress}%` }}
+        />
+      )}
+
+      <div className="relative z-10 flex min-w-0 items-center gap-2">
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#FDE047] shadow-[1.5px_1.5px_0_#11131C]">
+          {isDownloading || isInstalling ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin stroke-[2.5] text-[#11131C]" />
+          ) : (
+            <Sparkles className="h-3.5 w-3.5 stroke-[2.5] text-[#11131C]" />
+          )}
+        </span>
+
+        <p className="truncate font-display text-xs font-extrabold tracking-tight sm:text-[13px]">
+          {isInstalling
+            ? 'Installing update & restarting...'
+            : isDownloading
+              ? `Downloading update... ${progress}%${sizeLabel ? ` (${sizeLabel})` : ''}`
+              : isError
+                ? status.error || 'Update download failed. Please retry.'
+                : 'New update released! Please update'}
+        </p>
+
+        {versionLabel && !isError && (
+          <span className="hidden shrink-0 rounded-md border-[1.5px] border-[#11131C] bg-white/90 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#11131C] shadow-[1px_1px_0_#11131C] sm:inline-block">
+            {versionLabel}
+          </span>
+        )}
+      </div>
+
+      <div className="relative z-10 flex shrink-0 items-center gap-1.5">
+        {!isDownloading && !isInstalling && (
+          <button
+            type="button"
+            onClick={handleUpdate}
+            className="vosk-press inline-flex items-center gap-1.5 rounded-lg border-2 border-[#11131C] bg-[#FDE047] px-3 py-1 font-display text-[11px] font-extrabold text-[#11131C] shadow-[2px_2px_0_#11131C] hover:bg-[#FEF08A] sm:text-xs"
+          >
+            {isError ? (
+              <RefreshCw className="h-3 w-3 stroke-[2.5]" />
+            ) : (
+              <Download className="h-3 w-3 stroke-[2.5]" />
+            )}
+            <span>{isError ? 'Retry' : 'Update'}</span>
+          </button>
+        )}
+
+        {!isDownloading && !isInstalling && (
+          <button
+            type="button"
+            onClick={handleDismiss}
+            aria-label="Dismiss update banner"
+            title="Remind me later"
+            className="vosk-press flex h-6 w-6 items-center justify-center rounded-md border-[1.5px] border-[#11131C]/40 bg-white/40 text-[#11131C] hover:border-[#11131C] hover:bg-white/80"
+          >
+            <X className="h-3.5 w-3.5 stroke-[2.5]" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};

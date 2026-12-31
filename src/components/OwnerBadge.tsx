@@ -444,3 +444,62 @@ export const VerifiedBadge: React.FC<
     </span>
   );
 };
+
+interface ProfileBadgeTrayProps {
+  role?: HubRole | null;
+  isOwner?: boolean;
+  voskPlusTier?: 'basic' | 'plus' | null;
+  verified?: boolean;
+  verifiedLabel?: string;
+  size?: 'xs' | 'sm' | 'md';
+  tooltipSide?: 'top' | 'bottom';
+  className?: string;
+}
+
+export const ProfileBadgeTray: React.FC<ProfileBadgeTrayProps> = ({
+  role,
+  isOwner,
+  voskPlusTier,
+  verified = false,
+  verifiedLabel,
+  size = 'sm',
+  tooltipSide = 'top',
+  className = '',
+}) => {
+  const effectiveRole: HubRole =
+    role === 'owner' || role === 'manager'
+      ? role
+      : isOwner
+        ? 'owner'
+        : 'member';
+  const hasRoleBadge = effectiveRole === 'owner' || effectiveRole === 'manager';
+  const hasPlusBadge = Boolean(voskPlusTier);
+
+  if (!hasRoleBadge && !hasPlusBadge && !verified) return null;
+
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#11131C]/15 bg-[#11131C]/[0.07] px-1.5 py-0.5 align-middle backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.08] ${className}`}
+    >
+      {verified && (
+        <VerifiedBadge size={size} tooltipSide={tooltipSide} label={verifiedLabel} />
+      )}
+      {hasRoleBadge && (
+        <HubRoleBadge
+          role={effectiveRole}
+          isOwner={isOwner}
+          size={size}
+          tooltipSide={tooltipSide}
+        />
+      )}
+      {hasPlusBadge && (
+        <VoskPlusBadge
+          tier={voskPlusTier}
+          size={size}
+          tooltipSide={tooltipSide}
+        />
+      )}
+    </span>
+  );
+};
+

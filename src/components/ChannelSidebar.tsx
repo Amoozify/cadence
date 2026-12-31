@@ -167,6 +167,7 @@ interface ChannelSidebarProps {
     serverId: string,
     targetChannelId: string
   ) => void;
+  isLoading?: boolean;
 }
 
 const STATUS_DOT: Record<MemberPresence['status'], string> = {
@@ -439,6 +440,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   getVoiceRttMs,
   canMoveVoiceMembers = false,
   onMoveVoiceMember,
+  isLoading = false,
 }) => {
   const [showWorldModal, setShowWorldModal] = useState(false);
   const [worldOccupants, setWorldOccupants] = useState<ServerWorldOccupant[]>([]);
@@ -535,10 +537,27 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
       {/* Top Search / Server Header */}
       <div
         className={`relative border-b-2 border-[#11131C] dark:border-[#323958] ${
-          mode === 'server' && server?.bannerUrl ? 'p-0' : 'p-3'
+          mode === 'server' && server?.bannerUrl && !isLoading ? 'p-0' : 'p-3'
         }`}
       >
-        {mode === 'server' && server ? (
+        {mode === 'server' && server && isLoading ? (
+          <div className="space-y-2.5" aria-busy="true" aria-label="Loading server">
+            <div className="flex items-center justify-between gap-2 px-1.5 py-1">
+              <div className="flex min-w-0 items-center gap-2">
+                <div className="vosk-skeleton-pulse h-6 w-6 shrink-0 rounded-md bg-[#BFC7F5] dark:bg-[#2A314C]" />
+                <div className="vosk-skeleton-pulse h-3.5 w-24 rounded-full bg-[#BFC7F5] dark:bg-[#2E3552]" />
+              </div>
+              <div className="vosk-skeleton-pulse h-4 w-4 shrink-0 rounded bg-[#C8CEFA]/80 dark:bg-[#232940]" />
+            </div>
+            <div className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border-[1.5px] border-[#11131C]/15 bg-[#C8CEFA]/45 px-2.5 dark:border-white/10 dark:bg-[#1E2336]">
+              <div className="flex items-center gap-2">
+                <div className="vosk-skeleton-pulse h-6 w-6 rounded-md bg-[#BFC7F5] dark:bg-[#2A314C]" />
+                <div className="vosk-skeleton-pulse h-3 w-20 rounded-full bg-[#BFC7F5] dark:bg-[#2E3552]" />
+              </div>
+              <div className="vosk-skeleton-pulse h-3.5 w-3.5 rounded bg-[#C8CEFA]/80 dark:bg-[#232940]" />
+            </div>
+          </div>
+        ) : mode === 'server' && server ? (
           <div
             ref={serverMenuRef}
             className={server.bannerUrl ? 'relative' : 'relative space-y-2'}
@@ -1202,6 +1221,52 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               )}
             </section>
           </>
+        ) : server && isLoading ? (
+          <div
+            className="space-y-6 px-1 pt-1"
+            aria-busy="true"
+            aria-label="Loading channels"
+          >
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between px-1">
+                <div className="vosk-skeleton-pulse h-2.5 w-24 rounded-full bg-[#BFC7F5] dark:bg-[#2A314C]" />
+                <div className="vosk-skeleton-pulse h-3.5 w-3.5 rounded bg-[#C8CEFA]/80 dark:bg-[#232940]" />
+              </div>
+              <div className="space-y-2">
+                {['w-28', 'w-20', 'w-24'].map((wClass, idx) => (
+                  <div
+                    key={`sk-tc-${idx}`}
+                    className="flex items-center gap-2.5 rounded-lg px-2.5 py-2"
+                  >
+                    <div className="vosk-skeleton-pulse h-4 w-4 shrink-0 rounded bg-[#BFC7F5] dark:bg-[#272D45]" />
+                    <div
+                      className={`vosk-skeleton-pulse h-3 ${wClass} rounded-full bg-[#C8CEFA]/90 dark:bg-[#252B43]`}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between px-1">
+                <div className="vosk-skeleton-pulse h-2.5 w-28 rounded-full bg-[#BFC7F5] dark:bg-[#2A314C]" />
+                <div className="vosk-skeleton-pulse h-3.5 w-3.5 rounded bg-[#C8CEFA]/80 dark:bg-[#232940]" />
+              </div>
+              <div className="space-y-2">
+                {['w-24', 'w-32'].map((wClass, idx) => (
+                  <div
+                    key={`sk-vc-${idx}`}
+                    className="flex items-center gap-2.5 rounded-lg px-2.5 py-2"
+                  >
+                    <div className="vosk-skeleton-pulse h-4 w-4 shrink-0 rounded bg-[#BFC7F5] dark:bg-[#272D45]" />
+                    <div
+                      className={`vosk-skeleton-pulse h-3 ${wClass} rounded-full bg-[#C8CEFA]/90 dark:bg-[#252B43]`}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
         ) : (
           server && (() => {
             const catIds = new Set((server.categories ?? []).map((c) => c.id));

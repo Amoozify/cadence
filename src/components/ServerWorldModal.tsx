@@ -2480,7 +2480,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
 
       {/* 3D World Stage: Embed iframe sits underneath the alpha-cutout WebGL canvas so characters render in front */}
       <div
-        className={`absolute inset-0 h-full w-full ${
+        className={`absolute inset-0 z-0 h-full w-full ${
           freeLookEnabled
             ? 'cursor-crosshair'
             : hoverHint
@@ -2742,7 +2742,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
 
       {/* Transient Interaction Notice Toast */}
       {interactNotice && (
-        <div className="vosk-card-pop pointer-events-none absolute left-1/2 top-16 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[#c4b5fd]/35 bg-[#180f2b]/95 px-3.5 py-1.5 text-xs font-bold text-white shadow-xl">
+        <div className="vosk-card-pop pointer-events-none absolute left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[#c4b5fd]/35 bg-[#180f2b]/95 px-3.5 py-1.5 text-xs font-bold text-white shadow-xl">
           {interactNotice.emoji && <span>{interactNotice.emoji}</span>}
           <span>{interactNotice.text}</span>
         </div>
@@ -2946,7 +2946,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
 
       {/* Compact Floating Cinema Seek Bar when direct video/trailer is playing */}
       {!dockCollapsed && activeDrawer === 'none' && design.tvState.mode === 'video' && (
-        <div className="pointer-events-auto absolute bottom-[112px] left-1/2 flex w-[min(560px,92vw)] -translate-x-1/2 items-center gap-2 rounded-2xl border border-[#c4b5fd]/30 bg-[#140d21]/95 px-3 py-2 shadow-2xl">
+        <div className="pointer-events-auto absolute bottom-[112px] left-1/2 z-30 flex w-[min(560px,92vw)] -translate-x-1/2 items-center gap-2 rounded-2xl border border-[#c4b5fd]/30 bg-[#140d21]/95 px-3 py-2 shadow-2xl">
           <button
             type="button"
             onClick={() => skipVideoBy(-10)}
@@ -3065,7 +3065,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
 
       {/* Interactive Prop Hover Hint / Controls Pill */}
       {!dockCollapsed && activeDrawer === 'none' && (
-        <div className="pointer-events-none absolute bottom-[84px] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/12 bg-[#120b1f]/88 px-3.5 py-1 text-[10px] font-semibold text-white/80 shadow-lg">
+        <div className="pointer-events-none absolute bottom-[84px] left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/12 bg-[#120b1f]/88 px-3.5 py-1 text-[10px] font-semibold text-white/80 shadow-lg">
           {hoverHint ? (
             <span className="text-[#e9d5ff]">{hoverHint}</span>
           ) : freeLookEnabled ? (
@@ -3080,7 +3080,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
 
       {/* Bottom-Anchored Voskchat 3D Cinema Drawer */}
       {!dockCollapsed && activeDrawer === 'tv' && (
-        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 max-h-[68vh] w-[min(680px,95vw)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[#c4b5fd]/25 bg-[#140d21]/97 p-4 shadow-2xl">
+        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 z-40 max-h-[68vh] w-[min(680px,95vw)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[#c4b5fd]/25 bg-[#140d21]/97 p-4 shadow-2xl">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Tv className="h-4 w-4 text-[#c4b5fd]" />
@@ -3432,7 +3432,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
 
       {/* Design Your Grand House Drawer */}
       {!dockCollapsed && activeDrawer === 'design' && (
-        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 max-h-[60vh] w-[min(600px,94vw)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[#c4b5fd]/25 bg-[#140d21]/97 p-4 shadow-2xl">
+        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 z-40 max-h-[60vh] w-[min(600px,94vw)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[#c4b5fd]/25 bg-[#140d21]/97 p-4 shadow-2xl">
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Palette className="h-4 w-4 text-[#c4b5fd]" />
@@ -3664,7 +3664,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
 
       {/* Chat Drawer */}
       {!dockCollapsed && activeDrawer === 'chat' && (
-        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 w-[min(360px,92vw)] -translate-x-1/2 rounded-2xl border border-[#c4b5fd]/25 bg-[#140d21]/97 p-3 shadow-2xl">
+        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 z-40 w-[min(360px,92vw)] -translate-x-1/2 rounded-2xl border border-[#c4b5fd]/25 bg-[#140d21]/97 p-3 shadow-2xl">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs font-extrabold text-white">Room Chat</span>
             <button
@@ -3706,7 +3706,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
 
       {/* Reactions Drawer */}
       {!dockCollapsed && activeDrawer === 'reactions' && (
-        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-[#c4b5fd]/25 bg-[#140d21]/97 px-3 py-2 shadow-2xl">
+        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-[#c4b5fd]/25 bg-[#140d21]/97 px-3 py-2 shadow-2xl">
           {WORLD_REACTIONS.map((emoji) => (
             <button
               key={emoji}
@@ -3722,7 +3722,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
 
       {/* Character Locker Drawer (10 Playable Characters) */}
       {!dockCollapsed && activeDrawer === 'locker' && (
-        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 max-h-[66vh] w-[min(640px,95vw)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[#c4b5fd]/30 bg-[#140d21]/97 p-4 shadow-2xl">
+        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 z-40 max-h-[66vh] w-[min(640px,95vw)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[#c4b5fd]/30 bg-[#140d21]/97 p-4 shadow-2xl">
           <div className="mb-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#7c3aed]/25 text-[#c4b5fd]">
@@ -3916,7 +3916,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
 
       {/* Bar & NPC Marco Drawer */}
       {!dockCollapsed && activeDrawer === 'bar' && (
-        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 max-h-[68vh] w-[min(660px,95vw)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[#fbbf24]/30 bg-[#140d21]/97 p-4 shadow-2xl">
+        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 z-40 max-h-[68vh] w-[min(660px,95vw)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[#fbbf24]/30 bg-[#140d21]/97 p-4 shadow-2xl">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#fbbf24]/40 bg-[#2a1c08] text-xl">
@@ -4108,7 +4108,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
 
       {/* 3D Villa Spatial Speaker Drawer */}
       {!dockCollapsed && activeDrawer === 'speaker' && (
-        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 max-h-[68vh] w-[min(660px,95vw)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[#c4b5fd]/30 bg-[#140d21]/97 p-4 shadow-2xl">
+        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 z-40 max-h-[68vh] w-[min(660px,95vw)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[#c4b5fd]/30 bg-[#140d21]/97 p-4 shadow-2xl">
           <input
             ref={speakerFileInputRef}
             type="file"
@@ -4441,7 +4441,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
 
       {/* Party, Weather, Mini-Games & Guestbook Drawer */}
       {!dockCollapsed && activeDrawer === 'party' && (
-        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 max-h-[68vh] w-[min(640px,95vw)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[#c4b5fd]/30 bg-[#140d21]/97 p-4 shadow-2xl">
+        <div className="vosk-popover-in absolute bottom-[84px] left-1/2 z-40 max-h-[68vh] w-[min(640px,95vw)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[#c4b5fd]/30 bg-[#140d21]/97 p-4 shadow-2xl">
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#7c3aed]/25 text-[#c4b5fd]">
@@ -4696,7 +4696,7 @@ export const ServerWorldModal: React.FC<ServerWorldModalProps> = ({
       )}
 
       {/* Unified Collapsible Bottom Control Dock */}
-      <div className="pointer-events-auto absolute bottom-3 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5">
+      <div className="pointer-events-auto absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-1.5">
         <button
           type="button"
           onClick={() => setDockCollapsed((v) => !v)}

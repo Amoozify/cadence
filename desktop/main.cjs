@@ -9,7 +9,10 @@ const {
   session,
   shell,
 } = require('electron');
+const { spawn } = require('child_process');
 const fs = require('fs');
+const http = require('http');
+const https = require('https');
 const path = require('path');
 const { createGameDetector } = require('./gameDetector.cjs');
 
@@ -32,7 +35,36 @@ const ALLOWED_PERMISSIONS = new Set([
   'speaker-selection',
 ]);
 
+const SPLASH_MIN_VISIBLE_MS = 2200;
+const SPLASH_MAX_WAIT_MS = 12000;
+const UPDATE_CHECK_DELAY_MS = 4000;
+const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+const GITHUB_LATEST_RELEASE_API =
+  'https://api.github.com/repos/Amoozify/cadence/releases/latest';
+
 let mainWindow = null;
+let splashWindow = null;
+let splashShownAt = 0;
+let splashRevealTimer = null;
+let splashFallbackTimer = null;
+let mainWindowRevealed = false;
+let mainContentReady = false;
+let updateCheckDelayTimer = null;
+let updateCheckInterval = null;
+let isDownloadingUpdate = false;
+let dismissedUpdateVersion = null;
+let updateState = {
+  state: 'idle',
+  currentVersion: null,
+  version: null,
+  name: null,
+  size: null,
+  url: null,
+  progress: 0,
+  received: 0,
+  total: 0,
+  error: null,
+};
 let tray = null;
 let gameDetector = null;
 let isQuitting = false;
@@ -176,6 +208,523 @@ function loadLiveApp(win, appUrl) {
     });
 }
 
+function clearSplashTimers() {
+  if (splashRevealTimer) {
+    clearTimeout(splashRevealTimer);
+    splashRevealTimer = null;
+  }
+  if (splashFallbackTimer) {
+    clearTimeout(splashFallbackTimer);
+    splashFallbackTimer = null;
+  }
+}
+
+function closeSplashWindow() {
+  if (splashWindow && !splashWindow.isDestroyed()) {
+    splashWindow.destroy();
+  }
+  splashWindow = null;
+}
+
+function revealMainWindow() {
+  if (mainWindowRevealed) return;
+  mainWindowRevealed = true;
+  clearSplashTimers();
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.show();
+    mainWindow.focus();
+    mainWindow.webContents.send('vosk:main-window-revealed');
+  }
+
+  // Keep splash alive for one brief beat so the main window paints over it cleanly.
+  setTimeout(() => {
+    closeSplashWindow();
+  }, 120);
+
+  scheduleDesktopUpdateChecks();
+}
+
+function normalizeVersionTag(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().replace(/^v/i, '');
+}
+
+function parseSemver(raw) {
+  const clean = normalizeVersionTag(raw);
+  const match = clean.match(/^(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
+  if (!match) return null;
+  return [
+    Number.parseInt(match[1] || '0', 10) || 0,
+    Number.parseInt(match[2] || '0', 10) || 0,
+    Number.parseInt(match[3] || '0', 10) || 0,
+  ];
+}
+
+function isNewerVersion(candidate, current) {
+  const a = parseSemver(candidate);
+  const b = parseSemver(current);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] > b[i]) return true;
+    if (a[i] < b[i]) return false;
+  }
+  return false;
+}
+
+function isAllowedUpdateUrl(urlStr, appUrl) {
+  try {
+    const parsed = new URL(urlStr);
+    const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol === 'https:') {
+      if (
+        host === 'github.com' ||
+        host.endsWith('.githubusercontent.com') ||
+        host === 'api.github.com'
+      ) {
+        return true;
+      }
+      const appOrigin = getOrigin(appUrl);
+      return Boolean(appOrigin && parsed.origin === appOrigin);
+    }
+    if (parsed.protocol === 'http:' && (host === 'localhost' || host === '127.0.0.1')) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function getUpdateSnapshot() {
+  return {
+    ...updateState,
+    currentVersion: app.getVersion(),
+    dismissed:
+      Boolean(updateState.version) &&
+      dismissedUpdateVersion === updateState.version,
+  };
+}
+
+function broadcastUpdateState(patch) {
+  updateState = {
+    ...updateState,
+    ...patch,
+    currentVersion: app.getVersion(),
+  };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('vosk:update-status', getUpdateSnapshot());
+  }
+}
+
+function fetchJsonWithRedirects(urlStr, headers = {}, redirectsLeft = 5) {
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try {
+      parsed = new URL(urlStr);
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    const client = parsed.protocol === 'https:' ? https : http;
+    const req = client.get(
+      parsed,
+      {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'Voskchat-Desktop-Updater',
+          ...headers,
+        },
+        timeout: 10000,
+      },
+      (res) => {
+        const status = res.statusCode || 0;
+        if (
+          status >= 300 &&
+          status < 400 &&
+          res.headers.location &&
+          redirectsLeft > 0
+        ) {
+          res.resume();
+          const nextUrl = new URL(res.headers.location, parsed).toString();
+          fetchJsonWithRedirects(nextUrl, headers, redirectsLeft - 1)
+            .then(resolve)
+            .catch(reject);
+          return;
+        }
+        if (status < 200 || status >= 300) {
+          res.resume();
+          reject(new Error(`Update server returned HTTP ${status}`));
+          return;
+        }
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          body += chunk;
+          if (body.length > 2 * 1024 * 1024) {
+            req.destroy(new Error('Update metadata too large.'));
+          }
+        });
+        res.on('end', () => {
+          try {
+            resolve(JSON.parse(body));
+          } catch (err) {
+            reject(err);
+          }
+        });
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error('Update check timed out.'));
+    });
+    req.on('error', reject);
+  });
+}
+
+function pickExeAssetFromRelease(release) {
+  if (!release || release.draft || !Array.isArray(release.assets)) return null;
+  const exes = release.assets.filter(
+    (asset) =>
+      typeof asset?.name === 'string' &&
+      typeof asset?.browser_download_url === 'string' &&
+      asset.name.toLowerCase().endsWith('.exe')
+  );
+  if (exes.length === 0) return null;
+  return exes.find((a) => /setup/i.test(a.name)) || exes[0];
+}
+
+async function fetchLatestDesktopReleaseInfo() {
+  const appUrl = resolveAppUrl();
+  try {
+    const meta = await fetchJsonWithRedirects(`${appUrl}/api/desktop/download?meta=1`);
+    if (meta && meta.available && meta.url && meta.version) {
+      return {
+        url: String(meta.url),
+        version: String(meta.version),
+        name: String(meta.name || 'Voskchat-Setup.exe'),
+        size: typeof meta.size === 'number' ? meta.size : null,
+      };
+    }
+  } catch {
+    // Fall through to direct GitHub Releases check
+  }
+
+  try {
+    const release = await fetchJsonWithRedirects(GITHUB_LATEST_RELEASE_API, {
+      Accept: 'application/vnd.github+json',
+    });
+    const asset = pickExeAssetFromRelease(release);
+    if (asset && release.tag_name) {
+      return {
+        url: String(asset.browser_download_url),
+        version: String(release.tag_name),
+        name: String(asset.name || 'Voskchat-Setup.exe'),
+        size: typeof asset.size === 'number' ? asset.size : null,
+      };
+    }
+  } catch {
+    // Offline or no releases yet
+  }
+  return null;
+}
+
+async function checkForDesktopUpdate() {
+  if (isDownloadingUpdate || updateState.state === 'installing') {
+    return getUpdateSnapshot();
+  }
+  const currentVersion = app.getVersion();
+  const latest = await fetchLatestDesktopReleaseInfo();
+  const appUrl = resolveAppUrl();
+
+  if (
+    latest &&
+    isNewerVersion(latest.version, currentVersion) &&
+    isAllowedUpdateUrl(latest.url, appUrl)
+  ) {
+    broadcastUpdateState({
+      state: 'available',
+      version: latest.version,
+      name: latest.name,
+      size: latest.size,
+      url: latest.url,
+      progress: 0,
+      received: 0,
+      total: latest.size || 0,
+      error: null,
+    });
+  } else if (updateState.state !== 'error') {
+    broadcastUpdateState({
+      state: 'up-to-date',
+      version: latest?.version || currentVersion,
+      name: null,
+      size: null,
+      url: null,
+      progress: 0,
+      received: 0,
+      total: 0,
+      error: null,
+    });
+  }
+  return getUpdateSnapshot();
+}
+
+function downloadFileWithRedirects(
+  urlStr,
+  destPath,
+  appUrl,
+  onProgress,
+  redirectsLeft = 6
+) {
+  return new Promise((resolve, reject) => {
+    if (!isAllowedUpdateUrl(urlStr, appUrl)) {
+      reject(new Error('Blocked untrusted update URL.'));
+      return;
+    }
+    const parsed = new URL(urlStr);
+    const client = parsed.protocol === 'https:' ? https : http;
+    const req = client.get(
+      parsed,
+      {
+        headers: { 'User-Agent': 'Voskchat-Desktop-Updater' },
+        timeout: 60000,
+      },
+      (res) => {
+        const status = res.statusCode || 0;
+        if (
+          status >= 300 &&
+          status < 400 &&
+          res.headers.location &&
+          redirectsLeft > 0
+        ) {
+          res.resume();
+          const nextUrl = new URL(res.headers.location, parsed).toString();
+          downloadFileWithRedirects(
+            nextUrl,
+            destPath,
+            appUrl,
+            onProgress,
+            redirectsLeft - 1
+          )
+            .then(resolve)
+            .catch(reject);
+          return;
+        }
+        if (status < 200 || status >= 300) {
+          res.resume();
+          reject(new Error(`Download failed (HTTP ${status}).`));
+          return;
+        }
+
+        const total = Number.parseInt(String(res.headers['content-length'] || '0'), 10) || 0;
+        let received = 0;
+        let lastEmit = 0;
+        const fileStream = fs.createWriteStream(destPath);
+
+        res.on('data', (chunk) => {
+          received += chunk.length;
+          const now = Date.now();
+          if (now - lastEmit >= 120 || (total > 0 && received >= total)) {
+            lastEmit = now;
+            onProgress(received, total);
+          }
+        });
+
+        res.pipe(fileStream);
+
+        fileStream.on('finish', () => {
+          fileStream.close(() => {
+            if (received < 100 * 1024) {
+              fs.unlink(destPath, () => undefined);
+              reject(new Error('Downloaded installer looks incomplete.'));
+              return;
+            }
+            resolve({ destPath, received });
+          });
+        });
+
+        fileStream.on('error', (err) => {
+          fs.unlink(destPath, () => undefined);
+          reject(err);
+        });
+      }
+    );
+
+    req.on('timeout', () => {
+      req.destroy(new Error('Download timed out.'));
+    });
+    req.on('error', (err) => {
+      fs.unlink(destPath, () => undefined);
+      reject(err);
+    });
+  });
+}
+
+async function downloadAndInstallUpdate() {
+  if (isDownloadingUpdate || updateState.state === 'installing') {
+    return { ok: false, error: 'Update is already in progress.' };
+  }
+  const targetUrl = updateState.url;
+  const targetVersion = updateState.version;
+  const appUrl = resolveAppUrl();
+  if (!targetUrl || !targetVersion || !isAllowedUpdateUrl(targetUrl, appUrl)) {
+    return { ok: false, error: 'No valid update available.' };
+  }
+
+  if (process.platform !== 'win32') {
+    void shell.openExternal(targetUrl);
+    return { ok: true, openedExternally: true };
+  }
+
+  isDownloadingUpdate = true;
+  dismissedUpdateVersion = null;
+  const rawName = path.basename(updateState.name || `Voskchat-Setup-${normalizeVersionTag(targetVersion)}.exe`);
+  const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_') || 'Voskchat-Setup.exe';
+  const installerName = safeName.toLowerCase().endsWith('.exe') ? safeName : `${safeName}.exe`;
+  const destPath = path.join(app.getPath('temp'), installerName);
+
+  broadcastUpdateState({
+    state: 'downloading',
+    progress: 0,
+    received: 0,
+    total: updateState.size || 0,
+    error: null,
+  });
+
+  try {
+    await downloadFileWithRedirects(targetUrl, destPath, appUrl, (received, total) => {
+      const effectiveTotal = total || updateState.size || 0;
+      const pct =
+        effectiveTotal > 0
+          ? Math.min(99, Math.round((received / effectiveTotal) * 100))
+          : 0;
+      broadcastUpdateState({
+        state: 'downloading',
+        progress: pct,
+        received,
+        total: effectiveTotal,
+        error: null,
+      });
+    });
+
+    broadcastUpdateState({
+      state: 'installing',
+      progress: 100,
+      error: null,
+    });
+
+    // Launch NSIS installer silently in place and relaunch Voskchat cleanly.
+    const child = spawn(destPath, ['/S', '--updated', '--force-run'], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    child.unref();
+
+    setTimeout(() => {
+      isQuitting = true;
+      app.quit();
+    }, 650);
+
+    return { ok: true };
+  } catch (err) {
+    isDownloadingUpdate = false;
+    broadcastUpdateState({
+      state: 'error',
+      progress: 0,
+      error: err?.message || 'Could not download update.',
+    });
+    return { ok: false, error: err?.message || 'Could not download update.' };
+  }
+}
+
+function clearUpdateTimers() {
+  if (updateCheckDelayTimer) {
+    clearTimeout(updateCheckDelayTimer);
+    updateCheckDelayTimer = null;
+  }
+  if (updateCheckInterval) {
+    clearInterval(updateCheckInterval);
+    updateCheckInterval = null;
+  }
+}
+
+function scheduleDesktopUpdateChecks() {
+  clearUpdateTimers();
+  updateCheckDelayTimer = setTimeout(() => {
+    updateCheckDelayTimer = null;
+    void checkForDesktopUpdate();
+  }, UPDATE_CHECK_DELAY_MS);
+  updateCheckInterval = setInterval(() => {
+    void checkForDesktopUpdate();
+  }, UPDATE_CHECK_INTERVAL_MS);
+}
+
+function scheduleRevealMainWindow(immediate = false) {
+  if (mainWindowRevealed) return;
+  if (immediate) {
+    revealMainWindow();
+    return;
+  }
+  if (splashRevealTimer) return;
+  const elapsed = splashShownAt ? Date.now() - splashShownAt : SPLASH_MIN_VISIBLE_MS;
+  const remaining = Math.max(0, SPLASH_MIN_VISIBLE_MS - elapsed);
+  splashRevealTimer = setTimeout(() => {
+    splashRevealTimer = null;
+    revealMainWindow();
+  }, remaining);
+}
+
+function createSplashWindow() {
+  closeSplashWindow();
+  mainWindowRevealed = false;
+  mainContentReady = false;
+  splashShownAt = Date.now();
+
+  splashWindow = new BrowserWindow({
+    width: 328,
+    height: 348,
+    title: 'Voskchat',
+    icon: getIconPath(),
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: true,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    center: true,
+    hasShadow: false,
+    show: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  splashWindow.once('ready-to-show', () => {
+    if (splashWindow && !splashWindow.isDestroyed() && !mainWindowRevealed) {
+      splashShownAt = Date.now();
+      splashWindow.show();
+      splashWindow.focus();
+    }
+  });
+
+  splashWindow.on('closed', () => {
+    splashWindow = null;
+  });
+
+  splashWindow.loadFile(path.join(__dirname, 'splash.html')).catch(() => {
+    revealMainWindow();
+  });
+
+  splashFallbackTimer = setTimeout(() => {
+    revealMainWindow();
+  }, SPLASH_MAX_WAIT_MS);
+}
+
 function createMainWindow() {
   const appUrl = resolveAppUrl();
   configurePermissions(appUrl);
@@ -189,7 +738,7 @@ function createMainWindow() {
     minHeight: 620,
     title: 'Voskchat',
     icon: iconPath,
-    backgroundColor: '#0F111A',
+    backgroundColor: '#14151D',
     frame: false,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
     autoHideMenuBar: true,
@@ -218,8 +767,16 @@ function createMainWindow() {
   mainWindow.on('leave-full-screen', emitWindowState);
 
   mainWindow.once('ready-to-show', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.show();
+    mainContentReady = true;
+    scheduleRevealMainWindow(false);
+  });
+
+  mainWindow.webContents.once('did-finish-load', () => {
+    if (!mainContentReady) {
+      mainContentReady = true;
+      setTimeout(() => {
+        scheduleRevealMainWindow(false);
+      }, 300);
     }
   });
 
@@ -273,6 +830,7 @@ function createMainWindow() {
       if (errorCode === -3) return;
       if (validatedURL && validatedURL.startsWith('file://')) return;
       loadOfflineFallback(mainWindow, resolveAppUrl(), errorDescription);
+      scheduleRevealMainWindow(true);
     }
   );
 
@@ -307,7 +865,13 @@ function createTray() {
     {
       label: 'Open Voskchat',
       click: () => {
+        if (!mainWindowRevealed && splashWindow && !splashWindow.isDestroyed()) {
+          splashWindow.show();
+          splashWindow.focus();
+          return;
+        }
         if (!mainWindow) {
+          createSplashWindow();
           createMainWindow();
           return;
         }
@@ -342,7 +906,13 @@ function createTray() {
 
   tray.setContextMenu(menu);
   tray.on('double-click', () => {
+    if (!mainWindowRevealed && splashWindow && !splashWindow.isDestroyed()) {
+      splashWindow.show();
+      splashWindow.focus();
+      return;
+    }
     if (!mainWindow) {
+      createSplashWindow();
       createMainWindow();
       return;
     }
@@ -376,6 +946,7 @@ function registerIpc() {
     if (!mainWindow || mainWindow.isDestroyed()) return false;
     return mainWindow.isMaximized() || mainWindow.isFullScreen();
   });
+  ipcMain.handle('vosk:is-main-window-revealed', () => mainWindowRevealed);
   ipcMain.handle('vosk:window-close', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.close();
@@ -384,6 +955,16 @@ function registerIpc() {
   });
   ipcMain.handle('vosk:get-app-url', () => resolveAppUrl());
   ipcMain.handle('vosk:get-version', () => app.getVersion());
+  ipcMain.handle('vosk:get-update-status', () => getUpdateSnapshot());
+  ipcMain.handle('vosk:check-for-update', () => checkForDesktopUpdate());
+  ipcMain.handle('vosk:install-update', () => downloadAndInstallUpdate());
+  ipcMain.handle('vosk:dismiss-update', () => {
+    if (updateState.version) {
+      dismissedUpdateVersion = updateState.version;
+    }
+    broadcastUpdateState({});
+    return true;
+  });
   ipcMain.handle('vosk:get-game-activity', () =>
     gameDetector ? gameDetector.getActivity() : null
   );
@@ -438,6 +1019,11 @@ if (!gotSingleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
+    if (!mainWindowRevealed && splashWindow && !splashWindow.isDestroyed()) {
+      splashWindow.show();
+      splashWindow.focus();
+      return;
+    }
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.show();
@@ -459,13 +1045,18 @@ if (!gotSingleInstanceLock) {
     });
     registerIpc();
     createTray();
+    createSplashWindow();
     createMainWindow();
     gameDetector.start();
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
+      if (!mainWindowRevealed && splashWindow && !splashWindow.isDestroyed()) {
+        splashWindow.show();
+        splashWindow.focus();
+      } else if (BrowserWindow.getAllWindows().length === 0) {
+        createSplashWindow();
         createMainWindow();
-      } else if (mainWindow) {
+      } else if (mainWindow && mainWindowRevealed) {
         mainWindow.show();
       }
     });
@@ -473,6 +1064,9 @@ if (!gotSingleInstanceLock) {
 
   app.on('before-quit', () => {
     isQuitting = true;
+    clearSplashTimers();
+    clearUpdateTimers();
+    closeSplashWindow();
     if (gameDetector) {
       gameDetector.stop();
     }

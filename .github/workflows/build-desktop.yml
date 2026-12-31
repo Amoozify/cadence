@@ -70,11 +70,22 @@ jobs:
           path: desktop/release/*.exe
           if-no-files-found: error
 
+      - name: Resolve release version tag
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            PKG_VER=$(node -p "require('./desktop/package.json').version")
+            echo "tag=v${PKG_VER}" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Publish GitHub Release for Direct Download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.0.0' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'Voskchat Desktop Latest' }}
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Voskchat Desktop ${{ steps.meta.outputs.tag }}
           files: desktop/release/*.exe
           generate_release_notes: true
           make_latest: "true"
