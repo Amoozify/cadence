@@ -962,6 +962,138 @@ export default function App() {
     };
   }, []);
 
+  const [notificationMutePrefs, setNotificationMutePrefs] = useState<{
+    globalMutedForever: boolean;
+    globalMutedUntilMs: number;
+    mutedThreads: string[];
+  }>(() => {
+    try {
+      const raw = window.localStorage.getItem('voskchat_notification_mute_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          globalMutedForever?: boolean;
+          globalMutedUntilMs?: number;
+          mutedThreads?: string[];
+        };
+        return {
+          globalMutedForever: Boolean(parsed?.globalMutedForever),
+          globalMutedUntilMs: Number(parsed?.globalMutedUntilMs) || 0,
+          mutedThreads: Array.isArray(parsed?.mutedThreads)
+            ? parsed.mutedThreads.filter((x): x is string => typeof x === 'string')
+            : [],
+        };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return { globalMutedForever: false, globalMutedUntilMs: 0, mutedThreads: [] };
+  });
+
+  const persistNotificationMutePrefs = useCallback(
+    (
+      updater: (prev: {
+        globalMutedForever: boolean;
+        globalMutedUntilMs: number;
+        mutedThreads: string[];
+      }) => {
+        globalMutedForever: boolean;
+        globalMutedUntilMs: number;
+        mutedThreads: string[];
+      }
+    ) => {
+      setNotificationMutePrefs((prev) => {
+        const next = updater(prev);
+        try {
+          window.localStorage.setItem(
+            'voskchat_notification_mute_v1',
+            JSON.stringify(next)
+          );
+        } catch {
+          // Ignore storage errors
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const isNotificationsGloballySilenced =
+    notificationMutePrefs.globalMutedForever ||
+    notificationMutePrefs.globalMutedUntilMs > Date.now();
+
+  const isThreadOrGlobalMuted = useCallback(
+    (
+      kind: 'dm' | 'channel',
+      authorUid: string,
+      serverId?: string | null,
+      channelId?: string | null
+    ) => {
+      if (
+        notificationMutePrefs.globalMutedForever ||
+        notificationMutePrefs.globalMutedUntilMs > Date.now()
+      ) {
+        return true;
+      }
+      const key =
+        kind === 'dm'
+          ? `dm:${authorUid}`
+          : serverId && channelId
+            ? `ch:${serverId}:${channelId}`
+            : '';
+      return Boolean(key && notificationMutePrefs.mutedThreads.includes(key));
+    },
+    [notificationMutePrefs]
+  );
+
+  const applyNotificationMute = useCallback(
+    (payload: {
+      scope?: 'thread' | '1h' | 'forever';
+      kind?: 'dm' | 'channel';
+      authorUid?: string;
+      serverId?: string | null;
+      channelId?: string | null;
+    }) => {
+      const scope = payload.scope ?? 'thread';
+      if (scope === '1h') {
+        persistNotificationMutePrefs((prev) => ({
+          ...prev,
+          globalMutedUntilMs: Date.now() + 60 * 60 * 1000,
+        }));
+      } else if (scope === 'forever') {
+        persistNotificationMutePrefs((prev) => ({
+          ...prev,
+          globalMutedForever: true,
+        }));
+      } else {
+        const key =
+          payload.kind === 'dm' && payload.authorUid
+            ? `dm:${payload.authorUid}`
+            : payload.serverId && payload.channelId
+              ? `ch:${payload.serverId}:${payload.channelId}`
+              : '';
+        if (key) {
+          persistNotificationMutePrefs((prev) => ({
+            ...prev,
+            mutedThreads: prev.mutedThreads.includes(key)
+              ? prev.mutedThreads
+              : [...prev.mutedThreads, key],
+          }));
+        }
+      }
+    },
+    [persistNotificationMutePrefs]
+  );
+
+  const notificationReplyHandlerRef = useRef<
+    (payload: {
+      kind?: 'dm' | 'channel';
+      authorUid?: string;
+      serverId?: string | null;
+      channelId?: string | null;
+      text?: string;
+    }) => void
+  >(() => undefined);
+
   useEffect(() => {
     const bridge = (
       window as unknown as {
@@ -974,21 +1106,64 @@ export default function App() {
               channelId?: string | null;
             }) => void
           ) => () => void;
+          onNotificationReply?: (
+            cb: (payload: {
+              kind?: 'dm' | 'channel';
+              authorUid?: string;
+              serverId?: string | null;
+              channelId?: string | null;
+              text?: string;
+            }) => void
+          ) => () => void;
+          onNotificationMute?: (
+            cb: (payload: {
+              scope?: 'thread' | '1h' | 'forever';
+              kind?: 'dm' | 'channel';
+              authorUid?: string;
+              serverId?: string | null;
+              channelId?: string | null;
+            }) => void
+          ) => () => void;
         };
       }
     ).voskDesktop;
-    if (!bridge || typeof bridge.onNotificationClick !== 'function') return;
+    if (!bridge) return;
 
-    return bridge.onNotificationClick((payload) => {
-      if (!payload) return;
-      if (payload.kind === 'dm' && payload.authorUid) {
-        setNavMode('home');
-        setDestination({ kind: 'dm', peerUid: payload.authorUid });
-      } else if (payload.serverId && payload.channelId) {
-        triggerServerSwitch(payload.serverId, payload.channelId);
-      }
-    });
-  }, []);
+    const unsubClick =
+      typeof bridge.onNotificationClick === 'function'
+        ? bridge.onNotificationClick((payload) => {
+            if (!payload) return;
+            if (payload.kind === 'dm' && payload.authorUid) {
+              setNavMode('home');
+              setDestination({ kind: 'dm', peerUid: payload.authorUid });
+            } else if (payload.serverId && payload.channelId) {
+              triggerServerSwitch(payload.serverId, payload.channelId);
+            }
+          })
+        : undefined;
+
+    const unsubReply =
+      typeof bridge.onNotificationReply === 'function'
+        ? bridge.onNotificationReply((payload) => {
+            if (!payload) return;
+            notificationReplyHandlerRef.current(payload);
+          })
+        : undefined;
+
+    const unsubMute =
+      typeof bridge.onNotificationMute === 'function'
+        ? bridge.onNotificationMute((payload) => {
+            if (!payload) return;
+            applyNotificationMute(payload);
+          })
+        : undefined;
+
+    return () => {
+      unsubClick?.();
+      unsubReply?.();
+      unsubMute?.();
+    };
+  }, [applyNotificationMute]);
 
   const setFloatingMusicEnabled = useCallback((next: boolean) => {
     setIsFloatingMusicEnabled(next);
@@ -7626,6 +7801,30 @@ export default function App() {
       }
     });
 
+    const resolveAvatarForNotification = (rawAvatar: string): string => {
+      const trimmed = (rawAvatar || '').trim();
+      if (!trimmed) {
+        return typeof window !== 'undefined'
+          ? new URL(CARTOON_AVATAR_PRESETS[0].image, window.location.origin).toString()
+          : CARTOON_AVATAR_PRESETS[0].image;
+      }
+      if (
+        trimmed.startsWith('https://') ||
+        trimmed.startsWith('http://') ||
+        trimmed.startsWith('data:image/')
+      ) {
+        return trimmed;
+      }
+      if (trimmed.startsWith('/') && typeof window !== 'undefined') {
+        try {
+          return new URL(trimmed, window.location.origin).toString();
+        } catch {
+          return trimmed;
+        }
+      }
+      return trimmed;
+    };
+
     const isWindowFocused =
       typeof document !== 'undefined' && !document.hidden && document.hasFocus();
     const notifyIncoming = (payload: {
@@ -7642,11 +7841,27 @@ export default function App() {
       channelId?: string;
       createdAtMs: number;
     }) => {
+      if (
+        isThreadOrGlobalMuted(
+          payload.kind,
+          payload.authorUid,
+          payload.serverId,
+          payload.channelId
+        )
+      ) {
+        return;
+      }
+
+      const resolvedPayload = {
+        ...payload,
+        authorAvatar: resolveAvatarForNotification(payload.authorAvatar),
+      };
+
       const desktopBridge = (
         window as unknown as {
           voskDesktop?: {
             isDesktop?: boolean;
-            showNotification?: (p: typeof payload) => Promise<boolean>;
+            showNotification?: (p: typeof resolvedPayload) => Promise<boolean>;
           };
         }
       ).voskDesktop;
@@ -7656,15 +7871,20 @@ export default function App() {
         typeof desktopBridge.showNotification === 'function' &&
         !isWindowFocused
       ) {
-        void desktopBridge.showNotification(payload).catch(() => undefined);
+        void desktopBridge.showNotification(resolvedPayload).catch(() => undefined);
       } else {
-        enqueueIncomingMessageToast(payload);
+        enqueueIncomingMessageToast(resolvedPayload);
       }
     };
 
     if (newDmItems.length > 0) {
-      playDirectMessageCue(audioMuted);
-      newDmItems.forEach((dm) => {
+      const unmutedDms = newDmItems.filter(
+        (dm) => !isThreadOrGlobalMuted('dm', dm.fromUid)
+      );
+      if (unmutedDms.length > 0) {
+        playDirectMessageCue(audioMuted);
+      }
+      unmutedDms.forEach((dm) => {
         const isViewingSameDm =
           isChatViewVisible &&
           isWindowFocused &&
@@ -7723,14 +7943,19 @@ export default function App() {
     });
 
     if (newMentionStubs.length > 0) {
+      const unmutedMentions = newMentionStubs.filter(
+        (m) => !isThreadOrGlobalMuted('channel', m.authorId, m.serverId, m.channelId)
+      );
       const latestMention = newMentionStubs[newMentionStubs.length - 1];
       const latestSrv = servers.find((s) => s.id === latestMention.serverId);
       const latestTc =
         latestSrv?.textChannels.find((t) => t.id === latestMention.channelId) ??
         latestSrv?.voiceChannels.find((v) => v.id === latestMention.channelId);
 
-      playEveryoneMentionCue(audioMuted);
-      if (isWindowFocused) {
+      if (unmutedMentions.length > 0) {
+        playEveryoneMentionCue(audioMuted);
+      }
+      if (isWindowFocused && unmutedMentions.length > 0) {
         setMentionToast({
           id: latestMention.id,
           serverId: latestMention.serverId,
@@ -7744,7 +7969,7 @@ export default function App() {
         });
       }
 
-      newMentionStubs.forEach((mStub) => {
+      unmutedMentions.forEach((mStub) => {
         const srv = servers.find((s) => s.id === mStub.serverId);
         const tc =
           srv?.textChannels.find((t) => t.id === mStub.channelId) ??
@@ -7774,14 +7999,19 @@ export default function App() {
         }
       });
 
-      if (document.hidden) {
+      if (document.hidden && unmutedMentions.length > 0) {
         document.title = latestMention.hasEveryone
           ? `(@everyone) ${latestSrv?.name ?? 'Voskchat'}`
           : `(@${selfMember.username}) ${latestSrv?.name ?? 'Voskchat'}`;
       }
     } else if (newBackgroundStubs.length > 0) {
-      playChatMessageCue(audioMuted, false);
-      newBackgroundStubs.forEach((bStub) => {
+      const unmutedBackground = newBackgroundStubs.filter(
+        (b) => !isThreadOrGlobalMuted('channel', b.authorId, b.serverId, b.channelId)
+      );
+      if (unmutedBackground.length > 0) {
+        playChatMessageCue(audioMuted, false);
+      }
+      unmutedBackground.forEach((bStub) => {
         const srv = servers.find((s) => s.id === bStub.serverId);
         const tc =
           srv?.textChannels.find((t) => t.id === bStub.channelId) ??
@@ -7805,7 +8035,16 @@ export default function App() {
         }
       });
     } else if (newActiveChatStub) {
-      playChatMessageCue(audioMuted, true);
+      if (
+        !isThreadOrGlobalMuted(
+          'channel',
+          newActiveChatStub.authorId,
+          newActiveChatStub.serverId,
+          newActiveChatStub.channelId
+        )
+      ) {
+        playChatMessageCue(audioMuted, true);
+      }
     }
   }, [
     authReady,
@@ -7824,6 +8063,7 @@ export default function App() {
     allMembersWithSelf,
     blockedUidSet,
     enqueueIncomingMessageToast,
+    isThreadOrGlobalMuted,
   ]);
 
   useEffect(() => {
@@ -8252,8 +8492,34 @@ export default function App() {
         const merged = new Set([...readNotifIds, ...notificationItems.map((i) => i.id)]);
         persistReadNotifIds(Array.from(merged));
       },
+      isSilenced: isNotificationsGloballySilenced,
+      mutedThreadCount: notificationMutePrefs.mutedThreads.length,
+      onToggleSilence: () => {
+        persistNotificationMutePrefs((prev) => ({
+          ...prev,
+          globalMutedForever: !(
+            prev.globalMutedForever || prev.globalMutedUntilMs > Date.now()
+          ),
+          globalMutedUntilMs: 0,
+        }));
+      },
+      onClearAllMutes: () => {
+        persistNotificationMutePrefs(() => ({
+          globalMutedForever: false,
+          globalMutedUntilMs: 0,
+          mutedThreads: [],
+        }));
+      },
     }),
-    [notificationItems, isNotifOpen, readNotifIds, persistReadNotifIds]
+    [
+      notificationItems,
+      isNotifOpen,
+      readNotifIds,
+      persistReadNotifIds,
+      isNotificationsGloballySilenced,
+      notificationMutePrefs.mutedThreads.length,
+      persistNotificationMutePrefs,
+    ]
   );
 
   const handleSaveProfile = async (draft: OnboardingDraft) => {
@@ -10372,6 +10638,16 @@ export default function App() {
     }
   };
 
+  notificationReplyHandlerRef.current = (payload) => {
+    const clean = (payload.text || '').trim();
+    if (!clean) return;
+    if (payload.kind === 'dm' && payload.authorUid) {
+      handleSendDm(payload.authorUid, clean);
+    } else if (payload.serverId && payload.channelId) {
+      handleSendServerMessage(payload.serverId, payload.channelId, clean);
+    }
+  };
+
   const handleEditDmMessage = (messageId: string, nextContent: string) => {
     const clean = nextContent.trim();
     if (!clean) return;
@@ -12361,6 +12637,24 @@ export default function App() {
             }
           }}
           onDismiss={dismissIncomingMessageToast}
+          onQuickReply={(target, text) => {
+            notificationReplyHandlerRef.current({
+              kind: target.kind,
+              authorUid: target.authorUid,
+              serverId: target.serverId,
+              channelId: target.channelId,
+              text,
+            });
+          }}
+          onMute={(target, scope) => {
+            applyNotificationMute({
+              scope,
+              kind: target.kind,
+              authorUid: target.authorUid,
+              serverId: target.serverId,
+              channelId: target.channelId,
+            });
+          }}
         />
 
         {appNoticeToast && (

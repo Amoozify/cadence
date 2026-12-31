@@ -17,8 +17,14 @@ export interface DesktopUpdateStatus {
 
 interface DesktopUpdateBridge {
   isDesktop?: boolean;
+  getVersion?: () => Promise<string>;
   getUpdateStatus?: () => Promise<DesktopUpdateStatus>;
-  installUpdate?: () => Promise<{ ok: boolean; error?: string }>;
+  installUpdate?: (candidate?: {
+    url?: string | null;
+    version?: string | null;
+    name?: string | null;
+    size?: number | null;
+  }) => Promise<{ ok: boolean; error?: string }>;
   dismissUpdate?: () => Promise<boolean>;
   onUpdateStatus?: (cb: (status: DesktopUpdateStatus) => void) => () => void;
 }
@@ -30,6 +36,22 @@ function getUpdateBridge(): DesktopUpdateBridge | null {
   if (!bridge?.isDesktop) return null;
   if (typeof bridge.onUpdateStatus !== 'function') return null;
   return bridge;
+}
+
+function parseSemverTuple(raw?: string | null): number[] {
+  if (!raw) return [0, 0, 0];
+  const cleaned = raw.trim().replace(/^v/i, '').split('-')[0];
+  const parts = cleaned.split('.').map((p) => Number.parseInt(p, 10));
+  return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
+}
+
+function isNewerSemver(candidate?: string | null, current?: string | null): boolean {
+  const a = parseSemverTuple(candidate);
+  const b = parseSemverTuple(current);
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] !== b[i]) return a[i] > b[i];
+  }
+  return false;
 }
 
 function formatMb(bytes?: number | null): string | null {
@@ -45,18 +67,66 @@ export const DesktopUpdateBanner: React.FC = () => {
   useEffect(() => {
     if (!bridge) return;
     let mounted = true;
+    let installedVersion = '1.0.0';
 
-    bridge
-      .getUpdateStatus?.()
-      .then((initial) => {
-        if (mounted && initial) {
-          setStatus(initial);
-          if (initial.state === 'available' && !initial.dismissed) {
-            setLocalDismissed(false);
-          }
+    Promise.resolve(bridge.getVersion?.())
+      .then((ver) => {
+        if (mounted && typeof ver === 'string' && ver.trim()) {
+          installedVersion = ver.trim();
         }
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (!mounted) return;
+        bridge
+          .getUpdateStatus?.()
+          .then((initial) => {
+            if (mounted && initial) {
+              setStatus(initial);
+              if (initial.state === 'available' && !initial.dismissed) {
+                setLocalDismissed(false);
+              }
+            }
+          })
+          .catch(() => undefined);
+
+        fetch('/api/desktop/download?meta=1', { cache: 'no-store' })
+          .then((res) => (res.ok ? res.json() : null))
+          .then(
+            (
+              meta: {
+                available?: boolean;
+                version?: string | null;
+                url?: string | null;
+                name?: string | null;
+                size?: number | null;
+              } | null
+            ) => {
+              if (!mounted || !meta?.available || !meta.version) return;
+              if (isNewerSemver(meta.version, installedVersion)) {
+                setStatus((prev) => {
+                  if (
+                    prev?.state === 'downloading' ||
+                    prev?.state === 'installing' ||
+                    prev?.state === 'available' ||
+                    prev?.state === 'error'
+                  ) {
+                    return prev;
+                  }
+                  return {
+                    state: 'available',
+                    currentVersion: installedVersion,
+                    version: meta.version,
+                    name: meta.name ?? null,
+                    size: typeof meta.size === 'number' ? meta.size : null,
+                    url: meta.url ?? null,
+                  };
+                });
+              }
+            }
+          )
+          .catch(() => undefined);
+      });
 
     const unsubscribe = bridge.onUpdateStatus?.((next) => {
       if (!mounted || !next) return;
@@ -109,7 +179,12 @@ export const DesktopUpdateBanner: React.FC = () => {
     : null;
 
   const handleUpdate = () => {
-    void bridge?.installUpdate?.();
+    void bridge?.installUpdate?.({
+      url: status.url ?? null,
+      version: status.version ?? null,
+      name: status.name ?? null,
+      size: status.size ?? null,
+    });
   };
 
   const handleDismiss = () => {

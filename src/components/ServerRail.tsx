@@ -132,7 +132,12 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           getUpdateStatus?: () => Promise<DesktopUpdateStatus>;
           checkForUpdate?: () => Promise<DesktopUpdateStatus>;
           onUpdateStatus?: (cb: (status: DesktopUpdateStatus) => void) => () => void;
-          installUpdate?: () => Promise<{ ok: boolean; error?: string }>;
+          installUpdate?: (candidate?: {
+            url?: string | null;
+            version?: string | null;
+            name?: string | null;
+            size?: number | null;
+          }) => Promise<{ ok: boolean; error?: string }>;
         };
       }
     ).voskDesktop;
@@ -173,7 +178,11 @@ export const ServerRail: React.FC<ServerRailProps> = ({
         if (!mounted || !meta?.available || !meta.version) return;
         if (isNewer(meta.version, installedVersion)) {
           setDesktopUpdateStatus((prev) => {
-            if (prev?.state === 'downloading' || prev?.state === 'installing') {
+            if (
+              prev?.state === 'downloading' ||
+              prev?.state === 'installing' ||
+              prev?.state === 'error'
+            ) {
               return prev;
             }
             return {
@@ -250,7 +259,12 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       window as unknown as {
         voskDesktop?: {
           checkForUpdate?: () => Promise<DesktopUpdateStatus>;
-          installUpdate?: () => Promise<{ ok: boolean; error?: string }>;
+          installUpdate?: (candidate?: {
+            url?: string | null;
+            version?: string | null;
+            name?: string | null;
+            size?: number | null;
+          }) => Promise<{ ok: boolean; error?: string }>;
         };
       }
     ).voskDesktop;
@@ -258,14 +272,38 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       onOpenDownloadDesktop?.();
       return;
     }
+    const candidate = {
+      url: desktopUpdateStatus.url ?? null,
+      version: desktopUpdateStatus.version ?? null,
+      name: desktopUpdateStatus.name ?? null,
+      size: desktopUpdateStatus.size ?? null,
+    };
     try {
-      await bridge.checkForUpdate?.();
-      const result = await bridge.installUpdate();
+      const result = await bridge.installUpdate(candidate);
       if (result && !result.ok) {
-        onOpenDownloadDesktop?.();
+        setDesktopUpdateStatus((prev) =>
+          prev
+            ? {
+                ...prev,
+                state: 'error',
+                error: result.error || 'Update download failed. Click to retry.',
+              }
+            : prev
+        );
       }
-    } catch {
-      onOpenDownloadDesktop?.();
+    } catch (err) {
+      setDesktopUpdateStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              state: 'error',
+              error:
+                err instanceof Error
+                  ? err.message
+                  : 'Update download failed. Click to retry.',
+            }
+          : prev
+      );
     }
   };
 

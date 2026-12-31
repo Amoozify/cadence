@@ -26,7 +26,7 @@ contextBridge.exposeInMainWorld('voskDesktop', {
   },
   getUpdateStatus: () => ipcRenderer.invoke('vosk:get-update-status'),
   checkForUpdate: () => ipcRenderer.invoke('vosk:check-for-update'),
-  installUpdate: () => ipcRenderer.invoke('vosk:install-update'),
+  installUpdate: (candidate) => ipcRenderer.invoke('vosk:install-update', candidate ?? null),
   dismissUpdate: () => ipcRenderer.invoke('vosk:dismiss-update'),
   onUpdateStatus: (callback) => {
     if (typeof callback !== 'function') return () => {};
@@ -57,5 +57,17 @@ contextBridge.exposeInMainWorld('voskDesktop', {
     const handler = (_event, payload) => callback(payload);
     ipcRenderer.on('vosk:notification-clicked', handler);
     return () => ipcRenderer.removeListener('vosk:notification-clicked', handler);
+  },
+  onNotificationReply: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('vosk:notification-reply', handler);
+    return () => ipcRenderer.removeListener('vosk:notification-reply', handler);
+  },
+  onNotificationMute: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('vosk:notification-mute', handler);
+    return () => ipcRenderer.removeListener('vosk:notification-mute', handler);
   },
 });

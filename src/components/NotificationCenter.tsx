@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import {
   AtSign,
   Bell,
+  BellOff,
   Check,
   CheckCheck,
   Gift,
@@ -37,6 +38,10 @@ interface NotificationsContextValue {
   setOpen: (open: boolean) => void;
   markAllRead: () => void;
   markRead: (id: string) => void;
+  isSilenced?: boolean;
+  mutedThreadCount?: number;
+  onToggleSilence?: () => void;
+  onClearAllMutes?: () => void;
 }
 
 const NotificationsContext = createContext<NotificationsContextValue | null>(null);
@@ -64,16 +69,22 @@ export const HeaderNotificationBell: React.FC<{ className?: string }> = ({
       onClick={ctx.toggleOpen}
       aria-label={`Notifications${ctx.unreadCount > 0 ? ` (${ctx.unreadCount} unread)` : ''}`}
       aria-expanded={ctx.isOpen}
-      title="Notifications"
+      title={ctx.isSilenced ? 'Notifications (Silenced)' : 'Notifications'}
       className={`ink-btn relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all duration-150 hover:-translate-y-0.5 ${
         ctx.isOpen
           ? 'bg-[#FDE047] text-[#11131C]'
-          : ctx.unreadCount > 0
-            ? 'bg-[#FF6B9E] text-[#11131C]'
-            : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
+          : ctx.isSilenced
+            ? 'bg-[#F59E0B]/25 text-[#F59E0B] dark:bg-[#F59E0B]/20 dark:text-[#FDE68A]'
+            : ctx.unreadCount > 0
+              ? 'bg-[#FF6B9E] text-[#11131C]'
+              : 'bg-[#ECEEFF] text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
       } ${className}`}
     >
-      <Bell className="h-4 w-4 stroke-[2.35]" />
+      {ctx.isSilenced ? (
+        <BellOff className="h-4 w-4 stroke-[2.35]" />
+      ) : (
+        <Bell className="h-4 w-4 stroke-[2.35]" />
+      )}
       {ctx.unreadCount > 0 && (
         <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[9px] font-extrabold leading-none text-white tabular-nums shadow-[1px_1px_0px_#06070C]">
           {ctx.unreadCount > 99 ? '99+' : ctx.unreadCount}
@@ -188,6 +199,30 @@ export const NotificationDrawer: React.FC = () => {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {ctx.onToggleSilence && (
+              <button
+                type="button"
+                onClick={ctx.onToggleSilence}
+                title={ctx.isSilenced ? 'Unmute notifications' : 'Silence notifications'}
+                className={`inline-flex h-8 items-center gap-1 rounded-xl border-2 border-[#11131C] px-2.5 text-[11px] font-extrabold shadow-[2px_2px_0px_#11131C] transition-transform hover:-translate-y-0.5 ${
+                  ctx.isSilenced
+                    ? 'bg-[#11131C] text-[#FDE047]'
+                    : 'bg-white text-[#11131C]'
+                }`}
+              >
+                {ctx.isSilenced ? (
+                  <>
+                    <Bell className="h-3.5 w-3.5" />
+                    <span>Unmute</span>
+                  </>
+                ) : (
+                  <>
+                    <BellOff className="h-3.5 w-3.5" />
+                    <span>Silent</span>
+                  </>
+                )}
+              </button>
+            )}
             {ctx.unreadCount > 0 && (
               <button
                 type="button"
@@ -208,6 +243,28 @@ export const NotificationDrawer: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {(ctx.isSilenced || (ctx.mutedThreadCount ?? 0) > 0) && (
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#11131C]/15 bg-[#FEF3C7] px-3.5 py-2 text-[11px] font-bold text-[#78350F] dark:border-[#252A42] dark:bg-[#2A2212] dark:text-[#FDE68A]">
+            <span className="flex items-center gap-1.5 truncate">
+              <BellOff className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">
+                {ctx.isSilenced
+                  ? 'Notifications are silenced'
+                  : `${ctx.mutedThreadCount} muted chat${ctx.mutedThreadCount === 1 ? '' : 's'}`}
+              </span>
+            </span>
+            {ctx.onClearAllMutes && (
+              <button
+                type="button"
+                onClick={ctx.onClearAllMutes}
+                className="shrink-0 rounded-lg border border-[#11131C]/30 bg-white/80 px-2 py-0.5 text-[10px] font-extrabold text-[#11131C] hover:bg-white dark:bg-[#16192A] dark:text-[#FDE68A]"
+              >
+                Unmute all
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Filter Chips */}
         <div className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b-2 border-[#11131C]/15 bg-[#ECEEFF] px-3 py-2 dark:border-[#252A42] dark:bg-[#121522]">

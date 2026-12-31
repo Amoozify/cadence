@@ -42,6 +42,8 @@ const UPDATE_CHECK_DELAY_MS = 4000;
 const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const GITHUB_LATEST_RELEASE_API =
   'https://api.github.com/repos/Amoozify/cadence/releases/latest';
+const GITHUB_RELEASES_LIST_API =
+  'https://api.github.com/repos/Amoozify/cadence/releases?per_page=5';
 
 let mainWindow = null;
 let splashWindow = null;
@@ -73,12 +75,14 @@ let toastWindow = null;
 let toastWindowReady = false;
 let toastPendingPayloads = [];
 let toastItems = new Map();
-const TOAST_WIDTH = 340;
-const TOAST_CARD_HEIGHT = 74;
+let toastDesiredHeight = 0;
+const toastFocusIds = new Set();
+const TOAST_WIDTH = 376;
+const TOAST_CARD_HEIGHT = 104;
 const TOAST_GAP = 8;
 const TOAST_PADDING = 16;
 const TOAST_MAX_STACK = 4;
-const TOAST_DURATION_MS = 6000;
+const TOAST_DURATION_MS = 6500;
 
 function readConfigFile() {
   try {
@@ -346,7 +350,7 @@ function fetchJsonWithRedirects(urlStr, headers = {}, redirectsLeft = 5) {
           'User-Agent': 'Voskchat-Desktop-Updater',
           ...headers,
         },
-        timeout: 10000,
+        timeout: 15000,
       },
       (res) => {
         const status = res.statusCode || 0;
@@ -434,6 +438,27 @@ async function fetchLatestDesktopReleaseInfo() {
       };
     }
   } catch {
+    // Fall through to releases list check
+  }
+
+  try {
+    const releases = await fetchJsonWithRedirects(GITHUB_RELEASES_LIST_API, {
+      Accept: 'application/vnd.github+json',
+    });
+    if (Array.isArray(releases)) {
+      for (const release of releases) {
+        const asset = pickExeAssetFromRelease(release);
+        if (asset && release.tag_name) {
+          return {
+            url: String(asset.browser_download_url),
+            version: String(release.tag_name),
+            name: String(asset.name || 'Voskchat-Setup.exe'),
+            size: typeof asset.size === 'number' ? asset.size : null,
+          };
+        }
+      }
+    }
+  } catch {
     // Offline or no releases yet
   }
   return null;
@@ -479,12 +504,32 @@ async function checkForDesktopUpdate() {
   return getUpdateSnapshot();
 }
 
+function isValidWindowsExecutable(filePath) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const header = Buffer.alloc(2);
+    const bytesRead = fs.readSync(fd, header, 0, 2, 0);
+    return bytesRead === 2 && header[0] === 0x4d && header[1] === 0x5a;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Ignore close errors
+      }
+    }
+  }
+}
+
 function downloadFileWithRedirects(
   urlStr,
   destPath,
   appUrl,
   onProgress,
-  redirectsLeft = 6
+  redirectsLeft = 8
 ) {
   return new Promise((resolve, reject) => {
     if (!isAllowedUpdateUrl(urlStr, appUrl)) {
@@ -493,11 +538,36 @@ function downloadFileWithRedirects(
     }
     const parsed = new URL(urlStr);
     const client = parsed.protocol === 'https:' ? https : http;
+    const partPath = `${destPath}.part`;
+    let settled = false;
+
+    const cleanupPart = () => {
+      try {
+        if (fs.existsSync(partPath)) fs.unlinkSync(partPath);
+      } catch {
+        // Ignore cleanup errors
+      }
+    };
+
+    const fail = (err, fileStream) => {
+      if (settled) return;
+      settled = true;
+      if (fileStream) {
+        try {
+          fileStream.destroy();
+        } catch {
+          // Ignore destroy errors
+        }
+      }
+      cleanupPart();
+      reject(err);
+    };
+
     const req = client.get(
       parsed,
       {
         headers: { 'User-Agent': 'Voskchat-Desktop-Updater' },
-        timeout: 60000,
+        timeout: 90000,
       },
       (res) => {
         const status = res.statusCode || 0;
@@ -522,14 +592,16 @@ function downloadFileWithRedirects(
         }
         if (status < 200 || status >= 300) {
           res.resume();
-          reject(new Error(`Download failed (HTTP ${status}).`));
+          fail(new Error(`Download failed (HTTP ${status}).`));
           return;
         }
 
         const total = Number.parseInt(String(res.headers['content-length'] || '0'), 10) || 0;
         let received = 0;
         let lastEmit = 0;
-        const fileStream = fs.createWriteStream(destPath);
+        let streamAborted = false;
+        cleanupPart();
+        const fileStream = fs.createWriteStream(partPath);
 
         res.on('data', (chunk) => {
           received += chunk.length;
@@ -540,44 +612,191 @@ function downloadFileWithRedirects(
           }
         });
 
+        res.on('aborted', () => {
+          streamAborted = true;
+          fail(new Error('Update download was interrupted. Please retry.'), fileStream);
+        });
+
+        res.on('error', (err) => {
+          streamAborted = true;
+          fail(err, fileStream);
+        });
+
         res.pipe(fileStream);
 
         fileStream.on('finish', () => {
+          if (settled || streamAborted) return;
           fileStream.close(() => {
-            if (received < 100 * 1024) {
-              fs.unlink(destPath, () => undefined);
-              reject(new Error('Downloaded installer looks incomplete.'));
+            if (settled) return;
+            if (received < 512 * 1024 || (total > 0 && received !== total)) {
+              fail(new Error('Downloaded installer was incomplete. Please retry.'));
               return;
             }
+            if (!isValidWindowsExecutable(partPath)) {
+              fail(new Error('Downloaded file is not a valid Windows installer.'));
+              return;
+            }
+            try {
+              if (fs.existsSync(destPath)) {
+                fs.unlinkSync(destPath);
+              }
+              fs.renameSync(partPath, destPath);
+            } catch (renameErr) {
+              fail(renameErr);
+              return;
+            }
+            settled = true;
             resolve({ destPath, received });
           });
         });
 
         fileStream.on('error', (err) => {
-          fs.unlink(destPath, () => undefined);
-          reject(err);
+          fail(err, fileStream);
         });
       }
     );
 
     req.on('timeout', () => {
-      req.destroy(new Error('Download timed out.'));
+      req.destroy(new Error('Download timed out. Please retry.'));
     });
     req.on('error', (err) => {
-      fs.unlink(destPath, () => undefined);
-      reject(err);
+      fail(err);
     });
   });
 }
 
-async function downloadAndInstallUpdate() {
+function launchWindowsSilentUpdater(installerPath) {
+  const tempDir = app.getPath('temp');
+  const scriptPath = path.join(tempDir, `voskchat-apply-update-${process.pid}.ps1`);
+  const currentExe = app.isPackaged ? app.getPath('exe') : '';
+  const psScript = [
+    'param(',
+    '  [int]$TargetPid,',
+    '  [string]$InstallerPath,',
+    '  [string]$ExePath',
+    ')',
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    'for ($i = 0; $i -lt 60; $i++) {',
+    '  $p = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue',
+    '  if (-not $p) { break }',
+    '  Start-Sleep -Milliseconds 250',
+    '}',
+    'if ($ExePath) {',
+    '  Get-Process | Where-Object { $_.Path -eq $ExePath } | Stop-Process -Force -ErrorAction SilentlyContinue',
+    '  Start-Sleep -Milliseconds 400',
+    '}',
+    "$installArgs = @('/S')",
+    'try {',
+    '  $inst = Start-Process -FilePath $InstallerPath -ArgumentList $installArgs -PassThru -Wait',
+    '} catch {',
+    '  Start-Process -FilePath $InstallerPath -ArgumentList $installArgs -Wait',
+    '}',
+    'Start-Sleep -Milliseconds 500',
+    '$launchExe = $null',
+    '$candidates = @(',
+    '  $ExePath,',
+    "  (Join-Path $env:LOCALAPPDATA 'Programs\\Voskchat\\Voskchat.exe'),",
+    "  (Join-Path $env:ProgramFiles 'Voskchat\\Voskchat.exe'),",
+    "  (Join-Path ${env:ProgramFiles(x86)} 'Voskchat\\Voskchat.exe')",
+    ')',
+    'foreach ($c in $candidates) {',
+    '  if ($c -and (Test-Path -LiteralPath $c)) {',
+    '    $launchExe = $c',
+    '    break',
+    '  }',
+    '}',
+    'if ($launchExe) {',
+    '  Start-Process -FilePath $launchExe',
+    '}',
+    'Remove-Item -LiteralPath $InstallerPath -Force -ErrorAction SilentlyContinue',
+    'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue',
+  ].join('\r\n');
+
+  // Write UTF-8 with BOM so Windows PowerShell 5.1 handles Unicode paths accurately.
+  fs.writeFileSync(scriptPath, `\uFEFF${psScript}`, 'utf8');
+
+  const powershellExe = path.join(
+    process.env.SystemRoot || 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe'
+  );
+  const command = fs.existsSync(powershellExe) ? powershellExe : 'powershell.exe';
+  const args = [
+    '-NoProfile',
+    '-NonInteractive',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-WindowStyle',
+    'Hidden',
+    '-File',
+    scriptPath,
+    '-TargetPid',
+    String(process.pid),
+    '-InstallerPath',
+    installerPath,
+    '-ExePath',
+    currentExe,
+  ];
+
+  const child = spawn(command, args, {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  child.unref();
+}
+
+async function downloadAndInstallUpdate(candidate = null) {
   if (isDownloadingUpdate || updateState.state === 'installing') {
     return { ok: false, error: 'Update is already in progress.' };
   }
-  const targetUrl = updateState.url;
-  const targetVersion = updateState.version;
+
   const appUrl = resolveAppUrl();
+  const currentVersion = app.getVersion();
+
+  if (!updateState.url || !updateState.version) {
+    await checkForDesktopUpdate();
+  }
+
+  let targetUrl = updateState.url;
+  let targetVersion = updateState.version;
+  let targetName = updateState.name;
+  let targetSize = updateState.size;
+
+  if (
+    (!targetUrl || !targetVersion || !isNewerVersion(targetVersion, currentVersion)) &&
+    candidate &&
+    typeof candidate === 'object' &&
+    typeof candidate.url === 'string' &&
+    typeof candidate.version === 'string' &&
+    isAllowedUpdateUrl(candidate.url, appUrl) &&
+    isNewerVersion(candidate.version, currentVersion)
+  ) {
+    targetUrl = candidate.url;
+    targetVersion = candidate.version;
+    targetName = typeof candidate.name === 'string' ? candidate.name : null;
+    targetSize = typeof candidate.size === 'number' ? candidate.size : null;
+    broadcastUpdateState({
+      state: 'available',
+      version: targetVersion,
+      name: targetName,
+      size: targetSize,
+      url: targetUrl,
+      progress: 0,
+      received: 0,
+      total: targetSize || 0,
+      error: null,
+    });
+  }
+
   if (!targetUrl || !targetVersion || !isAllowedUpdateUrl(targetUrl, appUrl)) {
+    broadcastUpdateState({
+      state: 'error',
+      progress: 0,
+      error: 'No valid update found right now. Please try again.',
+    });
     return { ok: false, error: 'No valid update available.' };
   }
 
@@ -588,22 +807,28 @@ async function downloadAndInstallUpdate() {
 
   isDownloadingUpdate = true;
   dismissedUpdateVersion = null;
-  const rawName = path.basename(updateState.name || `Voskchat-Setup-${normalizeVersionTag(targetVersion)}.exe`);
+  const rawName = path.basename(
+    targetName || `Voskchat-Setup-${normalizeVersionTag(targetVersion)}.exe`
+  );
   const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_') || 'Voskchat-Setup.exe';
   const installerName = safeName.toLowerCase().endsWith('.exe') ? safeName : `${safeName}.exe`;
   const destPath = path.join(app.getPath('temp'), installerName);
 
   broadcastUpdateState({
     state: 'downloading',
+    version: targetVersion,
+    name: installerName,
+    size: targetSize || updateState.size || null,
+    url: targetUrl,
     progress: 0,
     received: 0,
-    total: updateState.size || 0,
+    total: targetSize || updateState.size || 0,
     error: null,
   });
 
   try {
     await downloadFileWithRedirects(targetUrl, destPath, appUrl, (received, total) => {
-      const effectiveTotal = total || updateState.size || 0;
+      const effectiveTotal = total || targetSize || updateState.size || 0;
       const pct =
         effectiveTotal > 0
           ? Math.min(99, Math.round((received / effectiveTotal) * 100))
@@ -623,18 +848,30 @@ async function downloadAndInstallUpdate() {
       error: null,
     });
 
-    // Launch NSIS installer silently in place and relaunch Voskchat cleanly.
-    const child = spawn(destPath, ['/S', '--updated', '--force-run'], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    child.unref();
+    launchWindowsSilentUpdater(destPath);
 
     setTimeout(() => {
       isQuitting = true;
+      clearSplashTimers();
+      clearUpdateTimers();
+      closeSplashWindow();
+      closeToastWindow();
+      if (tray) {
+        try {
+          tray.destroy();
+        } catch {
+          // Ignore tray cleanup errors
+        }
+        tray = null;
+      }
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.destroy();
+      }
       app.quit();
-    }, 650);
+      setTimeout(() => {
+        app.exit(0);
+      }, 1500);
+    }, 350);
 
     return { ok: true };
   } catch (err) {
@@ -936,7 +1173,7 @@ function createTray() {
 function sanitizeToastAvatar(raw) {
   if (typeof raw !== 'string') return '';
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 100000) return '';
+  if (!trimmed || trimmed.length > 500000) return '';
   if (
     trimmed.startsWith('https://') ||
     trimmed.startsWith('http://') ||
@@ -944,19 +1181,28 @@ function sanitizeToastAvatar(raw) {
   ) {
     return trimmed;
   }
+  if (trimmed.startsWith('/')) {
+    try {
+      return new URL(trimmed, resolveAppUrl()).toString();
+    } catch {
+      return '';
+    }
+  }
   return '';
 }
 
 function computeToastWindowHeight(count) {
   const safeCount = Math.max(1, Math.min(TOAST_MAX_STACK, count));
-  return safeCount * TOAST_CARD_HEIGHT + (safeCount - 1) * TOAST_GAP + TOAST_PADDING;
+  const fallback = safeCount * TOAST_CARD_HEIGHT + (safeCount - 1) * TOAST_GAP + TOAST_PADDING;
+  return Math.max(fallback, toastDesiredHeight || 0);
 }
 
 function positionToastWindow(count) {
   if (!toastWindow || toastWindow.isDestroyed()) return;
   const display = screen.getPrimaryDisplay();
   const area = display?.workArea || { x: 0, y: 0, width: 1280, height: 720 };
-  const height = computeToastWindowHeight(count || toastItems.size || 1);
+  const rawHeight = computeToastWindowHeight(count || toastItems.size || 1);
+  const height = Math.max(96, Math.min(Math.max(240, area.height - 24), rawHeight));
   const x = Math.round(area.x + area.width - TOAST_WIDTH - 12);
   const y = Math.round(area.y + area.height - height - 12);
   toastWindow.setBounds({ x, y, width: TOAST_WIDTH, height }, false);
@@ -977,7 +1223,7 @@ function scheduleItemAutoHide(id, ms) {
   entry.timerStartedAt = Date.now();
   entry.timer = setTimeout(() => {
     entry.timer = null;
-    if (!entry.hovered) {
+    if (!entry.hovered && !entry.focused) {
       dismissDesktopToastItem(id, false);
     }
   }, entry.remainingMs);
@@ -989,11 +1235,20 @@ function dismissDesktopToastItem(id, immediate = false) {
     clearItemTimer(entry);
     toastItems.delete(id);
   }
+  toastFocusIds.delete(String(id));
+  if (toastFocusIds.size === 0 && toastWindow && !toastWindow.isDestroyed()) {
+    try {
+      toastWindow.setFocusable(false);
+    } catch {
+      // Ignore on unsupported platforms
+    }
+  }
   if (!toastWindow || toastWindow.isDestroyed()) return;
   if (!immediate) {
     toastWindow.webContents.send('vosk:toast-remove', id);
   }
   if (toastItems.size === 0 && toastPendingPayloads.length === 0) {
+    toastDesiredHeight = 0;
     const hideDelay = immediate ? 0 : 280;
     setTimeout(() => {
       if (
@@ -1019,6 +1274,8 @@ function closeToastWindow() {
     clearItemTimer(entry);
   }
   toastItems.clear();
+  toastFocusIds.clear();
+  toastDesiredHeight = 0;
   toastPendingPayloads = [];
   if (toastWindow && !toastWindow.isDestroyed()) {
     toastWindow.destroy();
@@ -1099,6 +1356,7 @@ function dispatchToastPayload(payload) {
     payload,
     timer: null,
     hovered: false,
+    focused: false,
     remainingMs: payload.durationMs || TOAST_DURATION_MS,
     timerStartedAt: Date.now(),
   });
@@ -1125,7 +1383,7 @@ function showDesktopToast(rawPayload) {
         ? rawPayload.authorStatus
         : 'online',
     contextLabel: String(rawPayload.contextLabel || 'Direct Message').slice(0, 80),
-    preview: String(rawPayload.preview || 'Sent a message').slice(0, 180),
+    preview: String(rawPayload.preview || 'Sent a message').slice(0, 240),
     serverId: rawPayload.serverId ? String(rawPayload.serverId).slice(0, 128) : null,
     channelId: rawPayload.channelId ? String(rawPayload.channelId).slice(0, 128) : null,
     durationMs: TOAST_DURATION_MS,
@@ -1181,7 +1439,9 @@ function registerIpc() {
   ipcMain.handle('vosk:get-version', () => app.getVersion());
   ipcMain.handle('vosk:get-update-status', () => getUpdateSnapshot());
   ipcMain.handle('vosk:check-for-update', () => checkForDesktopUpdate());
-  ipcMain.handle('vosk:install-update', () => downloadAndInstallUpdate());
+  ipcMain.handle('vosk:install-update', (_event, candidate) =>
+    downloadAndInstallUpdate(candidate)
+  );
   ipcMain.handle('vosk:dismiss-update', () => {
     if (updateState.version) {
       dismissedUpdateVersion = updateState.version;
@@ -1248,7 +1508,7 @@ function registerIpc() {
     const entry = toastItems.get(String(id));
     if (!entry) return;
     entry.hovered = Boolean(hovered);
-    if (entry.hovered) {
+    if (entry.hovered || entry.focused) {
       if (entry.timer) {
         const elapsed = Date.now() - entry.timerStartedAt;
         entry.remainingMs = Math.max(800, entry.remainingMs - elapsed);
@@ -1258,10 +1518,99 @@ function registerIpc() {
       scheduleItemAutoHide(String(id), entry.remainingMs);
     }
   });
+  ipcMain.on('vosk:toast-focus', (_event, id, active) => {
+    const key = id ? String(id) : '';
+    const isActive = Boolean(active);
+    if (key) {
+      const entry = toastItems.get(key);
+      if (entry) {
+        entry.focused = isActive;
+        if (isActive) {
+          if (entry.timer) {
+            const elapsed = Date.now() - entry.timerStartedAt;
+            entry.remainingMs = Math.max(1500, entry.remainingMs - elapsed);
+            clearItemTimer(entry);
+          }
+        } else if (!entry.hovered && toastWindow && !toastWindow.isDestroyed() && toastWindow.isVisible()) {
+          scheduleItemAutoHide(key, Math.max(2500, entry.remainingMs));
+        }
+      }
+      if (isActive) {
+        toastFocusIds.add(key);
+      } else {
+        toastFocusIds.delete(key);
+      }
+    }
+    if (toastWindow && !toastWindow.isDestroyed()) {
+      try {
+        if (toastFocusIds.size > 0) {
+          toastWindow.setFocusable(true);
+          toastWindow.focus();
+        } else {
+          toastWindow.setFocusable(false);
+        }
+      } catch {
+        // Ignore on platforms where setFocusable is unsupported
+      }
+    }
+  });
+  ipcMain.on('vosk:toast-reply', (_event, payload) => {
+    if (!payload || typeof payload !== 'object') return;
+    const text = typeof payload.text === 'string' ? payload.text.trim().slice(0, 2000) : '';
+    if (!text) return;
+    const id = payload.id ? String(payload.id) : '';
+    if (id) {
+      toastFocusIds.delete(id);
+    }
+    if (toastFocusIds.size === 0 && toastWindow && !toastWindow.isDestroyed()) {
+      try {
+        toastWindow.setFocusable(false);
+      } catch {
+        // Ignore
+      }
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('vosk:notification-reply', {
+        id,
+        kind: payload.kind === 'channel' ? 'channel' : 'dm',
+        authorUid: payload.authorUid ? String(payload.authorUid).slice(0, 128) : '',
+        serverId: payload.serverId ? String(payload.serverId).slice(0, 128) : null,
+        channelId: payload.channelId ? String(payload.channelId).slice(0, 128) : null,
+        text,
+      });
+    }
+  });
+  ipcMain.on('vosk:toast-mute', (_event, payload) => {
+    if (!payload || typeof payload !== 'object') return;
+    const scope =
+      payload.scope === '1h' || payload.scope === 'forever' ? payload.scope : 'thread';
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('vosk:notification-mute', {
+        scope,
+        kind: payload.kind === 'channel' ? 'channel' : 'dm',
+        authorUid: payload.authorUid ? String(payload.authorUid).slice(0, 128) : '',
+        authorName: payload.authorName ? String(payload.authorName).slice(0, 80) : '',
+        contextLabel: payload.contextLabel ? String(payload.contextLabel).slice(0, 80) : '',
+        serverId: payload.serverId ? String(payload.serverId).slice(0, 128) : null,
+        channelId: payload.channelId ? String(payload.channelId).slice(0, 128) : null,
+      });
+    }
+  });
+  ipcMain.on('vosk:toast-resize', (_event, height) => {
+    if (!toastWindow || toastWindow.isDestroyed()) return;
+    const parsed = Math.ceil(Number(height) || 0);
+    if (parsed > 0) {
+      toastDesiredHeight = parsed;
+      if (toastItems.size > 0) {
+        positionToastWindow(toastItems.size);
+      }
+    }
+  });
   ipcMain.on('vosk:toast-count', (_event, count) => {
     if (!toastWindow || toastWindow.isDestroyed()) return;
     const n = Math.max(0, Number(count) || 0);
     if (n === 0 && toastItems.size === 0 && toastPendingPayloads.length === 0) {
+      toastDesiredHeight = 0;
       toastWindow.hide();
     } else if (n > 0) {
       positionToastWindow(n);
@@ -1348,6 +1697,14 @@ if (!gotSingleInstanceLock) {
     clearUpdateTimers();
     closeSplashWindow();
     closeToastWindow();
+    if (tray) {
+      try {
+        tray.destroy();
+      } catch {
+        // Ignore tray cleanup errors
+      }
+      tray = null;
+    }
     if (gameDetector) {
       gameDetector.stop();
     }

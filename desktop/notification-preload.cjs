@@ -22,5 +22,9 @@ contextBridge.exposeInMainWorld('voskToast', {
   click: (id) => ipcRenderer.send('vosk:toast-click', id),
   dismiss: (id) => ipcRenderer.send('vosk:toast-dismiss', id),
   setHover: (id, hovered) => ipcRenderer.send('vosk:toast-hover', id, Boolean(hovered)),
+  setFocusable: (id, active) => ipcRenderer.send('vosk:toast-focus', id, Boolean(active)),
+  reply: (payload) => ipcRenderer.send('vosk:toast-reply', payload),
+  mute: (payload) => ipcRenderer.send('vosk:toast-mute', payload),
   notifyCount: (count) => ipcRenderer.send('vosk:toast-count', Number(count) || 0),
+  reportHeight: (height) => ipcRenderer.send('vosk:toast-resize', Number(height) || 0),
 });

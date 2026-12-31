@@ -116,8 +116,49 @@ export const DownloadDesktopModal: React.FC<DownloadDesktopModalProps> = ({
 
   if (!open) return null;
 
+  const desktopBridge =
+    typeof window !== 'undefined'
+      ? (
+          window as unknown as {
+            voskDesktop?: {
+              isDesktop?: boolean;
+              installUpdate?: (candidate?: {
+                url?: string | null;
+                version?: string | null;
+                name?: string | null;
+                size?: number | null;
+              }) => Promise<{ ok: boolean; error?: string }>;
+            };
+          }
+        ).voskDesktop
+      : undefined;
+  const isDesktopShell = Boolean(desktopBridge?.isDesktop);
+  const hasInAppUpdater =
+    isDesktopShell && typeof desktopBridge?.installUpdate === 'function';
+
   const handleDownloadExe = async () => {
     setErrorMsg(null);
+
+    if (hasInAppUpdater && desktopBridge?.installUpdate) {
+      setStatus('downloading');
+      const res = await desktopBridge.installUpdate(
+        meta?.available
+          ? {
+              url: meta.url,
+              version: meta.version,
+              name: meta.name,
+              size: meta.size,
+            }
+          : undefined
+      );
+      if (res?.ok) {
+        onClose();
+        return;
+      }
+      setStatus('idle');
+      setErrorMsg(res?.error || 'Could not start in-app update. Please try again.');
+      return;
+    }
 
     const directEnvUrl = getDirectEnvInstallerUrl();
     if (directEnvUrl) {
@@ -241,9 +282,13 @@ export const DownloadDesktopModal: React.FC<DownloadDesktopModalProps> = ({
                 <>
                   <Download className="h-4 w-4" />
                   <span>
-                    {status === 'unavailable'
-                      ? 'Retry Download (.exe)'
-                      : 'Download Setup (.exe)'}
+                    {hasInAppUpdater
+                      ? 'Update & Restart Now'
+                      : isDesktopShell
+                        ? 'Upgrade Installer (One-Time)'
+                        : status === 'unavailable'
+                          ? 'Retry Download (.exe)'
+                          : 'Download Setup (.exe)'}
                   </span>
                 </>
               )}
