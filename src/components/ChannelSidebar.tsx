@@ -2416,10 +2416,12 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                     <div className="flex min-w-0 items-center gap-1 text-[10.5px] font-semibold tracking-[0.03em] text-[#4E5569] uppercase group-hover:text-[#11131C] dark:text-[#949BA4] dark:group-hover:text-[#DBDEE1]">
                       {isChillingBuiltin ? (
                         <Music className="h-3 w-3 shrink-0 text-[#4B55F6] dark:text-[#48E58B]" />
-                      ) : isCollapsed ? (
-                        <ChevronRight className="h-3 w-3 shrink-0 stroke-[2]" />
                       ) : (
-                        <ChevronDown className="h-3 w-3 shrink-0 stroke-[2]" />
+                        <ChevronDown
+                          className={`h-3 w-3 shrink-0 stroke-[2] transition-transform duration-200 ease-out ${
+                            isCollapsed ? '-rotate-90' : 'rotate-0'
+                          }`}
+                        />
                       )}
                       <h3 id={headingId} className="truncate">
                         {sectionTitle}
@@ -2477,21 +2479,30 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   </div>
 
                   {/* Channels inside this Category */}
-                  {!isCollapsed && (
-                    <div className="space-y-[2px]">
-                      {sectionTextChannels.length === 0 &&
-                      sectionVoiceChannels.length === 0 ? (
-                        <p className="px-2 py-1 text-[11px] font-normal text-[#4B5270]/80 dark:text-[#80848E]/80">
-                          {customCat ? 'Empty category' : 'No channels'}
-                        </p>
-                      ) : (
-                        <>
-                          {sectionTextChannels.map(renderTextChannelRow)}
-                          {sectionVoiceChannels.map(renderVoiceChannelRow)}
-                        </>
-                      )}
+                  <div
+                    aria-hidden={isCollapsed}
+                    className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+                      isCollapsed
+                        ? 'pointer-events-none grid-rows-[0fr] opacity-0'
+                        : 'grid-rows-[1fr] opacity-100'
+                    }`}
+                  >
+                    <div className="overflow-hidden">
+                      <div className="space-y-[2px]">
+                        {sectionTextChannels.length === 0 &&
+                        sectionVoiceChannels.length === 0 ? (
+                          <p className="px-2 py-1 text-[11px] font-normal text-[#4B5270]/80 dark:text-[#80848E]/80">
+                            {customCat ? 'Empty category' : 'No channels'}
+                          </p>
+                        ) : (
+                          <>
+                            {sectionTextChannels.map(renderTextChannelRow)}
+                            {sectionVoiceChannels.map(renderVoiceChannelRow)}
+                          </>
+                        )}
+                      </div>
                     </div>
-                  )}
+                  </div>
                 </section>
               );
             });

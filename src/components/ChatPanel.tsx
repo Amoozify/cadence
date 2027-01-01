@@ -2438,7 +2438,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     className="vosk-skeleton-pulse h-4 w-32 rounded-full bg-[#BFC7F5] dark:bg-[#2A314C]"
                   />
                 ) : (
-                  <>
+                  <div className="vosk-channel-header-enter flex min-w-0 items-center gap-2.5">
                     <h1 className="truncate font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
                       {mode === 'dm' ? dmDisplayLabel : title}
                     </h1>
@@ -2447,7 +2447,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         · {subtitle}
                       </span>
                     )}
-                  </>
+                  </div>
                 )}
               </>
             )}
@@ -2702,13 +2702,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       >
         <div
           ref={messagesContentRef}
-          className={`vosk-channel-fade ${visibleMessages.length === 0 ? 'h-full' : ''}`}
+          className={visibleMessages.length === 0 ? 'h-full' : undefined}
         >
         {visibleMessages.length === 0 && isLoadingMessages ? (
           <div
+            key="loading"
             aria-busy="true"
             aria-label="Loading messages"
-            className="flex h-full flex-col justify-end gap-5 px-2 py-4"
+            className="vosk-channel-fade flex h-full flex-col justify-end gap-5 px-2 py-4"
           >
             {[
               { nameW: 'w-24', line1W: 'w-64', line2W: 'w-44', delay: '0ms' },
@@ -2744,7 +2745,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             ))}
           </div>
         ) : visibleMessages.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center py-12 text-center">
+          <div
+            key={`empty:${mode}:${title}:${showPinnedOnly ? 'pin' : searchQuery ? 'q' : 'base'}`}
+            className="vosk-channel-enter flex h-full flex-col items-center justify-center py-12 text-center"
+          >
             {mode === 'dm' && peer && !searchQuery && !showPinnedOnly ? (
               <>
                 <DecoratedAvatar
@@ -2836,12 +2840,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     },
                   ]
                     .filter((step) => typeof step.onClick === 'function')
-                    .map((step) => (
+                    .map((step, idx) => (
                       <button
                         key={step.id}
                         type="button"
                         onClick={step.onClick}
-                        className="group flex w-full items-center gap-3.5 rounded-2xl border border-[#DCE1F5] bg-[#F5F7FF] px-3.5 py-2.5 text-left transition-colors duration-150 hover:bg-[#ECEFFF] dark:border-white/[0.06] dark:bg-[#1E2236] dark:hover:bg-[#262B44]"
+                        style={{ animationDelay: `${55 + idx * 35}ms` }}
+                        className="vosk-channel-step group flex w-full items-center gap-3.5 rounded-2xl border border-[#DCE1F5] bg-[#F5F7FF] px-3.5 py-2.5 text-left transition-colors duration-150 hover:bg-[#ECEFFF] dark:border-white/[0.06] dark:bg-[#1E2236] dark:hover:bg-[#262B44]"
                       >
                         <span
                           className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] transition-colors duration-150 ${step.iconClass}`}
@@ -2878,7 +2883,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             )}
           </div>
         ) : (
-          <div className="space-y-0.5">
+          <div key="messages" className="vosk-channel-enter space-y-0.5">
             {visibleMessages.map((msg, idx) => {
               const prev = idx > 0 ? visibleMessages[idx - 1] : undefined;
               const isGrouped = shouldGroupWithPrevious(prev, msg);
