@@ -98,34 +98,37 @@ select {
 
 @keyframes vosk-view-enter {
   0% {
-    opacity: 0;
-    transform: translate3d(0, 6px, 0) scale(0.996);
+    opacity: 0.72;
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes vosk-channel-fade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
   }
 }
 
 @keyframes vosk-smooth-switch {
   0% {
-    opacity: 0;
-    transform: translate3d(0, 4px, 0);
+    opacity: 0.35;
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes vosk-sidebar-swap {
   0% {
-    opacity: 0.45;
-    transform: translate3d(-4px, 0, 0);
+    opacity: 0.6;
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -155,15 +158,19 @@ select {
 }
 
 .vosk-view-enter {
-  animation: vosk-view-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: vosk-view-enter 320ms cubic-bezier(0.25, 0.1, 0.25, 1) backwards;
+}
+
+.vosk-channel-fade {
+  animation: vosk-channel-fade 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .vosk-smooth-switch {
-  animation: vosk-smooth-switch 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: vosk-smooth-switch 340ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
 }
 
 .vosk-sidebar-swap {
-  animation: vosk-sidebar-swap 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: vosk-sidebar-swap 300ms cubic-bezier(0.25, 0.1, 0.25, 1) backwards;
 }
 
 .vosk-skeleton-pulse {
@@ -254,6 +261,8 @@ select {
   .vosk-card-pop,
   .vosk-backdrop-fade,
   .vosk-view-enter,
+  .vosk-channel-fade,
+  .vosk-smooth-switch,
   .vosk-sidebar-swap,
   .vosk-pixel-body-hop,
   .vosk-pixel-orb-left,

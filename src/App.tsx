@@ -12961,7 +12961,7 @@ export default function App() {
       )}
 
       {/* Center Content */}
-      <main className="relative flex min-w-0 flex-1 overflow-hidden">
+      <main className="relative flex min-w-0 flex-1 overflow-hidden bg-[#E2E6FF] dark:bg-[#1D2235]">
         <div
           key={
             destination.kind === 'dm'
@@ -12972,7 +12972,11 @@ export default function App() {
                   ? `voice:${destination.serverId}:${destination.channelId}`
                   : destination.kind
           }
-          className="vosk-view-enter flex min-w-0 flex-1 overflow-hidden"
+          className={`${
+            destination.kind === 'text' || destination.kind === 'dm'
+              ? ''
+              : 'vosk-view-enter '
+          }flex min-w-0 flex-1 overflow-hidden`}
         >
           {renderCenter()}
         </div>

@@ -2702,7 +2702,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       >
         <div
           ref={messagesContentRef}
-          className={visibleMessages.length === 0 ? 'h-full' : undefined}
+          className={`vosk-channel-fade ${visibleMessages.length === 0 ? 'h-full' : ''}`}
         >
         {visibleMessages.length === 0 && isLoadingMessages ? (
           <div
@@ -2780,7 +2780,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             ) : mode === 'channel' && !showPinnedOnly && !searchQuery && activeServer && !isLoadingMessages && messages.length === 0 ? (
               <div
                 key={activeServer.id}
-                className="vosk-smooth-switch mx-auto w-full max-w-md px-2 py-4"
+                className="mx-auto w-full max-w-md px-2 py-4"
               >
                 <h2 className="font-display text-2xl font-extrabold leading-tight tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
                   Welcome to

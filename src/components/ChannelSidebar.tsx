@@ -2012,6 +2012,10 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                         const hasVoiceIcons =
                           !member.isBot &&
                           (member.isMuted || isChill || member.isDeafened);
+                        const activeGameActivity = !member.isBot
+                          ? member.gameActivity ??
+                            (isSelf ? selfMember.gameActivity : null)
+                          : null;
                         const canDragThisMember = Boolean(
                           canMoveVoiceMembers &&
                             onMoveVoiceMember &&
@@ -2135,13 +2139,29 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               </span>
                             )}
                           </div>
-                          {hasVoiceIcons && (
-                            <div className="flex shrink-0 items-center gap-1">
-                              {(member.isMuted || isChill) && (
-                                <MicOff className="h-3.5 w-3.5 text-[#E11D48] dark:text-[#FB7185]" />
+                          {(hasVoiceIcons || activeGameActivity) && (
+                            <div className="ml-auto flex shrink-0 items-center gap-1">
+                              {hasVoiceIcons && (
+                                <>
+                                  {(member.isMuted || isChill) && (
+                                    <MicOff className="h-3.5 w-3.5 text-[#E11D48] dark:text-[#FB7185]" />
+                                  )}
+                                  {member.isDeafened && (
+                                    <HeadphoneOff className="h-3.5 w-3.5 text-[#E11D48] dark:text-[#FB7185]" />
+                                  )}
+                                </>
                               )}
-                              {member.isDeafened && (
-                                <HeadphoneOff className="h-3.5 w-3.5 text-[#E11D48] dark:text-[#FB7185]" />
+                              {activeGameActivity && (
+                                <span
+                                  title={`Playing ${activeGameActivity.name}`}
+                                  className="flex shrink-0 items-center"
+                                >
+                                  <GameCoverThumb
+                                    activity={activeGameActivity}
+                                    className="h-[18px] w-[18px] rounded-[4px] border border-[#11131C]/25 dark:border-white/15"
+                                    iconClassName="h-2.5 w-2.5"
+                                  />
+                                </span>
                               )}
                             </div>
                           )}
