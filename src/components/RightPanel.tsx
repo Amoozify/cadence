@@ -877,15 +877,22 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => onJoinVoice(voiceServer.id, voiceChannel.id)}
-                          className="flex w-full items-center justify-between gap-2 rounded-lg border-[1.5px] border-[#11131C] bg-[#A5AEFF] px-3 py-2 text-left text-xs font-bold text-[#11131C] transition-colors hover:bg-[#48E58B] dark:border-[#07090E]"
+                          className="group/join flex w-full items-center justify-between gap-2.5 rounded-xl border-2 border-[#11131C] bg-white p-2.5 text-left text-[#11131C] shadow-[2px_2px_0px_#11131C] transition-colors hover:border-[#22C55E] hover:bg-[#F0FDF4] dark:border-[#323958] dark:bg-[#191D2E] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C] dark:hover:border-[#48E58B]/65 dark:hover:bg-[#1F273B]"
                         >
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            <Volume2 className="h-3.5 w-3.5 shrink-0" />
-                            <span className="truncate">
-                              {voiceServer.name} · {voiceChannel.name}
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C]/15 bg-[#22C55E]/15 text-[#16A34A] dark:border-[#48E58B]/30 dark:bg-[#48E58B]/15 dark:text-[#48E58B]">
+                              <Volume2 className="h-4 w-4" />
                             </span>
-                          </span>
-                          <span className="shrink-0 font-mono text-[10px] font-extrabold uppercase">
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-extrabold leading-tight">
+                                {voiceChannel.name}
+                              </p>
+                              <p className="mt-0.5 truncate text-[10.5px] font-medium text-[#5C647D] dark:text-[#949BA4]">
+                                {voiceServer.name}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="shrink-0 rounded-lg border-[1.5px] border-[#11131C] bg-[#48E58B] px-2.5 py-1 text-[11px] font-extrabold text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-colors group-hover/join:bg-[#34D399] dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]">
                             Join
                           </span>
                         </button>
@@ -902,15 +909,22 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                               onSelectServer?.(worldSrv.id);
                             }
                           }}
-                          className="flex w-full items-center justify-between gap-2 rounded-lg border-[1.5px] border-[#11131C] bg-[#D8B4FE] px-3 py-2 text-left text-xs font-bold text-[#11131C] transition-colors hover:bg-[#48E58B] dark:border-[#07090E] dark:bg-[#4C1D95]/75 dark:text-[#F5F3FF] dark:hover:bg-[#48E58B] dark:hover:text-[#11131C]"
+                          className="group/world flex w-full items-center justify-between gap-2.5 rounded-xl border-2 border-[#11131C] bg-white p-2.5 text-left text-[#11131C] shadow-[2px_2px_0px_#11131C] transition-colors hover:border-[#8B5CF6] hover:bg-[#F5F3FF] dark:border-[#323958] dark:bg-[#191D2E] dark:text-[#F1F4FF] dark:shadow-[2px_2px_0px_#06070C] dark:hover:border-[#A78BFA]/70 dark:hover:bg-[#221F3B]"
                         >
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            <Globe className="h-3.5 w-3.5 shrink-0" />
-                            <span className="truncate">
-                              {worldSrv.name} · World
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C]/15 bg-[#8B5CF6]/15 text-[#7C3AED] dark:border-[#A78BFA]/30 dark:bg-[#A78BFA]/15 dark:text-[#C4B5FD]">
+                              <Globe className="h-4 w-4" />
                             </span>
-                          </span>
-                          <span className="shrink-0 font-mono text-[10px] font-extrabold uppercase">
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-extrabold leading-tight">
+                                Server World
+                              </p>
+                              <p className="mt-0.5 truncate text-[10.5px] font-medium text-[#5C647D] dark:text-[#949BA4]">
+                                {worldSrv.name}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="shrink-0 rounded-lg border-[1.5px] border-[#11131C] bg-[#C4B5FD] px-2.5 py-1 text-[11px] font-extrabold text-[#11131C] shadow-[1.5px_1.5px_0px_#11131C] transition-colors group-hover/world:bg-[#48E58B] dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]">
                             Join
                           </span>
                         </button>

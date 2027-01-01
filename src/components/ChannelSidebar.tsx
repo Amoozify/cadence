@@ -124,6 +124,7 @@ interface ChannelSidebarProps {
   vcoinBalance?: number;
   ownedDecorationsCount?: number;
   pendingGiftCount?: number;
+  pendingFriendRequestCount?: number;
   onOpenGifts?: () => void;
   summonedBotByVoiceKey?: Record<string, MusicChannelKind>;
   onSelectDm: (peerUid: string) => void;
@@ -691,6 +692,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   vcoinBalance = 0,
   ownedDecorationsCount = 0,
   pendingGiftCount = 0,
+  pendingFriendRequestCount = 0,
   onOpenGifts,
   summonedBotByVoiceKey = {},
   onSelectDm,
@@ -1359,14 +1361,26 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                 type="button"
                 onClick={onSelectFriends}
                 aria-current={destination.kind === 'friends' ? 'page' : undefined}
-                className={`flex w-full items-center gap-2 rounded-[6px] px-2 py-[6px] text-left text-[13px] font-medium transition-colors ${
+                className={`flex w-full items-center justify-between gap-2 rounded-[6px] px-2 py-[6px] text-left text-[13px] font-medium transition-colors ${
                   destination.kind === 'friends'
                     ? 'bg-[#4B55F6]/15 font-semibold text-[#11131C] dark:bg-white/[0.11] dark:text-[#F2F3F5]'
                     : 'text-[#4E5569] hover:bg-[#BFC7FF]/45 hover:text-[#11131C] dark:text-[#949BA4] dark:hover:bg-white/[0.06] dark:hover:text-[#DBDEE1]'
                 }`}
               >
-                <Users className="h-4 w-4 shrink-0 stroke-[1.75]" />
-                <span>Friends</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <Users className="h-4 w-4 shrink-0 stroke-[1.75]" />
+                  <span className="truncate">Friends</span>
+                </span>
+                {pendingFriendRequestCount > 0 && (
+                  <span
+                    dir="ltr"
+                    title={`${pendingFriendRequestCount} pending friend request${pendingFriendRequestCount === 1 ? '' : 's'}`}
+                    aria-label={`${pendingFriendRequestCount} pending friend requests`}
+                    className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-[#F23F43] px-1 font-mono text-[10.5px] font-extrabold leading-none text-white tabular-nums"
+                  >
+                    {pendingFriendRequestCount > 9 ? '9+' : pendingFriendRequestCount}
+                  </span>
+                )}
               </button>
 
               {onSelectQuests && (

@@ -184,8 +184,11 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                   >
                     {tab.label}
                     {tab.id === 'pending' && pendingRelations.length > 0 && (
-                      <span className="ml-1.5 rounded-full bg-[#F43F5E] px-1.5 py-0.2 font-mono text-[10px] text-white">
-                        {pendingRelations.length}
+                      <span
+                        dir="ltr"
+                        className="ml-1.5 inline-flex min-w-[16px] items-center justify-center rounded-full bg-[#F23F43] px-1.5 py-0.2 font-mono text-[10px] font-bold text-white tabular-nums"
+                      >
+                        {pendingRelations.length > 9 ? '9+' : pendingRelations.length}
                       </span>
                     )}
                   </button>
@@ -259,8 +262,11 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
               >
                 {tab.label}
                 {tab.id === 'pending' && pendingRelations.length > 0 && (
-                  <span className="ml-1.5 rounded-full bg-[#F43F5E] px-1.5 py-0.2 font-mono text-[10px] text-white">
-                    {pendingRelations.length}
+                  <span
+                    dir="ltr"
+                    className="ml-1.5 inline-flex min-w-[16px] items-center justify-center rounded-full bg-[#F23F43] px-1.5 py-0.2 font-mono text-[10px] font-bold text-white tabular-nums"
+                  >
+                    {pendingRelations.length > 9 ? '9+' : pendingRelations.length}
                   </span>
                 )}
               </button>

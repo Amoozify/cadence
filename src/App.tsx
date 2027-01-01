@@ -12732,6 +12732,11 @@ export default function App() {
           questsClaimableCount={questsClaimableCount}
           vcoinBalance={questState.vcoinBalance}
           pendingGiftCount={pendingGifts.length}
+          pendingFriendRequestCount={
+            friendRelations.filter(
+              (r) => r.status === 'pending' && r.toUid === selfUid
+            ).length
+          }
           onOpenGifts={() => setIsGiftModalOpen(true)}
           summonedBotByVoiceKey={effectiveSummonedBotByVoiceKey}
           onSelectDm={(peerUid) => {
@@ -12929,6 +12934,11 @@ export default function App() {
               questsClaimableCount={questsClaimableCount}
               vcoinBalance={questState.vcoinBalance}
               pendingGiftCount={pendingGifts.length}
+              pendingFriendRequestCount={
+                friendRelations.filter(
+                  (r) => r.status === 'pending' && r.toUid === selfUid
+                ).length
+              }
               onOpenGifts={() => {
                 setIsMobileSidebarOpen(false);
                 setIsGiftModalOpen(true);
