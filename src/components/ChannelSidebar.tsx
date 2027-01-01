@@ -48,6 +48,7 @@ import {
   VoiceChannel,
   VoskPlusTier,
 } from '../types/voice';
+import { getServerBadgeTone, getServerInitial } from '../utils/serverBadge';
 import {
   DEFAULT_COMMUNITY_SERVER,
   HIPHOP_BOT_UID,
@@ -682,8 +683,13 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                       className="h-5 w-5 shrink-0 rounded-[5px] border border-[#11131C]/20 bg-white object-cover dark:border-white/10 dark:bg-[#242A42]"
                     />
                   ) : (
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] bg-[#4B55F6] text-[9px] font-bold text-white">
-                      {server.shortCode}
+                    <span
+                      dir="auto"
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] text-[11px] font-bold leading-none ${
+                        getServerBadgeTone(server.id).staticClass
+                      }`}
+                    >
+                      {getServerInitial(server.name, server.shortCode)}
                     </span>
                   )}
                   <h2 className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-[#11131C] dark:text-[#F2F3F5]">

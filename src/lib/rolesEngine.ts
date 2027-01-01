@@ -19,7 +19,7 @@ import {
   DEFAULT_VIP_PERMISSIONS,
   PERMISSION_BY_KEY,
   isValidPermissionKey,
-} from './rolesPermissions';
+} from './rolesPermissions.ts';
 
 export const MAX_ROLES_PER_SERVER = 250;
 export const MAX_AUDIT_LOGS_PACKED = 200;

@@ -35,6 +35,7 @@ import {
   getMemberHighestRole,
   getRolesSortedDesc,
 } from '../lib/rolesEngine';
+import { getServerBadgeTone, getServerInitial } from '../utils/serverBadge';
 
 interface RightPanelProps {
   mode: 'friends' | 'dm' | 'server';
@@ -493,13 +494,16 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               >
                 <div className="flex items-center gap-2">
                   <div className="flex -space-x-1.5">
-                    {mutualServers.slice(0, 3).map((srv) => (
+                    {mutualServers.slice(0, 3).map((srv, i) => (
                       <span
                         key={srv.id}
                         title={srv.name}
-                        className="flex h-6 w-6 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#4B55F6] font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]"
+                        dir="auto"
+                        className={`flex h-6 w-6 items-center justify-center rounded-md text-[11px] font-bold leading-none ${
+                          getServerBadgeTone(srv.id, i).staticClass
+                        }`}
                       >
-                        {srv.shortCode}
+                        {getServerInitial(srv.name, srv.shortCode)}
                       </span>
                     ))}
                   </div>
@@ -531,15 +535,20 @@ export const RightPanel: React.FC<RightPanelProps> = ({
 
               {showMutualList && mutualServers.length > 0 && (
                 <div className="mt-2.5 space-y-1.5 border-t border-[#11131C]/15 pt-2 dark:border-white/10">
-                  {mutualServers.map((srv) => (
+                  {mutualServers.map((srv, i) => (
                     <button
                       key={srv.id}
                       type="button"
                       onClick={() => onSelectServer?.(srv.id)}
                       className="flex w-full items-center gap-2 rounded-lg border border-[#11131C]/20 bg-[#ECEEFF] px-2 py-1.5 text-left text-xs font-bold text-[#11131C] hover:bg-[#DCE0FF] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF] dark:hover:bg-[#2C3352]"
                     >
-                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[#11131C] bg-[#4B55F6] font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]">
-                        {srv.shortCode}
+                      <span
+                        dir="auto"
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-bold leading-none ${
+                          getServerBadgeTone(srv.id, i).staticClass
+                        }`}
+                      >
+                        {getServerInitial(srv.name, srv.shortCode)}
                       </span>
                       <span className="truncate">{srv.name}</span>
                     </button>

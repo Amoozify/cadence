@@ -1,7 +1,9 @@
 import type { Express, Request, Response } from 'express';
-import {
+import type {
   RoleActorContext,
   RoleOperation,
+} from '../src/lib/rolesEngine.ts';
+import {
   applyRoleOperation,
   ensureServerRoles,
   evaluateMemberPermissions,

@@ -26,6 +26,7 @@ import { resolveProfileThemeStyle } from '../utils/profileThemes';
 import { ListeningActivityCard } from './ListeningActivityCard';
 import { GameActivityCard } from './GameActivityCard';
 import { getMemberRoles } from '../lib/rolesEngine';
+import { getServerBadgeTone, getServerInitial } from '../utils/serverBadge';
 
 interface MemberProfileCardProps {
   member: MemberPresence;
@@ -580,13 +581,16 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({
             className="mt-3 flex items-center gap-2 rounded-xl border-2 border-[#11131C] bg-white px-3 py-2 shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#171B2A] dark:shadow-[2px_2px_0px_#06070C]"
           >
             <div className="flex -space-x-1.5">
-              {mutualServers.slice(0, 3).map((srv) => (
+              {mutualServers.slice(0, 3).map((srv, i) => (
                 <span
                   key={srv.id}
                   title={srv.name}
-                  className="flex h-6 w-6 items-center justify-center rounded-md border-[1.5px] border-[#11131C] bg-[#4B55F6] font-mono text-[9px] font-extrabold text-white dark:border-[#07090E]"
+                  dir="auto"
+                  className={`flex h-6 w-6 items-center justify-center rounded-md text-[11px] font-bold leading-none ${
+                    getServerBadgeTone(srv.id, i).staticClass
+                  }`}
                 >
-                  {srv.shortCode}
+                  {getServerInitial(srv.name, srv.shortCode)}
                 </span>
               ))}
             </div>

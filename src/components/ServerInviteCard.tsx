@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { BadgeCheck, Loader2 } from 'lucide-react';
 import { DiscordServer, MemberPresence } from '../types/voice';
 import { supabaseDb } from '../lib/supabaseDb';
+import { getServerBadgeTone, getServerInitial } from '../utils/serverBadge';
 
 interface ServerInviteCardProps {
   inviteCode: string;
@@ -85,7 +86,8 @@ export const ServerInviteCard: React.FC<ServerInviteCardProps> = ({
 
   const showIconImg = Boolean(server?.iconUrl && !imgFailed);
   const displayName = server?.name || 'Server Invite';
-  const shortCode = (server?.shortCode || displayName.slice(0, 2)).toUpperCase();
+  const serverInitial = getServerInitial(displayName, server?.shortCode);
+  const badgeTone = getServerBadgeTone(server?.id || normalizedCode);
   const description = server?.welcomeMessage?.trim() || '';
 
   return (
@@ -106,7 +108,11 @@ export const ServerInviteCard: React.FC<ServerInviteCardProps> = ({
       {/* Body with overlapping server icon */}
       <div className="px-4 pb-4">
         <div className="relative -mt-8 mb-2.5 flex items-end justify-between">
-          <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-[4px] border-[#232634] bg-[#4B55F6] shadow-md dark:border-[#1E2130]">
+          <div
+            className={`flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-[4px] border-[#232634] shadow-md dark:border-[#1E2130] ${
+              showIconImg ? 'bg-[#232634] dark:bg-[#1E2130]' : badgeTone.staticClass
+            }`}
+          >
             {showIconImg ? (
               <img
                 src={server!.iconUrl}
@@ -115,8 +121,8 @@ export const ServerInviteCard: React.FC<ServerInviteCardProps> = ({
                 className="h-full w-full object-cover"
               />
             ) : (
-              <span className="font-display text-lg font-black tracking-tight text-white">
-                {shortCode}
+              <span dir="auto" className="font-display text-2xl font-bold leading-none">
+                {serverInitial}
               </span>
             )}
           </div>

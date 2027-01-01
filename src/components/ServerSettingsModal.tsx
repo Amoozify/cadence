@@ -41,6 +41,7 @@ import { AuditLogPanel } from './AuditLogPanel';
 import { ChannelPermissionsEditor } from './ChannelPermissionsEditor';
 import { AutoModSettingsPanel, WelcomeBotSettingsPanel } from './VoiceAndServerWidgets';
 import { canActorManageAnyRole, evaluateMemberPermissions } from '../lib/rolesEngine';
+import { getServerBadgeTone, getServerInitial } from '../utils/serverBadge';
 
 interface ServerSettingsModalProps {
   server: DiscordServer;
@@ -463,8 +464,13 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
                 className="h-9 w-9 shrink-0 rounded-xl border-2 border-[#11131C] bg-white object-cover dark:border-[#353D5E] dark:bg-[#242A42]"
               />
             ) : (
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#11131C] bg-[#4B55F6] font-display text-xs font-extrabold text-white dark:border-[#353D5E]">
-                {draft.shortCode}
+              <span
+                dir="auto"
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl font-display text-base font-bold leading-none ${
+                  getServerBadgeTone(draft.id).staticClass
+                }`}
+              >
+                {getServerInitial(draft.name, draft.shortCode)}
               </span>
             )}
             <div className="min-w-0">
@@ -637,8 +643,13 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
                         className="h-16 w-16 rounded-2xl border-2 border-[#11131C] bg-white object-cover shadow-[2px_2px_0px_#11131C] dark:border-[#353D5E] dark:bg-[#242A42]"
                       />
                     ) : (
-                      <div className="flex h-16 w-16 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#4B55F6] font-display text-lg font-extrabold text-white shadow-[2px_2px_0px_#11131C]">
-                        {draft.shortCode || 'SV'}
+                      <div
+                        dir="auto"
+                        className={`flex h-16 w-16 items-center justify-center rounded-2xl font-display text-2xl font-bold leading-none ${
+                          getServerBadgeTone(draft.id).staticClass
+                        }`}
+                      >
+                        {getServerInitial(draft.name, draft.shortCode)}
                       </div>
                     )}
 

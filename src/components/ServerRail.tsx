@@ -29,6 +29,11 @@ import {
   getAppIconSpec,
   getSavedAppIcon,
 } from '../utils/appIcons';
+import {
+  getServerBadgeTone,
+  getServerInitial,
+  getServerToneIndex,
+} from '../utils/serverBadge';
 
 export interface UnreadDmNotification {
   peer: MemberPresence;
@@ -63,31 +68,6 @@ interface ServerRailProps {
     event: React.MouseEvent
   ) => void;
   mutedServerIds?: Record<string, boolean>;
-}
-
-const SERVER_COLORS = [
-  'bg-gradient-to-br from-[#FDE047] to-[#F59E0B] text-[#11131C]',
-  'bg-gradient-to-br from-[#FF7AA8] to-[#E11D48] text-white',
-  'bg-gradient-to-br from-[#818CF8] to-[#4F46E5] text-white',
-  'bg-gradient-to-br from-[#48E58B] to-[#059669] text-[#11131C]',
-  'bg-gradient-to-br from-[#38BDF8] to-[#0284C7] text-white',
-  'bg-gradient-to-br from-[#FB923C] to-[#EA580C] text-white',
-  'bg-gradient-to-br from-[#C084FC] to-[#7C3AED] text-white',
-  'bg-gradient-to-br from-[#2DD4BF] to-[#0D9488] text-[#11131C]',
-  'bg-gradient-to-br from-[#A3E635] to-[#65A30D] text-[#11131C]',
-  'bg-gradient-to-br from-[#F472B6] to-[#BE185D] text-white',
-  'bg-gradient-to-br from-[#60A5FA] to-[#2563EB] text-white',
-  'bg-gradient-to-br from-[#FBBF24] to-[#D97706] text-[#11131C]',
-];
-
-function getServerColorIndex(serverId: string, fallbackIndex: number): number {
-  let hash = 2166136261;
-  for (let i = 0; i < serverId.length; i += 1) {
-    hash ^= serverId.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  const mixed = ((hash >>> 0) + fallbackIndex * 3) % SERVER_COLORS.length;
-  return mixed;
 }
 
 export const ServerRail: React.FC<ServerRailProps> = ({
@@ -718,8 +698,9 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           const unreadCount = unreadByServer[srv.id] ?? 0;
           const mentionCount = mentionUnreadByServer[srv.id] ?? 0;
           const isMuted = Boolean(mutedServerIds[srv.id]);
-          const colorIdx = getServerColorIndex(srv.id, idx);
-          const colorClass = SERVER_COLORS[colorIdx];
+          const colorIdx = getServerToneIndex(srv.id, idx);
+          const badgeTone = getServerBadgeTone(srv.id, idx);
+          const serverInitial = getServerInitial(srv.name, srv.shortCode);
 
           const isHovered = tooltipVisible && hoveredServerState?.serverId === srv.id;
 
@@ -762,16 +743,16 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                   isMuted ? ' (muted)' : ''
                 }${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
                 aria-current={isActive ? 'page' : undefined}
-                className={`ink-btn vosk-rail-server-btn relative flex h-11 w-11 shrink-0 items-center justify-center font-display text-xs font-bold tracking-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${
+                className={`vosk-press vosk-rail-server-btn relative flex h-11 w-11 shrink-0 items-center justify-center font-display text-[17px] font-bold tracking-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:focus-visible:ring-[#8B95FF] ${
                   isMuted && !isActive ? 'opacity-65 hover:opacity-100' : ''
                 } ${
                   srv.iconUrl
                     ? 'bg-white text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
-                    : colorClass
+                    : badgeTone.railClass
                 } ${
                   isActive
-                    ? 'vosk-rail-server-active rounded-xl ring-2 ring-[#4B55F6] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#8B95FF] dark:ring-offset-[#131622]'
-                    : 'rounded-full hover:rounded-xl'
+                    ? `vosk-rail-server-active rounded-[14px] ring-2 ring-offset-2 ring-offset-[#C8CEFF] dark:ring-offset-[#131622] ${badgeTone.ringClass}`
+                    : 'rounded-full hover:rounded-[14px]'
                 }`}
               >
                 {srv.iconUrl ? (
@@ -784,7 +765,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                   </span>
                 ) : (
                   <span dir="auto" className="leading-none">
-                    {srv.shortCode}
+                    {serverInitial}
                   </span>
                 )}
                 {unreadCount > 0 && (!isMuted || mentionCount > 0) && (
