@@ -8,6 +8,7 @@ import { registerR2Routes } from './server/r2.ts';
 import { registerTurnRoutes } from './server/turn.ts';
 import { attachRealtimeWebSocketHub } from './server/realtime.ts';
 import { registerRolesRoutes } from './server/rolesRoutes.ts';
+import { supabaseProxyMiddleware } from './server/supabaseProxy.ts';
 import {
   resolveMusicDaily,
   resolveMusicHome,
@@ -135,6 +136,7 @@ async function fetchFromGiphy(
 
 async function startServer() {
   const app = express();
+  app.use('/api/supabase', supabaseProxyMiddleware);
   app.use(express.json());
 
   app.get('/api/giphy/trending', async (req: Request, res: Response) => {

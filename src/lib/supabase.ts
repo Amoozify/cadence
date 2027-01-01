@@ -105,10 +105,34 @@ function persistSession(session: SupabaseSession | null, event: string): void {
   });
 }
 
-async function safeFetch(url: string, init: RequestInit, timeoutMs = 10000): Promise<Response> {
-  const fn = typeof window !== 'undefined' && typeof window.fetch === 'function'
-    ? window.fetch.bind(window)
-    : fetch;
+let useDirectSupabaseFallback = false;
+
+export function getSupabaseHttpBaseUrl(): string {
+  if (
+    !useDirectSupabaseFallback &&
+    typeof window !== 'undefined' &&
+    (window.location?.protocol === 'http:' ||
+      window.location?.protocol === 'https:')
+  ) {
+    return `${window.location.origin}/api/supabase`;
+  }
+  return SUPABASE_URL;
+}
+
+export function buildSupabaseApiUrl(subpath: string): string {
+  const cleanPath = subpath.replace(/^\/+/, '');
+  return `${getSupabaseHttpBaseUrl()}/${cleanPath}`;
+}
+
+export async function safeFetch(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 10000
+): Promise<Response> {
+  const fn =
+    typeof window !== 'undefined' && typeof window.fetch === 'function'
+      ? window.fetch.bind(window)
+      : fetch;
   if (typeof AbortController === 'undefined' || init.signal) {
     return fn(url, init);
   }
@@ -119,6 +143,39 @@ async function safeFetch(url: string, init: RequestInit, timeoutMs = 10000): Pro
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function supabaseFetch(
+  subpath: string,
+  init: RequestInit,
+  timeoutMs = 10000
+): Promise<Response> {
+  const cleanPath = subpath.replace(/^\/+/, '');
+  const primaryUrl = buildSupabaseApiUrl(cleanPath);
+  const res = await safeFetch(primaryUrl, init, timeoutMs);
+
+  // If the hosting environment doesn't mount /api/supabase (e.g. static CDN), fall back to direct SUPABASE_URL
+  if (!useDirectSupabaseFallback && primaryUrl.includes('/api/supabase/')) {
+    const contentType = res.headers?.get?.('content-type') || '';
+    if (res.status === 404 && !contentType.includes('application/json')) {
+      useDirectSupabaseFallback = true;
+      return safeFetch(`${SUPABASE_URL}/${cleanPath}`, init, timeoutMs);
+    }
+    if (res.status === 404 && contentType.includes('application/json')) {
+      try {
+        const clone = res.clone();
+        const body = (await clone.json()) as { error?: string };
+        if (body?.error === 'API route not found.') {
+          useDirectSupabaseFallback = true;
+          return safeFetch(`${SUPABASE_URL}/${cleanPath}`, init, timeoutMs);
+        }
+      } catch {
+        // Ignore JSON clone errors
+      }
+    }
+  }
+
+  return res;
 }
 
 function extractAuthError(data: Record<string, unknown>, fallback: string): string {
@@ -182,8 +239,8 @@ export const supabaseAuth = {
 
     refreshInFlight = (async () => {
       try {
-        const res = await safeFetch(
-          `${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`,
+        const res = await supabaseFetch(
+          'auth/v1/token?grant_type=refresh_token',
           {
             method: 'POST',
             headers: {
@@ -225,23 +282,23 @@ export const supabaseAuth = {
     const current = readStoredSession();
     if (!current) return null;
     if (isSessionExpiredOrSoon(current)) {
-      return this.refreshSession(true);
+      const refreshed = await this.refreshSession(true);
+      if (refreshed) return refreshed;
+      // If refresh failed only due to transient network error, keep stored session if still present
+      return readStoredSession();
     }
     return current;
   },
 
   async signIn(email: string, password: string): Promise<SupabaseSession> {
-    const res = await safeFetch(
-      `${SUPABASE_URL}/auth/v1/token?grant_type=password`,
-      {
-        method: 'POST',
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ email, password }),
-      }
-    );
+    const res = await supabaseFetch('auth/v1/token?grant_type=password', {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ email, password }),
+    });
     const data = (await res.json()) as Record<string, unknown>;
     if (!res.ok) {
       throw new Error(extractAuthError(data, 'Invalid login credentials.'));
@@ -262,7 +319,7 @@ export const supabaseAuth = {
       typeof window !== 'undefined' && window.location?.origin
         ? `?redirect_to=${encodeURIComponent(window.location.origin)}`
         : '';
-    const res = await safeFetch(`${SUPABASE_URL}/auth/v1/signup${redirectTo}`, {
+    const res = await supabaseFetch(`auth/v1/signup${redirectTo}`, {
       method: 'POST',
       headers: {
         apikey: SUPABASE_ANON_KEY,
@@ -299,7 +356,7 @@ async function hydrateSessionFromHash(): Promise<SupabaseSession | null> {
   if (!accessToken) return null;
 
   try {
-    const res = await safeFetch(`${SUPABASE_URL}/auth/v1/user`, {
+    const res = await supabaseFetch('auth/v1/user', {
       method: 'GET',
       headers: {
         apikey: SUPABASE_ANON_KEY,
@@ -370,7 +427,7 @@ export const supabase = {
     signOut: async () => {
       const current = readStoredSession();
       if (current?.access_token) {
-        void safeFetch(`${SUPABASE_URL}/auth/v1/logout`, {
+        void supabaseFetch('auth/v1/logout', {
           method: 'POST',
           headers: {
             apikey: SUPABASE_ANON_KEY,

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRightLeft, Phone, PhoneOff, Video } from 'lucide-react';
 import {
   SUPABASE_ANON_KEY,
-  SUPABASE_URL,
+  buildSupabaseApiUrl,
   supabase,
   supabaseAuth,
 } from './lib/supabase';
@@ -3184,7 +3184,9 @@ export default function App() {
       if (session?.access_token) {
         try {
           void fetch(
-            `${SUPABASE_URL}/rest/v1/members?uid=eq.${encodeURIComponent(uid)}`,
+            buildSupabaseApiUrl(
+              `rest/v1/members?uid=eq.${encodeURIComponent(uid)}`
+            ),
             {
               method: 'PATCH',
               keepalive: true,

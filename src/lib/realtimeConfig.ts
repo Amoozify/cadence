@@ -86,8 +86,14 @@ export function resolveRealtimeEndpointOrder(
   const cfEndpoint = cfUrl ? buildCloudflareEndpoint(cfUrl, room) : null;
   const appWsEndpoint = !disableAppWs ? buildAppWsEndpoint(room) : null;
 
+  const preferDirectCf =
+    typeof import.meta !== 'undefined' &&
+    String(
+      import.meta.env?.VITE_PREFER_DIRECT_CLOUDFLARE_REALTIME || ''
+    ).toLowerCase() === 'true';
+
   const order: RealtimeEndpoint[] = [];
-  if (envCfUrl) {
+  if (preferDirectCf && envCfUrl) {
     if (cfEndpoint) order.push(cfEndpoint);
     if (appWsEndpoint) order.push(appWsEndpoint);
   } else {

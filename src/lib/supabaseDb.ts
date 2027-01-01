@@ -43,7 +43,7 @@ import {
   sanitizeOwnedPets,
 } from '../utils/screenBuddies';
 import { sanitizeVoskPlusSubscription } from '../utils/voskPlus';
-import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseAuth } from './supabase';
+import { SUPABASE_ANON_KEY, supabaseAuth, supabaseFetch } from './supabase';
 
 export class MissingSchemaError extends Error {
   constructor(message = 'Supabase tables have not been created yet.') {
@@ -125,23 +125,6 @@ function calibrateServerClock(serverTimeMs: number, rttMs = 0): void {
   }
 }
 
-async function safeFetch(url: string, init: RequestInit, timeoutMs = 8000): Promise<Response> {
-  const fn =
-    typeof window !== 'undefined' && typeof window.fetch === 'function'
-      ? window.fetch.bind(window)
-      : fetch;
-  if (typeof AbortController === 'undefined' || init.signal) {
-    return fn(url, init);
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fn(url, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 function buildHeaders(
   accessToken: string | undefined,
   extra: Record<string, string> = {}
@@ -174,11 +157,15 @@ async function restRequest<T>(
   const reqStartedAt = Date.now();
   let res: Response;
   try {
-    res = await safeFetch(`${SUPABASE_URL}/rest/v1/${path}`, {
-      method: options.method ?? 'GET',
-      headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-    });
+    res = await supabaseFetch(
+      `rest/v1/${path}`,
+      {
+        method: options.method ?? 'GET',
+        headers,
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      },
+      8000
+    );
   } catch (err) {
     const msg =
       err instanceof DOMException && err.name === 'AbortError'
