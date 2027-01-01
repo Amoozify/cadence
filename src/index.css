@@ -2415,18 +2415,6 @@ html[data-vosk-theme]:not([data-vosk-theme="default"]) .vosk-server-rail .vosk-r
   box-shadow: 0 0 0 2px var(--vosk-rail-bg), 0 0 0 4px var(--vosk-rail-accent), 0 4px 16px -4px var(--vosk-rail-accent-glow, transparent) !important;
 }
 
-html[data-vosk-theme]:not([data-vosk-theme="default"]) .vosk-server-rail .vosk-rail-add-btn {
-  background-color: var(--vosk-rail-surface) !important;
-  color: var(--vosk-rail-accent-text) !important;
-  border: 1px solid var(--vosk-rail-surface-border) !important;
-}
-
-html[data-vosk-theme]:not([data-vosk-theme="default"]) .vosk-server-rail .vosk-rail-add-btn:hover {
-  background: var(--vosk-rail-accent-gradient, var(--vosk-rail-accent)) !important;
-  color: var(--vosk-rail-accent-on, #ffffff) !important;
-  border-color: transparent !important;
-}
-
 html[data-vosk-theme]:not([data-vosk-theme="default"]) .vosk-server-rail .vosk-rail-toggle-btn {
   background-color: var(--vosk-rail-surface) !important;
   color: var(--vosk-rail-muted-text) !important;

@@ -7,6 +7,7 @@ import {
   Gamepad2,
   Headphones,
   MoreHorizontal,
+  Music2,
   UserCheck,
   UserPlus,
   UserX,
@@ -949,6 +950,20 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                             <span className="flex min-w-0 items-center gap-1 text-[10px] font-bold text-[#15803D] dark:text-[#48E58B]">
                               <Gamepad2 className="h-3 w-3 shrink-0" />
                               <span className="truncate">Playing {member.gameActivity.name}</span>
+                            </span>
+                          ) : member.listeningActivity?.isPlaying && member.listeningActivity.title ? (
+                            <span
+                              title={
+                                member.listeningActivity.artist
+                                  ? `Listening to ${member.listeningActivity.title} — ${member.listeningActivity.artist}`
+                                  : `Listening to ${member.listeningActivity.title}`
+                              }
+                              className="flex min-w-0 items-center gap-1 text-[10px] font-bold text-[#15803D] dark:text-[#48E58B]"
+                            >
+                              <Music2 className="h-3 w-3 shrink-0" />
+                              <span dir="auto" className="truncate">
+                                Listening to {member.listeningActivity.title}
+                              </span>
                             </span>
                           ) : (
                             member.customStatus && (

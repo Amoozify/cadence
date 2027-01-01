@@ -315,22 +315,22 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
   const isConnecting = connectionStage === 'connecting' && !isOffline;
 
   const pingQuality = isOffline
-    ? { color: 'text-[#FDA4AF]', label: 'Disconnected' }
+    ? { color: 'text-[#E11D48] dark:text-[#FB7185]', label: 'Disconnected' }
     : isConnecting
-    ? { color: 'text-[#FBBF24]', label: 'Connecting' }
+    ? { color: 'text-[#D97706] dark:text-[#FBBF24]', label: 'Connecting' }
     : pingMs === null
-    ? { color: 'text-[#7CFFB2]', label: 'Connected' }
+    ? { color: 'text-[#16A34A] dark:text-[#4ADE80]', label: 'Connected' }
     : pingMs < 120
-    ? { color: 'text-[#7CFFB2]', label: 'Excellent' }
+    ? { color: 'text-[#16A34A] dark:text-[#4ADE80]', label: 'Excellent' }
     : pingMs < 240
-    ? { color: 'text-[#FDE047]', label: 'Fair' }
-    : { color: 'text-[#FDA4AF]', label: 'High Latency' };
+    ? { color: 'text-[#CA8A04] dark:text-[#FDE047]', label: 'Fair' }
+    : { color: 'text-[#E11D48] dark:text-[#FDA4AF]', label: 'High Latency' };
 
   return (
-    <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-white/25 pb-2">
+    <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-[#11131C]/10 px-1 pb-2 pt-0.5 dark:border-white/[0.07]">
       <div className="min-w-0 flex-1">
         <div
-          className={`flex items-center gap-1.5 text-xs font-extrabold transition-colors duration-300 ${pingQuality.color}`}
+          className={`flex items-center gap-1.5 text-[12px] font-semibold transition-colors duration-300 ${pingQuality.color}`}
           title={
             isOffline
               ? 'Connection check failed — retrying'
@@ -342,16 +342,16 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
           }
         >
           <span
-            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md transition-colors duration-300 ${
+            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-md transition-colors duration-300 ${
               isOffline
-                ? 'bg-[#F43F5E]/20'
+                ? 'bg-[#F43F5E]/15'
                 : isConnecting
-                ? 'bg-[#FBBF24]/20'
-                : 'bg-[#48E58B]/20'
+                ? 'bg-[#FBBF24]/15'
+                : 'bg-[#22C55E]/15'
             }`}
           >
             <Wifi
-              className={`h-3.5 w-3.5 shrink-0 ${
+              className={`h-3 w-3 shrink-0 ${
                 isConnecting ? 'animate-pulse' : ''
               }`}
             />
@@ -364,12 +364,12 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
               : 'Voice Connected'}
           </span>
           {!isConnecting && !isOffline && pingMs !== null && (
-            <span className="shrink-0 font-mono text-[10px] font-bold opacity-80">
+            <span className="shrink-0 font-mono text-[10px] font-semibold opacity-75">
               {pingMs}ms
             </span>
           )}
         </div>
-        <p className="mt-0.5 truncate text-[11px] font-medium text-white/85">
+        <p className="mt-0.5 truncate pl-0.5 text-[11px] font-normal text-[#5C647D] dark:text-[#949BA4]">
           {activeVoiceChannelName}
           {activeVoiceServerName ? ` / ${activeVoiceServerName}` : ''}
         </p>
@@ -379,9 +379,9 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
         onClick={onDisconnectVoice}
         aria-label="Disconnect"
         title="Disconnect"
-        className="vosk-press flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-[#F43F5E] text-white shadow-[1.5px_1.5px_0px_#11131C] hover:-translate-y-0.5 dark:border-[#07090E] dark:shadow-[1.5px_1.5px_0px_#06070C]"
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#E11D48] transition-colors hover:bg-[#F43F5E]/15 dark:text-[#FB7185] dark:hover:bg-[#F43F5E]/20"
       >
-        <PhoneOff className="h-3.5 w-3.5" />
+        <PhoneOff className="h-[15px] w-[15px]" />
       </button>
     </div>
   );
@@ -1280,6 +1280,20 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               <span className="flex min-w-0 items-center gap-1 text-[10.5px] font-medium text-[#15803D] dark:text-[#48E58B]">
                                 <Gamepad2 className="h-3 w-3 shrink-0" />
                                 <span className="truncate">Playing {peer.gameActivity.name}</span>
+                              </span>
+                            ) : peer.listeningActivity?.isPlaying && peer.listeningActivity.title ? (
+                              <span
+                                title={
+                                  peer.listeningActivity.artist
+                                    ? `Listening to ${peer.listeningActivity.title} — ${peer.listeningActivity.artist}`
+                                    : `Listening to ${peer.listeningActivity.title}`
+                                }
+                                className="flex min-w-0 items-center gap-1 text-[10.5px] font-medium text-[#15803D] dark:text-[#48E58B]"
+                              >
+                                <Music className="h-3 w-3 shrink-0" />
+                                <span dir="auto" className="truncate">
+                                  Listening to {peer.listeningActivity.title}
+                                </span>
                               </span>
                             ) : (
                               peer.customStatus && (
@@ -2531,7 +2545,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
 
       {/* Owner Admin Panel Entry (Pinned just above the User Dock) */}
       {isOwner && onOpenAdminPanel && (
-        <div className="shrink-0 border-t border-[#11131C]/12 px-2 py-1.5 dark:border-white/[0.06]">
+        <div className="shrink-0 px-2 pb-1 pt-1">
           <button
             type="button"
             onClick={onOpenAdminPanel}
@@ -2565,8 +2579,8 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
         </div>
       )}
 
-      {/* Bottom Indigo User Dock matching Discord reference */}
-      <div className="relative border-t border-[#11131C]/20 bg-[#4B55F6] p-2 text-white dark:border-white/[0.08] dark:bg-[#333B9E]">
+      {/* Sleek Floating Discord-style User Dock */}
+      <div className="relative shrink-0 px-2 pb-2 pt-1">
         {isProfilePopoverOpen && (
           <UserProfilePopover
             selfMember={selfMember}
@@ -2579,117 +2593,142 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
           />
         )}
 
-        {activeVoiceChannelName && (
-          <VoiceConnectedBar
-            activeVoiceChannelName={activeVoiceChannelName}
-            activeVoiceServerName={activeVoiceServerName}
-            onDisconnectVoice={onDisconnectVoice}
-            getVoiceRttMs={getVoiceRttMs}
-          />
-        )}
-
-        <div className="flex items-center justify-between gap-1.5">
-          <button
-            type="button"
-            data-user-dock-trigger="true"
-            aria-expanded={isProfilePopoverOpen}
-            aria-label="Open profile menu"
-            onClick={() => setIsProfilePopoverOpen((v) => !v)}
-            title="Profile & Status"
-            className="vosk-press flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-white/10"
-          >
-            <DecoratedAvatar
-              src={selfMember.avatar}
-              alt={selfMember.displayName}
-              decorationId={selfMember.avatarDecoration}
-              sizeClass="h-8 w-8"
-              imgClassName="border-2 border-[#11131C] bg-white dark:border-[#07090E]"
-              statusDotClass={STATUS_DOT[selfMember.status]}
+        <div className="overflow-hidden rounded-[14px] border border-[#11131C]/10 bg-white/95 p-1.5 text-[#11131C] shadow-[0_6px_18px_rgba(17,19,28,0.12)] backdrop-blur-md dark:border-white/[0.08] dark:bg-[#20222A]/95 dark:text-[#F2F3F5] dark:shadow-[0_8px_24px_rgba(0,0,0,0.48)]">
+          {activeVoiceChannelName && (
+            <VoiceConnectedBar
+              activeVoiceChannelName={activeVoiceChannelName}
+              activeVoiceServerName={activeVoiceServerName}
+              onDisconnectVoice={onDisconnectVoice}
+              getVoiceRttMs={getVoiceRttMs}
             />
-            <div className="min-w-0 flex-1">
-              <div className="flex min-w-0 items-center gap-1">
-                <p className="min-w-0 truncate text-xs font-bold text-white">
-                  {selfMember.displayName}
-                </p>
-                <HubRoleBadge role={selfMember.hubRole} isOwner={selfMember.isOwner} size="xs" />
-                <VoskPlusBadge tier={selfMember.voskPlusTier ?? activeVoskPlusTier} size="xs" />
-                {selfMember.isSharingScreen && (
-                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[#11131C] bg-[#F43F5E] px-1 py-0.5 font-mono text-[8px] font-extrabold leading-none text-white dark:border-[#07090E]">
-                    <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
-                    LIVE
-                  </span>
-                )}
-              </div>
-              <p className="truncate text-[10px] font-medium text-white/80">
-                {selfMember.gameActivity
-                  ? `Playing ${selfMember.gameActivity.name}`
-                  : selfMember.customStatus || `@${selfMember.username}`}
-              </p>
-            </div>
-          </button>
+          )}
 
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex items-center justify-between gap-1">
             <button
               type="button"
-              onClick={onToggleMute}
-              disabled={isInChillingChannel}
-              aria-label={
-                isInChillingChannel
-                  ? 'Auto-muted in Chilling 24/7'
-                  : selfMember.isMuted
-                  ? 'Unmute'
-                  : 'Mute'
-              }
-              aria-pressed={selfMember.isMuted || isInChillingChannel}
-              title={
-                isInChillingChannel
-                  ? 'Auto-muted in Chilling 24/7'
-                  : selfMember.isMuted
-                  ? 'Unmute'
-                  : 'Mute'
-              }
-              className={`relative flex h-7 w-7 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors dark:border-[#07090E] ${
-                selfMember.isMuted || isInChillingChannel
-                  ? 'bg-[#F43F5E] text-white'
-                  : 'bg-white/15 text-white hover:bg-white/25'
-              } ${isInChillingChannel ? 'cursor-not-allowed opacity-90' : ''}`}
+              data-user-dock-trigger="true"
+              aria-expanded={isProfilePopoverOpen}
+              aria-label="Open profile menu"
+              onClick={() => setIsProfilePopoverOpen((v) => !v)}
+              title="Profile & Status"
+              className="group/dock flex min-w-0 flex-1 items-center gap-2 rounded-[10px] p-1 text-left transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.06]"
             >
-              {selfMember.isMuted || isInChillingChannel ? (
-                <MicOff className="h-3.5 w-3.5" />
-              ) : (
-                <Mic className="h-3.5 w-3.5" />
-              )}
-              {isInChillingChannel && (
-                <Lock className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-[#11131C] p-0.5 text-[#FEF08A]" />
-              )}
+              <DecoratedAvatar
+                src={selfMember.avatar}
+                alt={selfMember.displayName}
+                decorationId={selfMember.avatarDecoration}
+                sizeClass="h-8 w-8"
+                imgClassName="border border-black/10 bg-white dark:border-white/10 dark:bg-[#15171F]"
+                statusDotClass={STATUS_DOT[selfMember.status]}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 items-center gap-1">
+                  <p className="min-w-0 truncate text-[13px] font-semibold leading-[16px] text-[#11131C] dark:text-[#F2F3F5]">
+                    {selfMember.displayName}
+                  </p>
+                  {selfMember.isSharingScreen && (
+                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[#F43F5E] px-1 py-[1px] font-mono text-[8px] font-bold leading-none text-white">
+                      <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
+                      LIVE
+                    </span>
+                  )}
+                </div>
+                <div className="mt-[1px] flex min-w-0 items-center gap-1">
+                  <span className="inline-flex shrink-0 items-center gap-0.5 empty:hidden [&_svg]:h-[12px] [&_svg]:w-[12px]">
+                    <HubRoleBadge role={selfMember.hubRole} isOwner={selfMember.isOwner} size="xs" />
+                    <VoskPlusBadge tier={selfMember.voskPlusTier ?? activeVoskPlusTier} size="xs" />
+                  </span>
+                  {!selfMember.gameActivity &&
+                  selfMember.listeningActivity?.isPlaying &&
+                  selfMember.listeningActivity.title ? (
+                    <p
+                      dir="auto"
+                      title={
+                        selfMember.listeningActivity.artist
+                          ? `Listening to ${selfMember.listeningActivity.title} — ${selfMember.listeningActivity.artist}`
+                          : `Listening to ${selfMember.listeningActivity.title}`
+                      }
+                      className="flex min-w-0 items-center gap-1 text-[11px] font-medium leading-[14px] text-[#15803D] dark:text-[#48E58B]"
+                    >
+                      <Music className="h-[11px] w-[11px] shrink-0" />
+                      <span className="truncate">
+                        Listening to {selfMember.listeningActivity.title}
+                      </span>
+                    </p>
+                  ) : (
+                    <p className="min-w-0 truncate text-[11px] font-normal leading-[14px] text-[#5C647D] dark:text-[#949BA4]">
+                      {selfMember.gameActivity
+                        ? `Playing ${selfMember.gameActivity.name}`
+                        : selfMember.customStatus || `@${selfMember.username}`}
+                    </p>
+                  )}
+                </div>
+              </div>
             </button>
-            <button
-              type="button"
-              onClick={onToggleDeafen}
-              aria-label={selfMember.isDeafened ? 'Undeafen' : 'Deafen'}
-              aria-pressed={selfMember.isDeafened}
-              title={selfMember.isDeafened ? 'Undeafen' : 'Deafen'}
-              className={`flex h-7 w-7 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] transition-colors dark:border-[#07090E] ${
-                selfMember.isDeafened
-                  ? 'bg-[#F43F5E] text-white'
-                  : 'bg-white/15 text-white hover:bg-white/25'
-              }`}
-            >
-              {selfMember.isDeafened ? (
-                <HeadphoneOff className="h-3.5 w-3.5" />
-              ) : (
-                <Headphones className="h-3.5 w-3.5" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              aria-label="User Settings"
-              title="User Settings"
-              className="flex h-7 w-7 items-center justify-center rounded-lg border-[1.5px] border-[#11131C] bg-white/15 text-white hover:bg-white/25 dark:border-[#07090E]"
-            >
-              <Settings className="h-3.5 w-3.5" />
-            </button>
+
+            <div className="flex shrink-0 items-center gap-0.5">
+              <button
+                type="button"
+                onClick={onToggleMute}
+                disabled={isInChillingChannel}
+                aria-label={
+                  isInChillingChannel
+                    ? 'Auto-muted in Chilling 24/7'
+                    : selfMember.isMuted
+                    ? 'Unmute'
+                    : 'Mute'
+                }
+                aria-pressed={selfMember.isMuted || isInChillingChannel}
+                title={
+                  isInChillingChannel
+                    ? 'Auto-muted in Chilling 24/7'
+                    : selfMember.isMuted
+                    ? 'Unmute'
+                    : 'Mute'
+                }
+                className={`relative flex h-7 w-7 items-center justify-center rounded-[8px] transition-colors ${
+                  selfMember.isMuted || isInChillingChannel
+                    ? 'bg-[#F43F5E]/15 text-[#E11D48] hover:bg-[#F43F5E]/25 dark:bg-[#F43F5E]/20 dark:text-[#FB7185] dark:hover:bg-[#F43F5E]/30'
+                    : 'text-[#4E5569] hover:bg-black/[0.07] hover:text-[#11131C] dark:text-[#B5BAC1] dark:hover:bg-white/[0.1] dark:hover:text-white'
+                } ${isInChillingChannel ? 'cursor-not-allowed opacity-90' : ''}`}
+              >
+                {selfMember.isMuted || isInChillingChannel ? (
+                  <MicOff className="h-[16px] w-[16px] stroke-[2]" />
+                ) : (
+                  <Mic className="h-[16px] w-[16px] stroke-[2]" />
+                )}
+                {isInChillingChannel && (
+                  <Lock className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-[#11131C] p-0.5 text-[#FEF08A]" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={onToggleDeafen}
+                aria-label={selfMember.isDeafened ? 'Undeafen' : 'Deafen'}
+                aria-pressed={selfMember.isDeafened}
+                title={selfMember.isDeafened ? 'Undeafen' : 'Deafen'}
+                className={`flex h-7 w-7 items-center justify-center rounded-[8px] transition-colors ${
+                  selfMember.isDeafened
+                    ? 'bg-[#F43F5E]/15 text-[#E11D48] hover:bg-[#F43F5E]/25 dark:bg-[#F43F5E]/20 dark:text-[#FB7185] dark:hover:bg-[#F43F5E]/30'
+                    : 'text-[#4E5569] hover:bg-black/[0.07] hover:text-[#11131C] dark:text-[#B5BAC1] dark:hover:bg-white/[0.1] dark:hover:text-white'
+                }`}
+              >
+                {selfMember.isDeafened ? (
+                  <HeadphoneOff className="h-[16px] w-[16px] stroke-[2]" />
+                ) : (
+                  <Headphones className="h-[16px] w-[16px] stroke-[2]" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                aria-label="User Settings"
+                title="User Settings"
+                className="group/settings flex h-7 w-7 items-center justify-center rounded-[8px] text-[#4E5569] transition-colors hover:bg-black/[0.07] hover:text-[#11131C] dark:text-[#B5BAC1] dark:hover:bg-white/[0.1] dark:hover:text-white"
+              >
+                <Settings className="h-[16px] w-[16px] stroke-[2] transition-transform duration-200 group-hover/settings:rotate-45" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
