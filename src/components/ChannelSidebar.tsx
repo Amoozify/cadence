@@ -2987,10 +2987,6 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                   )}
                 </div>
                 <div className="mt-[1px] flex min-w-0 items-center gap-1">
-                  <span className="inline-flex shrink-0 items-center gap-0.5 empty:hidden [&_svg]:h-[12px] [&_svg]:w-[12px]">
-                    <HubRoleBadge role={selfMember.hubRole} isOwner={selfMember.isOwner} size="xs" />
-                    <VoskPlusBadge tier={selfMember.voskPlusTier ?? activeVoskPlusTier} size="xs" />
-                  </span>
                   {!selfMember.gameActivity &&
                   selfMember.listeningActivity?.isPlaying &&
                   selfMember.listeningActivity.title ? (
