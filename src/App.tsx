@@ -13297,6 +13297,7 @@ export default function App() {
             onAcceptFriend={handleAcceptFriend}
             onRemoveRelation={handleRemoveRelation}
             onSelectServer={(srvId) => triggerServerSwitch(srvId)}
+            onOpenServerWorld={handleOpenServerWorld}
             onOpenMusic={() => {
               setNavMode('home');
               setDestination({ kind: 'music' });

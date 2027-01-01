@@ -5,6 +5,7 @@ import {
   Clock,
   Copy,
   Gamepad2,
+  Globe,
   Headphones,
   MoreHorizontal,
   Music2,
@@ -37,6 +38,10 @@ import {
   getRolesSortedDesc,
 } from '../lib/rolesEngine';
 import { getServerBadgeTone, getServerInitial } from '../utils/serverBadge';
+import {
+  ServerWorldOccupant,
+  subscribeServerWorldPresence,
+} from '../lib/serverWorldNet';
 
 interface RightPanelProps {
   mode: 'friends' | 'dm' | 'server';
@@ -50,6 +55,7 @@ interface RightPanelProps {
   onAcceptFriend?: (relationId: string) => void;
   onRemoveRelation?: (relationId: string) => void;
   onSelectServer?: (serverId: string) => void;
+  onOpenServerWorld?: (server: DiscordServer) => void;
   onOpenMusic?: () => void;
   onJoinVoice: (serverId: string, channelId: string) => void;
   onInspectMember: (member: MemberPresence) => void;
@@ -100,6 +106,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   onAcceptFriend,
   onRemoveRelation,
   onSelectServer,
+  onOpenServerWorld,
   onOpenMusic,
   onJoinVoice,
   onInspectMember,
@@ -113,6 +120,42 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   const [showMutualList, setShowMutualList] = useState(false);
   const [note, setNote] = useState('');
   const [memberFilterTab, setMemberFilterTab] = useState<'all' | 'bots'>('all');
+  const [worldOccupantsByServer, setWorldOccupantsByServer] = useState<
+    Record<string, ServerWorldOccupant[]>
+  >({});
+
+  const serverIdsKey = servers
+    .slice(0, 20)
+    .map((s) => s.id)
+    .sort()
+    .join('|');
+
+  useEffect(() => {
+    if (mode !== 'friends' || !serverIdsKey) return;
+    const ids = serverIdsKey.split('|').filter(Boolean);
+    const unsubs = ids.map((serverId) =>
+      subscribeServerWorldPresence(serverId, (occupants) => {
+        setWorldOccupantsByServer((prev) => {
+          const curr = prev[serverId];
+          if (
+            curr &&
+            curr.length === occupants.length &&
+            curr.every(
+              (item, idx) =>
+                item.uid === occupants[idx]?.uid &&
+                item.displayName === occupants[idx]?.displayName
+            )
+          ) {
+            return prev;
+          }
+          return { ...prev, [serverId]: occupants };
+        });
+      })
+    );
+    return () => {
+      for (const unsub of unsubs) unsub();
+    };
+  }, [mode, serverIdsKey]);
 
   useEffect(() => {
     setMoreOpen(false);
@@ -643,12 +686,97 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   }
 
   if (mode === 'friends') {
-    const activeInVoice = members.filter((m) => {
-      if (m.uid === selfUid || !m.activeVoiceChannelId) return false;
-      const srv = servers.find((s) => s.id === m.activeVoiceServerId);
-      return Boolean(
-        srv?.voiceChannels.some((v) => v.id === m.activeVoiceChannelId)
-      );
+    const friendUidSet = new Set<string>();
+    for (const r of relations) {
+      if (r.status !== 'accepted') continue;
+      if (r.fromUid === selfUid) friendUidSet.add(r.toUid);
+      else if (r.toUid === selfUid) friendUidSet.add(r.fromUid);
+    }
+
+    const friendWorldServersByUid = new Map<string, DiscordServer[]>();
+    for (const srv of servers) {
+      const occupants = worldOccupantsByServer[srv.id];
+      if (!occupants || occupants.length === 0) continue;
+      for (const occ of occupants) {
+        if (occ.uid === selfUid || !friendUidSet.has(occ.uid)) continue;
+        const list = friendWorldServersByUid.get(occ.uid) ?? [];
+        if (!list.some((s) => s.id === srv.id)) {
+          list.push(srv);
+          friendWorldServersByUid.set(occ.uid, list);
+        }
+      }
+    }
+
+    interface ActiveFriendEntry {
+      member: MemberPresence;
+      voiceServer: DiscordServer | null;
+      voiceChannel: DiscordServer['voiceChannels'][number] | null;
+      worldServers: DiscordServer[];
+      isPlayingGame: boolean;
+      isListeningMusic: boolean;
+      priority: number;
+    }
+
+    const activeFriends: ActiveFriendEntry[] = [];
+    for (const member of members) {
+      if (member.uid === selfUid || member.isBot) continue;
+      if (!friendUidSet.has(member.uid)) continue;
+
+      const voiceServer = member.activeVoiceServerId
+        ? servers.find((s) => s.id === member.activeVoiceServerId) ?? null
+        : null;
+      const voiceChannel =
+        voiceServer && member.activeVoiceChannelId
+          ? voiceServer.voiceChannels.find(
+              (v) => v.id === member.activeVoiceChannelId
+            ) ?? null
+          : null;
+      const worldServers = friendWorldServersByUid.get(member.uid) ?? [];
+      const isPlayingGame =
+        member.status !== 'offline' && Boolean(member.gameActivity?.name?.trim());
+      const isListeningMusic =
+        member.status !== 'offline' &&
+        Boolean(
+          member.listeningActivity?.isPlaying &&
+            member.listeningActivity.title?.trim()
+        );
+
+      if (
+        !voiceChannel &&
+        worldServers.length === 0 &&
+        !isPlayingGame &&
+        !isListeningMusic
+      ) {
+        continue;
+      }
+
+      const priority =
+        voiceChannel || worldServers.length > 0
+          ? 0
+          : isPlayingGame
+          ? 1
+          : 2;
+
+      activeFriends.push({
+        member,
+        voiceServer,
+        voiceChannel,
+        worldServers,
+        isPlayingGame,
+        isListeningMusic,
+        priority,
+      });
+    }
+
+    activeFriends.sort((a, b) => {
+      if (a.priority !== b.priority) return a.priority - b.priority;
+      const aName = (a.member.displayName || a.member.username || '')
+        .trim()
+        .toLowerCase();
+      const bName = (b.member.displayName || b.member.username || '')
+        .trim()
+        .toLowerCase();
+      return aName.localeCompare(bName, 'en', { sensitivity: 'base' });
     });
 
     return (
@@ -670,80 +798,143 @@ export const RightPanel: React.FC<RightPanelProps> = ({
           </button>
         </div>
 
-        {activeInVoice.length === 0 ? (
+        {activeFriends.length === 0 ? (
           <div className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-5 text-center shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]">
             <p className="font-display text-sm font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
               It&apos;s quiet for now...
             </p>
             <p className="mt-1.5 text-xs font-medium text-[#3B4260] dark:text-[#B8C1E6]">
-              When a member hops into a server voice channel, you&apos;ll see
-              their live room card here.
+              When a friend joins voice, enters a Server World, plays a game, or
+              listens to music, you&apos;ll see them here.
             </p>
           </div>
         ) : (
-          <div className="space-y-3 overflow-y-auto">
-            {activeInVoice.map((member) => {
-              const srv = servers.find((s) => s.id === member.activeVoiceServerId);
-              const ch = srv?.voiceChannels.find(
-                (v) => v.id === member.activeVoiceChannelId
-              );
-              return (
-                <div
-                  key={member.uid}
-                  onContextMenu={(e) => {
-                    if (member.isBot || !onContextMenuMember) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onContextMenuMember(member, e);
-                  }}
-                  className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3.5 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]"
-                >
-                  <button
-                    type="button"
-                    onClick={() => onInspectMember(member)}
-                    className="flex w-full items-center gap-2.5 text-left"
-                  >
-                    <DecoratedAvatar
-                      src={member.avatar}
-                      alt={member.displayName}
-                      decorationId={member.avatarDecoration}
-                      sizeClass="h-9 w-9"
-                      imgClassName="border-2 border-[#11131C] dark:border-[#07090E]"
-                    />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1">
-                        <p className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
-                          {member.displayName}
-                        </p>
-                        <HubRoleBadge role={member.hubRole} isOwner={member.isOwner} size="xs" />
-                        <VoskPlusBadge tier={member.voskPlusTier} size="xs" />
-                      </div>
-                      <p className="text-[11px] font-medium text-[#3B4260] dark:text-[#B8C1E6]">
-                        In a Voice Channel
-                      </p>
-                    </div>
-                  </button>
+          <div className="space-y-3 overflow-y-auto pr-0.5">
+            {activeFriends.map(
+              ({
+                member,
+                voiceServer,
+                voiceChannel,
+                worldServers,
+                isPlayingGame,
+                isListeningMusic,
+              }) => {
+                const subtitleParts: string[] = [];
+                if (voiceChannel) subtitleParts.push('In Voice');
+                if (worldServers.length > 0) subtitleParts.push('In Server World');
+                if (isPlayingGame && member.gameActivity?.name) {
+                  subtitleParts.push(`Playing ${member.gameActivity.name}`);
+                } else if (isListeningMusic && member.listeningActivity?.title) {
+                  subtitleParts.push(
+                    `Listening to ${member.listeningActivity.title}`
+                  );
+                }
 
-                  {srv && ch && (
+                return (
+                  <div
+                    key={member.uid}
+                    onContextMenu={(e) => {
+                      if (!onContextMenuMember) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onContextMenuMember(member, e);
+                    }}
+                    className="rounded-xl border-2 border-[#11131C] bg-[#ECEEFF] p-3.5 shadow-[2px_2px_0px_#11131C] dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[2px_2px_0px_#06070C]"
+                  >
                     <button
                       type="button"
-                      onClick={() => onJoinVoice(srv.id, ch.id)}
-                      className="mt-3 flex w-full items-center justify-between rounded-lg border-[1.5px] border-[#11131C] bg-[#A5AEFF] px-3 py-2 text-left text-xs font-bold text-[#11131C] hover:bg-[#48E58B] dark:border-[#07090E]"
+                      onClick={() => onInspectMember(member)}
+                      className="flex w-full items-center gap-2.5 text-left"
                     >
-                      <span className="flex items-center gap-1.5 truncate">
-                        <Volume2 className="h-3.5 w-3.5 shrink-0" />
-                        <span className="truncate">
-                          {srv.name} · {ch.name}
-                        </span>
-                      </span>
-                      <span className="font-mono text-[10px] font-extrabold uppercase">
-                        Join
-                      </span>
+                      <DecoratedAvatar
+                        src={member.avatar}
+                        alt={member.displayName}
+                        decorationId={member.avatarDecoration}
+                        sizeClass="h-9 w-9"
+                        imgClassName="border-2 border-[#11131C] dark:border-[#07090E]"
+                        statusDotClass={STATUS_DOT[member.status]}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1">
+                          <p className="truncate text-xs font-extrabold text-[#11131C] dark:text-[#F1F4FF]">
+                            {member.displayName}
+                          </p>
+                          <HubRoleBadge
+                            role={member.hubRole}
+                            isOwner={member.isOwner}
+                            size="xs"
+                          />
+                          <VoskPlusBadge tier={member.voskPlusTier} size="xs" />
+                        </div>
+                        <p className="truncate text-[11px] font-medium text-[#3B4260] dark:text-[#B8C1E6]">
+                          {subtitleParts.join(' · ')}
+                        </p>
+                      </div>
                     </button>
-                  )}
-                </div>
-              );
-            })}
+
+                    <div className="mt-2.5 space-y-2 empty:hidden">
+                      {voiceServer && voiceChannel && (
+                        <button
+                          type="button"
+                          onClick={() => onJoinVoice(voiceServer.id, voiceChannel.id)}
+                          className="flex w-full items-center justify-between gap-2 rounded-lg border-[1.5px] border-[#11131C] bg-[#A5AEFF] px-3 py-2 text-left text-xs font-bold text-[#11131C] transition-colors hover:bg-[#48E58B] dark:border-[#07090E]"
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <Volume2 className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">
+                              {voiceServer.name} · {voiceChannel.name}
+                            </span>
+                          </span>
+                          <span className="shrink-0 font-mono text-[10px] font-extrabold uppercase">
+                            Join
+                          </span>
+                        </button>
+                      )}
+
+                      {worldServers.map((worldSrv) => (
+                        <button
+                          key={worldSrv.id}
+                          type="button"
+                          onClick={() => {
+                            if (onOpenServerWorld) {
+                              onOpenServerWorld(worldSrv);
+                            } else {
+                              onSelectServer?.(worldSrv.id);
+                            }
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded-lg border-[1.5px] border-[#11131C] bg-[#D8B4FE] px-3 py-2 text-left text-xs font-bold text-[#11131C] transition-colors hover:bg-[#48E58B] dark:border-[#07090E] dark:bg-[#4C1D95]/75 dark:text-[#F5F3FF] dark:hover:bg-[#48E58B] dark:hover:text-[#11131C]"
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <Globe className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">
+                              {worldSrv.name} · World
+                            </span>
+                          </span>
+                          <span className="shrink-0 font-mono text-[10px] font-extrabold uppercase">
+                            Join
+                          </span>
+                        </button>
+                      ))}
+
+                      {isPlayingGame && (
+                        <GameActivityCard
+                          activity={member.gameActivity}
+                          compact
+                        />
+                      )}
+
+                      {isListeningMusic && (
+                        <ListeningActivityCard
+                          remoteActivity={member.listeningActivity}
+                          onOpenMusic={onOpenMusic}
+                          compact
+                        />
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+            )}
           </div>
         )}
       </aside>
