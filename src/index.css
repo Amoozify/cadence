@@ -310,6 +310,82 @@ select {
   animation: vosk-pixel-shadow-pulse 2.4s ease-in-out infinite;
 }
 
+/* Smooth, calm voice channel member join / leave transitions (users & bots) */
+@keyframes vosk-voice-tile-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.vosk-voice-row {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vosk-voice-row > .vosk-voice-row-inner {
+  min-height: 0;
+  overflow: hidden;
+  transform: translate3d(0, 0, 0);
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vosk-voice-row.is-entering,
+.vosk-voice-row.is-exiting {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.vosk-voice-row.is-entering > .vosk-voice-row-inner,
+.vosk-voice-row.is-exiting > .vosk-voice-row-inner {
+  transform: translate3d(0, -4px, 0);
+}
+
+.vosk-voice-row.is-exiting {
+  pointer-events: none;
+  transition: grid-template-rows 240ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 200ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.vosk-voice-row.is-exiting > .vosk-voice-row-inner {
+  transition: transform 240ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.vosk-voice-bar-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vosk-voice-bar-wrap.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.vosk-voice-bar-wrap > .vosk-voice-bar-inner {
+  min-height: 0;
+  overflow: hidden;
+  transform: translate3d(0, 4px, 0);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vosk-voice-bar-wrap.is-open > .vosk-voice-bar-inner {
+  transform: translate3d(0, 0, 0);
+}
+
+.vosk-voice-tile-in {
+  animation: vosk-voice-tile-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vosk-popover-in,
   .vosk-card-pop,
@@ -325,10 +401,15 @@ select {
   .vosk-pixel-orb-left,
   .vosk-pixel-orb-right,
   .vosk-pixel-eyes-blink,
-  .vosk-pixel-shadow {
+  .vosk-pixel-shadow,
+  .vosk-voice-tile-in {
     animation: none !important;
   }
-  .vosk-press {
+  .vosk-press,
+  .vosk-voice-row,
+  .vosk-voice-row > .vosk-voice-row-inner,
+  .vosk-voice-bar-wrap,
+  .vosk-voice-bar-wrap > .vosk-voice-bar-inner {
     transition: none !important;
   }
 }

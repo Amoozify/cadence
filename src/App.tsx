@@ -13359,6 +13359,7 @@ export default function App() {
               : inspectedMember.banner
           }
           selfUid={selfUid}
+          members={allMembersWithSelf}
           servers={servers}
           activeServer={navMode === 'server' ? activeServer : null}
           relations={friendRelations}
@@ -13373,6 +13374,19 @@ export default function App() {
           onOpenDm={(peerUid) => {
             setNavMode('home');
             setDestination({ kind: 'dm', peerUid });
+          }}
+          onGiftMember={(peerUid) => {
+            setInspectedMemberUid(null);
+            setInspectedMemberAnchor(null);
+            setDmGiftPeerUid(peerUid);
+          }}
+          onSelectServer={(serverId) => {
+            setNavMode('server');
+            setActiveServerId(serverId);
+          }}
+          onInspectMember={(peerUid) => {
+            setInspectedMemberUid(peerUid);
+            setInspectedMemberAnchor(null);
           }}
           onOpenMusic={() => {
             setNavMode('home');

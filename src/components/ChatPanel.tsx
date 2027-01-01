@@ -3047,15 +3047,23 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       setPickerForId(null);
                     }
                   }}
-                  className={`group relative rounded-xl border-[1.5px] px-2.5 transition-colors hover:border-[#11131C]/20 hover:bg-[#ECEEFF] dark:hover:border-[#353D5E] dark:hover:bg-[#242A42] ${
+                  className={`group relative transition-colors ${
                     highlightedMsgId === msg.id
-                      ? 'border-[#4B55F6] bg-[#DDE2FF] ring-2 ring-[#4B55F6] dark:border-[#8B95FF] dark:bg-[#2A3150] dark:ring-[#8B95FF]'
+                      ? 'rounded-xl border-[1.5px] border-[#4B55F6] bg-[#DDE2FF] px-2.5 ring-2 ring-[#4B55F6] dark:border-[#8B95FF] dark:bg-[#2A3150] dark:ring-[#8B95FF]'
                       : isMentionedSelf
-                      ? 'border-[#FACC15]/70 border-l-4 border-l-[#FACC15] bg-[#FEF9C3]/85 hover:bg-[#FEF08A]/70 dark:border-[#FDE047]/45 dark:border-l-[#FDE047] dark:bg-[#422006]/45 dark:hover:bg-[#422006]/65'
+                      ? `-mx-3 rounded-none border-0 border-l-[3px] border-l-[#F0B232] bg-[#FEF9C3]/85 pl-[20.5px] pr-[23.5px] hover:bg-[#FEF08A]/75 dark:border-l-[#F0B232] dark:bg-[#F0B232]/[0.1] dark:hover:bg-[#F0B232]/[0.15] sm:-mx-4 sm:pl-[24.5px] sm:pr-[27.5px] ${
+                          idx === 0 ? '-mt-4 pt-5 pb-2' : ''
+                        }`
                       : isPinned
-                      ? 'border-[#4B55F6]/35 bg-[#ECEEFF]/75 dark:border-[#8B95FF]/40 dark:bg-[#242A42]/80'
-                      : 'border-transparent'
-                  } ${isGrouped ? 'py-0.5' : 'mt-2.5 pt-1.5 pb-1'}`}
+                      ? 'rounded-xl border-[1.5px] border-[#4B55F6]/35 bg-[#ECEEFF]/75 px-2.5 hover:border-[#11131C]/20 hover:bg-[#ECEEFF] dark:border-[#8B95FF]/40 dark:bg-[#242A42]/80 dark:hover:border-[#353D5E] dark:hover:bg-[#242A42]'
+                      : 'rounded-xl border-[1.5px] border-transparent px-2.5 hover:border-[#11131C]/20 hover:bg-[#ECEEFF] dark:hover:border-[#353D5E] dark:hover:bg-[#242A42]'
+                  } ${
+                    isMentionedSelf && idx === 0
+                      ? ''
+                      : isGrouped
+                      ? 'py-0.5'
+                      : 'mt-2.5 pt-1.5 pb-1'
+                  }`}
                 >
                   {/* Reply Reference Line */}
                   {parsed.replyTo && (() => {
@@ -3633,7 +3641,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     </div>
 
                     {/* Hover Actions Bar */}
-                    <div className="pointer-events-none absolute top-1 right-1 z-10 flex items-center gap-0.5 rounded-lg border-2 border-[#11131C] bg-white p-0.5 opacity-0 shadow-[2px_2px_0px_#11131C] transition-opacity duration-75 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 dark:border-[#353D5E] dark:bg-[#1A1F30] dark:shadow-[2px_2px_0px_#06070C] sm:-top-2.5 sm:right-2.5">
+                    <div
+                      className={`pointer-events-none absolute right-1 z-10 flex items-center gap-0.5 rounded-lg border-2 border-[#11131C] bg-white p-0.5 opacity-0 shadow-[2px_2px_0px_#11131C] transition-opacity duration-75 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 dark:border-[#353D5E] dark:bg-[#1A1F30] dark:shadow-[2px_2px_0px_#06070C] ${
+                        idx === 0 ? 'top-1.5 sm:top-1.5 sm:right-3' : 'top-1 sm:-top-2.5 sm:right-2.5'
+                      }`}
+                    >
                       <button
                         type="button"
                         onClick={() => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ChevronDown,
@@ -157,15 +157,84 @@ export const ServerRail: React.FC<ServerRailProps> = ({
   const railNavRef = useRef<HTMLElement | null>(null);
   const railLayoutRef = useRef<ServerRailEntry[]>(railLayout);
   const serversRef = useRef<DiscordServer[]>(servers);
+  const flipSnapshotRef = useRef<Map<string, number> | null>(null);
+  const droppedFromRef = useRef<{ flipId: string; centerY: number } | null>(null);
+  const lastGhostYRef = useRef<number | null>(null);
   railLayoutRef.current = railLayout;
   serversRef.current = servers;
 
-  const commitLayout = (next: ServerRailEntry[]) => {
+  const captureFlipSnapshot = () => {
+    const nav = railNavRef.current;
+    if (!nav) return null;
+    const map = new Map<string, number>();
+    nav.querySelectorAll<HTMLElement>('[data-flip-id]').forEach((el) => {
+      const id = el.dataset.flipId;
+      if (id) map.set(id, el.getBoundingClientRect().top);
+    });
+    return map;
+  };
+
+  const commitLayout = (next: ServerRailEntry[], opts?: { animate?: boolean }) => {
+    if (opts?.animate !== false) {
+      flipSnapshotRef.current = captureFlipSnapshot();
+    } else {
+      flipSnapshotRef.current = null;
+      droppedFromRef.current = null;
+    }
     const reconciled = reconcileServerRailLayout(next, serversRef.current);
     railLayoutRef.current = reconciled;
     setRawLayout(reconciled);
     saveServerRailLayout(reconciled);
   };
+
+  useLayoutEffect(() => {
+    const prevMap = flipSnapshotRef.current;
+    const dropped = droppedFromRef.current;
+    if (!prevMap && !dropped) return;
+    flipSnapshotRef.current = null;
+    droppedFromRef.current = null;
+
+    const nav = railNavRef.current;
+    if (!nav) return;
+
+    nav.querySelectorAll<HTMLElement>('[data-flip-id]').forEach((el) => {
+      const id = el.dataset.flipId;
+      if (!id || typeof el.animate !== 'function') return;
+
+      const rect = el.getBoundingClientRect();
+      if (dropped && id === dropped.flipId) {
+        const nextCenterY = rect.top + rect.height / 2;
+        const dy = dropped.centerY - nextCenterY;
+        el.animate(
+          [
+            { transform: `translate3d(0, ${dy}px, 0) scale(1.06)` },
+            { transform: 'translate3d(0, 0, 0) scale(1)' },
+          ],
+          {
+            duration: 340,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          }
+        );
+        return;
+      }
+
+      const prevTop = prevMap?.get(id);
+      if (prevTop === undefined) return;
+      const deltaY = prevTop - rect.top;
+      if (Math.abs(deltaY) < 1) return;
+
+      el.animate(
+        [
+          { transform: `translate3d(0, ${deltaY}px, 0)` },
+          { transform: 'translate3d(0, 0, 0)' },
+        ],
+        {
+          duration: 340,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        }
+      );
+    });
+  }, [railLayout]);
 
   useEffect(() => {
     const handleSync = () => setRawLayout(loadServerRailLayout());
@@ -407,12 +476,9 @@ export const ServerRail: React.FC<ServerRailProps> = ({
     const nav = railNavRef.current;
     if (!nav) return null;
     const navRect = nav.getBoundingClientRect();
-    if (
-      clientX < navRect.left - 56 ||
-      clientX > navRect.right + 56 ||
-      clientY < navRect.top - 56 ||
-      clientY > navRect.bottom + 56
-    ) {
+    // Pointer X is intentionally locked to the rail column inside onPointerMove,
+    // so we only clamp generously vertically to prevent accidental dropouts.
+    if (clientY < navRect.top - 120 || clientY > navRect.bottom + 120) {
       return null;
     }
 
@@ -465,10 +531,12 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       if (entryKind === 'server') {
         if (key === active.serverId) return null;
         const relY = (clientY - rect.top) / Math.max(1, rect.height);
-        if (relY < 0.25) {
+        // Generous top/bottom reorder zones (32% each) so moving up/down feels effortless,
+        // with a clear center zone (36%) for creating a folder.
+        if (relY < 0.32) {
           return { kind: 'entry-before', entryKey: key };
         }
-        if (relY > 0.75) {
+        if (relY > 0.68) {
           return { kind: 'entry-after', entryKey: key };
         }
         return { kind: 'merge-server', serverId: key };
@@ -487,17 +555,35 @@ export const ServerRail: React.FC<ServerRailProps> = ({
 
       if (!isOpen) {
         const relY = (clientY - rect.top) / Math.max(1, rect.height);
-        if (relY < 0.24) return { kind: 'entry-before', entryKey: key };
-        if (relY > 0.76) return { kind: 'entry-after', entryKey: key };
+        if (relY < 0.28) return { kind: 'entry-before', entryKey: key };
+        if (relY > 0.72) return { kind: 'entry-after', entryKey: key };
         return { kind: 'into-folder', folderId: key, isFull };
       }
 
-      // Expanded folder: pixel thresholds on outer top/bottom edges
-      if (clientY - rect.top < 12) {
+      // Expanded folder: outer top/bottom edge pulls/places server outside the folder
+      if (clientY - rect.top < 8) {
         return { kind: 'entry-before', entryKey: key };
       }
-      if (rect.bottom - clientY < 12) {
+      if (rect.bottom - clientY < 8) {
         return { kind: 'entry-after', entryKey: key };
+      }
+
+      // Check header button of expanded folder
+      const headerEl = el.querySelector<HTMLElement>('[data-rail-folder-header]');
+      if (headerEl) {
+        const hRect = headerEl.getBoundingClientRect();
+        if (clientY >= hRect.top && clientY <= hRect.bottom) {
+          const alreadyInside = Boolean(
+            folderEntry && folderEntry.serverIds.includes(active.serverId)
+          );
+          if (alreadyInside && folderEntry) {
+            const firstOther = folderEntry.serverIds.find((id) => id !== active.serverId);
+            return firstOther
+              ? { kind: 'folder-server-before', folderId: key, serverId: firstOther }
+              : null;
+          }
+          return { kind: 'into-folder', folderId: key, isFull };
+        }
       }
 
       // Check child servers inside the expanded folder
@@ -525,7 +611,38 @@ export const ServerRail: React.FC<ServerRailProps> = ({
         }
       }
 
-      // Over folder header or gap inside expanded folder
+      // In gaps between child servers inside the expanded folder, snap to nearest child
+      if (childEls.length > 0) {
+        let nearestChild: { serverId: string; rect: DOMRect; dist: number } | null = null;
+        for (const child of childEls) {
+          const childServerId = child.dataset.railServerId;
+          if (!childServerId) continue;
+          const cRect = child.getBoundingClientRect();
+          const dist =
+            clientY < cRect.top
+              ? cRect.top - clientY
+              : Math.max(0, clientY - cRect.bottom);
+          if (!nearestChild || dist < nearestChild.dist) {
+            nearestChild = { serverId: childServerId, rect: cRect, dist };
+          }
+        }
+        if (nearestChild && nearestChild.serverId !== active.serverId) {
+          const cMidY = nearestChild.rect.top + nearestChild.rect.height / 2;
+          return clientY < cMidY
+            ? {
+                kind: 'folder-server-before',
+                folderId: key,
+                serverId: nearestChild.serverId,
+              }
+            : {
+                kind: 'folder-server-after',
+                folderId: key,
+                serverId: nearestChild.serverId,
+              };
+        }
+        return null;
+      }
+
       return { kind: 'into-folder', folderId: key, isFull };
     }
 
@@ -594,12 +711,36 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       }
 
       if (e.cancelable) e.preventDefault();
-      setDragGhost({ ...start.ghost, x: e.clientX, y: e.clientY });
 
-      // Gentle auto-scroll when near top/bottom edge of server list
+      // Confine dragging strictly inside the ServerRail column (vertical slide only)
       const nav = railNavRef.current;
+      let ghostX = e.clientX;
+      let ghostY = e.clientY;
+      let hitY = e.clientY;
       if (nav) {
         const navRect = nav.getBoundingClientRect();
+        // Lock horizontally to the exact center of the rail
+        ghostX = navRect.left + navRect.width / 2;
+
+        // Clamp vertically strictly between the top and bottom of the server entries
+        const entryEls = Array.from(
+          nav.querySelectorAll<HTMLElement>('[data-rail-entry-key]')
+        );
+        if (entryEls.length > 0) {
+          const firstTop = entryEls[0].getBoundingClientRect().top;
+          const lastBottom = entryEls[entryEls.length - 1].getBoundingClientRect().bottom;
+          const visualMin = Math.max(navRect.top + 22, firstTop + 22);
+          const visualMax = Math.min(navRect.bottom - 22, lastBottom - 22);
+          ghostY = Math.max(
+            Math.min(visualMin, visualMax),
+            Math.min(Math.max(visualMin, visualMax), e.clientY)
+          );
+          hitY = Math.max(firstTop - 1, Math.min(lastBottom + 1, e.clientY));
+        } else {
+          ghostY = Math.max(navRect.top + 22, Math.min(navRect.bottom - 22, e.clientY));
+        }
+
+        // Gentle auto-scroll when dragging against top/bottom edge of rail
         if (e.clientY < navRect.top + 36) {
           nav.scrollTop -= 8;
         } else if (e.clientY > navRect.bottom - 36) {
@@ -607,7 +748,10 @@ export const ServerRail: React.FC<ServerRailProps> = ({
         }
       }
 
-      const nextTarget = computeDropTargetRef.current(e.clientX, e.clientY, start.item);
+      lastGhostYRef.current = ghostY;
+      setDragGhost({ ...start.ghost, x: ghostX, y: ghostY });
+
+      const nextTarget = computeDropTargetRef.current(ghostX, hitY, start.item);
       setDropTargetSynced(nextTarget);
     };
 
@@ -618,11 +762,25 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       const wasActive = start.active;
       const finalItem = draggingItemRef.current;
       const finalTarget = dropTargetRef.current;
+      const releaseGhostY = lastGhostYRef.current;
+      lastGhostYRef.current = null;
       clearDragState();
 
       if (wasActive) {
         if (commit && finalItem && finalTarget) {
+          if (releaseGhostY !== null) {
+            droppedFromRef.current = {
+              flipId:
+                finalItem.kind === 'server'
+                  ? `srv-${finalItem.serverId}`
+                  : `fld-${finalItem.folderId}`,
+              centerY: releaseGhostY,
+            };
+          }
           handleDropExecutionRef.current(finalItem, finalTarget);
+          if (!flipSnapshotRef.current) {
+            droppedFromRef.current = null;
+          }
         }
         if (suppressClickTimerRef.current !== null) {
           window.clearTimeout(suppressClickTimerRef.current);
@@ -1216,7 +1374,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
         {railLayout.map((entry) => {
           const renderServerButton = (
             srv: DiscordServer,
-            opts?: { insideFolderId?: string }
+            opts?: { insideFolderId?: string; hidden?: boolean }
           ) => {
             const idx = serverOrderIdx.get(srv.id) ?? 0;
             const isActive = !isHomeActive && srv.id === activeServerId;
@@ -1255,6 +1413,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             return (
               <div
                 key={srv.id}
+                data-flip-id={`srv-${srv.id}`}
                 data-rail-entry-key={opts?.insideFolderId ? undefined : srv.id}
                 data-rail-entry-kind={opts?.insideFolderId ? undefined : 'server'}
                 data-rail-server-id={srv.id}
@@ -1265,14 +1424,14 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                 {isDropBefore && (
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute -top-[7px] left-1/2 z-30 h-[3px] w-11 -translate-x-1/2 rounded-full bg-[#48E58B] shadow-[0_0_8px_rgba(72,229,139,0.75)]"
+                    className="pointer-events-none absolute -top-[7px] left-1/2 z-30 h-[3.5px] w-11 -translate-x-1/2 rounded-full bg-[#48E58B] shadow-[0_0_10px_rgba(72,229,139,0.85)]"
                   />
                 )}
                 {/* Drop indicator line below */}
                 {isDropAfter && (
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute -bottom-[7px] left-1/2 z-30 h-[3px] w-11 -translate-x-1/2 rounded-full bg-[#48E58B] shadow-[0_0_8px_rgba(72,229,139,0.75)]"
+                    className="pointer-events-none absolute -bottom-[7px] left-1/2 z-30 h-[3.5px] w-11 -translate-x-1/2 rounded-full bg-[#48E58B] shadow-[0_0_10px_rgba(72,229,139,0.85)]"
                   />
                 )}
                 <span
@@ -1293,6 +1452,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                 />
                 <button
                   type="button"
+                  tabIndex={opts?.hidden ? -1 : 0}
                   draggable={false}
                   onDragStart={(e) => e.preventDefault()}
                   data-server-tone={srv.iconUrl ? undefined : colorIdx}
@@ -1339,8 +1499,10 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                     isMuted ? ' (muted)' : ''
                   }${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`vosk-press vosk-rail-server-btn relative flex h-11 w-11 shrink-0 cursor-grab select-none items-center justify-center font-display text-[17px] font-bold tracking-normal transition-transform active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:focus-visible:ring-[#8B95FF] ${
+                  className={`vosk-press vosk-rail-server-btn relative flex h-11 w-11 shrink-0 cursor-grab select-none items-center justify-center font-display text-[17px] font-bold tracking-normal transition-[transform,border-radius,opacity,box-shadow] duration-200 ease-out active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:focus-visible:ring-[#8B95FF] ${
                     isDraggingThis ? 'scale-95 opacity-35' : ''
+                  } ${
+                    isDropBefore ? 'translate-y-[3px]' : isDropAfter ? '-translate-y-[3px]' : ''
                   } ${
                     isDropMerge
                       ? 'scale-105 rounded-[14px] ring-[3px] ring-[#7C5CFF] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#9B8BFF] dark:ring-offset-[#131622]'
@@ -1476,83 +1638,117 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             count: folderServers.length,
           };
 
-          if (!folder.isOpen) {
-            return (
-              <div
-                key={folder.id}
-                data-rail-entry-key={folder.id}
-                data-rail-entry-kind="folder"
-                data-rail-folder-id={folder.id}
-                data-rail-folder-open="false"
-                className="relative flex shrink-0 items-center"
-              >
-                {isFolderDropBefore && (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -top-[7px] left-1/2 z-30 h-[3px] w-11 -translate-x-1/2 rounded-full bg-[#48E58B] shadow-[0_0_8px_rgba(72,229,139,0.75)]"
-                  />
-                )}
-                {isFolderDropAfter && (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -bottom-[7px] left-1/2 z-30 h-[3px] w-11 -translate-x-1/2 rounded-full bg-[#48E58B] shadow-[0_0_8px_rgba(72,229,139,0.75)]"
-                  />
-                )}
+          const isFolderOpen = folder.isOpen;
+
+          return (
+            <div
+              key={folder.id}
+              data-flip-id={`fld-${folder.id}`}
+              data-rail-entry-key={folder.id}
+              data-rail-entry-kind="folder"
+              data-rail-folder-id={folder.id}
+              data-rail-folder-open={isFolderOpen ? 'true' : 'false'}
+              className={`relative flex shrink-0 flex-col items-center border transition-[padding,border-radius,background-color,border-color,box-shadow,opacity] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                isFolderOpen
+                  ? 'rounded-[20px] border-[#11131C]/12 bg-[#B5BEFF]/70 p-1.5 dark:border-white/[0.06] dark:bg-[#1B1E2E]'
+                  : 'rounded-[14px] border-[#11131C]/15 bg-[#B7BFFF]/85 p-0 hover:bg-[#A8B2FF] dark:border-white/10 dark:bg-[#1E2130] dark:hover:bg-[#262A3E]'
+              } ${isDraggingFolder ? 'scale-95 opacity-35' : ''} ${
+                isFolderDropInto
+                  ? isFolderFullForDrag
+                    ? 'scale-[1.03] ring-[3px] ring-[#F43F5E] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-offset-[#131622]'
+                    : 'scale-[1.03] ring-[3px] ring-[#7C5CFF] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#9B8BFF] dark:ring-offset-[#131622]'
+                  : !isFolderOpen && isFolderActive
+                    ? 'ring-2 ring-[#11131C]/35 dark:ring-white/30'
+                    : ''
+              }`}
+            >
+              {isFolderDropBefore && (
                 <span
                   aria-hidden="true"
-                  className={`absolute -left-3 w-1.5 rounded-r border-y border-r transition-all duration-200 ease-out ${
-                    isFolderActive
-                      ? 'vosk-rail-active-pill h-7 border-[#11131C] bg-[#11131C] opacity-100 dark:border-[#353D5E] dark:bg-[#F1F4FF]'
-                      : folderUnread > 0 || folderMentions > 0
+                  className="pointer-events-none absolute -top-[7px] left-1/2 z-30 h-[3.5px] w-11 -translate-x-1/2 rounded-full bg-[#48E58B] shadow-[0_0_10px_rgba(72,229,139,0.85)]"
+                />
+              )}
+              {isFolderDropAfter && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -bottom-[7px] left-1/2 z-30 h-[3.5px] w-11 -translate-x-1/2 rounded-full bg-[#48E58B] shadow-[0_0_10px_rgba(72,229,139,0.85)]"
+                />
+              )}
+
+              {/* Left active / unread indicator when collapsed */}
+              <span
+                aria-hidden="true"
+                className={`absolute -left-3 top-[22px] w-1.5 -translate-y-1/2 rounded-r border-y border-r transition-all duration-300 ease-out ${
+                  !isFolderOpen && isFolderActive
+                    ? 'vosk-rail-active-pill h-7 border-[#11131C] bg-[#11131C] opacity-100 dark:border-[#353D5E] dark:bg-[#F1F4FF]'
+                    : !isFolderOpen && (folderUnread > 0 || folderMentions > 0)
                       ? folderMentions > 0
                         ? 'h-3.5 border-[#11131C] bg-[#FDE047] opacity-100 dark:border-[#07090E]'
                         : 'h-3.5 border-[#11131C] bg-[#F43F5E] opacity-100 dark:border-[#07090E]'
                       : 'h-0 border-transparent bg-transparent opacity-0'
-                  }`}
-                />
-                <button
-                  type="button"
-                  draggable={false}
-                  onDragStart={(e) => e.preventDefault()}
-                  onPointerDown={(e) =>
-                    startPointerDrag(e, { kind: 'folder', folderId: folder.id }, folderGhost)
+                }`}
+              />
+
+              {/* Persistent top header button — cross-fades 2x2 preview ↔ colored folder icon */}
+              <button
+                type="button"
+                data-rail-folder-header={folder.id}
+                draggable={false}
+                onDragStart={(e) => e.preventDefault()}
+                onPointerDown={(e) =>
+                  startPointerDrag(e, { kind: 'folder', folderId: folder.id }, folderGhost)
+                }
+                onClick={(e) => {
+                  if (suppressClickRef.current) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
                   }
-                  onClick={(e) => {
-                    if (suppressClickRef.current) {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      return;
-                    }
-                    setHoveredFolderState(null);
-                    commitLayout(toggleServerFolder(railLayout, folder.id));
-                  }}
-                  onContextMenu={openFolderContext}
-                  onMouseEnter={(e) => {
-                    if (draggingItemRef.current) return;
-                    dismissServerHoverImmediately();
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    setHoveredFolderState({
-                      folderId: folder.id,
-                      left: rect.right + 12,
-                      top: Math.max(48, Math.min(window.innerHeight - 60, rect.top + rect.height / 2)),
-                    });
-                  }}
-                  onMouseLeave={() =>
-                    setHoveredFolderState((cur) => (cur?.folderId === folder.id ? null : cur))
-                  }
-                  aria-label={`Open folder ${folder.name || folderServers.map((s) => s.name).join(', ')}`}
-                  className={`vosk-press relative grid h-11 w-11 shrink-0 cursor-grab select-none grid-cols-2 grid-rows-2 gap-[3px] rounded-[14px] border border-[#11131C]/15 bg-[#B7BFFF]/85 p-[5px] transition-all active:cursor-grabbing dark:border-white/10 dark:bg-[#1E2130] ${
-                    isDraggingFolder ? 'scale-95 opacity-35' : ''
-                  } ${
-                    isFolderDropInto
-                      ? isFolderFullForDrag
-                        ? 'scale-105 ring-[3px] ring-[#F43F5E] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-offset-[#131622]'
-                        : 'scale-105 ring-[3px] ring-[#7C5CFF] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#9B8BFF] dark:ring-offset-[#131622]'
-                      : ''
-                  } ${
-                    isFolderActive
-                      ? 'ring-2 ring-[#11131C]/35 dark:ring-white/30'
-                      : 'hover:bg-[#A8B2FF] dark:hover:bg-[#262A3E]'
+                  setHoveredFolderState(null);
+                  commitLayout(toggleServerFolder(railLayout, folder.id), {
+                    animate: false,
+                  });
+                }}
+                onContextMenu={openFolderContext}
+                onMouseEnter={(e) => {
+                  if (isFolderOpen || draggingItemRef.current) return;
+                  dismissServerHoverImmediately();
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setHoveredFolderState({
+                    folderId: folder.id,
+                    left: rect.right + 12,
+                    top: Math.max(48, Math.min(window.innerHeight - 60, rect.top + rect.height / 2)),
+                  });
+                }}
+                onMouseLeave={() =>
+                  setHoveredFolderState((cur) => (cur?.folderId === folder.id ? null : cur))
+                }
+                title={
+                  isFolderOpen
+                    ? folder.name
+                      ? `${folder.name} (${folderServers.length}/${MAX_SERVERS_PER_FOLDER})`
+                      : `Collapse folder (${folderServers.length}/${MAX_SERVERS_PER_FOLDER})`
+                    : undefined
+                }
+                aria-expanded={isFolderOpen}
+                aria-label={
+                  isFolderOpen
+                    ? 'Collapse server folder'
+                    : `Open folder ${folder.name || folderServers.map((s) => s.name).join(', ')}`
+                }
+                className={`vosk-press relative flex h-11 w-11 shrink-0 cursor-grab select-none items-center justify-center rounded-[14px] transition-colors duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:cursor-grabbing ${
+                  isFolderOpen
+                    ? 'bg-[#DCE2FF]/80 hover:bg-white dark:bg-[#25293E] dark:hover:bg-[#2E334D]'
+                    : 'bg-transparent'
+                }`}
+              >
+                {/* Collapsed 2x2 server preview layer */}
+                <span
+                  aria-hidden={isFolderOpen}
+                  className={`absolute inset-0 grid grid-cols-2 grid-rows-2 gap-[3px] p-[5px] transition-[opacity,transform] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    isFolderOpen
+                      ? 'pointer-events-none scale-75 opacity-0'
+                      : 'scale-100 opacity-100'
                   }`}
                 >
                   {folderServers.slice(0, MAX_SERVERS_PER_FOLDER).map((fs) => {
@@ -1579,99 +1775,95 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                       </span>
                     );
                   })}
-                  {(folderUnread > 0 || folderMentions > 0) && (
-                    <span
-                      className={`absolute -top-1.5 -right-1.5 flex h-4 min-w-[18px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] px-1 font-mono text-[9px] font-extrabold shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E] ${
-                        folderMentions > 0
-                          ? 'bg-[#FDE047] text-[#11131C]'
-                          : 'bg-[#F43F5E] text-white'
-                      }`}
-                    >
-                      {folderMentions > 0 ? '@' : '+'}
-                      {folderMentions > 0
-                        ? folderMentions > 99
-                          ? '99'
-                          : folderMentions
-                        : folderUnread > 99
-                          ? '99'
-                          : folderUnread}
-                    </span>
-                  )}
-                  {folderVoiceCount > 0 && (
-                    <span className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums dark:border-[#07090E]">
-                      {folderVoiceCount}
-                    </span>
-                  )}
-                </button>
-              </div>
-            );
-          }
+                </span>
 
-          // Expanded vertical rounded pill container matching screenshot #5
-          return (
-            <div
-              key={folder.id}
-              data-rail-entry-key={folder.id}
-              data-rail-entry-kind="folder"
-              data-rail-folder-id={folder.id}
-              data-rail-folder-open="true"
-              className={`relative flex shrink-0 flex-col items-center gap-2 rounded-[20px] border border-[#11131C]/12 bg-[#B5BEFF]/70 p-1.5 transition-all dark:border-white/[0.06] dark:bg-[#1B1E2E] ${
-                isDraggingFolder ? 'opacity-40' : ''
-              } ${
-                isFolderDropInto
-                  ? isFolderFullForDrag
-                    ? 'ring-2 ring-[#F43F5E]'
-                    : 'ring-2 ring-[#7C5CFF] dark:ring-[#9B8BFF]'
-                  : ''
-              }`}
-            >
-              {isFolderDropBefore && (
+                {/* Expanded colored folder icon layer */}
                 <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -top-[7px] left-1/2 z-30 h-[3px] w-11 -translate-x-1/2 rounded-full bg-[#48E58B] shadow-[0_0_8px_rgba(72,229,139,0.75)]"
-                />
-              )}
-              {isFolderDropAfter && (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -bottom-[7px] left-1/2 z-30 h-[3px] w-11 -translate-x-1/2 rounded-full bg-[#48E58B] shadow-[0_0_8px_rgba(72,229,139,0.75)]"
-                />
-              )}
-              {/* Top folder icon button to collapse */}
-              <button
-                type="button"
-                draggable={false}
-                onDragStart={(e) => e.preventDefault()}
-                onPointerDown={(e) =>
-                  startPointerDrag(e, { kind: 'folder', folderId: folder.id }, folderGhost)
-                }
-                onClick={(e) => {
-                  if (suppressClickRef.current) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    return;
-                  }
-                  setHoveredFolderState(null);
-                  commitLayout(toggleServerFolder(railLayout, folder.id));
-                }}
-                onContextMenu={openFolderContext}
-                title={
-                  folder.name
-                    ? `${folder.name} (${folderServers.length}/${MAX_SERVERS_PER_FOLDER})`
-                    : `Collapse folder (${folderServers.length}/${MAX_SERVERS_PER_FOLDER})`
-                }
-                aria-label="Collapse server folder"
-                className="vosk-press flex h-11 w-11 shrink-0 cursor-grab select-none items-center justify-center rounded-[14px] bg-[#DCE2FF]/80 transition-colors hover:bg-white active:cursor-grabbing dark:bg-[#25293E] dark:hover:bg-[#2E334D]"
-              >
-                <Folder
-                  className="h-5 w-5"
-                  style={{ color: folder.color, fill: folder.color }}
-                />
+                  aria-hidden={!isFolderOpen}
+                  className={`absolute inset-0 flex items-center justify-center transition-[opacity,transform] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    isFolderOpen
+                      ? 'scale-100 opacity-100'
+                      : 'pointer-events-none scale-50 opacity-0'
+                  }`}
+                >
+                  <Folder
+                    className="h-5 w-5"
+                    style={{ color: folder.color, fill: folder.color }}
+                  />
+                </span>
+
+                {/* Unread / Voice badges fade smoothly when opening */}
+                {(folderUnread > 0 || folderMentions > 0) && (
+                  <span
+                    className={`pointer-events-none absolute -top-1.5 -right-1.5 flex h-4 min-w-[18px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] px-1 font-mono text-[9px] font-extrabold shadow-[1px_1px_0px_#11131C] tabular-nums transition-[opacity,transform] duration-200 ease-out dark:border-[#07090E] ${
+                      isFolderOpen ? 'scale-75 opacity-0' : 'scale-100 opacity-100'
+                    } ${
+                      folderMentions > 0
+                        ? 'bg-[#FDE047] text-[#11131C]'
+                        : 'bg-[#F43F5E] text-white'
+                    }`}
+                  >
+                    {folderMentions > 0 ? '@' : '+'}
+                    {folderMentions > 0
+                      ? folderMentions > 99
+                        ? '99'
+                        : folderMentions
+                      : folderUnread > 99
+                        ? '99'
+                        : folderUnread}
+                  </span>
+                )}
+                {folderVoiceCount > 0 && (
+                  <span
+                    className={`pointer-events-none absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums transition-[opacity,transform] duration-200 ease-out dark:border-[#07090E] ${
+                      isFolderOpen ? 'scale-75 opacity-0' : 'scale-100 opacity-100'
+                    }`}
+                  >
+                    {folderVoiceCount}
+                  </span>
+                )}
               </button>
 
-              {folderServers.map((fs) =>
-                renderServerButton(fs, { insideFolderId: folder.id })
-              )}
+              {/* Smoothly expanding / collapsing server list inside the folder */}
+              <div
+                aria-hidden={!isFolderOpen}
+                className={`grid w-full transition-[grid-template-rows,opacity,margin-top] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  isFolderOpen
+                    ? 'mt-2 grid-rows-[1fr] opacity-100'
+                    : 'pointer-events-none mt-0 grid-rows-[0fr] opacity-0'
+                }`}
+              >
+                <div
+                  className={`overflow-hidden px-5 -mx-5 transition-[padding,margin] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    isFolderOpen ? 'pt-2.5 pb-2.5 -mt-2.5 -mb-2.5' : 'py-0 my-0'
+                  }`}
+                >
+                  <div
+                    className={`flex flex-col items-center gap-2 transition-transform duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      isFolderOpen ? 'translate-y-0 scale-100' : '-translate-y-2 scale-90'
+                    }`}
+                  >
+                    {folderServers.map((fs, fsIdx) => (
+                      <div
+                        key={fs.id}
+                        style={{
+                          transitionDelay: isFolderOpen ? `${fsIdx * 35}ms` : '0ms',
+                        }}
+                        className={`transition-[opacity,transform] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                          isFolderOpen
+                            ? 'translate-y-0 opacity-100'
+                            : '-translate-y-1.5 opacity-0'
+                        }`}
+                      >
+                        {renderServerButton(fs, {
+                          insideFolderId: folder.id,
+                          hidden: !isFolderOpen,
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
           );
         })}

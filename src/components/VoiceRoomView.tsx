@@ -1297,7 +1297,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                     e.stopPropagation();
                     onContextMenuMember(member, e);
                   }}
-                  className={`inline-flex items-center gap-2 rounded-full border-[1.5px] px-2.5 py-1 text-xs font-bold shadow-[1.5px_1.5px_0px_#11131C] transition-all dark:shadow-[1.5px_1.5px_0px_#06070C] ${
+                  className={`vosk-voice-tile-in inline-flex items-center gap-2 rounded-full border-[1.5px] px-2.5 py-1 text-xs font-bold shadow-[1.5px_1.5px_0px_#11131C] transition-all dark:shadow-[1.5px_1.5px_0px_#06070C] ${
                     speaking
                       ? 'border-[#11131C] bg-[#48E58B] text-[#11131C] ring-2 ring-[#11131C] dark:border-[#07090E] dark:ring-[#48E58B]'
                       : 'border-[#11131C] bg-[#ECEEFF] text-[#2F354D] dark:border-[#353D5E] dark:bg-[#242A42] dark:text-[#F1F4FF]'
@@ -1463,7 +1463,7 @@ export const VoiceRoomView: React.FC<VoiceRoomViewProps> = ({
                       onInspectMember?.(member);
                     }
                   }}
-                  className={`relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[3px_3px_0px_#11131C] transition-all hover:-translate-y-0.5 hover:bg-[#F5F6FF] hover:ring-2 hover:ring-[#4B55F6]/45 dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C] dark:hover:bg-[#2B3350] ${
+                  className={`vosk-voice-tile-in relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-[#11131C] bg-[#ECEEFF] p-6 shadow-[3px_3px_0px_#11131C] transition-all hover:-translate-y-0.5 hover:bg-[#F5F6FF] hover:ring-2 hover:ring-[#4B55F6]/45 dark:border-[#323958] dark:bg-[#242A42] dark:shadow-[3px_3px_0px_#06070C] dark:hover:bg-[#2B3350] ${
                     speaking ? 'ring-4 ring-[#48E58B]' : ''
                   }`}
                 >

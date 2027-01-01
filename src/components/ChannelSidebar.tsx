@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Bell,
   Bot,
@@ -440,6 +440,230 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
       >
         <PhoneOff className="h-[15px] w-[15px]" />
       </button>
+    </div>
+  );
+};
+
+type VoiceListEntryPhase = 'present' | 'entering' | 'exiting';
+
+interface AnimatedVoiceEntry {
+  uid: string;
+  member: MemberPresence;
+  phase: VoiceListEntryPhase;
+}
+
+const VOICE_EXIT_DURATION_MS = 260;
+
+const AnimatedVoiceMemberList: React.FC<{
+  members: MemberPresence[];
+  renderRow: (
+    member: MemberPresence,
+    phase: VoiceListEntryPhase
+  ) => React.ReactNode;
+}> = ({ members, renderRow }) => {
+  const [entries, setEntries] = useState<AnimatedVoiceEntry[]>(() =>
+    members.map((member) => ({
+      uid: member.uid,
+      member,
+      phase: 'present',
+    }))
+  );
+  const enterRafsRef = useRef<Map<string, number>>(new Map());
+  const exitTimersRef = useRef<Map<string, number>>(new Map());
+  const prevUidsRef = useRef<Set<string>>(new Set(members.map((m) => m.uid)));
+  const isFirstRunRef = useRef(true);
+
+  useEffect(() => {
+    const enterRafs = enterRafsRef.current;
+    const exitTimers = exitTimersRef.current;
+    return () => {
+      enterRafs.forEach((id) => window.cancelAnimationFrame(id));
+      exitTimers.forEach((id) => window.clearTimeout(id));
+      enterRafs.clear();
+      exitTimers.clear();
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (isFirstRunRef.current) {
+      isFirstRunRef.current = false;
+      prevUidsRef.current = new Set(members.map((m) => m.uid));
+      return;
+    }
+
+    const incomingMap = new Map<string, MemberPresence>();
+    for (const m of members) {
+      incomingMap.set(m.uid, m);
+    }
+
+    const prevUids = prevUidsRef.current;
+    const newlyJoined = new Set<string>();
+    const newlyLeft = new Set<string>();
+
+    for (const uid of incomingMap.keys()) {
+      if (!prevUids.has(uid)) {
+        newlyJoined.add(uid);
+      }
+    }
+    for (const uid of prevUids) {
+      if (!incomingMap.has(uid)) {
+        newlyLeft.add(uid);
+      }
+    }
+    prevUidsRef.current = new Set(incomingMap.keys());
+
+    for (const uid of newlyJoined) {
+      const exitTimer = exitTimersRef.current.get(uid);
+      if (exitTimer !== undefined) {
+        window.clearTimeout(exitTimer);
+        exitTimersRef.current.delete(uid);
+      }
+      const existingRaf = enterRafsRef.current.get(uid);
+      if (existingRaf !== undefined) window.cancelAnimationFrame(existingRaf);
+      const raf1 = window.requestAnimationFrame(() => {
+        const raf2 = window.requestAnimationFrame(() => {
+          enterRafsRef.current.delete(uid);
+          setEntries((curr) =>
+            curr.map((entry) =>
+              entry.uid === uid && entry.phase === 'entering'
+                ? { ...entry, phase: 'present' }
+                : entry
+            )
+          );
+        });
+        enterRafsRef.current.set(uid, raf2);
+      });
+      enterRafsRef.current.set(uid, raf1);
+    }
+
+    for (const uid of newlyLeft) {
+      const enterRaf = enterRafsRef.current.get(uid);
+      if (enterRaf !== undefined) {
+        window.cancelAnimationFrame(enterRaf);
+        enterRafsRef.current.delete(uid);
+      }
+      const existingExit = exitTimersRef.current.get(uid);
+      if (existingExit !== undefined) window.clearTimeout(existingExit);
+      const id = window.setTimeout(() => {
+        exitTimersRef.current.delete(uid);
+        setEntries((curr) => curr.filter((entry) => entry.uid !== uid));
+      }, VOICE_EXIT_DURATION_MS);
+      exitTimersRef.current.set(uid, id);
+    }
+
+    setEntries((prev) => {
+      const prevByUid = new Map<string, AnimatedVoiceEntry>();
+      const exitingByAnchor = new Map<number, AnimatedVoiceEntry[]>();
+
+      prev.forEach((entry, idx) => {
+        prevByUid.set(entry.uid, entry);
+        if (!incomingMap.has(entry.uid)) {
+          const list = exitingByAnchor.get(idx) ?? [];
+          list.push(
+            entry.phase === 'exiting' ? entry : { ...entry, phase: 'exiting' }
+          );
+          exitingByAnchor.set(idx, list);
+        }
+      });
+
+      const ordered: AnimatedVoiceEntry[] = [];
+      for (const incoming of members) {
+        const prevEntry = prevByUid.get(incoming.uid);
+        const phase: VoiceListEntryPhase = newlyJoined.has(incoming.uid)
+          ? 'entering'
+          : prevEntry && prevEntry.phase !== 'exiting'
+          ? prevEntry.phase
+          : 'present';
+        ordered.push({ uid: incoming.uid, member: incoming, phase });
+      }
+
+      const sortedAnchors = Array.from(exitingByAnchor.keys()).sort(
+        (a, b) => a - b
+      );
+      let insertedOffset = 0;
+      for (const anchor of sortedAnchors) {
+        const list = exitingByAnchor.get(anchor) ?? [];
+        for (const item of list) {
+          const insertIdx = Math.min(ordered.length, anchor + insertedOffset);
+          ordered.splice(insertIdx, 0, item);
+          insertedOffset += 1;
+        }
+      }
+
+      return ordered;
+    });
+  }, [members]);
+
+  if (entries.length === 0) return null;
+
+  return (
+    <ul className="space-y-[2px] pl-6 pt-0.5">
+      {entries.map((entry) => renderRow(entry.member, entry.phase))}
+    </ul>
+  );
+};
+
+const AnimatedVoiceConnectedBar: React.FC<{
+  activeVoiceChannelName: string | null;
+  activeVoiceServerName: string | null;
+  onDisconnectVoice: () => void;
+  getVoiceRttMs?: () => Promise<number | null>;
+}> = ({
+  activeVoiceChannelName,
+  activeVoiceServerName,
+  onDisconnectVoice,
+  getVoiceRttMs,
+}) => {
+  const [rendered, setRendered] = useState<{
+    channelName: string;
+    serverName: string | null;
+  } | null>(() =>
+    activeVoiceChannelName
+      ? {
+          channelName: activeVoiceChannelName,
+          serverName: activeVoiceServerName,
+        }
+      : null
+  );
+  const [isOpen, setIsOpen] = useState(Boolean(activeVoiceChannelName));
+
+  useEffect(() => {
+    if (activeVoiceChannelName) {
+      setRendered({
+        channelName: activeVoiceChannelName,
+        serverName: activeVoiceServerName,
+      });
+      let rafRef = 0;
+      rafRef = window.requestAnimationFrame(() => {
+        rafRef = window.requestAnimationFrame(() => {
+          setIsOpen(true);
+        });
+      });
+      return () => window.cancelAnimationFrame(rafRef);
+    }
+
+    setIsOpen(false);
+    const timer = window.setTimeout(() => {
+      setRendered(null);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [activeVoiceChannelName, activeVoiceServerName]);
+
+  if (!rendered) return null;
+
+  return (
+    <div
+      className={`vosk-voice-bar-wrap ${isOpen ? 'is-open' : ''}`}
+      aria-hidden={!activeVoiceChannelName}
+    >
+      <div className="vosk-voice-bar-inner">
+        <VoiceConnectedBar
+          activeVoiceChannelName={rendered.channelName}
+          activeVoiceServerName={rendered.serverName}
+          onDisconnectVoice={onDisconnectVoice}
+          getVoiceRttMs={getVoiceRttMs}
+        />
+      </div>
     </div>
   );
 };
@@ -2047,247 +2271,274 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                     )}
                   </div>
 
-                  {connectedMembers.length > 0 && (
-                    <ul className="space-y-[2px] pl-6 pt-0.5">
-                      {connectedMembers.map((member) => {
-                        const isSelf = member.uid === selfMember.uid;
-                        const canSpeakHere =
-                          isConnectedVoice &&
-                          !member.isBot &&
-                          !isChill &&
-                          canUserSpeakInVoiceChannel(
-                            server,
-                            vc,
-                            member.uid,
-                            Boolean(member.isOwner) ||
-                              isHubPrivilegedRole(member.hubRole)
-                          );
-                        const isSoundboardActive =
-                          !member.isBot &&
-                          Boolean(soundboardActiveByUid[member.uid]);
-                        const isSpeaking =
-                          (canSpeakHere &&
-                            !member.isMuted &&
-                            !member.isDeafened &&
-                            (isSelf
-                              ? selfSpeaking
-                              : Boolean(speakingUids[member.uid]))) ||
-                          isSoundboardActive;
-                        const isLiveSharing =
-                          !member.isBot &&
-                          Boolean(
-                            member.isSharingScreen ||
-                              (member.uid === selfMember.uid &&
-                                selfMember.isSharingScreen)
-                          );
-                        const srvVoiceMod = server.voiceModerations?.[member.uid];
-                        const isSrvMuted = Boolean(
-                          srvVoiceMod?.muted || srvVoiceMod?.deafened
+                  <AnimatedVoiceMemberList
+                    key={`${server.id}::${vc.id}`}
+                    members={connectedMembers}
+                    renderRow={(member, phase) => {
+                      const isExiting = phase === 'exiting';
+                      const isSelf = member.uid === selfMember.uid;
+                      const canSpeakHere =
+                        isConnectedVoice &&
+                        !member.isBot &&
+                        !isChill &&
+                        canUserSpeakInVoiceChannel(
+                          server,
+                          vc,
+                          member.uid,
+                          Boolean(member.isOwner) ||
+                            isHubPrivilegedRole(member.hubRole)
                         );
-                        const isSrvDeafened = Boolean(srvVoiceMod?.deafened);
-                        const showMutedIcon =
-                          !member.isBot &&
-                          (member.isMuted ||
-                            isChill ||
-                            member.isDeafened ||
-                            isSrvMuted ||
-                            isSrvDeafened);
-                        const showDeafenedIcon =
-                          !member.isBot &&
-                          (member.isDeafened || isSrvDeafened);
-                        const hasVoiceIcons = showMutedIcon || showDeafenedIcon;
-                        const activeGameActivity = !member.isBot
-                          ? member.gameActivity ??
-                            (isSelf ? selfMember.gameActivity : null)
-                          : null;
-                        const canDragThisMember = Boolean(
+                      const isSoundboardActive =
+                        !isExiting &&
+                        !member.isBot &&
+                        Boolean(soundboardActiveByUid[member.uid]);
+                      const isSpeaking =
+                        !isExiting &&
+                        ((canSpeakHere &&
+                          !member.isMuted &&
+                          !member.isDeafened &&
+                          (isSelf
+                            ? selfSpeaking
+                            : Boolean(speakingUids[member.uid]))) ||
+                          isSoundboardActive);
+                      const isLiveSharing =
+                        !member.isBot &&
+                        Boolean(
+                          member.isSharingScreen ||
+                            (member.uid === selfMember.uid &&
+                              selfMember.isSharingScreen)
+                        );
+                      const srvVoiceMod = server.voiceModerations?.[member.uid];
+                      const isSrvMuted = Boolean(
+                        srvVoiceMod?.muted || srvVoiceMod?.deafened
+                      );
+                      const isSrvDeafened = Boolean(srvVoiceMod?.deafened);
+                      const showMutedIcon =
+                        !member.isBot &&
+                        (member.isMuted ||
+                          isChill ||
+                          member.isDeafened ||
+                          isSrvMuted ||
+                          isSrvDeafened);
+                      const showDeafenedIcon =
+                        !member.isBot &&
+                        (member.isDeafened || isSrvDeafened);
+                      const hasVoiceIcons = showMutedIcon || showDeafenedIcon;
+                      const activeGameActivity = !member.isBot
+                        ? member.gameActivity ??
+                          (isSelf ? selfMember.gameActivity : null)
+                        : null;
+                      const canDragThisMember = Boolean(
+                        !isExiting &&
                           canMoveVoiceMembers &&
-                            onMoveVoiceMember &&
-                            !member.isBot
-                        );
-                        const isMemberBeingDragged =
-                          dragItem?.kind === 'voice-member' &&
-                          dragItem.member.uid === member.uid;
-                        return (
+                          onMoveVoiceMember &&
+                          !member.isBot
+                      );
+                      const isMemberBeingDragged =
+                        !isExiting &&
+                        dragItem?.kind === 'voice-member' &&
+                        dragItem.member.uid === member.uid;
+                      return (
                         <li
                           key={member.uid}
-                          role="button"
-                          tabIndex={0}
-                          draggable={canDragThisMember}
-                          onDragStart={(e) => {
-                            if (!canDragThisMember) return;
-                            e.stopPropagation();
-                            const item: SidebarDragItem = {
-                              kind: 'voice-member',
-                              member,
-                              fromChannelId: vc.id,
-                            };
-                            dragItemRef.current = item;
-                            setDragItem(item);
-                            e.dataTransfer.effectAllowed = 'move';
-                            e.dataTransfer.setData(
-                              'text/plain',
-                              `voice-member:${member.uid}`
-                            );
-                          }}
-                          onDragEnd={clearDragState}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onInspectMember?.(member);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              onInspectMember?.(member);
-                            }
-                          }}
-                          onContextMenu={(e) => {
-                            if (!onContextMenuMember) return;
-                            e.preventDefault();
-                            e.stopPropagation();
-                            onContextMenuMember(member, e);
-                          }}
-                          title={
-                            canDragThisMember
-                              ? `Drag to move ${member.displayName} to another voice channel · Click for profile`
-                              : `Click to view ${member.displayName}'s profile`
-                          }
-                          className={`group/member flex items-center justify-between gap-1.5 rounded-[5px] px-1.5 py-[3px] text-[12.5px] transition-colors ${
-                            canDragThisMember
-                              ? 'cursor-grab select-none active:cursor-grabbing'
-                              : 'cursor-pointer'
-                          } ${
-                            isMemberBeingDragged
-                              ? 'scale-[0.98] opacity-45 ring-1 ring-dashed ring-[#4B55F6]'
-                              : isSpeaking
-                              ? 'bg-[#22C55E]/15 ring-1 ring-[#22C55E]/70 dark:bg-[#22C55E]/15 dark:ring-[#48E58B]/70'
-                              : 'hover:bg-[#BFC7FF]/45 dark:hover:bg-white/[0.06]'
+                          aria-hidden={isExiting || undefined}
+                          className={`vosk-voice-row ${
+                            phase === 'entering'
+                              ? 'is-entering'
+                              : isExiting
+                              ? 'is-exiting'
+                              : ''
                           }`}
                         >
-                          <div className="flex min-w-0 items-center gap-1.5">
-                            <DecoratedAvatar
-                              src={member.avatar}
-                              alt={member.displayName}
-                              decorationId={member.isBot ? null : member.avatarDecoration}
-                              sizeClass="h-[22px] w-[22px]"
-                              isSpeaking={isSpeaking}
-                              imgClassName={`border ${
-                                member.isBot
-                                  ? member.uid === HIPHOP_BOT_UID
-                                    ? 'border-[#FF9F68] bg-white ring-1 ring-[#FF9F68]/45 dark:bg-[#242A42]'
-                                    : member.uid === ROCK_BOT_UID
-                                    ? 'border-[#FB7185] bg-white ring-1 ring-[#FB7185]/45 dark:bg-[#242A42]'
-                                    : member.uid === POP_BOT_UID
-                                    ? 'border-[#C084FC] bg-white ring-1 ring-[#C084FC]/45 dark:bg-[#242A42]'
-                                    : member.uid === METAL_BOT_UID
-                                    ? 'border-[#F59E0B] bg-white ring-1 ring-[#F59E0B]/45 dark:bg-[#242A42]'
-                                    : 'border-[#48E58B] bg-white ring-1 ring-[#48E58B]/40 dark:bg-[#242A42]'
+                          <div className="vosk-voice-row-inner -mx-1 px-1 py-[1px]">
+                            <div
+                              role="button"
+                              tabIndex={isExiting ? -1 : 0}
+                              draggable={canDragThisMember}
+                              onDragStart={(e) => {
+                                if (!canDragThisMember) return;
+                                e.stopPropagation();
+                                const item: SidebarDragItem = {
+                                  kind: 'voice-member',
+                                  member,
+                                  fromChannelId: vc.id,
+                                };
+                                dragItemRef.current = item;
+                                setDragItem(item);
+                                e.dataTransfer.effectAllowed = 'move';
+                                e.dataTransfer.setData(
+                                  'text/plain',
+                                  `voice-member:${member.uid}`
+                                );
+                              }}
+                              onDragEnd={clearDragState}
+                              onClick={(e) => {
+                                if (isExiting) return;
+                                e.stopPropagation();
+                                onInspectMember?.(member);
+                              }}
+                              onKeyDown={(e) => {
+                                if (isExiting) return;
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  onInspectMember?.(member);
+                                }
+                              }}
+                              onContextMenu={(e) => {
+                                if (isExiting || !onContextMenuMember) return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                onContextMenuMember(member, e);
+                              }}
+                              title={
+                                canDragThisMember
+                                  ? `Drag to move ${member.displayName} to another voice channel · Click for profile`
+                                  : `Click to view ${member.displayName}'s profile`
+                              }
+                              className={`group/member flex items-center justify-between gap-1.5 rounded-[5px] px-1.5 py-[3px] text-[12.5px] transition-colors ${
+                                canDragThisMember
+                                  ? 'cursor-grab select-none active:cursor-grabbing'
+                                  : 'cursor-pointer'
+                              } ${
+                                isMemberBeingDragged
+                                  ? 'scale-[0.98] opacity-45 ring-1 ring-dashed ring-[#4B55F6]'
                                   : isSpeaking
-                                  ? 'border-[#22C55E]'
-                                  : 'border-[#11131C]/30 dark:border-black/40'
-                              }`}
-                            />
-                            <span
-                              className={`truncate font-medium leading-[17px] transition-colors ${
-                                isSpeaking
-                                  ? 'text-[#15803D] dark:text-[#48E58B]'
-                                  : 'text-[#3B4260] group-hover/member:text-[#11131C] dark:text-[#B5BAC1] dark:group-hover/member:text-[#F2F3F5]'
+                                  ? 'bg-[#22C55E]/15 ring-1 ring-[#22C55E]/70 dark:bg-[#22C55E]/15 dark:ring-[#48E58B]/70'
+                                  : 'hover:bg-[#BFC7FF]/45 dark:hover:bg-white/[0.06]'
                               }`}
                             >
-                              {member.displayName}
-                            </span>
-                            {member.isBot && (
-                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[#4B55F6] px-1 py-[1px] font-mono text-[8.5px] font-bold leading-none text-white">
-                                <Bot className="h-2.5 w-2.5" />
-                                BOT
-                              </span>
-                            )}
-                            <span className="inline-flex shrink-0 items-center gap-1 empty:hidden [&_svg]:h-[14px] [&_svg]:w-[14px]">
-                              <HubRoleBadge
-                                role={member.hubRole}
-                                isOwner={member.isOwner}
-                                size="xs"
-                              />
-                              {!member.isBot && (
-                                <VoskPlusBadge tier={member.voskPlusTier} size="xs" />
-                              )}
-                            </span>
-                            {isLiveSharing && (
-                              <span
-                                title={`${member.displayName} is sharing their screen`}
-                                className="inline-flex shrink-0 items-center gap-1 rounded bg-[#F43F5E] px-1.5 py-[2px] font-mono text-[8.5px] font-bold leading-none text-white"
-                              >
-                                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
-                                LIVE
-                              </span>
-                            )}
-                          </div>
-                          {(hasVoiceIcons || activeGameActivity) && (
-                            <div className="ml-auto flex shrink-0 items-center gap-1">
-                              {hasVoiceIcons && (
-                                <>
-                                  {showMutedIcon && (
-                                    <span
-                                      title={
-                                        isSrvMuted
-                                          ? isSrvDeafened
-                                            ? 'Server muted & deafened'
-                                            : 'Server muted'
-                                          : isChill && !member.isMuted
-                                            ? 'Listen-only channel'
-                                            : 'Muted'
-                                      }
-                                      className="inline-flex shrink-0"
-                                    >
-                                      <MicOff
-                                        className={`h-3.5 w-3.5 ${
-                                          isSrvMuted
-                                            ? 'text-[#E11D48] dark:text-[#FB7185]'
-                                            : 'text-[#80848E] dark:text-[#949BA4]'
-                                        }`}
-                                      />
-                                    </span>
-                                  )}
-                                  {showDeafenedIcon && (
-                                    <span
-                                      title={
-                                        isSrvDeafened
-                                          ? 'Server deafened'
-                                          : 'Deafened'
-                                      }
-                                      className="inline-flex shrink-0"
-                                    >
-                                      <HeadphoneOff
-                                        className={`h-3.5 w-3.5 ${
-                                          isSrvDeafened
-                                            ? 'text-[#E11D48] dark:text-[#FB7185]'
-                                            : 'text-[#80848E] dark:text-[#949BA4]'
-                                        }`}
-                                      />
-                                    </span>
-                                  )}
-                                </>
-                              )}
-                              {activeGameActivity && (
-                                <span
-                                  title={`Playing ${activeGameActivity.name}`}
-                                  className="flex shrink-0 items-center"
-                                >
-                                  <GameCoverThumb
-                                    activity={activeGameActivity}
-                                    className="h-[18px] w-[18px] rounded-[4px] border border-[#11131C]/25 dark:border-white/15"
-                                    iconClassName="h-2.5 w-2.5"
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <DecoratedAvatar
+                                    src={member.avatar}
+                                    alt={member.displayName}
+                                    decorationId={
+                                      member.isBot
+                                        ? null
+                                        : member.avatarDecoration
+                                    }
+                                    sizeClass="h-[22px] w-[22px]"
+                                    isSpeaking={isSpeaking}
+                                    imgClassName={`border ${
+                                      member.isBot
+                                        ? member.uid === HIPHOP_BOT_UID
+                                          ? 'border-[#FF9F68] bg-white ring-1 ring-[#FF9F68]/45 dark:bg-[#242A42]'
+                                          : member.uid === ROCK_BOT_UID
+                                          ? 'border-[#FB7185] bg-white ring-1 ring-[#FB7185]/45 dark:bg-[#242A42]'
+                                          : member.uid === POP_BOT_UID
+                                          ? 'border-[#C084FC] bg-white ring-1 ring-[#C084FC]/45 dark:bg-[#242A42]'
+                                          : member.uid === METAL_BOT_UID
+                                          ? 'border-[#F59E0B] bg-white ring-1 ring-[#F59E0B]/45 dark:bg-[#242A42]'
+                                          : 'border-[#48E58B] bg-white ring-1 ring-[#48E58B]/40 dark:bg-[#242A42]'
+                                        : isSpeaking
+                                        ? 'border-[#22C55E]'
+                                        : 'border-[#11131C]/30 dark:border-black/40'
+                                    }`}
                                   />
+                                <span
+                                  className={`truncate font-medium leading-[17px] transition-colors ${
+                                    isSpeaking
+                                      ? 'text-[#15803D] dark:text-[#48E58B]'
+                                      : 'text-[#3B4260] group-hover/member:text-[#11131C] dark:text-[#B5BAC1] dark:group-hover/member:text-[#F2F3F5]'
+                                  }`}
+                                >
+                                  {member.displayName}
                                 </span>
+                                {member.isBot && (
+                                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[#4B55F6] px-1 py-[1px] font-mono text-[8.5px] font-bold leading-none text-white">
+                                    <Bot className="h-2.5 w-2.5" />
+                                    BOT
+                                  </span>
+                                )}
+                                <span className="inline-flex shrink-0 items-center gap-1 empty:hidden [&_svg]:h-[14px] [&_svg]:w-[14px]">
+                                  <HubRoleBadge
+                                    role={member.hubRole}
+                                    isOwner={member.isOwner}
+                                    size="xs"
+                                  />
+                                  {!member.isBot && (
+                                    <VoskPlusBadge
+                                      tier={member.voskPlusTier}
+                                      size="xs"
+                                    />
+                                  )}
+                                </span>
+                                {isLiveSharing && (
+                                  <span
+                                    title={`${member.displayName} is sharing their screen`}
+                                    className="inline-flex shrink-0 items-center gap-1 rounded bg-[#F43F5E] px-1.5 py-[2px] font-mono text-[8.5px] font-bold leading-none text-white"
+                                  >
+                                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+                                    LIVE
+                                  </span>
+                                )}
+                              </div>
+                              {(hasVoiceIcons || activeGameActivity) && (
+                                <div className="ml-auto flex shrink-0 items-center gap-1">
+                                  {hasVoiceIcons && (
+                                    <>
+                                      {showMutedIcon && (
+                                        <span
+                                          title={
+                                            isSrvMuted
+                                              ? isSrvDeafened
+                                                ? 'Server muted & deafened'
+                                                : 'Server muted'
+                                              : isChill && !member.isMuted
+                                              ? 'Listen-only channel'
+                                              : 'Muted'
+                                          }
+                                          className="inline-flex shrink-0"
+                                        >
+                                          <MicOff
+                                            className={`h-3.5 w-3.5 ${
+                                              isSrvMuted
+                                                ? 'text-[#E11D48] dark:text-[#FB7185]'
+                                                : 'text-[#80848E] dark:text-[#949BA4]'
+                                            }`}
+                                          />
+                                        </span>
+                                      )}
+                                      {showDeafenedIcon && (
+                                        <span
+                                          title={
+                                            isSrvDeafened
+                                              ? 'Server deafened'
+                                              : 'Deafened'
+                                          }
+                                          className="inline-flex shrink-0"
+                                        >
+                                          <HeadphoneOff
+                                            className={`h-3.5 w-3.5 ${
+                                              isSrvDeafened
+                                                ? 'text-[#E11D48] dark:text-[#FB7185]'
+                                                : 'text-[#80848E] dark:text-[#949BA4]'
+                                            }`}
+                                          />
+                                        </span>
+                                      )}
+                                    </>
+                                  )}
+                                  {activeGameActivity && (
+                                    <span
+                                      title={`Playing ${activeGameActivity.name}`}
+                                      className="flex shrink-0 items-center"
+                                    >
+                                      <GameCoverThumb
+                                        activity={activeGameActivity}
+                                        className="h-[18px] w-[18px] rounded-[4px] border border-[#11131C]/25 dark:border-white/15"
+                                        iconClassName="h-2.5 w-2.5"
+                                      />
+                                    </span>
+                                  )}
+                                </div>
                               )}
                             </div>
-                          )}
+                          </div>
                         </li>
-                        );
-                      })}
-                    </ul>
-                  )}
+                      );
+                    }}
+                  />
                 </div>
               );
             };
@@ -2698,14 +2949,12 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
         )}
 
         <div className="overflow-hidden rounded-[14px] border border-[#11131C]/10 bg-white/95 p-1.5 text-[#11131C] shadow-[0_6px_18px_rgba(17,19,28,0.12)] backdrop-blur-md dark:border-white/[0.08] dark:bg-[#20222A]/95 dark:text-[#F2F3F5] dark:shadow-[0_8px_24px_rgba(0,0,0,0.48)]">
-          {activeVoiceChannelName && (
-            <VoiceConnectedBar
-              activeVoiceChannelName={activeVoiceChannelName}
-              activeVoiceServerName={activeVoiceServerName}
-              onDisconnectVoice={onDisconnectVoice}
-              getVoiceRttMs={getVoiceRttMs}
-            />
-          )}
+          <AnimatedVoiceConnectedBar
+            activeVoiceChannelName={activeVoiceChannelName}
+            activeVoiceServerName={activeVoiceServerName}
+            onDisconnectVoice={onDisconnectVoice}
+            getVoiceRttMs={getVoiceRttMs}
+          />
 
           <div className="flex items-center justify-between gap-1">
             <button

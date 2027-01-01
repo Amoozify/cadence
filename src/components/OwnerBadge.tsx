@@ -311,15 +311,15 @@ export const VoskPlusBadge: React.FC<
           >
             <stop
               offset="0%"
-              stopColor={tier === 'plus' ? '#22D3EE' : '#818CF8'}
+              stopColor={tier === 'plus' ? '#E879F9' : '#818CF8'}
             />
             <stop
               offset="52%"
-              stopColor={tier === 'plus' ? '#4B55F6' : '#4F46E5'}
+              stopColor={tier === 'plus' ? '#9333EA' : '#4F46E5'}
             />
             <stop
               offset="100%"
-              stopColor={tier === 'plus' ? '#48E58B' : '#38BDF8'}
+              stopColor={tier === 'plus' ? '#6D28D9' : '#38BDF8'}
             />
           </linearGradient>
           <linearGradient
@@ -331,7 +331,10 @@ export const VoskPlusBadge: React.FC<
             gradientUnits="userSpaceOnUse"
           >
             <stop offset="0%" stopColor="#FFFFFF" />
-            <stop offset="100%" stopColor="#E0F2FE" />
+            <stop
+              offset="100%"
+              stopColor={tier === 'plus' ? '#F3E8FF' : '#E0F2FE'}
+            />
           </linearGradient>
         </defs>
         {/* Outer Tactile Hex Crest */}
@@ -362,7 +365,11 @@ export const VoskPlusBadge: React.FC<
 
       <span
         role="tooltip"
-        className={`pointer-events-none absolute left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-lg border-2 border-[#11131C] bg-[#11131C] px-2.5 py-1 font-display text-[11px] font-extrabold tracking-tight text-[#48E58B] opacity-0 shadow-[2px_2px_0px_#4B55F6] transition-all duration-150 group-hover/vplus-badge:opacity-100 group-focus-within/vplus-badge:opacity-100 dark:border-[#22D3EE]/70 dark:bg-[#0B0E17] ${
+        className={`pointer-events-none absolute left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-lg border-2 border-[#11131C] bg-[#11131C] px-2.5 py-1 font-display text-[11px] font-extrabold tracking-tight opacity-0 transition-all duration-150 group-hover/vplus-badge:opacity-100 group-focus-within/vplus-badge:opacity-100 dark:bg-[#0B0E17] ${
+          tier === 'plus'
+            ? 'text-[#D8B4FE] shadow-[2px_2px_0px_#9333EA] dark:border-[#A855F7]/70'
+            : 'text-[#93C5FD] shadow-[2px_2px_0px_#4B55F6] dark:border-[#38BDF8]/70'
+        } ${
           tooltipSide === 'bottom'
             ? 'top-full mt-1.5 translate-y-0.5 group-hover/vplus-badge:translate-y-0'
             : 'bottom-full mb-1.5 -translate-y-0.5 group-hover/vplus-badge:translate-y-0'
