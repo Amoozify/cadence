@@ -106,14 +106,12 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
   const rows = useMemo<PulseControlRow[]>(() => {
     const map = new Map<string, PulseControlRow>();
 
-    // Drop counts per handle
     const dropsByHandle = new Map<string, number>();
     snap.userDrops.forEach((d) => {
       const h = slugHandle(d.creatorHandle);
       dropsByHandle.set(h, (dropsByHandle.get(h) ?? 0) + 1);
     });
 
-    // 1. All Voskchat members
     members.forEach((m) => {
       if (m.isBot) return;
       const h = slugHandle(m.username || m.displayName);
@@ -139,7 +137,6 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
       });
     });
 
-    // 2. Pulse drop creators not yet in members
     snap.userDrops.forEach((d) => {
       const h = slugHandle(d.creatorHandle);
       if (map.has(h)) return;
@@ -155,7 +152,6 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
       });
     });
 
-    // 3. Manually verified or suspended handles
     [...snap.verifiedHandles, ...snap.suspendedHandles].forEach((raw) => {
       const h = slugHandle(raw);
       if (map.has(h)) return;
@@ -170,7 +166,6 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
       });
     });
 
-    // Always ensure Root Owner row is visible
     if (!map.has('forverlaster')) {
       const existingAlt = map.get('foreverlaster');
       if (!existingAlt) {
@@ -228,34 +223,31 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
   };
 
   return (
-    <section className="rounded-3xl border-2 border-[#11131C] bg-white p-4 shadow-[5px_5px_0px_#11131C] sm:p-6 dark:border-[#323958] dark:bg-[#171B2A] dark:shadow-[5px_5px_0px_#06070C]">
+    <section className="rounded-[22px] border border-white/[0.08] bg-[#0D0D12] p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border-2 border-[#11131C] bg-gradient-to-br from-[#38BDF8] to-[#2563EB] text-white shadow-[3px_3px_0px_#11131C] dark:shadow-[3px_3px_0px_#06070C]">
-            <BadgeCheck className="h-6 w-6 stroke-[2.5]" />
-          </span>
-          <div>
-            <h2 className="font-display text-lg font-extrabold tracking-tight text-[#11131C] dark:text-[#F1F4FF]">
-              Pulse Control & Verification
-            </h2>
-            <p className="text-xs font-semibold text-[#4B5270] dark:text-[#9AA5CF]">
-              Grant or revoke Blue Verified Ticks, suspend accounts, and manage Pulse drops.
-            </p>
-          </div>
+        <div>
+          <h2 className="font-display text-lg font-semibold tracking-tight text-white">
+            Pulse Control & Verification
+          </h2>
+          <p className="mt-1 text-xs text-white/50">
+            Grant or revoke verified badges, suspend accounts, and manage Pulse drops.
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-extrabold tabular-nums">
-          <span className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#E0F2FE] px-3 py-1.5 text-[#0369A1] dark:border-[#38BDF8]/40 dark:bg-[#0B2239] dark:text-[#38BDF8]">
-            <BadgeCheck className="h-3.5 w-3.5" />
-            {verifiedCount} Verified
+        <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-white/70 tabular-nums">
+          <span className="inline-flex items-center gap-1.5">
+            <BadgeCheck className="h-3.5 w-3.5 text-[#38BDF8]" />
+            {verifiedCount} verified
           </span>
-          <span className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#FFE4E6] px-3 py-1.5 text-[#BE123C] dark:border-[#FB7185]/40 dark:bg-[#3A1622] dark:text-[#FDA4AF]">
-            <Ban className="h-3.5 w-3.5" />
-            {suspendedCount} Suspended
+          <span className="text-white/20">·</span>
+          <span className="inline-flex items-center gap-1.5">
+            <Ban className="h-3.5 w-3.5 text-[#F26B36]" />
+            {suspendedCount} suspended
           </span>
-          <span className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#FEF9C3] px-3 py-1.5 text-[#854D0E] dark:border-[#FDE047]/40 dark:bg-[#2F2A10] dark:text-[#FDE047]">
-            <Flame className="h-3.5 w-3.5" />
-            {snap.userDrops.length} Drops
+          <span className="text-white/20">·</span>
+          <span className="inline-flex items-center gap-1.5">
+            <Flame className="h-3.5 w-3.5 text-[#A99BFF]" />
+            {snap.userDrops.length} drops
           </span>
         </div>
       </div>
@@ -263,13 +255,13 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
       {/* Controls: Search + Manual Grant Blue Tick */}
       <div className="mt-5 grid gap-3 lg:grid-cols-[1fr_auto]">
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/35" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search @handle, name, or email..."
-            className="h-10 w-full rounded-xl border-2 border-[#11131C] bg-[#F5F7FF] pl-9 pr-3 text-xs font-bold text-[#11131C] placeholder-[#64748B] focus:border-[#4B55F6] focus:outline-none dark:border-[#323958] dark:bg-[#101320] dark:text-white"
+            className="h-10 w-full rounded-xl border border-white/[0.1] bg-[#14141B] pl-10 pr-3 text-xs font-medium text-white placeholder:text-white/35 focus:border-[#8B7CFF] focus:outline-none"
           />
         </div>
 
@@ -279,49 +271,49 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
             value={manualHandle}
             onChange={(e) => setManualHandle(e.target.value)}
             placeholder="@handle to verify..."
-            className="h-10 w-48 rounded-xl border-2 border-[#11131C] bg-[#F5F7FF] px-3 text-xs font-bold text-[#11131C] placeholder-[#64748B] focus:border-[#1D9BF0] focus:outline-none dark:border-[#323958] dark:bg-[#101320] dark:text-white"
+            className="h-10 w-48 rounded-xl border border-white/[0.1] bg-[#14141B] px-3.5 text-xs font-medium text-white placeholder:text-white/35 focus:border-[#8B7CFF] focus:outline-none"
           />
           <button
             type="submit"
             disabled={!manualHandle.trim()}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#1D9BF0] px-3.5 text-xs font-extrabold text-white shadow-[2px_2px_0px_#11131C] transition-all hover:brightness-110 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none disabled:opacity-45 dark:shadow-[2px_2px_0px_#06070C]"
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[#7C5CFF] px-4 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#6E4CF2] disabled:opacity-40"
           >
-            <Plus className="h-4 w-4 stroke-[2.75]" />
+            <Plus className="h-3.5 w-3.5" />
             <span>Give Blue Tick</span>
           </button>
         </form>
       </div>
 
       {notice && (
-        <div className="mt-3 inline-flex items-center gap-1.5 rounded-xl border-2 border-[#11131C] bg-[#48E58B] px-3 py-1.5 text-xs font-extrabold text-[#11131C] shadow-[2px_2px_0px_#11131C]">
-          <Check className="h-3.5 w-3.5 stroke-[2.75]" />
+        <div className="mt-3 inline-flex items-center gap-2 rounded-xl border border-[#8BE62E]/30 bg-[#8BE62E]/10 px-3.5 py-2 text-xs font-medium text-[#A6F74F]">
+          <Check className="h-3.5 w-3.5 shrink-0" />
           <span>{notice}</span>
         </div>
       )}
       {errorMsg && (
-        <div className="mt-3 rounded-xl border-2 border-[#11131C] bg-[#FFE4E6] px-3 py-1.5 text-xs font-extrabold text-[#BE123C] shadow-[2px_2px_0px_#11131C] dark:bg-[#3A1622] dark:text-[#FDA4AF]">
+        <div className="mt-3 rounded-xl border border-[#F26B36]/35 bg-[#F26B36]/10 px-3.5 py-2 text-xs font-medium text-[#FF8C5F]">
           {errorMsg}
         </div>
       )}
 
       {/* Users Table */}
-      <div className="mt-4 overflow-x-auto rounded-2xl border-2 border-[#11131C] dark:border-[#2C3352]">
-        <table className="w-full min-w-[620px] border-collapse text-left text-xs">
+      <div className="mt-5 overflow-x-auto">
+        <table className="w-full min-w-[640px] border-collapse text-left text-xs">
           <thead>
-            <tr className="border-b-2 border-[#11131C] bg-[#EEF1FF] font-mono text-[10px] font-extrabold tracking-wider text-[#3B4260] uppercase dark:border-[#2C3352] dark:bg-[#111524] dark:text-[#9AA5CF]">
-              <th className="px-3.5 py-2.5">User</th>
-              <th className="px-3.5 py-2.5">Badges</th>
-              <th className="px-3.5 py-2.5">Drops</th>
-              <th className="px-3.5 py-2.5">Status</th>
-              <th className="px-3.5 py-2.5 text-right">Actions</th>
+            <tr className="border-b border-white/[0.08] font-mono text-[10.5px] font-medium text-white/40">
+              <th className="px-3 py-2.5">User</th>
+              <th className="px-3 py-2.5">Badges</th>
+              <th className="px-3 py-2.5 text-right">Drops</th>
+              <th className="px-3 py-2.5">Status</th>
+              <th className="px-3 py-2.5 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#252B46]">
+          <tbody className="divide-y divide-white/[0.06]">
             {rows.length === 0 ? (
               <tr>
                 <td
                   colSpan={5}
-                  className="px-4 py-8 text-center text-xs font-bold text-[#64748B] dark:text-[#8E98C2]"
+                  className="px-4 py-10 text-center text-xs text-white/45"
                 >
                   No Pulse users match your search.
                 </td>
@@ -330,10 +322,10 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
               rows.map((row) => (
                 <tr
                   key={row.handle}
-                  className="bg-white transition-colors hover:bg-[#F8FAFF] dark:bg-[#171B2A] dark:hover:bg-[#1E2338]"
+                  className="transition-colors hover:bg-white/[0.025]"
                 >
-                  <td className="px-3.5 py-2.5">
-                    <div className="flex items-center gap-2.5">
+                  <td className="px-3 py-3">
+                    <div className="flex items-center gap-3">
                       {row.avatar ? (
                         <DecoratedAvatar
                           src={row.avatar}
@@ -342,28 +334,28 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
                           decorationId={row.member?.avatarDecoration}
                         />
                       ) : (
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-[#11131C] bg-[#4B55F6] font-display text-[11px] font-extrabold text-white">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#242038] font-display text-[11px] font-semibold text-[#C4B8FF]">
                           {row.displayName.slice(0, 2).toUpperCase()}
                         </span>
                       )}
                       <div className="min-w-0">
-                        <p className="truncate font-display text-xs font-extrabold text-[#11131C] dark:text-white">
+                        <p className="truncate font-medium text-white">
                           {row.displayName}
                         </p>
-                        <p className="truncate font-mono text-[10px] font-bold text-[#64748B] dark:text-[#9CA6FF]">
+                        <p className="truncate font-mono text-[11px] text-white/45">
                           @{row.handle}
                         </p>
                       </div>
                     </div>
                   </td>
 
-                  <td className="px-3.5 py-2.5">
+                  <td className="px-3 py-3">
                     <div className="flex items-center gap-1.5">
                       {row.isVerified && <VerifiedBadge size="xs" />}
                       {row.isRootOwner && (
-                        <span className="inline-flex items-center gap-1 rounded-lg border border-[#11131C] bg-[#FDE047] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#11131C]">
-                          <Crown className="h-2.5 w-2.5" />
-                          OWNER
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#FDE047]">
+                          <Crown className="h-3 w-3" />
+                          Owner
                         </span>
                       )}
                       {row.member?.hubRole === 'manager' && !row.isRootOwner && (
@@ -376,39 +368,35 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
                         !row.isRootOwner &&
                         !row.member?.voskPlusTier &&
                         row.member?.hubRole !== 'manager' && (
-                          <span className="text-[11px] font-semibold text-[#94A3B8]">
-                            —
-                          </span>
+                          <span className="text-white/25">—</span>
                         )}
                     </div>
                   </td>
 
-                  <td className="px-3.5 py-2.5 font-mono font-extrabold text-[#11131C] tabular-nums dark:text-white">
+                  <td className="px-3 py-3 text-right font-mono font-medium text-white tabular-nums">
                     {row.dropsCount}
                   </td>
 
-                  <td className="px-3.5 py-2.5">
+                  <td className="px-3 py-3">
                     {row.isRootOwner ? (
-                      <span className="inline-flex items-center gap-1 rounded-lg bg-[#E0F2FE] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#0369A1] dark:bg-[#0B2239] dark:text-[#38BDF8]">
-                        <ShieldCheck className="h-3 w-3" />
-                        ROOT OWNER · ALWAYS VERIFIED
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#38BDF8]">
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        Root Owner
                       </span>
                     ) : row.isSuspended ? (
-                      <span className="inline-flex items-center gap-1 rounded-lg bg-[#FFE4E6] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#BE123C] dark:bg-[#3A1622] dark:text-[#FDA4AF]">
+                      <span className="text-[11px] font-medium text-[#F26B36]">
                         Suspended
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-lg bg-[#DCFCE7] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#15803D] dark:bg-[#132E22] dark:text-[#48E58B]">
+                      <span className="text-[11px] font-medium text-[#9BE83C]">
                         Active
                       </span>
                     )}
                   </td>
 
-                  <td className="px-3.5 py-2.5 text-right">
+                  <td className="px-3 py-3 text-right">
                     {row.isRootOwner ? (
-                      <span className="font-mono text-[10px] font-bold text-[#94A3B8]">
-                        Protected
-                      </span>
+                      <span className="text-[11px] text-white/35">Protected</span>
                     ) : (
                       <div className="inline-flex items-center justify-end gap-1.5">
                         <button
@@ -426,10 +414,10 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
                                 : `Blue Tick granted to @${row.handle}`
                             );
                           }}
-                          className={`inline-flex h-8 items-center gap-1 rounded-lg border-2 border-[#11131C] px-2.5 text-[11px] font-extrabold shadow-[2px_2px_0px_#11131C] transition-all hover:brightness-105 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none disabled:opacity-50 dark:shadow-[2px_2px_0px_#06070C] ${
+                          className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors disabled:opacity-45 ${
                             row.isVerified
-                              ? 'bg-[#FFE4E6] text-[#BE123C] dark:bg-[#3A1622] dark:text-[#FDA4AF]'
-                              : 'bg-[#1D9BF0] text-white'
+                              ? 'border-[#F26B36]/35 bg-[#F26B36]/10 text-[#FF8C5F] hover:bg-[#F26B36]/20'
+                              : 'border-[#7C5CFF]/40 bg-[#7C5CFF]/15 text-[#CFC4FF] hover:bg-[#7C5CFF]/25'
                           }`}
                         >
                           <BadgeCheck className="h-3.5 w-3.5" />
@@ -451,18 +439,18 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
                                 : `Suspended @${row.handle} on Pulse`
                             );
                           }}
-                          className={`inline-flex h-8 items-center gap-1 rounded-lg border-2 border-[#11131C] px-2.5 text-[11px] font-extrabold shadow-[2px_2px_0px_#11131C] transition-all active:translate-x-[1px] active:translate-y-[1px] active:shadow-none disabled:opacity-50 dark:shadow-[2px_2px_0px_#06070C] ${
+                          className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors disabled:opacity-45 ${
                             row.isSuspended
-                              ? 'bg-[#48E58B] text-[#11131C]'
-                              : 'bg-[#FEF3C7] text-[#92400E] dark:bg-[#312510] dark:text-[#FDE047]'
+                              ? 'border-[#8BE62E]/35 bg-[#8BE62E]/10 text-[#A6F74F] hover:bg-[#8BE62E]/20'
+                              : 'border-white/[0.1] bg-[#16161E] text-white/75 hover:bg-white/[0.08] hover:text-white'
                           }`}
                         >
                           <Ban className="h-3.5 w-3.5" />
                           <span>{row.isSuspended ? 'Restore' : 'Suspend'}</span>
                         </button>
 
-                        {row.dropsCount > 0 && (
-                          confirmClearHandle === row.handle ? (
+                        {row.dropsCount > 0 &&
+                          (confirmClearHandle === row.handle ? (
                             <button
                               type="button"
                               onClick={() => {
@@ -477,7 +465,7 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
                                 void onClearHandleDrops?.(row.handle, ids);
                                 showNotice(`Removed ${removed} drops from @${row.handle}`);
                               }}
-                              className="inline-flex h-8 items-center gap-1 rounded-lg border-2 border-[#11131C] bg-[#F43F5E] px-2.5 text-[11px] font-extrabold text-white shadow-[2px_2px_0px_#11131C]"
+                              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[#E54D2E] px-2.5 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-[#D14326]"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                               <span>Confirm</span>
@@ -487,12 +475,12 @@ export const AdminPulseSection: React.FC<AdminPulseSectionProps> = ({
                               type="button"
                               onClick={() => setConfirmClearHandle(row.handle)}
                               title={`Clear all drops by @${row.handle}`}
-                              className="inline-flex h-8 items-center gap-1 rounded-lg border-2 border-[#11131C] bg-[#1E2338] px-2 text-[11px] font-extrabold text-[#FDA4AF] shadow-[2px_2px_0px_#06070C] hover:bg-[#3A1622]"
+                              aria-label={`Clear all drops by @${row.handle}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.1] bg-[#16161E] text-white/55 transition-colors hover:border-[#F26B36]/40 hover:bg-[#F26B36]/10 hover:text-[#FF8C5F]"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
-                          )
-                        )}
+                          ))}
                       </div>
                     )}
                   </td>

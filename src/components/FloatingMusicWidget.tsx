@@ -7,8 +7,12 @@ import {
   Music2,
   Pause,
   Play,
+  Repeat1,
   SkipBack,
   SkipForward,
+  Volume1,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { MusicDeckSnapshot, musicDeckEngine } from '../lib/musicDeckEngine';
@@ -27,7 +31,7 @@ interface WidgetPosition {
 const POS_STORAGE_KEY = 'voskchat_floating_music_pos_v1';
 const COLLAPSED_STORAGE_KEY = 'voskchat_floating_music_collapsed_v1';
 const EXPANDED_WIDTH = 340;
-const EXPANDED_HEIGHT = 132;
+const EXPANDED_HEIGHT = 164;
 const COLLAPSED_SIZE = 66;
 const VIEWPORT_MARGIN = 14;
 
@@ -285,6 +289,8 @@ export const FloatingMusicWidget: React.FC<FloatingMusicWidgetProps> = ({
   }
 
   const isLiked = snap.likedTracks.some((t) => t.id === track.id);
+  const isRepeatOne = snap.repeat === 'one';
+  const effectiveVolume = snap.isMuted ? 0 : snap.volume;
   const effectiveDuration = track.isLive ? 0 : snap.duration || track.durationSec || 0;
   const progressPct =
     effectiveDuration > 0
@@ -597,11 +603,30 @@ export const FloatingMusicWidget: React.FC<FloatingMusicWidgetProps> = ({
 
             <button
               type="button"
+              onClick={() =>
+                musicDeckEngine.setRepeat(isRepeatOne ? 'off' : 'one')
+              }
+              aria-pressed={isRepeatOne}
+              aria-label={
+                isRepeatOne ? 'Disable infinite replay' : 'Enable infinite replay'
+              }
+              title={isRepeatOne ? 'Replay: Infinite ON' : 'Replay track infinitely'}
+              className={`ml-auto flex h-8 w-8 items-center justify-center rounded-xl border-2 border-[#11131C] shadow-[2px_2px_0px_#11131C] transition-all hover:-translate-y-[1px] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none ${
+                isRepeatOne
+                  ? 'bg-[#FDE047] text-[#11131C]'
+                  : 'bg-[#ECEEFF]/90 text-[#11131C] hover:bg-white'
+              }`}
+            >
+              <Repeat1 className="h-3.5 w-3.5 stroke-[2.5]" />
+            </button>
+
+            <button
+              type="button"
               onClick={() => musicDeckEngine.toggleLike(track)}
               aria-pressed={isLiked}
               aria-label={isLiked ? 'Unlike track' : 'Like track'}
               title={isLiked ? 'Liked!' : 'Like track'}
-              className={`ml-auto flex h-8 w-8 items-center justify-center rounded-xl border-2 border-[#11131C] shadow-[2px_2px_0px_#11131C] transition-all hover:-translate-y-[1px] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none ${
+              className={`flex h-8 w-8 items-center justify-center rounded-xl border-2 border-[#11131C] shadow-[2px_2px_0px_#11131C] transition-all hover:-translate-y-[1px] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none ${
                 isLiked
                   ? 'bg-[#FF6B9E] text-white'
                   : 'bg-[#ECEEFF]/90 text-[#11131C] hover:bg-[#FFE4EE]'
@@ -660,6 +685,44 @@ export const FloatingMusicWidget: React.FC<FloatingMusicWidgetProps> = ({
             </span>
           </div>
         )}
+      </div>
+
+      {/* Bottom Volume Slider Row */}
+      <div
+        data-no-drag="true"
+        className="relative flex items-center gap-2 border-t border-white/10 bg-[#141726]/80 px-3 py-1.5"
+      >
+        <button
+          type="button"
+          onClick={() => musicDeckEngine.toggleMute()}
+          aria-label={effectiveVolume === 0 ? 'Unmute track' : 'Mute track'}
+          title={effectiveVolume === 0 ? 'Unmute' : 'Mute'}
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[#E0E7FF] transition-colors hover:bg-white/10 hover:text-[#FDE047]"
+        >
+          {effectiveVolume === 0 ? (
+            <VolumeX className="h-3.5 w-3.5 text-[#FB7185]" />
+          ) : effectiveVolume < 0.5 ? (
+            <Volume1 className="h-3.5 w-3.5 text-[#FDE047]" />
+          ) : (
+            <Volume2 className="h-3.5 w-3.5 text-[#48E58B]" />
+          )}
+        </button>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.02}
+          value={effectiveVolume}
+          onChange={(e) => musicDeckEngine.setVolume(Number(e.target.value))}
+          aria-label="Music volume"
+          className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-[#0F121E] accent-[#48E58B]"
+          style={{
+            background: `linear-gradient(to right, #48E58B 0%, #FDE047 ${Math.round(effectiveVolume * 100)}%, #0F121E ${Math.round(effectiveVolume * 100)}%, #0F121E 100%)`,
+          }}
+        />
+        <span className="w-8 shrink-0 text-right font-mono text-[10px] font-extrabold tabular-nums text-[#E0E7FF]">
+          {Math.round(effectiveVolume * 100)}%
+        </span>
       </div>
       </div>
     </div>

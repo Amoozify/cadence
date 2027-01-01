@@ -88,9 +88,13 @@ import {
 } from './utils/channelPermissions';
 import {
   applyDefaultRolesToMember,
+  canActorAssignSpecificRole,
   canActorManageAnyRole,
+  ensureServerRoles,
+  getMemberRoles,
   hasPermission,
 } from './lib/rolesEngine';
+import { executeRoleOperation } from './lib/rolesApi';
 import {
   playAdminGrantCue,
   playChatMessageCue,
@@ -10665,7 +10669,7 @@ export default function App() {
 
   const handleToggleServerSoundboardMute = (target: MemberPresence) => {
     const srv = moderationContextServer;
-    if (!srv || !canCallerModerateTarget(srv, target)) return;
+    if (!srv || !canCallerVoiceModTarget(srv, target)) return;
     const prevMod = srv.voiceModerations?.[target.uid] ?? {};
     const nextSbMuted = !Boolean(prevMod.soundboardMuted);
     const nextVoiceMods = { ...(srv.voiceModerations ?? {}) };
@@ -10735,18 +10739,28 @@ export default function App() {
     return true;
   };
 
+  const canCallerVoiceModTarget = (
+    srv: DiscordServer | null | undefined,
+    target: MemberPresence
+  ): boolean => {
+    if (!srv || !canUserManageServer(srv) || target.isBot) return false;
+    if (target.uid === selfUid) return true;
+    return canCallerModerateTarget(srv, target);
+  };
+
   const handleToggleServerVoiceMute = (target: MemberPresence) => {
     const srv = moderationContextServer;
-    if (!srv || !canCallerModerateTarget(srv, target)) return;
+    if (!srv || !canCallerVoiceModTarget(srv, target)) return;
     const prevMod = srv.voiceModerations?.[target.uid] ?? {};
     const nextMuted = !Boolean(prevMod.muted);
     const nextVoiceMods = { ...(srv.voiceModerations ?? {}) };
-    if (!nextMuted) {
+    if (!nextMuted && !prevMod.soundboardMuted) {
       delete nextVoiceMods[target.uid];
     } else {
       nextVoiceMods[target.uid] = {
-        muted: true,
-        deafened: Boolean(prevMod.deafened),
+        muted: nextMuted,
+        deafened: nextMuted ? Boolean(prevMod.deafened) : false,
+        ...(prevMod.soundboardMuted ? { soundboardMuted: true } : {}),
       };
     }
     const nextSrv: DiscordServer = {
@@ -10766,14 +10780,18 @@ export default function App() {
 
   const handleToggleServerVoiceMuteDeafen = (target: MemberPresence) => {
     const srv = moderationContextServer;
-    if (!srv || !canCallerModerateTarget(srv, target)) return;
+    if (!srv || !canCallerVoiceModTarget(srv, target)) return;
     const prevMod = srv.voiceModerations?.[target.uid] ?? {};
     const currentlyBoth = Boolean(prevMod.muted) && Boolean(prevMod.deafened);
     const nextVoiceMods = { ...(srv.voiceModerations ?? {}) };
-    if (currentlyBoth) {
+    if (currentlyBoth && !prevMod.soundboardMuted) {
       delete nextVoiceMods[target.uid];
     } else {
-      nextVoiceMods[target.uid] = { muted: true, deafened: true };
+      nextVoiceMods[target.uid] = {
+        muted: !currentlyBoth,
+        deafened: !currentlyBoth,
+        ...(prevMod.soundboardMuted ? { soundboardMuted: true } : {}),
+      };
     }
     const nextSrv: DiscordServer = {
       ...srv,
@@ -10860,6 +10878,48 @@ export default function App() {
       serverId: srv.id,
       targetUid: target.uid,
       action: 'ban',
+    });
+  };
+
+  const handleToggleContextMenuMemberRole = async (
+    target: MemberPresence,
+    roleId: string,
+    currentlyAssigned: boolean
+  ) => {
+    const srv = moderationContextServer;
+    if (!srv || target.isBot) return;
+    const { roles } = ensureServerRoles(srv);
+    const role = roles.find((r) => r.id === roleId && !r.isEveryone);
+    if (!role) return;
+    const res = await executeRoleOperation({
+      server: srv,
+      actor: {
+        uid: selfUid,
+        name: selfMember.displayName,
+        isHubPrivileged: isSelfPrivileged,
+      },
+      operation: {
+        type: currentlyAssigned ? 'remove_role' : 'assign_role',
+        expectedVersion: srv.rolesVersion ?? 1,
+        userId: target.uid,
+        roleId: role.id,
+        targetName: target.displayName,
+      },
+      onSaveFallback: handleSaveServerConfig,
+    });
+    if (!res.ok || !res.server) {
+      setAppNoticeToast({
+        id: `role-err-${Date.now()}`,
+        message: res.error || 'Could not update member role.',
+      });
+      return;
+    }
+    handleServerRolesSynced(res.server);
+    setAppNoticeToast({
+      id: `role-ok-${Date.now()}`,
+      message: currentlyAssigned
+        ? `Removed ${role.name} from ${target.displayName}.`
+        : `Assigned ${role.name} to ${target.displayName}.`,
     });
   };
 
@@ -11752,6 +11812,25 @@ export default function App() {
           onPulseModerationSync={handlePulseModerationSync}
           onPulseClearHandleDrops={handlePulseClearHandleDrops}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+          onClose={() => {
+            const fallbackSrv =
+              (activeServerId &&
+                servers.find((s) => s.id === activeServerId)) ||
+              servers[0] ||
+              null;
+            if (fallbackSrv && fallbackSrv.textChannels[0]) {
+              setNavMode('server');
+              setActiveServerId(fallbackSrv.id);
+              setDestination({
+                kind: 'text',
+                serverId: fallbackSrv.id,
+                channelId: fallbackSrv.textChannels[0].id,
+              });
+            } else {
+              setNavMode('home');
+              setDestination({ kind: 'friends' });
+            }
+          }}
         />
       );
     }
@@ -13517,6 +13596,40 @@ export default function App() {
             moderationContextServer?.voiceModerations?.[liveMember.uid];
           const timeoutUntilMs =
             moderationContextServer?.timeouts?.[liveMember.uid] ?? 0;
+          const roleSrv =
+            moderationContextServer &&
+            !liveMember.isBot &&
+            (navMode === 'server' || Boolean(activeVoice))
+              ? moderationContextServer
+              : null;
+          const contextAssignableRoles = roleSrv
+            ? (() => {
+                const { roles } = ensureServerRoles(roleSrv);
+                const customRoles = roles.filter((r) => !r.isEveryone);
+                const assignedIds = new Set(
+                  getMemberRoles(roleSrv, liveMember.uid).map((r) => r.id)
+                );
+                const entries = customRoles.map((r) => {
+                  const assigned = assignedIds.has(r.id);
+                  const canToggle = canActorAssignSpecificRole(
+                    roleSrv,
+                    selfUid,
+                    r,
+                    assigned ? 'remove' : 'assign',
+                    isSelfPrivileged
+                  );
+                  return {
+                    id: r.id,
+                    name: r.name,
+                    color: r.color,
+                    icon: r.icon,
+                    assigned,
+                    canToggle,
+                  };
+                });
+                return entries.some((e) => e.canToggle) ? entries : [];
+              })()
+            : [];
 
           return (
             <MemberContextMenu
@@ -13531,6 +13644,11 @@ export default function App() {
               localSoundboardMuted={Boolean(soundboardMutedUids[liveMember.uid])}
               streamDisabled={Boolean(disabledStreamUids[liveMember.uid])}
               canModerateTarget={canMod}
+              canSelfServerVoiceMod={Boolean(
+                moderationContextServer &&
+                  canUserManageServer(moderationContextServer) &&
+                  !liveMember.isBot
+              )}
               serverName={moderationContextServer?.name ?? null}
               serverVoiceMuted={Boolean(srvVoiceMod?.muted)}
               serverVoiceDeafened={Boolean(srvVoiceMod?.deafened)}
@@ -13598,6 +13716,8 @@ export default function App() {
               onTimeoutMember={handleTimeoutMember}
               onKickMember={handleKickMember}
               onBanMember={handleBanMember}
+              assignableRoles={contextAssignableRoles}
+              onToggleMemberRole={handleToggleContextMenuMemberRole}
             />
           );
         })()}

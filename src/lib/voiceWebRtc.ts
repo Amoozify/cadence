@@ -4418,43 +4418,66 @@ export class VoiceWebRtcManager {
 
   public async getActiveVoiceRttMs(): Promise<number | null> {
     if (this.destroyed || this.peers.size === 0) return null;
-    const rtts: number[] = [];
+    const directRtts: number[] = [];
+    const relayRtts: number[] = [];
     await Promise.all(
       Array.from(this.peers.values()).map(async (entry) => {
         try {
           if (entry.pc.connectionState !== 'connected') return;
           const stats = await entry.pc.getStats();
-          let nominatedRtt: number | null = null;
+          const localTypes = new Map<string, string>();
+          stats.forEach((report) => {
+            if (report.type === 'local-candidate') {
+              const lc = report as { id: string; candidateType?: string };
+              if (lc.id && lc.candidateType) localTypes.set(lc.id, lc.candidateType);
+            }
+          });
+          let nominatedDirect: number | null = null;
+          let nominatedRelay: number | null = null;
           let fallbackRtt: number | null = null;
           stats.forEach((report) => {
             if (report.type !== 'candidate-pair') return;
             const pair = report as {
               state?: string;
               nominated?: boolean;
+              localCandidateId?: string;
               currentRoundTripTime?: number;
             };
             const rttSec = pair.currentRoundTripTime;
             if (typeof rttSec !== 'number' || !Number.isFinite(rttSec) || rttSec <= 0) {
               return;
             }
+            const ms = rttSec * 1000;
+            const candType = pair.localCandidateId
+              ? localTypes.get(pair.localCandidateId)
+              : undefined;
+            const isRelay = candType === 'relay';
             if (pair.state === 'succeeded' && pair.nominated) {
-              nominatedRtt = rttSec * 1000;
+              if (isRelay) nominatedRelay = ms;
+              else nominatedDirect = ms;
             } else if (pair.state === 'succeeded' && fallbackRtt === null) {
-              fallbackRtt = rttSec * 1000;
+              fallbackRtt = ms;
             }
           });
-          const chosen = nominatedRtt ?? fallbackRtt;
-          if (chosen !== null) {
-            rtts.push(chosen);
+          if (nominatedDirect !== null) {
+            directRtts.push(nominatedDirect);
+          } else if (nominatedRelay !== null) {
+            relayRtts.push(nominatedRelay);
+          } else if (fallbackRtt !== null) {
+            relayRtts.push(fallbackRtt);
           }
         } catch {
           // Ignore closed or unsupported peer stats
         }
       })
     );
-    if (rtts.length === 0) return null;
-    const avg = rtts.reduce((sum, v) => sum + v, 0) / rtts.length;
-    return Math.max(1, Math.round(avg));
+    const pool = directRtts.length > 0 ? directRtts : relayRtts;
+    if (pool.length === 0) return null;
+    pool.sort((a, b) => a - b);
+    const mid = Math.floor(pool.length / 2);
+    const median =
+      pool.length % 2 === 1 ? pool[mid] : (pool[mid - 1] + pool[mid]) / 2;
+    return Math.max(1, Math.round(median));
   }
 
   public getDiagnosticsSnapshot(): VoiceDiagnosticSnapshot {

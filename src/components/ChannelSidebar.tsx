@@ -193,7 +193,7 @@ interface VoiceConnectedBarProps {
   getVoiceRttMs?: () => Promise<number | null>;
 }
 
-const PING_POLL_INTERVAL_MS = 850;
+const PING_POLL_INTERVAL_MS = 2500;
 
 const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
   activeVoiceChannelName,
@@ -244,21 +244,36 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
       }, PING_POLL_INTERVAL_MS);
     };
 
+    const pingSamples: number[] = [];
+    const pushSmoothedPing = (rawMs: number, source: 'webrtc' | 'http') => {
+      if (!Number.isFinite(rawMs) || rawMs <= 0) return;
+      pingSamples.push(rawMs);
+      if (pingSamples.length > 5) pingSamples.shift();
+      const sorted = [...pingSamples].sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      const median =
+        sorted.length % 2 === 1
+          ? sorted[mid]
+          : (sorted[mid - 1] + sorted[mid]) / 2;
+      setPingMs(Math.max(1, Math.round(median)));
+      setPingSource(source);
+    };
+
     const measureOnce = async () => {
+      timerId = null;
       if (cancelled) return;
       if (document.hidden) {
         scheduleNext();
         return;
       }
 
-      // 1. Prefer real WebRTC candidate-pair RTT when connected to voice peers
+      // 1. Prefer real direct WebRTC candidate-pair RTT when connected to voice peers
       try {
         const rtcRtt = getVoiceRttMsRef.current
           ? await getVoiceRttMsRef.current()
           : null;
         if (!cancelled && rtcRtt !== null && rtcRtt > 0) {
-          setPingMs(rtcRtt);
-          setPingSource('webrtc');
+          pushSmoothedPing(rtcRtt, 'webrtc');
           setIsOffline(false);
           hasProbeSucceeded = true;
           markConnectedIfReady();
@@ -269,21 +284,61 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
         // Fall through to lightweight /api/ping measurement
       }
 
-      // 2. Real same-origin HTTP RTT against zero-body 204 /api/ping
+      // 2. Lightweight HEAD probe against /api/ping, using Resource Timing RTT when available
+      //    so cold TLS handshakes and browser event-loop jitter don't inflate the reading.
       const controller = new AbortController();
       inFlightController = controller;
+      const probeUrl = `/api/ping?t=${Date.now()}`;
       const start = performance.now();
+      let rescheduledEarly = false;
       try {
-        const res = await fetch(`/api/ping?t=${Date.now()}`, {
-          method: 'GET',
+        const res = await fetch(probeUrl, {
+          method: 'HEAD',
           cache: 'no-store',
           signal: controller.signal,
         });
         if (cancelled) return;
         if (res.ok || res.status === 204) {
-          const rtt = Math.max(1, Math.round(performance.now() - start));
-          setPingMs(rtt);
-          setPingSource('http');
+          const fallbackRtt = Math.max(1, performance.now() - start);
+          let measuredRtt = fallbackRtt;
+          try {
+            const entries = performance.getEntriesByType(
+              'resource'
+            ) as PerformanceResourceTiming[];
+            let match: PerformanceResourceTiming | undefined;
+            for (let i = entries.length - 1; i >= 0; i -= 1) {
+              if (entries[i].name.includes(probeUrl)) {
+                match = entries[i];
+                break;
+              }
+            }
+            if (match && match.responseStart > 0) {
+              const reqStart =
+                match.requestStart > 0
+                  ? match.requestStart
+                  : match.connectEnd > 0
+                    ? match.connectEnd
+                    : match.fetchStart;
+              const serverRtt = match.responseStart - reqStart;
+              if (serverRtt > 0 && serverRtt < fallbackRtt) {
+                measuredRtt = serverRtt;
+              }
+            }
+          } catch {
+            // Keep fallbackRtt if Resource Timing is unavailable
+          }
+          // Retry once on the very first cold-socket sample so initial TLS setup doesn't stick
+          if (!hasProbeSucceeded && measuredRtt > 180) {
+            setIsOffline(false);
+            hasProbeSucceeded = true;
+            markConnectedIfReady();
+            rescheduledEarly = true;
+            timerId = window.setTimeout(() => {
+              void measureOnce();
+            }, 350);
+            return;
+          }
+          pushSmoothedPing(measuredRtt, 'http');
           setIsOffline(false);
           hasProbeSucceeded = true;
           markConnectedIfReady();
@@ -297,7 +352,9 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
         if (inFlightController === controller) {
           inFlightController = null;
         }
-        scheduleNext();
+        if (!rescheduledEarly) {
+          scheduleNext();
+        }
       }
     };
 
@@ -320,9 +377,9 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
     ? { color: 'text-[#D97706] dark:text-[#FBBF24]', label: 'Connecting' }
     : pingMs === null
     ? { color: 'text-[#16A34A] dark:text-[#4ADE80]', label: 'Connected' }
-    : pingMs < 120
+    : pingMs <= 200
     ? { color: 'text-[#16A34A] dark:text-[#4ADE80]', label: 'Excellent' }
-    : pingMs < 240
+    : pingMs <= 300
     ? { color: 'text-[#CA8A04] dark:text-[#FDE047]', label: 'Fair' }
     : { color: 'text-[#E11D48] dark:text-[#FDA4AF]', label: 'High Latency' };
 
@@ -2023,9 +2080,22 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                               (member.uid === selfMember.uid &&
                                 selfMember.isSharingScreen)
                           );
-                        const hasVoiceIcons =
+                        const srvVoiceMod = server.voiceModerations?.[member.uid];
+                        const isSrvMuted = Boolean(
+                          srvVoiceMod?.muted || srvVoiceMod?.deafened
+                        );
+                        const isSrvDeafened = Boolean(srvVoiceMod?.deafened);
+                        const showMutedIcon =
                           !member.isBot &&
-                          (member.isMuted || isChill || member.isDeafened);
+                          (member.isMuted ||
+                            isChill ||
+                            member.isDeafened ||
+                            isSrvMuted ||
+                            isSrvDeafened);
+                        const showDeafenedIcon =
+                          !member.isBot &&
+                          (member.isDeafened || isSrvDeafened);
+                        const hasVoiceIcons = showMutedIcon || showDeafenedIcon;
                         const activeGameActivity = !member.isBot
                           ? member.gameActivity ??
                             (isSelf ? selfMember.gameActivity : null)
@@ -2157,11 +2227,45 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
                             <div className="ml-auto flex shrink-0 items-center gap-1">
                               {hasVoiceIcons && (
                                 <>
-                                  {(member.isMuted || isChill) && (
-                                    <MicOff className="h-3.5 w-3.5 text-[#E11D48] dark:text-[#FB7185]" />
+                                  {showMutedIcon && (
+                                    <span
+                                      title={
+                                        isSrvMuted
+                                          ? isSrvDeafened
+                                            ? 'Server muted & deafened'
+                                            : 'Server muted'
+                                          : isChill && !member.isMuted
+                                            ? 'Listen-only channel'
+                                            : 'Muted'
+                                      }
+                                      className="inline-flex shrink-0"
+                                    >
+                                      <MicOff
+                                        className={`h-3.5 w-3.5 ${
+                                          isSrvMuted
+                                            ? 'text-[#E11D48] dark:text-[#FB7185]'
+                                            : 'text-[#80848E] dark:text-[#949BA4]'
+                                        }`}
+                                      />
+                                    </span>
                                   )}
-                                  {member.isDeafened && (
-                                    <HeadphoneOff className="h-3.5 w-3.5 text-[#E11D48] dark:text-[#FB7185]" />
+                                  {showDeafenedIcon && (
+                                    <span
+                                      title={
+                                        isSrvDeafened
+                                          ? 'Server deafened'
+                                          : 'Deafened'
+                                      }
+                                      className="inline-flex shrink-0"
+                                    >
+                                      <HeadphoneOff
+                                        className={`h-3.5 w-3.5 ${
+                                          isSrvDeafened
+                                            ? 'text-[#E11D48] dark:text-[#FB7185]'
+                                            : 'text-[#80848E] dark:text-[#949BA4]'
+                                        }`}
+                                      />
+                                    </span>
                                   )}
                                 </>
                               )}

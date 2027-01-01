@@ -1,9 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ChevronDown,
   ChevronUp,
   Disc3,
   Download,
+  Folder,
   Globe,
   Home,
   Loader2,
@@ -11,8 +13,10 @@ import {
   Plus,
   RefreshCw,
   Tv,
+  Ungroup,
   Users,
   Volume2,
+  X,
 } from 'lucide-react';
 import { DesktopUpdateStatus } from './DesktopUpdateBanner';
 import { ReelsIcon } from './ReelsIcon';
@@ -34,6 +38,23 @@ import {
   getServerInitial,
   getServerToneIndex,
 } from '../utils/serverBadge';
+import {
+  FOLDER_COLORS,
+  MAX_SERVERS_PER_FOLDER,
+  SERVER_RAIL_LAYOUT_CHANGED_EVENT,
+  ServerFolderEntry,
+  ServerRailEntry,
+  addServerToFolder,
+  loadServerRailLayout,
+  mergeServersIntoFolder,
+  moveFolderRelativeToEntry,
+  moveServerRelativeToEntry,
+  reconcileServerRailLayout,
+  saveServerRailLayout,
+  toggleServerFolder,
+  ungroupServerFolder,
+  updateServerFolderMeta,
+} from '../utils/serverRailLayout';
 
 export interface UnreadDmNotification {
   peer: MemberPresence;
@@ -123,6 +144,508 @@ export const ServerRail: React.FC<ServerRailProps> = ({
 
   const [desktopUpdateStatus, setDesktopUpdateStatus] =
     useState<DesktopUpdateStatus | null>(null);
+
+  // Discord-style server order & folders (max 4 per folder), synced across rails
+  const [rawLayout, setRawLayout] = useState<ServerRailEntry[]>(() =>
+    loadServerRailLayout()
+  );
+  const railLayout = useMemo(
+    () => reconcileServerRailLayout(rawLayout, servers),
+    [rawLayout, servers]
+  );
+
+  const railNavRef = useRef<HTMLElement | null>(null);
+  const railLayoutRef = useRef<ServerRailEntry[]>(railLayout);
+  const serversRef = useRef<DiscordServer[]>(servers);
+  railLayoutRef.current = railLayout;
+  serversRef.current = servers;
+
+  const commitLayout = (next: ServerRailEntry[]) => {
+    const reconciled = reconcileServerRailLayout(next, serversRef.current);
+    railLayoutRef.current = reconciled;
+    setRawLayout(reconciled);
+    saveServerRailLayout(reconciled);
+  };
+
+  useEffect(() => {
+    const handleSync = () => setRawLayout(loadServerRailLayout());
+    window.addEventListener(SERVER_RAIL_LAYOUT_CHANGED_EVENT, handleSync);
+    window.addEventListener('storage', handleSync);
+    return () => {
+      window.removeEventListener(SERVER_RAIL_LAYOUT_CHANGED_EVENT, handleSync);
+      window.removeEventListener('storage', handleSync);
+    };
+  }, []);
+
+  type DragItem =
+    | { kind: 'server'; serverId: string }
+    | { kind: 'folder'; folderId: string };
+  type DropTarget =
+    | { kind: 'entry-before'; entryKey: string }
+    | { kind: 'entry-after'; entryKey: string }
+    | { kind: 'merge-server'; serverId: string }
+    | { kind: 'into-folder'; folderId: string; isFull: boolean }
+    | { kind: 'folder-server-before'; folderId: string; serverId: string }
+    | { kind: 'folder-server-after'; folderId: string; serverId: string };
+  type DragGhostMeta =
+    | {
+        kind: 'server';
+        name: string;
+        iconUrl?: string;
+        initial: string;
+        railClass: string;
+      }
+    | {
+        kind: 'folder';
+        name: string;
+        color: string;
+        count: number;
+      };
+  type DragGhostState = DragGhostMeta & { x: number; y: number };
+  type PointerDragStart = {
+    item: DragItem;
+    ghost: DragGhostMeta;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    active: boolean;
+  };
+
+  const [draggingItem, setDraggingItem] = useState<DragItem | null>(null);
+  const draggingItemRef = useRef<DragItem | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const dropTargetRef = useRef<DropTarget | null>(null);
+  const [dragGhost, setDragGhost] = useState<DragGhostState | null>(null);
+  const pointerDragStartRef = useRef<PointerDragStart | null>(null);
+  const suppressClickRef = useRef(false);
+  const suppressClickTimerRef = useRef<number | null>(null);
+  const [folderNotice, setFolderNotice] = useState<string | null>(null);
+  const folderNoticeTimerRef = useRef<number | null>(null);
+  const [hoveredFolderState, setHoveredFolderState] = useState<{
+    folderId: string;
+    left: number;
+    top: number;
+  } | null>(null);
+  const [folderMenuState, setFolderMenuState] = useState<{
+    folderId: string;
+    left: number;
+    top: number;
+  } | null>(null);
+  const [folderNameDraft, setFolderNameDraft] = useState('');
+
+  const areDropTargetsEqual = (a: DropTarget | null, b: DropTarget | null): boolean => {
+    if (a === b) return true;
+    if (!a || !b || a.kind !== b.kind) return false;
+    switch (a.kind) {
+      case 'entry-before':
+      case 'entry-after':
+        return a.entryKey === (b as typeof a).entryKey;
+      case 'merge-server':
+        return a.serverId === (b as typeof a).serverId;
+      case 'into-folder':
+        return (
+          a.folderId === (b as typeof a).folderId &&
+          a.isFull === (b as typeof a).isFull
+        );
+      case 'folder-server-before':
+      case 'folder-server-after':
+        return (
+          a.folderId === (b as typeof a).folderId &&
+          a.serverId === (b as typeof a).serverId
+        );
+    }
+  };
+
+  const setDropTargetSynced = (next: DropTarget | null) => {
+    if (areDropTargetsEqual(dropTargetRef.current, next)) return;
+    dropTargetRef.current = next;
+    setDropTarget(next);
+  };
+
+  const showFolderNotice = (msg: string) => {
+    setFolderNotice(msg);
+    if (folderNoticeTimerRef.current !== null) {
+      window.clearTimeout(folderNoticeTimerRef.current);
+    }
+    folderNoticeTimerRef.current = window.setTimeout(() => {
+      folderNoticeTimerRef.current = null;
+      setFolderNotice(null);
+    }, 2400);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (folderNoticeTimerRef.current !== null) {
+        window.clearTimeout(folderNoticeTimerRef.current);
+      }
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!folderMenuState) return;
+    const onOutsideClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-vosk-folder-menu="true"]')) return;
+      setFolderMenuState(null);
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFolderMenuState(null);
+    };
+    window.addEventListener('mousedown', onOutsideClick);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      window.removeEventListener('mousedown', onOutsideClick);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [folderMenuState]);
+
+  const clearDragState = () => {
+    draggingItemRef.current = null;
+    dropTargetRef.current = null;
+    pointerDragStartRef.current = null;
+    setDraggingItem(null);
+    setDropTarget(null);
+    setDragGhost(null);
+  };
+
+  const serverById = useMemo(
+    () => new Map(servers.map((s) => [s.id, s])),
+    [servers]
+  );
+  const serverOrderIdx = useMemo(
+    () => new Map(servers.map((s, i) => [s.id, i])),
+    [servers]
+  );
+
+  const handleDropExecution = (active: DragItem, target: DropTarget) => {
+    const currentLayout = railLayoutRef.current;
+
+    if (active.kind === 'folder') {
+      if (target.kind === 'entry-before') {
+        commitLayout(
+          moveFolderRelativeToEntry(currentLayout, active.folderId, target.entryKey, 'before')
+        );
+      } else if (target.kind === 'entry-after') {
+        commitLayout(
+          moveFolderRelativeToEntry(currentLayout, active.folderId, target.entryKey, 'after')
+        );
+      }
+      return;
+    }
+
+    // active.kind === 'server'
+    if (target.kind === 'entry-before') {
+      commitLayout(
+        moveServerRelativeToEntry(currentLayout, active.serverId, target.entryKey, 'before')
+      );
+      return;
+    }
+    if (target.kind === 'entry-after') {
+      commitLayout(
+        moveServerRelativeToEntry(currentLayout, active.serverId, target.entryKey, 'after')
+      );
+      return;
+    }
+    if (target.kind === 'merge-server') {
+      if (active.serverId === target.serverId) return;
+      const res = mergeServersIntoFolder(currentLayout, active.serverId, target.serverId);
+      if (res.rejected === 'folder_full') {
+        showFolderNotice(`حداکثر ${MAX_SERVERS_PER_FOLDER} سرور در هر پوشه`);
+      } else {
+        commitLayout(res.layout);
+      }
+      return;
+    }
+    if (target.kind === 'into-folder') {
+      const res = addServerToFolder(currentLayout, active.serverId, target.folderId);
+      if (res.rejected === 'folder_full') {
+        showFolderNotice(`حداکثر ${MAX_SERVERS_PER_FOLDER} سرور در هر پوشه`);
+      } else {
+        commitLayout(res.layout);
+      }
+      return;
+    }
+    if (target.kind === 'folder-server-before') {
+      const res = addServerToFolder(
+        currentLayout,
+        active.serverId,
+        target.folderId,
+        target.serverId,
+        'before'
+      );
+      if (res.rejected === 'folder_full') {
+        showFolderNotice(`حداکثر ${MAX_SERVERS_PER_FOLDER} سرور در هر پوشه`);
+      } else {
+        commitLayout(res.layout);
+      }
+      return;
+    }
+    if (target.kind === 'folder-server-after') {
+      const res = addServerToFolder(
+        currentLayout,
+        active.serverId,
+        target.folderId,
+        target.serverId,
+        'after'
+      );
+      if (res.rejected === 'folder_full') {
+        showFolderNotice(`حداکثر ${MAX_SERVERS_PER_FOLDER} سرور در هر پوشه`);
+      } else {
+        commitLayout(res.layout);
+      }
+    }
+  };
+
+  const computeDropTargetAtPoint = (
+    clientX: number,
+    clientY: number,
+    active: DragItem
+  ): DropTarget | null => {
+    const nav = railNavRef.current;
+    if (!nav) return null;
+    const navRect = nav.getBoundingClientRect();
+    if (
+      clientX < navRect.left - 56 ||
+      clientX > navRect.right + 56 ||
+      clientY < navRect.top - 56 ||
+      clientY > navRect.bottom + 56
+    ) {
+      return null;
+    }
+
+    const currentLayout = railLayoutRef.current;
+    const entryEls = Array.from(
+      nav.querySelectorAll<HTMLElement>('[data-rail-entry-key]')
+    );
+    if (entryEls.length === 0) return null;
+
+    if (active.kind === 'folder') {
+      for (const el of entryEls) {
+        const key = el.dataset.railEntryKey;
+        if (!key) continue;
+        const rect = el.getBoundingClientRect();
+        if (clientY >= rect.top && clientY <= rect.bottom) {
+          if (key === active.folderId) return null;
+          const relY = (clientY - rect.top) / Math.max(1, rect.height);
+          return relY < 0.5
+            ? { kind: 'entry-before', entryKey: key }
+            : { kind: 'entry-after', entryKey: key };
+        }
+      }
+      // In gaps or past the ends, snap to nearest top-level entry
+      let nearest: { key: string; rect: DOMRect; dist: number } | null = null;
+      for (const el of entryEls) {
+        const key = el.dataset.railEntryKey;
+        if (!key) continue;
+        const rect = el.getBoundingClientRect();
+        const dist =
+          clientY < rect.top ? rect.top - clientY : Math.max(0, clientY - rect.bottom);
+        if (!nearest || dist < nearest.dist) {
+          nearest = { key, rect, dist };
+        }
+      }
+      if (!nearest || nearest.key === active.folderId) return null;
+      const midY = nearest.rect.top + nearest.rect.height / 2;
+      return clientY < midY
+        ? { kind: 'entry-before', entryKey: nearest.key }
+        : { kind: 'entry-after', entryKey: nearest.key };
+    }
+
+    // active.kind === 'server'
+    for (const el of entryEls) {
+      const key = el.dataset.railEntryKey;
+      const entryKind = el.dataset.railEntryKind;
+      if (!key) continue;
+      const rect = el.getBoundingClientRect();
+      if (clientY < rect.top || clientY > rect.bottom) continue;
+
+      if (entryKind === 'server') {
+        if (key === active.serverId) return null;
+        const relY = (clientY - rect.top) / Math.max(1, rect.height);
+        if (relY < 0.25) {
+          return { kind: 'entry-before', entryKey: key };
+        }
+        if (relY > 0.75) {
+          return { kind: 'entry-after', entryKey: key };
+        }
+        return { kind: 'merge-server', serverId: key };
+      }
+
+      // entryKind === 'folder'
+      const folderEntry = currentLayout.find(
+        (item): item is ServerFolderEntry => item.kind === 'folder' && item.id === key
+      );
+      const isFull = Boolean(
+        folderEntry &&
+          !folderEntry.serverIds.includes(active.serverId) &&
+          folderEntry.serverIds.length >= MAX_SERVERS_PER_FOLDER
+      );
+      const isOpen = el.dataset.railFolderOpen === 'true';
+
+      if (!isOpen) {
+        const relY = (clientY - rect.top) / Math.max(1, rect.height);
+        if (relY < 0.24) return { kind: 'entry-before', entryKey: key };
+        if (relY > 0.76) return { kind: 'entry-after', entryKey: key };
+        return { kind: 'into-folder', folderId: key, isFull };
+      }
+
+      // Expanded folder: pixel thresholds on outer top/bottom edges
+      if (clientY - rect.top < 12) {
+        return { kind: 'entry-before', entryKey: key };
+      }
+      if (rect.bottom - clientY < 12) {
+        return { kind: 'entry-after', entryKey: key };
+      }
+
+      // Check child servers inside the expanded folder
+      const childEls = Array.from(
+        el.querySelectorAll<HTMLElement>('[data-rail-inside-folder]')
+      );
+      for (const child of childEls) {
+        const childServerId = child.dataset.railServerId;
+        if (!childServerId) continue;
+        const cRect = child.getBoundingClientRect();
+        if (clientY >= cRect.top && clientY <= cRect.bottom) {
+          if (childServerId === active.serverId) return null;
+          const relY = (clientY - cRect.top) / Math.max(1, cRect.height);
+          return relY < 0.5
+            ? {
+                kind: 'folder-server-before',
+                folderId: key,
+                serverId: childServerId,
+              }
+            : {
+                kind: 'folder-server-after',
+                folderId: key,
+                serverId: childServerId,
+              };
+        }
+      }
+
+      // Over folder header or gap inside expanded folder
+      return { kind: 'into-folder', folderId: key, isFull };
+    }
+
+    // In gap between top-level entries or below the list
+    let nearest: { key: string; rect: DOMRect; dist: number } | null = null;
+    for (const el of entryEls) {
+      const key = el.dataset.railEntryKey;
+      if (!key) continue;
+      const rect = el.getBoundingClientRect();
+      const dist =
+        clientY < rect.top ? rect.top - clientY : Math.max(0, clientY - rect.bottom);
+      if (!nearest || dist < nearest.dist) {
+        nearest = { key, rect, dist };
+      }
+    }
+    if (!nearest || nearest.key === active.serverId) return null;
+    const midY = nearest.rect.top + nearest.rect.height / 2;
+    return clientY < midY
+      ? { kind: 'entry-before', entryKey: nearest.key }
+      : { kind: 'entry-after', entryKey: nearest.key };
+  };
+
+  const handleDropExecutionRef = useRef(handleDropExecution);
+  const computeDropTargetRef = useRef(computeDropTargetAtPoint);
+  handleDropExecutionRef.current = handleDropExecution;
+  computeDropTargetRef.current = computeDropTargetAtPoint;
+
+  const startPointerDrag = (
+    e: React.PointerEvent<HTMLElement>,
+    item: DragItem,
+    ghost: DragGhostMeta
+  ) => {
+    // Only primary mouse button / touch / pen
+    if (e.button !== 0) return;
+    dismissServerHoverImmediately();
+    setHoveredFolderState(null);
+    pointerDragStartRef.current = {
+      item,
+      ghost,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      active: false,
+    };
+  };
+
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      const start = pointerDragStartRef.current;
+      if (!start || e.pointerId !== start.pointerId) return;
+
+      if (!start.active) {
+        const dist = Math.hypot(e.clientX - start.startX, e.clientY - start.startY);
+        if (dist < 6) return;
+        start.active = true;
+        suppressClickRef.current = true;
+        if (suppressClickTimerRef.current !== null) {
+          window.clearTimeout(suppressClickTimerRef.current);
+          suppressClickTimerRef.current = null;
+        }
+        dismissServerHoverImmediately();
+        setHoveredFolderState(null);
+        setFolderMenuState(null);
+        draggingItemRef.current = start.item;
+        setDraggingItem(start.item);
+      }
+
+      if (e.cancelable) e.preventDefault();
+      setDragGhost({ ...start.ghost, x: e.clientX, y: e.clientY });
+
+      // Gentle auto-scroll when near top/bottom edge of server list
+      const nav = railNavRef.current;
+      if (nav) {
+        const navRect = nav.getBoundingClientRect();
+        if (e.clientY < navRect.top + 36) {
+          nav.scrollTop -= 8;
+        } else if (e.clientY > navRect.bottom - 36) {
+          nav.scrollTop += 8;
+        }
+      }
+
+      const nextTarget = computeDropTargetRef.current(e.clientX, e.clientY, start.item);
+      setDropTargetSynced(nextTarget);
+    };
+
+    const finishPointerDrag = (e: PointerEvent, commit: boolean) => {
+      const start = pointerDragStartRef.current;
+      if (!start || e.pointerId !== start.pointerId) return;
+
+      const wasActive = start.active;
+      const finalItem = draggingItemRef.current;
+      const finalTarget = dropTargetRef.current;
+      clearDragState();
+
+      if (wasActive) {
+        if (commit && finalItem && finalTarget) {
+          handleDropExecutionRef.current(finalItem, finalTarget);
+        }
+        if (suppressClickTimerRef.current !== null) {
+          window.clearTimeout(suppressClickTimerRef.current);
+        }
+        suppressClickTimerRef.current = window.setTimeout(() => {
+          suppressClickTimerRef.current = null;
+          suppressClickRef.current = false;
+        }, 120);
+      }
+    };
+
+    const onPointerUp = (e: PointerEvent) => finishPointerDrag(e, true);
+    const onPointerCancel = (e: PointerEvent) => finishPointerDrag(e, false);
+
+    window.addEventListener('pointermove', onPointerMove, { passive: false });
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+    };
+  }, []);
 
   useEffect(() => {
     const onIconChanged = (ev: Event) => {
@@ -682,128 +1205,473 @@ export const ServerRail: React.FC<ServerRailProps> = ({
       />
 
       <nav
-        className="flex min-h-0 w-full flex-1 flex-col items-center gap-3 overflow-y-auto overflow-x-hidden px-2 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        ref={railNavRef}
+        className="flex min-h-0 w-full flex-1 flex-col items-center gap-2.5 overflow-y-auto overflow-x-hidden px-1.5 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         aria-label="Server list"
-        onScroll={dismissServerHoverImmediately}
+        onScroll={() => {
+          dismissServerHoverImmediately();
+          setHoveredFolderState(null);
+        }}
       >
-        {servers.map((srv, idx) => {
-          const isActive = !isHomeActive && srv.id === activeServerId;
-          const activeVoiceCount = members.filter((m) =>
-            isMemberInServerVoice(m, srv)
-          ).length;
-          const worldCount = (
-            worldOccupantsByServer[srv.id] ??
-            getCachedServerWorldOccupants(srv.id)
-          ).length;
-          const unreadCount = unreadByServer[srv.id] ?? 0;
-          const mentionCount = mentionUnreadByServer[srv.id] ?? 0;
-          const isMuted = Boolean(mutedServerIds[srv.id]);
-          const colorIdx = getServerToneIndex(srv.id, idx);
-          const badgeTone = getServerBadgeTone(srv.id, idx);
-          const serverInitial = getServerInitial(srv.name, srv.shortCode);
+        {railLayout.map((entry) => {
+          const renderServerButton = (
+            srv: DiscordServer,
+            opts?: { insideFolderId?: string }
+          ) => {
+            const idx = serverOrderIdx.get(srv.id) ?? 0;
+            const isActive = !isHomeActive && srv.id === activeServerId;
+            const activeVoiceCount = members.filter((m) =>
+              isMemberInServerVoice(m, srv)
+            ).length;
+            const worldCount = (
+              worldOccupantsByServer[srv.id] ??
+              getCachedServerWorldOccupants(srv.id)
+            ).length;
+            const unreadCount = unreadByServer[srv.id] ?? 0;
+            const mentionCount = mentionUnreadByServer[srv.id] ?? 0;
+            const isMuted = Boolean(mutedServerIds[srv.id]);
+            const colorIdx = getServerToneIndex(srv.id, idx);
+            const badgeTone = getServerBadgeTone(srv.id, idx);
+            const serverInitial = getServerInitial(srv.name, srv.shortCode);
+            const isHovered = tooltipVisible && hoveredServerState?.serverId === srv.id;
+            const isDraggingThis =
+              draggingItem?.kind === 'server' && draggingItem.serverId === srv.id;
 
-          const isHovered = tooltipVisible && hoveredServerState?.serverId === srv.id;
+            const isDropBefore = opts?.insideFolderId
+              ? dropTarget?.kind === 'folder-server-before' &&
+                dropTarget.folderId === opts.insideFolderId &&
+                dropTarget.serverId === srv.id
+              : dropTarget?.kind === 'entry-before' && dropTarget.entryKey === srv.id;
+            const isDropAfter = opts?.insideFolderId
+              ? dropTarget?.kind === 'folder-server-after' &&
+                dropTarget.folderId === opts.insideFolderId &&
+                dropTarget.serverId === srv.id
+              : dropTarget?.kind === 'entry-after' && dropTarget.entryKey === srv.id;
+            const isDropMerge =
+              !opts?.insideFolderId &&
+              dropTarget?.kind === 'merge-server' &&
+              dropTarget.serverId === srv.id;
 
+            return (
+              <div
+                key={srv.id}
+                data-rail-entry-key={opts?.insideFolderId ? undefined : srv.id}
+                data-rail-entry-kind={opts?.insideFolderId ? undefined : 'server'}
+                data-rail-server-id={srv.id}
+                data-rail-inside-folder={opts?.insideFolderId}
+                className="group/srv relative flex shrink-0 items-center"
+              >
+                {/* Drop indicator line above */}
+                {isDropBefore && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -top-[7px] left-1/2 z-30 h-[3px] w-11 -translate-x-1/2 rounded-full bg-[#48E58B] shadow-[0_0_8px_rgba(72,229,139,0.75)]"
+                  />
+                )}
+                {/* Drop indicator line below */}
+                {isDropAfter && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -bottom-[7px] left-1/2 z-30 h-[3px] w-11 -translate-x-1/2 rounded-full bg-[#48E58B] shadow-[0_0_8px_rgba(72,229,139,0.75)]"
+                  />
+                )}
+                <span
+                  aria-hidden="true"
+                  className={`absolute ${
+                    opts?.insideFolderId ? '-left-[18px]' : '-left-3'
+                  } w-1.5 rounded-r border-y border-r transition-all duration-200 ease-out ${
+                    isActive
+                      ? 'vosk-rail-active-pill h-7 border-[#11131C] bg-[#11131C] opacity-100 dark:border-[#353D5E] dark:bg-[#F1F4FF]'
+                      : isHovered
+                      ? 'vosk-rail-active-pill h-5 border-[#11131C] bg-[#11131C] opacity-100 dark:border-[#353D5E] dark:bg-[#F1F4FF]'
+                      : unreadCount > 0 && !isMuted
+                      ? mentionCount > 0
+                        ? 'h-3.5 border-[#11131C] bg-[#FDE047] opacity-100 dark:border-[#07090E]'
+                        : 'h-3.5 border-[#11131C] bg-[#F43F5E] opacity-100 dark:border-[#07090E]'
+                      : 'h-0 border-transparent bg-transparent opacity-0'
+                  }`}
+                />
+                <button
+                  type="button"
+                  draggable={false}
+                  onDragStart={(e) => e.preventDefault()}
+                  data-server-tone={srv.iconUrl ? undefined : colorIdx}
+                  data-active={isActive ? 'true' : undefined}
+                  onPointerDown={(e) =>
+                    startPointerDrag(
+                      e,
+                      { kind: 'server', serverId: srv.id },
+                      {
+                        kind: 'server',
+                        name: srv.name,
+                        iconUrl: srv.iconUrl,
+                        initial: serverInitial,
+                        railClass: srv.iconUrl
+                          ? 'bg-white text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
+                          : badgeTone.railClass,
+                      }
+                    )
+                  }
+                  onClick={(e) => {
+                    if (suppressClickRef.current) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      return;
+                    }
+                    dismissServerHoverImmediately();
+                    onSelectServer(srv.id);
+                  }}
+                  onContextMenu={(e) => {
+                    if (!onContextMenuServer) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dismissServerHoverImmediately();
+                    onContextMenuServer(srv, e);
+                  }}
+                  onMouseEnter={(e) => {
+                    if (!draggingItemRef.current) {
+                      showServerHover(srv.id, e.currentTarget);
+                    }
+                  }}
+                  onMouseLeave={() => hideServerHover(srv.id)}
+                  onBlur={() => hideServerHover(srv.id)}
+                  aria-label={`Open ${srv.name}${
+                    isMuted ? ' (muted)' : ''
+                  }${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`vosk-press vosk-rail-server-btn relative flex h-11 w-11 shrink-0 cursor-grab select-none items-center justify-center font-display text-[17px] font-bold tracking-normal transition-transform active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:focus-visible:ring-[#8B95FF] ${
+                    isDraggingThis ? 'scale-95 opacity-35' : ''
+                  } ${
+                    isDropMerge
+                      ? 'scale-105 rounded-[14px] ring-[3px] ring-[#7C5CFF] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#9B8BFF] dark:ring-offset-[#131622]'
+                      : ''
+                  } ${
+                    isMuted && !isActive ? 'opacity-65 hover:opacity-100' : ''
+                  } ${
+                    srv.iconUrl
+                      ? 'bg-white text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
+                      : badgeTone.railClass
+                  } ${
+                    isActive
+                      ? `vosk-rail-server-active rounded-[14px] ring-2 ring-offset-2 ring-offset-[#C8CEFF] dark:ring-offset-[#131622] ${badgeTone.ringClass}`
+                      : opts?.insideFolderId
+                      ? 'rounded-[13px] hover:rounded-[14px]'
+                      : 'rounded-full hover:rounded-[14px]'
+                  }`}
+                >
+                  {srv.iconUrl ? (
+                    <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-[inherit]">
+                      <img
+                        src={srv.iconUrl}
+                        alt={srv.name}
+                        draggable={false}
+                        className="h-full w-full object-cover"
+                      />
+                    </span>
+                  ) : (
+                    <span dir="auto" className="leading-none">
+                      {serverInitial}
+                    </span>
+                  )}
+                  {unreadCount > 0 && (!isMuted || mentionCount > 0) && (
+                    <span
+                      className={`absolute -top-1.5 -right-1.5 flex h-4 min-w-[18px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] px-1 font-mono text-[9px] font-extrabold shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E] ${
+                        mentionCount > 0
+                          ? 'bg-[#FDE047] text-[#11131C]'
+                          : 'bg-[#F43F5E] text-white'
+                      }`}
+                    >
+                      {mentionCount > 0 ? '@' : '+'}
+                      {unreadCount > 99 ? '99' : unreadCount}
+                    </span>
+                  )}
+                  {activeVoiceCount > 0 ? (
+                    <span
+                      title={
+                        activeVoiceServerId === srv.id
+                          ? 'You are connected to voice in this server'
+                          : `${activeVoiceCount} in voice`
+                      }
+                      className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center gap-0.5 rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums dark:border-[#07090E]"
+                    >
+                      {activeVoiceServerId === srv.id && (
+                        <Volume2 className="h-2.5 w-2.5 shrink-0" />
+                      )}
+                      <span>{activeVoiceCount}</span>
+                    </span>
+                  ) : worldCount > 0 ? (
+                    <span
+                      title={`${worldCount} in Server World`}
+                      className="absolute -bottom-1 -right-1 flex h-4 min-w-[18px] items-center justify-center gap-0.5 rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums dark:border-[#07090E]"
+                    >
+                      <Home className="h-2.5 w-2.5 shrink-0" />
+                      <span>{worldCount}</span>
+                    </span>
+                  ) : null}
+                </button>
+              </div>
+            );
+          };
+
+          if (entry.kind === 'server') {
+            const srv = serverById.get(entry.serverId);
+            if (!srv) return null;
+            return renderServerButton(srv);
+          }
+
+          // Discord-style Server Folder (2x2 collapsed preview / expanded vertical pill)
+          const folder: ServerFolderEntry = entry;
+          const folderServers = folder.serverIds
+            .map((sid) => serverById.get(sid))
+            .filter((s): s is DiscordServer => Boolean(s));
+          if (folderServers.length === 0) return null;
+
+          const isFolderActive =
+            !isHomeActive &&
+            Boolean(activeServerId && folder.serverIds.includes(activeServerId));
+          const folderUnread = folderServers.reduce(
+            (sum, s) => sum + (mutedServerIds[s.id] ? 0 : unreadByServer[s.id] ?? 0),
+            0
+          );
+          const folderMentions = folderServers.reduce(
+            (sum, s) => sum + (mentionUnreadByServer[s.id] ?? 0),
+            0
+          );
+          const folderVoiceCount = folderServers.reduce(
+            (sum, s) =>
+              sum + members.filter((m) => isMemberInServerVoice(m, s)).length,
+            0
+          );
+          const isDraggingFolder =
+            draggingItem?.kind === 'folder' && draggingItem.folderId === folder.id;
+          const isFolderDropBefore =
+            dropTarget?.kind === 'entry-before' && dropTarget.entryKey === folder.id;
+          const isFolderDropAfter =
+            dropTarget?.kind === 'entry-after' && dropTarget.entryKey === folder.id;
+          const isFolderDropInto =
+            dropTarget?.kind === 'into-folder' && dropTarget.folderId === folder.id;
+          const isFolderFullForDrag =
+            draggingItem?.kind === 'server' &&
+            !folder.serverIds.includes(draggingItem.serverId) &&
+            folder.serverIds.length >= MAX_SERVERS_PER_FOLDER;
+
+          const openFolderContext = (e: React.MouseEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dismissServerHoverImmediately();
+            setHoveredFolderState(null);
+            setFolderNameDraft(folder.name ?? '');
+            const rect = e.currentTarget.getBoundingClientRect();
+            setFolderMenuState({
+              folderId: folder.id,
+              left: rect.right + 12,
+              top: Math.min(window.innerHeight - 190, Math.max(20, rect.top)),
+            });
+          };
+
+          const folderGhost: DragGhostMeta = {
+            kind: 'folder',
+            name: folder.name || `${folderServers.length} servers`,
+            color: folder.color,
+            count: folderServers.length,
+          };
+
+          if (!folder.isOpen) {
+            return (
+              <div
+                key={folder.id}
+                data-rail-entry-key={folder.id}
+                data-rail-entry-kind="folder"
+                data-rail-folder-id={folder.id}
+                data-rail-folder-open="false"
+                className="relative flex shrink-0 items-center"
+              >
+                {isFolderDropBefore && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -top-[7px] left-1/2 z-30 h-[3px] w-11 -translate-x-1/2 rounded-full bg-[#48E58B] shadow-[0_0_8px_rgba(72,229,139,0.75)]"
+                  />
+                )}
+                {isFolderDropAfter && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -bottom-[7px] left-1/2 z-30 h-[3px] w-11 -translate-x-1/2 rounded-full bg-[#48E58B] shadow-[0_0_8px_rgba(72,229,139,0.75)]"
+                  />
+                )}
+                <span
+                  aria-hidden="true"
+                  className={`absolute -left-3 w-1.5 rounded-r border-y border-r transition-all duration-200 ease-out ${
+                    isFolderActive
+                      ? 'vosk-rail-active-pill h-7 border-[#11131C] bg-[#11131C] opacity-100 dark:border-[#353D5E] dark:bg-[#F1F4FF]'
+                      : folderUnread > 0 || folderMentions > 0
+                      ? folderMentions > 0
+                        ? 'h-3.5 border-[#11131C] bg-[#FDE047] opacity-100 dark:border-[#07090E]'
+                        : 'h-3.5 border-[#11131C] bg-[#F43F5E] opacity-100 dark:border-[#07090E]'
+                      : 'h-0 border-transparent bg-transparent opacity-0'
+                  }`}
+                />
+                <button
+                  type="button"
+                  draggable={false}
+                  onDragStart={(e) => e.preventDefault()}
+                  onPointerDown={(e) =>
+                    startPointerDrag(e, { kind: 'folder', folderId: folder.id }, folderGhost)
+                  }
+                  onClick={(e) => {
+                    if (suppressClickRef.current) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      return;
+                    }
+                    setHoveredFolderState(null);
+                    commitLayout(toggleServerFolder(railLayout, folder.id));
+                  }}
+                  onContextMenu={openFolderContext}
+                  onMouseEnter={(e) => {
+                    if (draggingItemRef.current) return;
+                    dismissServerHoverImmediately();
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setHoveredFolderState({
+                      folderId: folder.id,
+                      left: rect.right + 12,
+                      top: Math.max(48, Math.min(window.innerHeight - 60, rect.top + rect.height / 2)),
+                    });
+                  }}
+                  onMouseLeave={() =>
+                    setHoveredFolderState((cur) => (cur?.folderId === folder.id ? null : cur))
+                  }
+                  aria-label={`Open folder ${folder.name || folderServers.map((s) => s.name).join(', ')}`}
+                  className={`vosk-press relative grid h-11 w-11 shrink-0 cursor-grab select-none grid-cols-2 grid-rows-2 gap-[3px] rounded-[14px] border border-[#11131C]/15 bg-[#B7BFFF]/85 p-[5px] transition-all active:cursor-grabbing dark:border-white/10 dark:bg-[#1E2130] ${
+                    isDraggingFolder ? 'scale-95 opacity-35' : ''
+                  } ${
+                    isFolderDropInto
+                      ? isFolderFullForDrag
+                        ? 'scale-105 ring-[3px] ring-[#F43F5E] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-offset-[#131622]'
+                        : 'scale-105 ring-[3px] ring-[#7C5CFF] ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#9B8BFF] dark:ring-offset-[#131622]'
+                      : ''
+                  } ${
+                    isFolderActive
+                      ? 'ring-2 ring-[#11131C]/35 dark:ring-white/30'
+                      : 'hover:bg-[#A8B2FF] dark:hover:bg-[#262A3E]'
+                  }`}
+                >
+                  {folderServers.slice(0, MAX_SERVERS_PER_FOLDER).map((fs) => {
+                    const fIdx = serverOrderIdx.get(fs.id) ?? 0;
+                    const tone = getServerBadgeTone(fs.id, fIdx);
+                    const initial = getServerInitial(fs.name, fs.shortCode);
+                    return (
+                      <span
+                        key={fs.id}
+                        className={`flex h-full w-full items-center justify-center overflow-hidden rounded-[5px] font-display text-[9px] font-extrabold leading-none ${
+                          fs.iconUrl ? 'bg-white dark:bg-[#242A42]' : tone.railClass
+                        }`}
+                      >
+                        {fs.iconUrl ? (
+                          <img
+                            src={fs.iconUrl}
+                            alt=""
+                            draggable={false}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <span>{initial}</span>
+                        )}
+                      </span>
+                    );
+                  })}
+                  {(folderUnread > 0 || folderMentions > 0) && (
+                    <span
+                      className={`absolute -top-1.5 -right-1.5 flex h-4 min-w-[18px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] px-1 font-mono text-[9px] font-extrabold shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E] ${
+                        folderMentions > 0
+                          ? 'bg-[#FDE047] text-[#11131C]'
+                          : 'bg-[#F43F5E] text-white'
+                      }`}
+                    >
+                      {folderMentions > 0 ? '@' : '+'}
+                      {folderMentions > 0
+                        ? folderMentions > 99
+                          ? '99'
+                          : folderMentions
+                        : folderUnread > 99
+                          ? '99'
+                          : folderUnread}
+                    </span>
+                  )}
+                  {folderVoiceCount > 0 && (
+                    <span className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums dark:border-[#07090E]">
+                      {folderVoiceCount}
+                    </span>
+                  )}
+                </button>
+              </div>
+            );
+          }
+
+          // Expanded vertical rounded pill container matching screenshot #5
           return (
-            <div key={srv.id} className="group/srv relative flex shrink-0 items-center">
-              <span
-                aria-hidden="true"
-                className={`absolute -left-3 w-1.5 rounded-r border-y border-r transition-all duration-200 ease-out ${
-                  isActive
-                    ? 'vosk-rail-active-pill h-7 border-[#11131C] bg-[#11131C] opacity-100 dark:border-[#353D5E] dark:bg-[#F1F4FF]'
-                    : isHovered
-                    ? 'vosk-rail-active-pill h-5 border-[#11131C] bg-[#11131C] opacity-100 dark:border-[#353D5E] dark:bg-[#F1F4FF]'
-                    : unreadCount > 0 && !isMuted
-                    ? mentionCount > 0
-                      ? 'h-3.5 border-[#11131C] bg-[#FDE047] opacity-100 dark:border-[#07090E]'
-                      : 'h-3.5 border-[#11131C] bg-[#F43F5E] opacity-100 dark:border-[#07090E]'
-                    : 'h-0 border-transparent bg-transparent opacity-0'
-                }`}
-              />
+            <div
+              key={folder.id}
+              data-rail-entry-key={folder.id}
+              data-rail-entry-kind="folder"
+              data-rail-folder-id={folder.id}
+              data-rail-folder-open="true"
+              className={`relative flex shrink-0 flex-col items-center gap-2 rounded-[20px] border border-[#11131C]/12 bg-[#B5BEFF]/70 p-1.5 transition-all dark:border-white/[0.06] dark:bg-[#1B1E2E] ${
+                isDraggingFolder ? 'opacity-40' : ''
+              } ${
+                isFolderDropInto
+                  ? isFolderFullForDrag
+                    ? 'ring-2 ring-[#F43F5E]'
+                    : 'ring-2 ring-[#7C5CFF] dark:ring-[#9B8BFF]'
+                  : ''
+              }`}
+            >
+              {isFolderDropBefore && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-[7px] left-1/2 z-30 h-[3px] w-11 -translate-x-1/2 rounded-full bg-[#48E58B] shadow-[0_0_8px_rgba(72,229,139,0.75)]"
+                />
+              )}
+              {isFolderDropAfter && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -bottom-[7px] left-1/2 z-30 h-[3px] w-11 -translate-x-1/2 rounded-full bg-[#48E58B] shadow-[0_0_8px_rgba(72,229,139,0.75)]"
+                />
+              )}
+              {/* Top folder icon button to collapse */}
               <button
                 type="button"
-                data-server-tone={srv.iconUrl ? undefined : colorIdx}
-                data-active={isActive ? 'true' : undefined}
-                onPointerDown={() => dismissServerHoverImmediately()}
-                onClick={() => {
-                  dismissServerHoverImmediately();
-                  onSelectServer(srv.id);
+                draggable={false}
+                onDragStart={(e) => e.preventDefault()}
+                onPointerDown={(e) =>
+                  startPointerDrag(e, { kind: 'folder', folderId: folder.id }, folderGhost)
+                }
+                onClick={(e) => {
+                  if (suppressClickRef.current) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                  }
+                  setHoveredFolderState(null);
+                  commitLayout(toggleServerFolder(railLayout, folder.id));
                 }}
-                onContextMenu={(e) => {
-                  if (!onContextMenuServer) return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  dismissServerHoverImmediately();
-                  onContextMenuServer(srv, e);
-                }}
-                onMouseEnter={(e) => showServerHover(srv.id, e.currentTarget)}
-                onMouseLeave={() => hideServerHover(srv.id)}
-                onBlur={() => hideServerHover(srv.id)}
-                aria-label={`Open ${srv.name}${
-                  isMuted ? ' (muted)' : ''
-                }${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
-                aria-current={isActive ? 'page' : undefined}
-                className={`vosk-press vosk-rail-server-btn relative flex h-11 w-11 shrink-0 items-center justify-center font-display text-[17px] font-bold tracking-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4B55F6] dark:focus-visible:ring-[#8B95FF] ${
-                  isMuted && !isActive ? 'opacity-65 hover:opacity-100' : ''
-                } ${
-                  srv.iconUrl
-                    ? 'bg-white text-[#11131C] dark:bg-[#242A42] dark:text-[#F1F4FF]'
-                    : badgeTone.railClass
-                } ${
-                  isActive
-                    ? `vosk-rail-server-active rounded-[14px] ring-2 ring-offset-2 ring-offset-[#C8CEFF] dark:ring-offset-[#131622] ${badgeTone.ringClass}`
-                    : 'rounded-full hover:rounded-[14px]'
-                }`}
+                onContextMenu={openFolderContext}
+                title={
+                  folder.name
+                    ? `${folder.name} (${folderServers.length}/${MAX_SERVERS_PER_FOLDER})`
+                    : `Collapse folder (${folderServers.length}/${MAX_SERVERS_PER_FOLDER})`
+                }
+                aria-label="Collapse server folder"
+                className="vosk-press flex h-11 w-11 shrink-0 cursor-grab select-none items-center justify-center rounded-[14px] bg-[#DCE2FF]/80 transition-colors hover:bg-white active:cursor-grabbing dark:bg-[#25293E] dark:hover:bg-[#2E334D]"
               >
-                {srv.iconUrl ? (
-                  <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-[inherit]">
-                    <img
-                      src={srv.iconUrl}
-                      alt={srv.name}
-                      className="h-full w-full object-cover"
-                    />
-                  </span>
-                ) : (
-                  <span dir="auto" className="leading-none">
-                    {serverInitial}
-                  </span>
-                )}
-                {unreadCount > 0 && (!isMuted || mentionCount > 0) && (
-                  <span
-                    className={`absolute -top-1.5 -right-1.5 flex h-4 min-w-[18px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] px-1 font-mono text-[9px] font-extrabold shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E] ${
-                      mentionCount > 0
-                        ? 'bg-[#FDE047] text-[#11131C]'
-                        : 'bg-[#F43F5E] text-white'
-                    }`}
-                  >
-                    {mentionCount > 0 ? '@' : '+'}
-                    {unreadCount > 99 ? '99' : unreadCount}
-                  </span>
-                )}
-                {activeVoiceCount > 0 ? (
-                  <span
-                    title={
-                      activeVoiceServerId === srv.id
-                        ? 'You are connected to voice in this server'
-                        : `${activeVoiceCount} in voice`
-                    }
-                    className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center gap-0.5 rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums dark:border-[#07090E]"
-                  >
-                    {activeVoiceServerId === srv.id && (
-                      <Volume2 className="h-2.5 w-2.5 shrink-0" />
-                    )}
-                    <span>{activeVoiceCount}</span>
-                  </span>
-                ) : worldCount > 0 ? (
-                  <span
-                    title={`${worldCount} in Server World`}
-                    className="absolute -bottom-1 -right-1 flex h-4 min-w-[18px] items-center justify-center gap-0.5 rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums dark:border-[#07090E]"
-                  >
-                    <Home className="h-2.5 w-2.5 shrink-0" />
-                    <span>{worldCount}</span>
-                  </span>
-                ) : null}
+                <Folder
+                  className="h-5 w-5"
+                  style={{ color: folder.color, fill: folder.color }}
+                />
               </button>
+
+              {folderServers.map((fs) =>
+                renderServerButton(fs, { insideFolderId: folder.id })
+              )}
             </div>
           );
         })}
@@ -1227,6 +2095,185 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           </div>
         </div>
       )}
+      {/* Folder Hover Tooltip listing server names (Discord-style) */}
+      {hoveredFolderState &&
+        (() => {
+          const fld = railLayout.find(
+            (e): e is ServerFolderEntry =>
+              e.kind === 'folder' && e.id === hoveredFolderState.folderId
+          );
+          if (!fld) return null;
+          const names = fld.serverIds
+            .map((sid) => serverById.get(sid)?.name)
+            .filter(Boolean)
+            .join(', ');
+          return (
+            <div
+              role="tooltip"
+              style={{
+                left: hoveredFolderState.left,
+                top: hoveredFolderState.top,
+                transform: 'translate3d(0, -50%, 0)',
+              }}
+              className="pointer-events-none fixed z-[85] max-w-[240px] rounded-xl border border-white/10 bg-[#181B28] px-3 py-2 text-xs font-semibold leading-snug text-white shadow-xl"
+            >
+              <span
+                aria-hidden="true"
+                className="absolute -left-[5px] top-1/2 h-2.5 w-2.5 -translate-y-1/2 rotate-45 border-b border-l border-white/10 bg-[#181B28]"
+              />
+              {fld.name ? (
+                <div>
+                  <p className="font-display font-bold text-white">{fld.name}</p>
+                  <p className="mt-0.5 text-[11px] font-normal text-white/65">{names}</p>
+                </div>
+              ) : (
+                <p>{names}</p>
+              )}
+            </div>
+          );
+        })()}
+
+      {/* Folder Right-Click Settings Popover (Rename, Color, Ungroup) */}
+      {folderMenuState &&
+        (() => {
+          const fld = railLayout.find(
+            (e): e is ServerFolderEntry =>
+              e.kind === 'folder' && e.id === folderMenuState.folderId
+          );
+          if (!fld) return null;
+          return (
+            <div
+              data-vosk-folder-menu="true"
+              style={{
+                left: folderMenuState.left,
+                top: folderMenuState.top,
+              }}
+              className="fixed z-[95] w-56 rounded-2xl border border-white/10 bg-[#181B28] p-3 text-white shadow-2xl"
+            >
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-display text-xs font-semibold text-white">
+                  Folder Settings ({fld.serverIds.length}/{MAX_SERVERS_PER_FOLDER})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFolderMenuState(null)}
+                  className="rounded-md p-0.5 text-white/50 hover:bg-white/10 hover:text-white"
+                  aria-label="Close folder settings"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  commitLayout(
+                    updateServerFolderMeta(railLayout, fld.id, {
+                      name: folderNameDraft,
+                    })
+                  );
+                  setFolderMenuState(null);
+                }}
+                className="space-y-2.5"
+              >
+                <input
+                  type="text"
+                  value={folderNameDraft}
+                  onChange={(e) => setFolderNameDraft(e.target.value)}
+                  placeholder="Folder name (optional)"
+                  maxLength={40}
+                  className="h-8 w-full rounded-lg border border-white/10 bg-[#0F111A] px-2.5 text-xs text-white placeholder:text-white/35 focus:border-[#7C5CFF] focus:outline-none"
+                />
+                <div className="flex items-center justify-between gap-1.5">
+                  {FOLDER_COLORS.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() =>
+                        commitLayout(
+                          updateServerFolderMeta(railLayout, fld.id, { color: hex })
+                        )
+                      }
+                      aria-label={`Set folder color ${hex}`}
+                      className={`h-5 w-5 rounded-full transition-transform hover:scale-110 ${
+                        fld.color === hex ? 'ring-2 ring-white ring-offset-2 ring-offset-[#181B28]' : ''
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5 pt-1">
+                  <button
+                    type="submit"
+                    className="h-7 flex-1 rounded-lg bg-[#6B74FF] text-[11px] font-semibold text-white hover:bg-[#5B64EE]"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      commitLayout(ungroupServerFolder(railLayout, fld.id));
+                      setFolderMenuState(null);
+                    }}
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 text-[11px] font-medium text-white/80 hover:bg-[#F43F5E]/20 hover:text-[#FDA4AF]"
+                  >
+                    <Ungroup className="h-3 w-3" />
+                    Ungroup
+                  </button>
+                </div>
+              </form>
+            </div>
+          );
+        })()}
+
+      {/* Brief Folder Limit Notice Toast */}
+      {folderNotice && (
+        <div
+          role="status"
+          className="fixed bottom-4 left-20 z-[100] rounded-xl border border-[#F43F5E]/40 bg-[#1A1320] px-3.5 py-2 text-xs font-semibold text-[#FDA4AF] shadow-xl"
+        >
+          {folderNotice}
+        </div>
+      )}
+
+      {/* Floating Drag Ghost Preview */}
+      {dragGhost &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            aria-hidden="true"
+            style={{
+              left: dragGhost.x,
+              top: dragGhost.y,
+              transform: 'translate(-50%, -50%) scale(1.06)',
+            }}
+            className="pointer-events-none fixed z-[120] flex h-11 w-11 items-center justify-center rounded-[14px] shadow-[0_12px_28px_rgba(0,0,0,0.45)] ring-2 ring-[#7C5CFF] dark:ring-[#9B8BFF]"
+          >
+            {dragGhost.kind === 'server' ? (
+              dragGhost.iconUrl ? (
+                <img
+                  src={dragGhost.iconUrl}
+                  alt=""
+                  draggable={false}
+                  className="h-full w-full rounded-[14px] object-cover"
+                />
+              ) : (
+                <span
+                  className={`flex h-full w-full items-center justify-center rounded-[14px] font-display text-[17px] font-bold leading-none ${dragGhost.railClass}`}
+                >
+                  {dragGhost.initial}
+                </span>
+              )
+            ) : (
+              <span className="flex h-full w-full items-center justify-center rounded-[14px] bg-[#1E2130]">
+                <Folder
+                  className="h-5 w-5"
+                  style={{ color: dragGhost.color, fill: dragGhost.color }}
+                />
+              </span>
+            )}
+          </div>,
+          document.body
+        )}
     </aside>
   );
 };

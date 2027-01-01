@@ -74,6 +74,7 @@ import {
 import {
   hasUserMention,
 } from '../utils/channelPermissions';
+import { isTypingTarget } from '../utils/voiceKeybinds';
 import { downloadAttachmentFile, uploadChatFile } from '../lib/supabaseStorage';
 import { DecoratedAvatar } from './AvatarDecorationFrame';
 import { EmojiGifPicker, StickerMotionIcon } from './EmojiGifPicker';
@@ -1066,6 +1067,128 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       setPinnedIds([]);
     }
   }, [pinStorageKey]);
+
+  // Keep latest composer flags in refs so global type-anywhere listener stays fresh
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const disableInputReasonRef = useRef(disableInputReason);
+  disableInputReasonRef.current = disableInputReason;
+  const activeSlashPillRef = useRef(activeSlashPill);
+  activeSlashPillRef.current = activeSlashPill;
+  const editingMsgIdRef = useRef(editingMsgId);
+  editingMsgIdRef.current = editingMsgId;
+  const isRecordingVoiceRef = useRef(isRecordingVoice);
+  isRecordingVoiceRef.current = isRecordingVoice;
+  const hasModalOpenRef = useRef(false);
+  hasModalOpenRef.current = Boolean(
+    lightboxAtt || showPollModal || forwardTarget || showScheduledModal
+  );
+
+  const isAnyBlockingOverlayOpen = () => {
+    if (hasModalOpenRef.current) return true;
+    if (typeof document === 'undefined') return false;
+    return Boolean(
+      document.querySelector('[role="dialog"][aria-modal="true"], [aria-modal="true"]')
+    );
+  };
+
+  const focusComposerAtEnd = (skipIfTypingElsewhere = true) => {
+    const el = inputRef.current;
+    if (!el) return;
+    if (
+      disableInputReasonRef.current ||
+      activeSlashPillRef.current ||
+      editingMsgIdRef.current ||
+      isRecordingVoiceRef.current
+    ) {
+      return;
+    }
+    if (isAnyBlockingOverlayOpen()) return;
+    if (
+      skipIfTypingElsewhere &&
+      document.activeElement !== el &&
+      isTypingTarget(document.activeElement)
+    ) {
+      return;
+    }
+    if (document.activeElement !== el) {
+      el.focus({ preventScroll: true });
+    }
+    const targetPos = lastSelectionRef.current?.end ?? draftRef.current.length;
+    setSerializedCaretPos(el, targetPos);
+  };
+
+  // Auto-focus chat composer when switching servers, channels, or DMs (desktop only)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const isCoarsePointer = window.matchMedia?.('(pointer: coarse)').matches;
+    if (isCoarsePointer) return;
+    if (disableInputReason) return;
+
+    const rafId = window.requestAnimationFrame(() => {
+      focusComposerAtEnd(true);
+    });
+    const timerId = window.setTimeout(() => {
+      focusComposerAtEnd(true);
+    }, 60);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeConvId, disableInputReason]);
+
+  // Discord-style "type anywhere" redirect into the chat composer
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (
+        disableInputReasonRef.current ||
+        activeSlashPillRef.current ||
+        editingMsgIdRef.current ||
+        isRecordingVoiceRef.current
+      ) {
+        return;
+      }
+      if (isAnyBlockingOverlayOpen()) return;
+
+      const el = inputRef.current;
+      if (!el) return;
+      if (document.activeElement === el) return;
+      if (isTypingTarget(e.target) || isTypingTarget(document.activeElement)) {
+        return;
+      }
+
+      // Respect Space key when user has focused a button or link for accessibility
+      const activeEl = document.activeElement;
+      if (
+        e.key === ' ' &&
+        activeEl instanceof HTMLElement &&
+        (activeEl.tagName === 'BUTTON' ||
+          activeEl.tagName === 'A' ||
+          activeEl.getAttribute('role') === 'button')
+      ) {
+        return;
+      }
+
+      const isPrintable = e.key.length === 1;
+      const isImeProcess = e.key === 'Process';
+      const isBackspaceWithDraft =
+        e.key === 'Backspace' && draftRef.current.length > 0;
+
+      if (!isPrintable && !isImeProcess && !isBackspaceWithDraft) return;
+
+      el.focus({ preventScroll: true });
+      const targetPos = lastSelectionRef.current?.end ?? draftRef.current.length;
+      setSerializedCaretPos(el, targetPos);
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     if (disableInputReason) {
@@ -2698,6 +2821,23 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         ref={messagesScrollRef}
         onScroll={handleMessagesScroll}
         onWheel={handleMessagesWheel}
+        onClick={(e) => {
+          const target = e.target as HTMLElement | null;
+          if (!target) return;
+          if (
+            target.closest(
+              'button, a, input, textarea, select, video, audio, img, [role="button"], [contenteditable="true"]'
+            )
+          ) {
+            return;
+          }
+          const sel = window.getSelection();
+          if (sel && !sel.isCollapsed) return;
+          const isCoarsePointer = window.matchMedia?.('(pointer: coarse)').matches;
+          if (!isCoarsePointer) {
+            focusComposerAtEnd(true);
+          }
+        }}
         className="flex-1 overflow-y-auto px-3 py-4 sm:px-4"
       >
         <div
@@ -4318,7 +4458,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </button>
 
           {/* Inline Rich Composer: displays Super Emojis right inside the input line alongside text */}
-          <div className="relative flex min-h-[36px] min-w-0 flex-1 items-center">
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                focusComposerAtEnd(false);
+              }
+            }}
+            className="relative flex min-h-[36px] min-w-0 flex-1 cursor-text items-center"
+          >
             {draft.length === 0 && (
               <span
                 aria-hidden="true"

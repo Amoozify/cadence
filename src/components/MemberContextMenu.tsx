@@ -12,6 +12,7 @@ import {
   MonitorOff,
   PhoneCall,
   PhoneOff,
+  Shield,
   ShieldAlert,
   User,
   UserCheck,
@@ -34,6 +35,7 @@ export interface MemberContextMenuProps {
   localSoundboardMuted?: boolean;
   streamDisabled: boolean;
   canModerateTarget: boolean;
+  canSelfServerVoiceMod?: boolean;
   serverName?: string | null;
   serverVoiceMuted: boolean;
   serverVoiceDeafened: boolean;
@@ -64,6 +66,19 @@ export interface MemberContextMenuProps {
   onTimeoutMember?: (member: MemberPresence, minutes: number | null) => void;
   onKickMember?: (member: MemberPresence) => void;
   onBanMember?: (member: MemberPresence) => void;
+  assignableRoles?: Array<{
+    id: string;
+    name: string;
+    color: string;
+    icon?: string;
+    assigned: boolean;
+    canToggle: boolean;
+  }>;
+  onToggleMemberRole?: (
+    member: MemberPresence,
+    roleId: string,
+    currentlyAssigned: boolean
+  ) => Promise<void> | void;
 }
 
 const TIMEOUT_PRESETS = [
@@ -85,6 +100,7 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
   localSoundboardMuted = false,
   streamDisabled,
   canModerateTarget,
+  canSelfServerVoiceMod = false,
   serverName,
   serverVoiceMuted,
   serverVoiceDeafened,
@@ -112,6 +128,8 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
   onTimeoutMember,
   onKickMember,
   onBanMember,
+  assignableRoles = [],
+  onToggleMemberRole,
 }) => {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [coords, setCoords] = useState<{ left: number; top: number }>({
@@ -120,6 +138,8 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
   });
   const [timeoutPickerOpen, setTimeoutPickerOpen] = useState(false);
   const [movePickerOpen, setMovePickerOpen] = useState(false);
+  const [rolesPickerOpen, setRolesPickerOpen] = useState(false);
+  const [busyRoleId, setBusyRoleId] = useState<string | null>(null);
 
   useLayoutEffect(() => {
     const el = menuRef.current;
@@ -132,7 +152,7 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
       left: Math.min(Math.max(pad, x), maxLeft),
       top: Math.min(Math.max(pad, y), maxTop),
     });
-  }, [x, y, timeoutPickerOpen, movePickerOpen, canModerateTarget, isSelf]);
+  }, [x, y, timeoutPickerOpen, movePickerOpen, rolesPickerOpen, canModerateTarget, canSelfServerVoiceMod, isSelf]);
 
   useEffect(() => {
     const handlePointerDown = (e: PointerEvent) => {
@@ -159,6 +179,109 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
   const isIncomingPending = isPending && relation?.toUid !== member.uid;
   const isTimedOut = timeoutUntilMs > Date.now();
   const isBothMutedAndDeafened = serverVoiceMuted && serverVoiceDeafened;
+  const hasRolesSection =
+    !member.isBot &&
+    assignableRoles.length > 0 &&
+    Boolean(onToggleMemberRole);
+  const assignedRoles = hasRolesSection
+    ? assignableRoles.filter((r) => r.assigned)
+    : [];
+
+  const handleRoleToggle = async (roleId: string, currentlyAssigned: boolean) => {
+    if (!onToggleMemberRole || busyRoleId) return;
+    setBusyRoleId(roleId);
+    try {
+      await onToggleMemberRole(member, roleId, currentlyAssigned);
+    } finally {
+      setBusyRoleId(null);
+    }
+  };
+
+  const renderRolesPicker = () => (
+    <div>
+      <button
+        type="button"
+        role="menuitem"
+        aria-expanded={rolesPickerOpen}
+        onClick={() => setRolesPickerOpen((v) => !v)}
+        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold text-[#4B55F6] transition-colors hover:bg-[#ECEEFF] dark:text-[#8B95FF] dark:hover:bg-[#242A42]"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <Shield className="h-3.5 w-3.5 shrink-0" />
+          <span>Roles</span>
+          {assignedRoles.length > 0 && (
+            <span className="flex items-center -space-x-1">
+              {assignedRoles.slice(0, 3).map((r) => (
+                <span
+                  key={r.id}
+                  title={r.name}
+                  style={{ backgroundColor: r.color }}
+                  className="h-2.5 w-2.5 rounded-full border border-[#141722]"
+                />
+              ))}
+            </span>
+          )}
+        </span>
+        <span className="font-mono text-[10px] opacity-75">
+          {rolesPickerOpen
+            ? 'Hide'
+            : assignedRoles.length > 0
+              ? `${assignedRoles.length}`
+              : 'Select'}
+        </span>
+      </button>
+      {rolesPickerOpen && (
+        <div className="mt-1 max-h-48 space-y-0.5 overflow-y-auto rounded-lg border border-[#11131C]/15 bg-[#ECEEFF]/70 p-1 dark:border-[#353D5E] dark:bg-[#1E2336]">
+          {assignableRoles.map((role) => {
+            const isBusy = busyRoleId === role.id;
+            const disabled = !role.canToggle || Boolean(busyRoleId);
+            return (
+              <button
+                key={role.id}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={role.assigned}
+                disabled={disabled}
+                onClick={() => void handleRoleToggle(role.id, role.assigned)}
+                className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[11px] font-bold transition-colors ${
+                  disabled
+                    ? 'cursor-not-allowed opacity-50'
+                    : 'text-[#11131C] hover:bg-[#D8DDFF] dark:text-[#F1F4FF] dark:hover:bg-[#2A314A]'
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    style={{ backgroundColor: role.color }}
+                    className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/20"
+                  />
+                  {role.icon && !role.icon.startsWith('https://') && (
+                    <span className="shrink-0 text-[10px] leading-none">
+                      {role.icon}
+                    </span>
+                  )}
+                  <span className="truncate">{role.name}</span>
+                </span>
+                <span
+                  style={
+                    role.assigned
+                      ? { backgroundColor: role.color, borderColor: role.color }
+                      : undefined
+                  }
+                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border-[1.5px] transition-colors ${
+                    role.assigned
+                      ? 'text-white'
+                      : 'border-[#4B5270]/60 bg-transparent dark:border-[#8E98C2]/60'
+                  } ${isBusy ? 'animate-pulse' : ''}`}
+                >
+                  {role.assigned && <Check className="h-3 w-3 stroke-[3]" />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div
@@ -262,6 +385,95 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
           </>
         )}
       </div>
+
+      {isSelf && (canSelfServerVoiceMod || hasRolesSection) && (
+        <>
+          <div className="my-1.5 h-[1px] bg-[#11131C]/15 dark:bg-white/10" />
+          <div className="px-2.5 py-0.5 font-mono text-[10px] font-extrabold tracking-wider text-[#4B5270] uppercase dark:text-[#8E98C2]">
+            {serverName
+              ? `${serverName} · ${canSelfServerVoiceMod ? 'Mod' : 'Roles'}`
+              : canSelfServerVoiceMod
+                ? 'Moderation'
+                : 'Roles'}
+          </div>
+          <div className="mt-0.5 space-y-0.5">
+            {canSelfServerVoiceMod && onToggleServerVoiceMute && (
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={serverVoiceMuted}
+                onClick={() => onToggleServerVoiceMute(member)}
+                className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition-colors hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
+              >
+                <span className="flex items-center gap-2">
+                  <MicOff className="h-3.5 w-3.5 text-[#F43F5E]" />
+                  <span>Mute Voice</span>
+                </span>
+                <span
+                  className={`flex h-4 w-4 items-center justify-center rounded border-[1.5px] transition-colors ${
+                    serverVoiceMuted
+                      ? 'border-[#F43F5E] bg-[#F43F5E] text-white'
+                      : 'border-[#4B5270]/60 bg-transparent dark:border-[#8E98C2]/60'
+                  }`}
+                >
+                  {serverVoiceMuted && <Check className="h-3 w-3 stroke-[3]" />}
+                </span>
+              </button>
+            )}
+            {canSelfServerVoiceMod && onToggleServerVoiceMuteDeafen && (
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={isBothMutedAndDeafened}
+                onClick={() => onToggleServerVoiceMuteDeafen(member)}
+                className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition-colors hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
+              >
+                <span className="flex items-center gap-2">
+                  <HeadphoneOff className="h-3.5 w-3.5 text-[#F43F5E]" />
+                  <span>Mute &amp; Deafen</span>
+                </span>
+                <span
+                  className={`flex h-4 w-4 items-center justify-center rounded border-[1.5px] transition-colors ${
+                    isBothMutedAndDeafened
+                      ? 'border-[#F43F5E] bg-[#F43F5E] text-white'
+                      : 'border-[#4B5270]/60 bg-transparent dark:border-[#8E98C2]/60'
+                  }`}
+                >
+                  {isBothMutedAndDeafened && (
+                    <Check className="h-3 w-3 stroke-[3]" />
+                  )}
+                </span>
+              </button>
+            )}
+            {canSelfServerVoiceMod && onToggleServerSoundboardMute && (
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={serverSoundboardMuted}
+                onClick={() => onToggleServerSoundboardMute(member)}
+                className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition-colors hover:bg-[#ECEEFF] dark:hover:bg-[#242A42]"
+              >
+                <span className="flex items-center gap-2">
+                  <BellOff className="h-3.5 w-3.5 text-[#F43F5E]" />
+                  <span>Mute Soundboard (All)</span>
+                </span>
+                <span
+                  className={`flex h-4 w-4 items-center justify-center rounded border-[1.5px] transition-colors ${
+                    serverSoundboardMuted
+                      ? 'border-[#F43F5E] bg-[#F43F5E] text-white'
+                      : 'border-[#4B5270]/60 bg-transparent dark:border-[#8E98C2]/60'
+                  }`}
+                >
+                  {serverSoundboardMuted && (
+                    <Check className="h-3 w-3 stroke-[3]" />
+                  )}
+                </span>
+              </button>
+            )}
+            {hasRolesSection && renderRolesPicker()}
+          </div>
+        </>
+      )}
 
       {!isSelf && (
         <>
@@ -527,6 +739,8 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
                   </button>
                 )}
 
+                {hasRolesSection && renderRolesPicker()}
+
                 {onTimeoutMember && (
                   <div>
                     {isTimedOut ? (
@@ -619,6 +833,16 @@ export const MemberContextMenu: React.FC<MemberContextMenuProps> = ({
                   </button>
                 )}
               </div>
+            </>
+          )}
+
+          {!canModerateTarget && hasRolesSection && (
+            <>
+              <div className="my-1.5 h-[1px] bg-[#11131C]/15 dark:bg-white/10" />
+              <div className="px-2.5 py-0.5 font-mono text-[10px] font-extrabold tracking-wider text-[#4B5270] uppercase dark:text-[#8E98C2]">
+                {serverName ? `${serverName} · Roles` : 'Roles'}
+              </div>
+              <div className="mt-0.5">{renderRolesPicker()}</div>
             </>
           )}
 

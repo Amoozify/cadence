@@ -546,6 +546,11 @@ class MusicDeckEngine {
     this.emit();
   }
 
+  setRepeat(mode: RepeatMode) {
+    this.repeat = mode;
+    this.emit();
+  }
+
   toggleLike(track: MusicTrack) {
     const exists = this.likedTracks.some((t) => t.id === track.id);
     this.likedTracks = exists
