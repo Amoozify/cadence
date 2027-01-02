@@ -15,7 +15,6 @@ import {
   Tv,
   Ungroup,
   Users,
-  Volume2,
   X,
 } from 'lucide-react';
 import { DesktopUpdateStatus } from './DesktopUpdateBanner';
@@ -90,6 +89,37 @@ interface ServerRailProps {
   ) => void;
   mutedServerIds?: Record<string, boolean>;
 }
+
+const VoiceActivityBars: React.FC<{
+  live?: boolean;
+  className?: string;
+}> = ({ live = false, className = '' }) => (
+  <span
+    aria-hidden="true"
+    className={`vosk-rail-voice-bars inline-flex h-[9px] items-end gap-[1.5px] ${className}`}
+  >
+    <span
+      className={`${live ? 'vosk-voice-bar-live' : 'vosk-voice-bar-idle'} h-[5px] w-[1.75px] rounded-full bg-current`}
+      style={live ? { animationDuration: '0.68s' } : { animationDuration: '1.4s' }}
+    />
+    <span
+      className={`${live ? 'vosk-voice-bar-live' : 'vosk-voice-bar-idle'} h-[9px] w-[1.75px] rounded-full bg-current`}
+      style={
+        live
+          ? { animationDelay: '150ms', animationDuration: '0.52s' }
+          : { animationDelay: '220ms', animationDuration: '1.2s' }
+      }
+    />
+    <span
+      className={`${live ? 'vosk-voice-bar-live' : 'vosk-voice-bar-idle'} h-[6px] w-[1.75px] rounded-full bg-current`}
+      style={
+        live
+          ? { animationDelay: '280ms', animationDuration: '0.74s' }
+          : { animationDelay: '440ms', animationDuration: '1.5s' }
+      }
+    />
+  </span>
+);
 
 export const ServerRail: React.FC<ServerRailProps> = ({
   servers,
@@ -1378,6 +1408,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           ) => {
             const idx = serverOrderIdx.get(srv.id) ?? 0;
             const isActive = !isHomeActive && srv.id === activeServerId;
+            const isSelfInVoice = activeVoiceServerId === srv.id;
             const activeVoiceCount = members.filter((m) =>
               isMemberInServerVoice(m, srv)
             ).length;
@@ -1516,6 +1547,12 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                   } ${
                     isActive
                       ? `vosk-rail-server-active rounded-[14px] ring-2 ring-offset-2 ring-offset-[#C8CEFF] dark:ring-offset-[#131622] ${badgeTone.ringClass}`
+                      : isSelfInVoice
+                      ? `${
+                          opts?.insideFolderId
+                            ? 'rounded-[13px] hover:rounded-[14px]'
+                            : 'rounded-full hover:rounded-[14px]'
+                        } vosk-rail-server-in-voice ring-2 ring-[#10B981]/75 ring-offset-2 ring-offset-[#C8CEFF] dark:ring-[#34D399]/75 dark:ring-offset-[#131622]`
                       : opts?.insideFolderId
                       ? 'rounded-[13px] hover:rounded-[14px]'
                       : 'rounded-full hover:rounded-[14px]'
@@ -1550,23 +1587,23 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                   {activeVoiceCount > 0 ? (
                     <span
                       title={
-                        activeVoiceServerId === srv.id
-                          ? 'You are connected to voice in this server'
+                        isSelfInVoice
+                          ? `You + ${Math.max(0, activeVoiceCount - 1)} in voice`
                           : `${activeVoiceCount} in voice`
                       }
-                      className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center gap-0.5 rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums dark:border-[#07090E]"
+                      className={`vosk-rail-ring-cutout vosk-rail-voice-badge absolute -bottom-1 -right-1.5 flex h-[18px] min-w-[26px] items-center justify-center gap-[3px] rounded-full px-[5px] font-mono text-[9.5px] font-extrabold leading-none tabular-nums ring-[2.5px] ring-[#C8CEFF] transition-transform duration-150 group-hover/srv:scale-105 dark:ring-[#131622] ${
+                        isSelfInVoice ? 'vosk-rail-voice-badge-self' : ''
+                      }`}
                     >
-                      {activeVoiceServerId === srv.id && (
-                        <Volume2 className="h-2.5 w-2.5 shrink-0" />
-                      )}
+                      <VoiceActivityBars live={isSelfInVoice} />
                       <span>{activeVoiceCount}</span>
                     </span>
                   ) : worldCount > 0 ? (
                     <span
                       title={`${worldCount} in Server World`}
-                      className="absolute -bottom-1 -right-1 flex h-4 min-w-[18px] items-center justify-center gap-0.5 rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums dark:border-[#07090E]"
+                      className="vosk-rail-ring-cutout vosk-rail-voice-badge absolute -bottom-1 -right-1.5 flex h-[18px] min-w-[26px] items-center justify-center gap-[3px] rounded-full px-[5px] font-mono text-[9.5px] font-extrabold leading-none tabular-nums ring-[2.5px] ring-[#C8CEFF] transition-transform duration-150 group-hover/srv:scale-105 dark:ring-[#131622]"
                     >
-                      <Home className="h-2.5 w-2.5 shrink-0" />
+                      <Home className="vosk-rail-voice-bars h-2.5 w-2.5 shrink-0" />
                       <span>{worldCount}</span>
                     </span>
                   ) : null}
@@ -1603,6 +1640,9 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             (sum, s) =>
               sum + members.filter((m) => isMemberInServerVoice(m, s)).length,
             0
+          );
+          const isSelfInFolderVoice = folderServers.some(
+            (s) => s.id === activeVoiceServerId
           );
           const isDraggingFolder =
             draggingItem?.kind === 'folder' && draggingItem.folderId === folder.id;
@@ -1815,11 +1855,14 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                 )}
                 {folderVoiceCount > 0 && (
                   <span
-                    className={`pointer-events-none absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#48E58B] px-1 font-mono text-[9px] font-bold text-[#11131C] tabular-nums transition-[opacity,transform] duration-200 ease-out dark:border-[#07090E] ${
+                    className={`vosk-rail-ring-cutout vosk-rail-voice-badge pointer-events-none absolute -bottom-1 -right-1.5 flex h-[18px] min-w-[26px] items-center justify-center gap-[3px] rounded-full px-[5px] font-mono text-[9.5px] font-extrabold leading-none tabular-nums ring-[2.5px] ring-[#C8CEFF] transition-[opacity,transform] duration-200 ease-out dark:ring-[#131622] ${
+                      isSelfInFolderVoice ? 'vosk-rail-voice-badge-self' : ''
+                    } ${
                       isFolderOpen ? 'scale-75 opacity-0' : 'scale-100 opacity-100'
                     }`}
                   >
-                    {folderVoiceCount}
+                    <VoiceActivityBars live={isSelfInFolderVoice} />
+                    <span>{folderVoiceCount}</span>
                   </span>
                 )}
               </button>
@@ -2174,8 +2217,10 @@ export const ServerRail: React.FC<ServerRailProps> = ({
             {/* Voice Users Row */}
             {hoveredVoiceMembers.length > 0 && (
               <div className="mt-2.5 flex items-center gap-2.5">
-                <Volume2 className="h-4 w-4 shrink-0 text-[#94A3B8]" />
-                <div className="flex items-center">
+                <span className="vosk-rail-tooltip-voice-bars flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white/[0.06] text-[#4ADE80]">
+                  <VoiceActivityBars live={activeVoiceServerId === hoveredServer.id} />
+                </span>
+                <div className="flex items-center gap-2">
                   <div className="flex -space-x-2">
                     {hoveredVoiceMembers.slice(0, 5).map((m) => (
                       <img
@@ -2186,10 +2231,8 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                       />
                     ))}
                   </div>
-                  <span className="ml-1 inline-flex h-6 min-w-[26px] items-center justify-center rounded-full border border-white/10 bg-[#0D1017] px-2 font-mono text-[11px] font-extrabold text-white tabular-nums">
-                    {hoveredVoiceMembers.length > 5
-                      ? `+${hoveredVoiceMembers.length - 5}`
-                      : hoveredVoiceMembers.length}
+                  <span className="font-mono text-[11px] font-bold text-[#CBD3F2] tabular-nums">
+                    {hoveredVoiceMembers.length} in voice
                   </span>
                 </div>
               </div>
