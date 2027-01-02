@@ -113,6 +113,7 @@ interface ChannelSidebarProps {
   unreadByDm?: Record<string, number>;
   activeVoiceServerName: string | null;
   activeVoiceChannelName: string | null;
+  activeVoiceKey?: string | null;
   onSelectFriends: () => void;
   onSelectQuests?: () => void;
   onSelectShop?: () => void;
@@ -190,22 +191,43 @@ const STATUS_DOT: Record<MemberPresence['status'], string> = {
 interface VoiceConnectedBarProps {
   activeVoiceChannelName: string;
   activeVoiceServerName: string | null;
+  activeVoiceKey?: string | null;
   onDisconnectVoice: () => void;
   getVoiceRttMs?: () => Promise<number | null>;
 }
 
 const PING_POLL_INTERVAL_MS = 2500;
 
+let connectedVoiceBarCache: {
+  key: string;
+  pingMs: number | null;
+  pingSource: 'webrtc' | 'http' | null;
+} | null = null;
+
 const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
   activeVoiceChannelName,
   activeVoiceServerName,
+  activeVoiceKey = null,
   onDisconnectVoice,
   getVoiceRttMs,
 }) => {
-  const [pingMs, setPingMs] = useState<number | null>(null);
-  const [pingSource, setPingSource] = useState<'webrtc' | 'http' | null>(null);
+  const sessionKey =
+    activeVoiceKey || `${activeVoiceServerName ?? ''}::${activeVoiceChannelName}`;
+  const cachedForSession =
+    connectedVoiceBarCache && connectedVoiceBarCache.key === sessionKey
+      ? connectedVoiceBarCache
+      : null;
+
+  const [pingMs, setPingMs] = useState<number | null>(
+    () => cachedForSession?.pingMs ?? null
+  );
+  const [pingSource, setPingSource] = useState<'webrtc' | 'http' | null>(
+    () => cachedForSession?.pingSource ?? null
+  );
   const [isOffline, setIsOffline] = useState(false);
-  const [connectionStage, setConnectionStage] = useState<'connecting' | 'connected'>('connecting');
+  const [connectionStage, setConnectionStage] = useState<'connecting' | 'connected'>(
+    () => (cachedForSession ? 'connected' : 'connecting')
+  );
   const getVoiceRttMsRef = useRef(getVoiceRttMs);
   getVoiceRttMsRef.current = getVoiceRttMs;
 
@@ -213,30 +235,58 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
     let cancelled = false;
     let inFlightController: AbortController | null = null;
     let timerId: number | null = null;
-    let minConnectingDone = false;
-    let hasProbeSucceeded = false;
+    const alreadyConnected =
+      connectedVoiceBarCache !== null &&
+      connectedVoiceBarCache.key === sessionKey;
+    let minConnectingDone = alreadyConnected;
+    let hasProbeSucceeded = alreadyConnected;
 
-    setConnectionStage('connecting');
-    setPingMs(null);
-    setIsOffline(false);
+    if (alreadyConnected && connectedVoiceBarCache) {
+      setConnectionStage('connected');
+      setPingMs(connectedVoiceBarCache.pingMs);
+      setPingSource(connectedVoiceBarCache.pingSource);
+      setIsOffline(false);
+    } else {
+      setConnectionStage('connecting');
+      setPingMs(null);
+      setIsOffline(false);
+    }
 
     const markConnectedIfReady = () => {
       if (!cancelled && minConnectingDone && hasProbeSucceeded) {
         setConnectionStage('connected');
+        if (!connectedVoiceBarCache || connectedVoiceBarCache.key !== sessionKey) {
+          connectedVoiceBarCache = {
+            key: sessionKey,
+            pingMs: null,
+            pingSource: null,
+          };
+        }
       }
     };
 
-    const minTimerId = window.setTimeout(() => {
-      minConnectingDone = true;
-      markConnectedIfReady();
-    }, 850);
+    const minTimerId = alreadyConnected
+      ? null
+      : window.setTimeout(() => {
+          minConnectingDone = true;
+          markConnectedIfReady();
+        }, 850);
 
     // Failsafe so slow networks don't stay stuck forever after 4s unless offline
-    const maxTimerId = window.setTimeout(() => {
-      if (!cancelled && hasProbeSucceeded) {
-        setConnectionStage('connected');
-      }
-    }, 4000);
+    const maxTimerId = alreadyConnected
+      ? null
+      : window.setTimeout(() => {
+          if (!cancelled && hasProbeSucceeded) {
+            setConnectionStage('connected');
+            if (!connectedVoiceBarCache || connectedVoiceBarCache.key !== sessionKey) {
+              connectedVoiceBarCache = {
+                key: sessionKey,
+                pingMs: null,
+                pingSource: null,
+              };
+            }
+          }
+        }, 4000);
 
     const scheduleNext = () => {
       if (cancelled) return;
@@ -256,8 +306,14 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
         sorted.length % 2 === 1
           ? sorted[mid]
           : (sorted[mid - 1] + sorted[mid]) / 2;
-      setPingMs(Math.max(1, Math.round(median)));
+      const rounded = Math.max(1, Math.round(median));
+      setPingMs(rounded);
       setPingSource(source);
+      connectedVoiceBarCache = {
+        key: sessionKey,
+        pingMs: rounded,
+        pingSource: source,
+      };
     };
 
     const measureOnce = async () => {
@@ -363,12 +419,12 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
 
     return () => {
       cancelled = true;
-      window.clearTimeout(minTimerId);
-      window.clearTimeout(maxTimerId);
+      if (minTimerId !== null) window.clearTimeout(minTimerId);
+      if (maxTimerId !== null) window.clearTimeout(maxTimerId);
       if (timerId !== null) window.clearTimeout(timerId);
       inFlightController?.abort();
     };
-  }, [activeVoiceChannelName, activeVoiceServerName]);
+  }, [sessionKey]);
 
   const isConnecting = connectionStage === 'connecting' && !isOffline;
 
@@ -385,7 +441,7 @@ const VoiceConnectedBar: React.FC<VoiceConnectedBarProps> = ({
     : { color: 'text-[#E11D48] dark:text-[#FDA4AF]', label: 'High Latency' };
 
   return (
-    <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-[#11131C]/10 px-1 pb-2 pt-0.5 dark:border-white/[0.07]">
+    <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-[#11131C]/10 px-1 pb-2 pt-0.5 dark:border-white/[0.12]">
       <div className="min-w-0 flex-1">
         <div
           className={`flex items-center gap-1.5 text-[12px] font-semibold transition-colors duration-300 ${pingQuality.color}`}
@@ -607,22 +663,26 @@ const AnimatedVoiceMemberList: React.FC<{
 const AnimatedVoiceConnectedBar: React.FC<{
   activeVoiceChannelName: string | null;
   activeVoiceServerName: string | null;
+  activeVoiceKey?: string | null;
   onDisconnectVoice: () => void;
   getVoiceRttMs?: () => Promise<number | null>;
 }> = ({
   activeVoiceChannelName,
   activeVoiceServerName,
+  activeVoiceKey = null,
   onDisconnectVoice,
   getVoiceRttMs,
 }) => {
   const [rendered, setRendered] = useState<{
     channelName: string;
     serverName: string | null;
+    voiceKey: string | null;
   } | null>(() =>
     activeVoiceChannelName
       ? {
           channelName: activeVoiceChannelName,
           serverName: activeVoiceServerName,
+          voiceKey: activeVoiceKey,
         }
       : null
   );
@@ -633,6 +693,7 @@ const AnimatedVoiceConnectedBar: React.FC<{
       setRendered({
         channelName: activeVoiceChannelName,
         serverName: activeVoiceServerName,
+        voiceKey: activeVoiceKey,
       });
       let rafRef = 0;
       rafRef = window.requestAnimationFrame(() => {
@@ -643,12 +704,13 @@ const AnimatedVoiceConnectedBar: React.FC<{
       return () => window.cancelAnimationFrame(rafRef);
     }
 
+    connectedVoiceBarCache = null;
     setIsOpen(false);
     const timer = window.setTimeout(() => {
       setRendered(null);
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [activeVoiceChannelName, activeVoiceServerName]);
+  }, [activeVoiceChannelName, activeVoiceServerName, activeVoiceKey]);
 
   if (!rendered) return null;
 
@@ -661,6 +723,7 @@ const AnimatedVoiceConnectedBar: React.FC<{
         <VoiceConnectedBar
           activeVoiceChannelName={rendered.channelName}
           activeVoiceServerName={rendered.serverName}
+          activeVoiceKey={rendered.voiceKey}
           onDisconnectVoice={onDisconnectVoice}
           getVoiceRttMs={getVoiceRttMs}
         />
@@ -681,6 +744,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
   unreadByDm = {},
   activeVoiceServerName,
   activeVoiceChannelName,
+  activeVoiceKey = null,
   onSelectFriends,
   onSelectQuests,
   onSelectShop,
@@ -894,6 +958,10 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
       aria-label="Channel and message navigation"
       className="flex h-full w-56 shrink-0 flex-col border-r border-[#11131C]/15 bg-[#D0D6FF] antialiased dark:border-white/[0.06] dark:bg-[#171B2A] lg:w-[240px]"
     >
+      <div
+        key={mode === 'server' ? `srv:${server?.id ?? 'none'}` : 'home'}
+        className="vosk-sidebar-swap flex min-h-0 flex-1 flex-col"
+      >
       {/* Top Search / Server Header */}
       <div
         className={`relative border-b border-[#11131C]/15 dark:border-white/[0.06] ${
@@ -2892,6 +2960,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
           })()
         )}
       </div>
+      </div>
 
       {/* Pending Gift Box Banner in Server Mode */}
       {mode === 'server' && pendingGiftCount > 0 && onOpenGifts && (
@@ -2962,10 +3031,11 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
           />
         )}
 
-        <div className="overflow-hidden rounded-[14px] border border-[#11131C]/10 bg-white/95 p-1.5 text-[#11131C] shadow-[0_6px_18px_rgba(17,19,28,0.12)] backdrop-blur-md dark:border-white/[0.08] dark:bg-[#20222A]/95 dark:text-[#F2F3F5] dark:shadow-[0_8px_24px_rgba(0,0,0,0.48)]">
+        <div className="overflow-hidden rounded-[14px] border border-white/60 bg-white/45 p-1.5 text-[#11131C] shadow-[0_8px_24px_rgba(17,19,28,0.10),inset_0_1px_0_rgba(255,255,255,0.75)] backdrop-blur-xl backdrop-saturate-150 dark:border-white/[0.18] dark:bg-white/[0.07] dark:text-[#F2F3F5] dark:shadow-[0_10px_28px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.20)]">
           <AnimatedVoiceConnectedBar
             activeVoiceChannelName={activeVoiceChannelName}
             activeVoiceServerName={activeVoiceServerName}
+            activeVoiceKey={activeVoiceKey}
             onDisconnectVoice={onDisconnectVoice}
             getVoiceRttMs={getVoiceRttMs}
           />
@@ -2978,7 +3048,7 @@ export const ChannelSidebar: React.FC<ChannelSidebarProps> = ({
               aria-label="Open profile menu"
               onClick={() => setIsProfilePopoverOpen((v) => !v)}
               title="Profile & Status"
-              className="group/dock flex min-w-0 flex-1 items-center gap-2 rounded-[10px] p-1 text-left transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.06]"
+              className="group/dock flex min-w-0 flex-1 items-center gap-2 rounded-[10px] p-1 text-left transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.09]"
             >
               <DecoratedAvatar
                 src={selfMember.avatar}

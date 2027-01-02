@@ -1340,7 +1340,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
           onClick={onSelectHome}
           aria-label="Direct Messages and Friends"
           title="Direct Messages"
-          className={`vosk-press flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden bg-[#090612] shadow-sm transition-[border-radius,transform,box-shadow] duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${
+          className={`vosk-press flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden bg-[#242A42] shadow-sm transition-[border-radius,transform,box-shadow] duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:focus-visible:ring-[#8B95FF] ${
             isHomeActive
               ? 'rounded-[14px] shadow-[0_0_0_1px_rgba(168,85,247,0.38)]'
               : 'rounded-full hover:rounded-[14px]'
@@ -1371,14 +1371,14 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                 onClick={() => onSelectDm?.(peer.uid)}
                 aria-label={`${peer.displayName} sent ${count} unread message(s)`}
                 title={`${peer.displayName} · +${count} new DM`}
-                className="ink-btn relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:bg-[#242A42] dark:focus-visible:ring-[#8B95FF]"
+                className="ink-btn relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#11131C] dark:bg-[#242A42] dark:focus-visible:ring-[#8B95FF]"
               >
                 <img
                   src={peer.avatar}
                   alt={peer.displayName}
-                  className="h-full w-full rounded-lg object-cover"
+                  className="h-full w-full rounded-full object-cover"
                 />
-                <span className="absolute -bottom-1.5 -right-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E]">
+                <span className="absolute -bottom-1 -right-1 flex h-5 min-w-[20px] items-center justify-center rounded-full border-[1.5px] border-[#11131C] bg-[#F43F5E] px-1 font-mono text-[10px] font-extrabold text-white shadow-[1px_1px_0px_#11131C] tabular-nums dark:border-[#07090E]">
                   +{count > 99 ? '99' : count}
                 </span>
               </button>
@@ -1394,7 +1394,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
 
       <nav
         ref={railNavRef}
-        className="flex min-h-0 w-full flex-1 flex-col items-center gap-2.5 overflow-y-auto overflow-x-hidden px-1.5 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex min-h-0 w-full flex-1 flex-col items-center gap-3.5 overflow-y-auto overflow-x-hidden px-1.5 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         aria-label="Server list"
         onScroll={() => {
           dismissServerHoverImmediately();
@@ -1882,7 +1882,7 @@ export const ServerRail: React.FC<ServerRailProps> = ({
                   }`}
                 >
                   <div
-                    className={`flex flex-col items-center gap-2 transition-transform duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    className={`flex flex-col items-center gap-2.5 transition-transform duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
                       isFolderOpen ? 'translate-y-0 scale-100' : '-translate-y-2 scale-90'
                     }`}
                   >

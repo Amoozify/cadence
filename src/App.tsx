@@ -848,6 +848,7 @@ export default function App() {
     serverId: string;
     channelId: string;
   } | null>(null);
+  const [voiceSessionSeq, setVoiceSessionSeq] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [isDeafened, setIsDeafened] = useState(false);
   const [selfSpeaking, setSelfSpeaking] = useState(false);
@@ -9138,6 +9139,9 @@ export default function App() {
     setActiveServerId(serverId);
     setIsVoiceMembersOpen(false);
     setDestination({ kind: 'voice', serverId, channelId });
+    if (isJoiningNewChannel) {
+      setVoiceSessionSeq((n) => n + 1);
+    }
     setActiveVoice({ serverId, channelId });
     setIsMobileSidebarOpen(false);
     voiceRtcRef.current?.resumeAudioPlayback();
@@ -12686,10 +12690,7 @@ export default function App() {
         {destination.kind !== 'explore' &&
           destination.kind !== 'movies' &&
           destination.kind !== 'games' && (
-        <div
-          key={navMode === 'server' ? `srv:${activeServer?.id ?? 'none'}` : 'home'}
-          className="vosk-sidebar-swap relative z-20 flex h-full"
-        >
+        <div className="relative z-20 flex h-full">
         <ChannelSidebar
           mode={navMode}
           server={activeServer}
@@ -12708,6 +12709,11 @@ export default function App() {
           unreadByDm={unreadByDm}
           activeVoiceServerName={activeVoiceServer?.name ?? null}
           activeVoiceChannelName={activeVoiceChannel?.name ?? null}
+          activeVoiceKey={
+            activeVoice
+              ? `${activeVoice.serverId}::${activeVoice.channelId}::${voiceSessionSeq}`
+              : null
+          }
           onSelectFriends={() => {
             setNavMode('home');
             setDestination({ kind: 'friends' });
@@ -12905,6 +12911,11 @@ export default function App() {
               unreadByDm={unreadByDm}
               activeVoiceServerName={activeVoiceServer?.name ?? null}
               activeVoiceChannelName={activeVoiceChannel?.name ?? null}
+              activeVoiceKey={
+                activeVoice
+                  ? `${activeVoice.serverId}::${activeVoice.channelId}::${voiceSessionSeq}`
+                  : null
+              }
               onSelectFriends={() => {
                 setNavMode('home');
                 setDestination({ kind: 'friends' });
